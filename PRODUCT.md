@@ -1,13 +1,13 @@
-# PLAN_REBUILD — Hoardr Product & Evaluation Spec
+# PRODUCT — Hoardr Product & Evaluation Spec
 
 Product definition, v0 functional contract, evaluation architecture, and core principles.
 Related docs:
 - System architecture, boundaries, and ADRs: [`ARCHITECTURE.md`](./ARCHITECTURE.md)
 - Pinned v0 stack & CI verification contract: [`BUILD_PLAN.md`](./BUILD_PLAN.md)
 - Non-overlapping multi-agent execution plans: [`plans/README.md`](./plans/README.md)
-- Go-to-market playbook: [`GTM.md`](./GTM.md)
-- Investor narrative: [`PITCH.md`](./PITCH.md)
-- Long-term roadmap & far-future concepts: [`VISION.md`](./VISION.md)
+- Go-to-market playbook: [`docs/GTM.md`](./docs/GTM.md)
+- Investor narrative: [`docs/PITCH.md`](./docs/PITCH.md)
+- Long-term roadmap & far-future concepts: [`docs/VISION.md`](./docs/VISION.md)
 
 ---
 

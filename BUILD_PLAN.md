@@ -1,7 +1,7 @@
 # BUILD_PLAN — v0 Stack, CI Contract & Execution Hub
 
 High-level technical pins, startup run-rate, CI verification contract, and links to the non-overlapping execution sub-plans in [`plans/`](./plans/README.md).
-- Product & eval spec: [`PLAN_REBUILD.md`](./PLAN_REBUILD.md)
+- Product & eval spec: [`PRODUCT.md`](./PRODUCT.md)
 - System architecture & ADRs: [`ARCHITECTURE.md`](./ARCHITECTURE.md)
 - Multi-agent execution plans: [`plans/README.md`](./plans/README.md)
 

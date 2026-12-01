@@ -1,7 +1,7 @@
 # VISION — Where Hoardr Goes
 
 Long-term product direction, brand positioning, and post-v0 expansion paths.
-This document is **intentionally separate from v0 scope** (`PLAN_REBUILD.md` and `BUILD_PLAN.md`): nothing here should leak into v0 schema or engineering complexity unless explicitly scheduled.
+This document is **intentionally separate from v0 scope** (`../PRODUCT.md` and `../BUILD_PLAN.md`): nothing here should leak into v0 schema or engineering complexity unless explicitly scheduled.
 
 ## Taglines
 

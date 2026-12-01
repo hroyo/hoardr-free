@@ -2,7 +2,7 @@
 
 - **Wave:** 1 (Parallel — runs after Wave 0 merges)
 - **Depends on:** `00-foundation-spine.md`
-- **References:** `GTM.md`, `PLAN_REBUILD.md` (§2), `ARCHITECTURE.md` (§7, §9)
+- **References:** `docs/GTM.md`, `PRODUCT.md` (§2), `ARCHITECTURE.md` (§7, §9)
 
 ---
 

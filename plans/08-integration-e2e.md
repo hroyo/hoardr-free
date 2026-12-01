@@ -3,7 +3,7 @@
 - **Wave:** 2 (Integration Gate — **runs after all Wave 1 PRs merge to `main`**)
 - **Agent count:** 1
 - **Depends on:** Plans `01` through `07` merged to `main`
-- **References:** `ARCHITECTURE.md`, `BUILD_PLAN.md` (§4), `PLAN_REBUILD.md` (§3)
+- **References:** `ARCHITECTURE.md`, `BUILD_PLAN.md` (§4), `PRODUCT.md` (§3)
 
 ---
 

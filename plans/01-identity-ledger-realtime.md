@@ -2,7 +2,7 @@
 
 - **Wave:** 1 (Parallel — runs after Wave 0 merges)
 - **Depends on:** `00-foundation-spine.md`
-- **References:** `ARCHITECTURE.md` (§5–§9), `PLAN_REBUILD.md` (§2–§3)
+- **References:** `ARCHITECTURE.md` (§5–§9), `PRODUCT.md` (§2–§3)
 
 ---
 

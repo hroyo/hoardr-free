@@ -1,7 +1,7 @@
 # ARCHITECTURE — Hoardr System Design & Boundaries
 
 Canonical technical reference for system topology, module boundaries, data ownership, security/compliance guardrails, and Architecture Decision Records (ADRs).
-Product requirements live in `PLAN_REBUILD.md`; phased execution and v0 stack pins live in `BUILD_PLAN.md`.
+Product requirements live in `PRODUCT.md`; phased execution and v0 stack pins live in `BUILD_PLAN.md`.
 
 ---
 

@@ -1,6 +1,6 @@
 # Hoardr Agent Execution Plans
 
-Independent, zero-overlap sub-plans derived from `PLAN_REBUILD.md`, `ARCHITECTURE.md`, and `BUILD_PLAN.md`.
+Independent, zero-overlap sub-plans derived from `PRODUCT.md`, `ARCHITECTURE.md`, and `BUILD_PLAN.md`.
 Each file is self-contained and designed to be handed directly to a separate human or coding agent without merge conflicts.
 
 ---

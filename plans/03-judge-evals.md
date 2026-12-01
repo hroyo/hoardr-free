@@ -2,7 +2,7 @@
 
 - **Wave:** 1 (Parallel — runs after Wave 0 merges)
 - **Depends on:** `00-foundation-spine.md`
-- **References:** `PLAN_REBUILD.md` (§2–§4), `ARCHITECTURE.md` (§7, §9)
+- **References:** `PRODUCT.md` (§2–§4), `ARCHITECTURE.md` (§7, §9)
 
 ---
 
@@ -51,7 +51,7 @@ Implement the `judge` domain (deterministic pre-filter → capability-isolated t
    - Deterministic fixture-backed test double for offline tests and CI.
 4. **Evaluation Harness (`packages/evals/**`)**
    - Golden fixture corpora split into **regression** (must-pass ship gate) and **capability** (hard cases tracking progress) with held-out validation split.
-   - Narrow single-question graders implementing the v0 eval battery from `PLAN_REBUILD.md` §3 (verdict accuracy from outcomes, evidence sufficiency, authority-bounds audit, freshness verification, match fit).
+   - Narrow single-question graders implementing the v0 eval battery from `PRODUCT.md` §3 (verdict accuracy from outcomes, evidence sufficiency, authority-bounds audit, freshness verification, match fit).
    - Policy promotion gate CLI (`pnpm eval:regression`): replays a candidate `policy_version` against the corpus, computes three-axis metrics (**agreement, cost, latency**), and rejects promotion if held-out agreement drops.
    - Scheduled drift-backcheck Trigger.dev task (`apps/worker/src/tasks/judge/backcheck.ts`).
 5. **Routes & MCP (`routes/judge.ts`)**
