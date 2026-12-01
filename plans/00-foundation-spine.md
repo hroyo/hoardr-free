@@ -14,12 +14,12 @@ Bootstrap the 4-package modular monolith, freeze all shared contracts and port i
 
 ## Exclusive Write Ownership
 
-- Root workspace & tooling: `package.json`, `pnpm-workspace.yaml`, `pnpm-lock.yaml`, `turbo.json`, `tsconfig.base.json`, `docker-compose.yml`, `eslint.config.*`, `.dependency-cruiser.*`, `.github/workflows/**`
+- Root workspace & tooling: `package.json`, `pnpm-workspace.yaml`, `pnpm-lock.yaml`, `skills-lock.json`, `.devin/skills/**`, `turbo.json`, `tsconfig.base.json`, `docker-compose.yml`, `eslint.config.*`, `.dependency-cruiser.*`, `.github/workflows/**`
 - Frozen shared contracts: `packages/contracts/**`
 - DB harness & stubbed barrels: `packages/db/package.json`, `packages/db/drizzle.config.ts`, `packages/db/src/client.ts`, `packages/db/src/schema/index.ts`, plus empty stub files for `packages/db/src/schema/{identity,ledger,supply,judge,demand,transactions,gtm}.ts`
 - Core ports & test doubles: `packages/core/package.json`, `packages/core/src/ports/interfaces.ts`, `packages/core/src/ports/test-doubles.ts`, `packages/core/src/tx.ts`
 - API shell & middleware gates: `apps/api/package.json`, `apps/api/src/index.ts`, `apps/api/src/app.ts`, `apps/api/src/middleware/{auth,trace,idempotency,errors}.ts`, `apps/api/src/mcp/registry.ts`, `apps/api/src/routes/index.ts`, plus empty stub route modules for all 7 domains
-- App skeletons (`package.json` + base config only): `apps/{worker,actors,mobile,web}/package.json`, `packages/evals/package.json`
+- App skeletons (official CLI scaffold only — no feature screens/business logic): `apps/mobile/**` (initial `create-expo-app` shell only), `apps/web/**` (initial `create-next-app` shell only), `apps/{worker,actors}/package.json`, `packages/evals/package.json`
 
 ## Explicitly Out of Scope
 
@@ -30,10 +30,29 @@ Bootstrap the 4-package modular monolith, freeze all shared contracts and port i
 
 ## Deliverables
 
-1. **Monorepo & Local Postgres**
+0. **Install Official Stack Skills (Prerequisite — Run Before Scaffolding)**
+   Install all official first-party skills into the repo and commit `skills-lock.json` so Wave 0 and every Wave 1 agent follow canonical SDK patterns:
+   - **Expo & EAS:** `npx skills add expo/skills -s expo-overview expo-project-structure expo-router expo-data-fetching expo-native-ui expo-ui expo-dev-client eas-simulator eas-app-stores eas-workflows -y`
+   - **React / Next.js / Vercel:** `npx skills add vercel-labs/agent-skills -s vercel-react-best-practices vercel-react-native-skills vercel-composition-patterns deploy-to-vercel -y` and `npx skills add vercel-labs/openreview -s next-best-practices -y`
+   - **Vercel AI SDK:** `npx skills add vercel/ai -s ai-sdk -y`
+   - **Neon Postgres:** `npx skills add neondatabase/agent-skills -s neon-postgres neon-postgres-branches -y`
+   - **Better Auth:** `npx skills add better-auth/skills -s better-auth-best-practices better-auth-security-best-practices -y`
+   - **Trigger.dev:** `npx skills add triggerdotdev/skills -s trigger-setup trigger-tasks trigger-config trigger-cost-savings -y`
+   - **Stripe:** `npx skills add stripe/ai -s stripe-best-practices -y`
+   - **Hono:** `npx skills add yusukebe/hono-skill -s hono -y`
+   - **Resend:** `npx skills add resend/resend-skills -s resend -y` and `npx skills add resend/email-best-practices -s email-best-practices -y`
+   - **PostHog:** `npx skills add posthog/posthog-for-claude -s posthog-instrumentation -y`
+
+1. **Monorepo, Official App Scaffolding & Local Postgres**
    - pnpm + Turborepo workspace (`packages/{contracts,db,core,evals}`, `apps/{api,worker,actors,mobile,web}`).
+   - **Official Expo scaffold (`apps/mobile`):** After `pnpm-workspace.yaml` exists, scaffold using `pnpm create expo-app apps/mobile` and link with `eas init`.
+     - Add Expo/RN packages strictly via `pnpm expo install <pkg>` (including `@better-auth/expo`, `expo-secure-store`, `expo-linking`, `expo-notifications`).
+     - Keep default `expo/metro-config` (SDK 52+ auto-detects `pnpm-workspace.yaml` — **no** custom `watchFolders` or `nodeModulesPaths` hacks).
+     - Use SDK 54+/55+ isolated pnpm installs & automatic `autolinkingModuleResolution` (only add `nodeLinker: hoisted` to `pnpm-workspace.yaml` if a specific RN package breaks). Verify single copies of `react`/`react-native` via `pnpm why --depth=10 react-native`.
+     - Reference workspace contracts as `"@hoardr/contracts": "workspace:*"`.
+   - **Official Next.js scaffold (`apps/web`):** Scaffold separately with `pnpm create next-app apps/web` (App Router). **Do NOT** use `@expo/next-adapter` or `with-nextjs` (unsupported with App Router).
    - `docker-compose.yml` running Postgres with `pgvector` and `postgis` extensions pre-enabled.
-   - Pre-installed pinned dependencies (`hono`, `@hono/zod-openapi`, `@modelcontextprotocol/sdk`, `zod`, `drizzle-orm`, `postgres`, `ai`, `better-auth`, `stripe`, `resend`, `@trigger.dev/sdk`, `@aws-sdk/client-s3`, `vitest`, `playwright`) so Wave 1 agents do not collide on `pnpm-lock.yaml`.
+   - Pre-installed pinned backend/shared dependencies (`hono`, `@hono/zod-openapi`, `@modelcontextprotocol/sdk`, `zod`, `drizzle-orm`, `postgres`, `ai`, `better-auth`, `stripe`, `resend`, `@trigger.dev/sdk`, `@aws-sdk/client-s3`, `vitest`, `playwright`) so Wave 1 agents do not collide on `pnpm-lock.yaml`.
 2. **Enforced Boundary Linting (`pnpm check:boundaries`)**
    - `eslint-plugin-boundaries` + `dependency-cruiser` rules with actionable repair diagnostics:
      - No cross-domain imports (`domains/A` cannot import `domains/B`).
@@ -56,6 +75,8 @@ Bootstrap the 4-package modular monolith, freeze all shared contracts and port i
 
 ## Definition of Done (Verification Gate)
 
+- [ ] Official stack skills installed and locked in `skills-lock.json` (`npx skills list` shows all pinned official skills).
+- [ ] `apps/mobile` scaffolded via `pnpm create expo-app` with zero duplicate `react`/`react-native` copies (`pnpm why --depth=10 react-native`) and zero custom Metro monorepo hacks; `apps/web` scaffolded cleanly as standalone Next.js App Router.
 - [ ] `docker compose up -d` starts Postgres with `pgvector` and `postgis` verified.
 - [ ] `pnpm check:types` passes across all packages and apps.
 - [ ] `pnpm check:boundaries` passes — and a unit test confirms deliberate cross-domain, direct-DB-from-worker, and direct-vendor-in-domain imports **fail** with clear repair messages.

@@ -76,7 +76,7 @@ All implementation work is decomposed into **9 non-overlapping sub-plans** acros
 
 - **Verification sets ship speed.** Every sub-plan ships runnable proof artifacts, not verbal claims.
 - **Nothing self-edits live.** Poll cadences, strictness, match weights, and judge thresholds read from `policy_versions` and promote only via held-out eval gates with `why_memory` records.
-- **Add `.devin/skills/` runbooks incrementally** as integrations land (starting in Wave 2).
+- **Official stack skills installed before scaffolding.** Wave 0 (`plans/00-foundation-spine.md`) installs verified first-party skills (`expo/skills`, `vercel-labs/agent-skills`, `vercel/ai`, `neondatabase/agent-skills`, `better-auth/skills`, `triggerdotdev/skills`, `stripe/ai`, `yusukebe/hono-skill`, `resend/resend-skills`, `posthog`) into `skills-lock.json` before any code is scaffolded. Repo-specific operational skills are added incrementally in Wave 2.
 
 Every PR runs the same deterministic offline verification loop with **zero live third-party credentials**:
 
