@@ -1,386 +1,219 @@
-# ARCHITECTURE — Dune principles applied to Hoardr
+# ARCHITECTURE — Hoardr System Design & Boundaries
 
-Distilled from the Dune field guide (reverse-engineered `@anysphere/dune`,
-Grok Bot 0.63.0) and Lauren Tan's talks. Dune is proprietary — this is the
-portable part: an **agent-friendly architecture where the easy path is the
-correct path**, enforced by the build, not by docs.
+Canonical technical reference for system topology, module boundaries, data ownership, security/compliance guardrails, and Architecture Decision Records (ADRs).
+Product requirements live in `PLAN_REBUILD.md`; phased execution and v0 stack pins live in `BUILD_PLAN.md`.
 
-Source: https://sites.tushar.ai/dune-field-guide/
-Lauren Tan, *Loops You Can Trust*: https://x.com/poteto/status/2069824386283319343
+---
 
-## The one rule
+## 1. Core Architectural Principle
 
-Agents copy the nearest pattern and take the shortest route that appears to
-work. So: make the nearest pattern lead through the correct owner, and make
-every shortcut *fail loudly with a diagnostic that names the right move*.
+**Make the easy path the correct path, enforced by the build — not by prose.**
 
-- Bad diagnostic: `Invalid import.` → next attempt is another bypass.
-- Good diagnostic: `domains/supply cannot import domains/judge internals.
-  Use the judge contract in packages/contracts/judge.` → the fix is the
-  message.
+Inspired by agent-friendly architecture patterns (including *Loops You Can Trust*): contributors and coding agents copy the nearest pattern and take the shortest path that compiles. Therefore, architectural boundaries are enforced by TypeScript types, lint rules, and contract tests with actionable error messages that name the right fix:
 
-Anything you find yourself writing in a comment or doc to warn a contributor
-is a candidate for a check. Guidance lives in lint errors and type errors,
-encountered exactly at the moment of violation.
+- *Bad:* `Invalid import.`
+- *Good:* `domains/supply cannot import domains/judge internals. Call judge via packages/contracts/judge.`
 
-## The nouns, mapped
+If a review comment has to warn against the same mistake twice, turn it into a lint rule or an API that cannot express the mistake.
 
-| Dune | Hoardr |
-|---|---|
-| Feature | A domain package: `identity`, `supply`, `judge`, `demand`, `transactions`, `ledger`, `gtm` |
-| Entrypoint | A declared surface on a domain: REST route, MCP tool, signed webhook, push payload, app screen |
-| Client | The read model + named commands a consumer gets (mobile app, web, buyer's agent) |
-| Host | The single owning domain service behind a contract — owns writes, publishes events |
-| Projection | A read-only cross-domain view built from outbox events (e.g. PostGIS + pgvector match index, city SEO heatmap, eval index) |
+---
 
-Three runtime roles to keep strictly separate:
+## 2. Runtime Roles & Data Flow
 
-- **Boundary host (`apps/api`)** — composition root for domain services, REST/MCP/webhook adapters, and SSE lanes. Single authority for synchronous commands and reads.
-- **Orchestrator (`apps/worker` on Trigger.dev)** — multi-domain sagas (`watch → judge → match → revalidate → alert → contact → redeem`), crons, and durable waits. Calls domain commands; never writes domain tables directly.
-- **Executors (`apps/actors` on Agent37 / HTTP)** — disposable scrapers and computer-use workers. Never import domain code or the DB; write raw artifacts to R2 and submit candidates through the `supply` ingest contract.
+Keep three runtime roles strictly separate:
 
-## One contract, N adapters
+1. **API & Boundary Host (`apps/api`)** — Single write authority and composition root. Hosts domain services, Hono REST routes, MCP server, signed webhook emitters, SSE invalidation stream, and the transactional outbox drainer.
+2. **Orchestrator (`apps/worker` on Trigger.dev)** — Multi-domain workflows (`watch → judge → match → revalidate → alert → claim → redeem`), scheduled crons, retries, and durable waits (human approvals). Calls `apps/api` internal authenticated commands; **never writes domain tables directly**.
+3. **Disposable Executors (`apps/actors`)** — Stateless HTTP (`impit`) and browser (Patchright) scrapers. Never import domain code or talk to Postgres; write raw payloads to R2 and submit normalized candidates through `apps/api`'s `supply.ingest` command.
 
-Dune's core move: declare the edge once — commands, queries, schemas, domain failure codes, authority bounds, events — then generate adapters. Hoardr has *three* agent surfaces planned (REST, MCP, webhooks) plus two human clients (Expo, Next.js). Hand-maintaining those is exactly the drift agents can't be trusted with.
+```mermaid
+flowchart LR
+    subgraph CLIENTS["Clients"]
+        MOB["apps/mobile (Expo)"]
+        WEB["apps/web (Next.js)"]
+        AG["External Agents (REST / MCP)"]
+    end
 
-Note: contract adapters expose **single-domain edges**. Multi-domain orchestration lives in `apps/worker` (Trigger.dev sagas), not in `contract-kit`.
+    subgraph API["Boundary Host (apps/api — persistent container)"]
+        GATE["Auth + Zod Gates (Principal)"]
+        SVC["Domain Services + Read Models"]
+        SSE["SSE Invalidation Stream"]
+        DRN["Outbox Drainer (direct pg LISTEN/NOTIFY + sweep)"]
+    end
 
-```
-packages/contracts/<domain>/   # the only place a domain's API is declared (zero runtime/DB)
-  commands:  { name, input, output, failures[], idempotent, authorityBound }
-  queries:   { name, input, output, failures[] }
-  events:    { name, payload }
-packages/contract-kit/         # small Zod-based DSL + generators
-  adapters/rest/               # generated Hono routes + OpenAPI 3.1
-  adapters/mcp/                # generated MCP tools (with readOnlyHint / idempotentHint)
-  adapters/webhooks/           # generated HMAC-signed event payloads
-```
+    subgraph WORKER["Orchestrator (apps/worker — Trigger.dev)"]
+        SAGA["Workflows & Crons"]
+        WAIT["Durable Waits (human approval)"]
+    end
 
-Concrete contract shape (keep `contract-kit` small and boring — no giant framework in Phase 0):
+    subgraph ACTORS["Disposable Executors (apps/actors)"]
+        HTTP["HTTP / impit scrapers"]
+        BRW["Browser / Patchright workers"]
+    end
 
-```ts
-// packages/contracts/transactions/claim.ts
-export const claimListing = defineCommand({
-  name: "transactions.claimListing",
-  idempotent: true,
-  authority: { requiredScope: "claims:write", humanApproval: "physical_only" },
-  input: z.object({ listingId: ListingId, wantId: WantId.optional(), maxSpendCents: z.number().int().min(0) }),
-  output: z.object({
-    settlementId: SettlementId,
-    legId: ClaimLegId,
-    status: z.enum(["accepted", "completed", "failed"]),
-    verifiedAt: z.string().datetime(),
-  }),
-  failures: ["LISTING_GONE", "LISTING_STALE", "ALREADY_CLAIMED", "CAP_EXCEEDED", "TRUST_TIER_REQUIRED"] as const,
-});
+    subgraph STATE["Durable State"]
+        DB[("Neon Postgres (pgvector + PostGIS)<br/>domain tables · read views · outbox")]
+        R2[("Cloudflare R2<br/>photos · raw scrapes · trajectories")]
+    end
+
+    MOB & WEB & AG --> GATE --> SVC
+    SVC <--> DB
+    SVC --> R2
+    DB --> DRN
+    DRN --> SSE
+    DRN --> SAGA
+    SSE --> MOB & WEB & AG
+    SAGA <--> WAIT
+    SAGA -- "internal authenticated commands" --> GATE
+    SAGA -- "start / poll" --> HTTP & BRW
+    HTTP & BRW -- "raw payloads" --> R2
+    HTTP & BRW -- "supply.ingest" --> GATE
 ```
 
-Proof it works: adding `demand.explainMatch` to the contract surfaces it on REST and MCP in the same commit, with identical validation. If a buyer's agent and the mobile app ever see different behavior for the same call, the adapter pattern failed — fix the adapter, not the consumer.
+---
 
-## Commands ≠ reads
+## 3. Simplified Monorepo Shape (Modular Monolith)
 
-Every domain exposes two different interfaces:
-
-- **Read handle** — `get`, `version`, `subscribe`. No mutation methods on it.
-- **Named commands** — the legal mutations, e.g. `claimListing`,
-  `declareWant`, `revalidateListing`, `settleVoucher`.
-
-This is stronger than REST resource routes: `POST /claims` doesn't tell you
-whether it means *requested*, *completed*, or *durably committed*. A named
-command does. Don't give all three meanings to the same boolean — a claim
-reply carries `{ status: accepted | completed | failed, verifiedAt }`.
-
-## Trust boundary = two gates, five failures
-
-Every entry point (REST, MCP, webhook receiver, Trigger task input) runs:
-
-1. **Sender gate** — resolves any credential (Better Auth session cookie,
-   agent API key, LNP voucher, or webhook HMAC) into one `Principal` object
-   in `packages/kernel`:
-   `{ actorId, actorType: "human" | "agent" | "system", onBehalfOfUserId?, scopes[], spendCapCents?, trustTier }`.
-   This models delegated authority ("my agent acts for me") uniformly across
-   every surface. Fails → handler never runs.
-2. **Schema gate** — args validate against the declared schema. Fails →
-   boundary reports the failure.
-
-Then the domain runs, and failures are typed, never raw throws:
-
-| Failure | Meaning | Who owns it |
-|---|---|---|
-| Untrusted sender | caller lacks scope, delegation, or trust tier for this edge | boundary policy |
-| Invalid arguments | schema violation | boundary adapter |
-| Domain failure | valid request, domain says no (`LISTING_GONE`, `WANT_EXPIRED`, `CAP_EXCEEDED`, `IDEMPOTENCY_CONFLICT`) | typed code the caller can handle |
-| Handler failure | threw outside the declared path | infra diagnostics, generic 500 |
-| Transport failure | no usable reply | caller's retry policy — **completion unknown** |
-
-The last row matters most for Hoardr: retrying a `claim` or `redeem` after
-an *unknown* completion needs an **idempotency key** or a way to query the
-outcome. Every mutating command gets one — claim, redeem, settle, DM send,
-placement charge. A `command_receipt` record keyed by
-`(caller_scope, command_name, idempotency_key)` stores the input fingerprint,
-status, and result: exact retries return the prior result instead of
-double-claiming, while reusing a key with a *different* input fingerprint
-returns `409 IDEMPOTENCY_CONFLICT`.
-
-## Freshness: generations and ordered replicas
-
-Your availability design (`freshUntil`, verify-on-action, `verifiedAt`) is
-the server half. Dune adds the client half:
-
-- **Generation rule** — a read remembers the generation when it starts; a
-  write or pushed event advances it. A read that finishes late *cannot
-  install* over newer state. Apply to: match snapshots in the app, lane
-  counters, inbox state. Any async refresh that lands after a newer event
-  must be dropped, not merged.
-- **Ordered replica** — every event stream (the SSE lanes, counters, inbox)
-  carries `{ streamId, epoch, sequence }`. Client detects a gap → requests
-  a snapshot at a cursor → replays successors. Never silently show stale
-  state; never fake a tail for a too-old cursor — answer
-  "snapshot required," not an empty list that looks like success.
-- **Epoch bump** on anything that resets ordering: schema migration,
-  account switch, stream re-creation.
-
-## One writer per slice (+ Read Projections)
-
-Each persisted slice has exactly one owning domain package. Other domains get
-read handles or projections, never the writer. Enforced in layers, strongest
-first:
-
-1. **Workspace packages** — every domain in `packages/domains/*` is its own
-   pnpm workspace package. `domains/demand/package.json` literally does not
-   depend on `domains/supply`. Writable repositories are never exported.
-2. **Schema subpath restriction** — each domain owns `src/schema.ts` and
-   exposes it only on a restricted subpath (`./schema`). Only
-   `packages/platform/db` is permitted to import `./schema` to assemble
-   Drizzle migrations.
-3. **Types** — domains share contract DTOs, not mutable DB rows. Domain
-   failures are discriminated unions, not strings.
-4. **Build/lint** — resolved-import checks (including aliases and barrel
-   re-exports) fail CI with repair diagnostics naming the right owner.
-5. **Docs** — last, for intent and exceptions only.
-
-**Solving cross-domain queries (CQRS projections).** Single-writer isolation
-breaks down if `demand` tries to match listings via N+1 RPC calls to `supply`.
-Instead, cross-domain reads live in `packages/projections/`:
-
-- Projections subscribe to domain outbox events and maintain read-only
-  denormalized tables / materialized views (e.g. `match_search_index` with
-  PostGIS geo + pgvector embeddings, `city_demand_heatmap` for SEO pages,
-  `eval_trajectory_index`, `user_hoard_view`).
-- Projections **never** write to domain tables; domains **never** write to
-  other domains' tables.
-
-## The bans (enforced, not requested)
-
-Dune banned `useEffect` in product code and ~all comments. Hoardr's
-equivalents — each must be a failing check, not a sentence in this file:
-
-- **No route/task/tool handler writes the DB directly** — it calls a named
-  command. Import check.
-- **No domain imports another domain's package or `./schema`** — cross-domain
-  reads go through read handles, contract calls, or `packages/projections/`.
-- **No domain imports volatile vendors directly** — `Jev`, `Limitr`,
-  `Agent37`, `Egbe`, `treg`, `Resend`, `Stripe` live behind ports in
-  `packages/platform/*` so vendor churn never leaks into domain logic.
-- **No long HTTP calls to compute** — Agent37 work is start/poll; a
-  synchronous >Ns await on a sandbox is a type error (executor API doesn't
-  expose it).
-- **No mutation without an idempotency key** on: claim, redeem, settle,
-  contact send, placement charge.
-- **No unframed untrusted scrape content** — scraped titles, descriptions,
-  and OCR text are wrapped as untrusted data before hitting the judge or MCP
-  surfaces (prompt-injection boundary).
-- **No "comment says don't"** — recurring review corrections each become
-  either a lint rule or an API that can't express the mistake.
-- **No second implementation of a contract** — if a surface needs it, it
-  comes from `contract-kit`.
-
-## Event publication can't forget
-
-"Saved but crashed before publishing" is the classic stale-client bug.
-Every domain command receives a `TxContext` from `packages/kernel` exposing
-`tx.emit(event)` so domain state and outbox writes commit atomically:
-
-```sql
-BEGIN;
-  UPDATE/INSERT domain row ...      -- optimistic CAS: WHERE id = $1 AND version = $2
-  INSERT INTO outbox_events (event_id, stream_id, epoch, sequence, payload) ...
-COMMIT;
--- outbox drainer (LISTEN/NOTIFY + 5s FOR UPDATE SKIP LOCKED sweep) -> SSE / webhooks / Trigger / projections
-```
-
-Consumers must tolerate duplicates — the drainer can crash after delivering.
-Receipts, not promises.
-
-## Repo shape (single pnpm monorepo)
+Start with **4 workspace packages + 5 apps** instead of dozens of micro-packages. Domain isolation is enforced at the folder boundary via `eslint-plugin-boundaries` and `dependency-cruiser` in CI, giving full modularity with minimal TypeScript/tooling overhead. Split individual domains into separate packages only if independent deployment cadence later justifies it.
 
 ```text
 hoardr/
 ├── packages/
-│   ├── kernel/                  # Branded IDs, Result/DomainError, Principal/Delegation,
-│   │                            #   IdempotencyKey, PolicyRef, Clock, TxContext + OutboxEvent
-│   ├── contract-kit/            # Zod contract DSL + REST / MCP / Webhook generators
-│   ├── contracts/               # Pure edge declarations (zero runtime/DB):
-│   │   ├── identity/            #   commands, queries, events, typed failures per domain
-│   │   ├── supply/
-│   │   ├── judge/
-│   │   ├── demand/
-│   │   ├── transactions/
-│   │   ├── ledger/
-│   │   └── gtm/
-│   ├── platform/                # Vendor adapters behind ports (swappable):
-│   │   ├── db/                  #   Neon/Drizzle client, schema assembly, migrations, outbox drainer
-│   │   ├── storage/             #   BlobPort -> R2 (+ local fs fallback)
-│   │   ├── metering/            #   MeterPort -> Postgres atomic ledger (v0) + Limitr adapter
-│   │   ├── llm/                 #   JudgeModelPort -> AI SDK + Jev (+ deterministic test double)
-│   │   ├── sandbox/             #   ExecutorPort -> Agent37 start/poll
-│   │   ├── auth/                #   Better Auth + API key / voucher -> Principal resolver
-│   │   ├── realtime/            #   Ordered stream publisher (SSE + Expo Push)
-│   │   └── channels/            #   ChannelPort -> Egbe / Resend / external contact bridges
-│   ├── domains/                 # 1 workspace package = 1 writer slice (strictly isolated):
-│   │   ├── identity/            #   users, agents, delegations, keys, scopes, trust tiers
-│   │   ├── supply/              #   sources, raw_captures, listings, dedupe_clusters, freshness
-│   │   ├── judge/               #   batteries, policy_versions, verdicts, judge_receipts
-│   │   ├── demand/              #   wants (resting orders + offers), taste_profiles, matches
-│   │   ├── transactions/        #   settlements, claim_legs, redemptions, contact_threads,
-│   │   │                        #   campaigns, placements, charges
-│   │   ├── ledger/              #   outbox_events, command_receipts, trajectories, outcomes, why_memory
-│   │   └── gtm/                 #   city_zones, waitlists, leads, ad_pools, outreach_runs
-│   ├── projections/             # Read-only cross-domain views (match_search_index, SEO heatmaps,
-│   │                            #   eval_trajectory_index, user_hoard_view)
-│   ├── evals/                   # Rubric graders, golden corpus, hillclimb gate, backchecks, Hurdle
-│   ├── client-sdk/              # Typed API client + OrderedReplica store (Expo + Next.js)
-│   └── tooling/                 # boundary-lint (with repair diagnostics) + domain codegen
+│   ├── contracts/               # Zero-runtime-DB Zod schemas, branded IDs, Principal,
+│   │                            #   command/query specs, typed DomainError codes, webhook events
+│   ├── db/                      # Drizzle client, per-domain schema files, migrations,
+│   │                            #   read-only SQL views, transactional outbox table
+│   ├── core/                    # Modular monolith (enforced folder isolation):
+│   │   ├── domains/             #   1 folder = 1 writer slice (NO cross-domain imports):
+│   │   │   ├── identity/        #     users, agents, delegations, keys, scopes, trust tiers
+│   │   │   ├── supply/          #     sources, raw_captures, listing_clusters, listings
+│   │   │   ├── judge/           #     policy_versions, verdicts, judge_receipts
+│   │   │   ├── demand/          #     wants, taste_profiles, matches
+│   │   │   ├── transactions/    #     settlements, claims, redemptions, DMs, campaigns, charges
+│   │   │   ├── ledger/          #     outbox_events, command_receipts, trajectories, outcomes
+│   │   │   └── gtm/             #     city_zones, waitlists, leads, outreach_runs
+│   │   ├── read-models/         #   Read-only cross-domain queries (PostGIS + pgvector match,
+│   │   │                        #     SEO city heatmaps, user hoard view) — zero writes
+│   │   └── ports/               #   Thin swappable vendor adapters:
+│   │                            #     storage (R2), metering (Postgres+Stripe), llm (AI SDK),
+│   │                            #     auth (Better Auth), realtime (SSE+Expo Push), channels (Resend)
+│   └── evals/                   # Golden regression/capability fixtures, rubric graders,
+│                                #   canonical agent-experience test suite
 ├── apps/
-│   ├── api/                     # Composition root: wires contracts -> domains -> REST + MCP + SSE
-│   ├── worker/                  # Trigger.dev workflows & multi-domain sagas + crons
-│   ├── actors/                  # Disposable scrapers/computer-use (Agent37 Docker / HTTP)
-│   ├── mobile/                  # Expo app + widgets (imports client-sdk + contracts only)
-│   └── web/                     # Thin Next.js on Vercel (SEO, giver reply links, receipts, docs)
-└── .devin/skills/               # Versioned operational & domain skills
+│   ├── api/                     # Persistent Hono server: REST + OpenAPI + MCP + SSE + outbox drainer
+│   ├── worker/                  # Trigger.dev workflows, crons, durable waits
+│   ├── actors/                  # Disposable HTTP / Patchright scrapers
+│   ├── mobile/                  # Expo app + widgets (consumes generated typed client only)
+│   └── web/                     # Thin Next.js on Vercel (SEO, receipt links, giver reply links, docs)
+└── .devin/skills/               # Versioned operational runbooks (added as integrations land)
 ```
 
 ### Package dependency DAG
 
 ```mermaid
 flowchart TB
-    subgraph APPS["Apps (Deployable Entrypoints)"]
-        MOB["apps/mobile<br/>(Expo)"]
-        WEB["apps/web<br/>(Next.js)"]
-        API["apps/api<br/>(REST · MCP · SSE · Webhooks)"]
-        WRK["apps/worker<br/>(Trigger.dev sagas & crons)"]
-        ACT["apps/actors<br/>(Agent37 / HTTP scrapers)"]
-    end
+    MOB["apps/mobile"] --> CON["packages/contracts"]
+    WEB["apps/web"] --> CON
+    ACT["apps/actors"] --> CON
+    WRK["apps/worker"] --> CON
 
-    subgraph EDGE["Client & Contract Edge"]
-        SDK["packages/client-sdk<br/>(typed client + OrderedReplica)"]
-        KIT["packages/contract-kit<br/>(REST/MCP/Webhook gen)"]
-        CON["packages/contracts/*<br/>(schemas · failures · events)"]
-    end
+    API["apps/api"] --> CON
+    API --> CORE["packages/core"]
+    API --> DB["packages/db"]
 
-    subgraph CORE["Isolated Domains & Read Views"]
-        DOM["packages/domains/*<br/>(1 pkg = 1 writer slice<br/>NO cross-domain imports)"]
-        PRJ["packages/projections<br/>(read-only geo/vector/SEO views)"]
-        EVL["packages/evals<br/>(graders · corpora · Hurdle)"]
-    end
+    EVL["packages/evals"] --> CON
+    EVL --> CORE
+    EVL --> DB
 
-    subgraph INFRA["Platform Ports & Kernel"]
-        PLT["packages/platform/*<br/>(db · storage · metering · llm<br/>sandbox · auth · realtime · channels)"]
-        KRN["packages/kernel<br/>(IDs · Principal · TxContext · PolicyRef)"]
-    end
-
-    MOB --> SDK
-    WEB --> SDK
-    SDK --> CON
-
-    ACT --> CON
-    ACT --> PLT
-
-    API --> KIT
-    API --> CON
-    API --> DOM
-    API --> PRJ
-    API --> PLT
-
-    WRK --> CON
-    WRK --> DOM
-    WRK --> PRJ
-    WRK --> PLT
-
-    EVL --> CON
-    EVL --> PRJ
-    EVL --> PLT
-
-    KIT --> CON
-    DOM --> CON
-    DOM --> PLT
-    DOM --> KRN
-    PRJ --> CON
-    PRJ --> PLT
-    PRJ --> KRN
-    PLT --> KRN
-    CON --> KRN
+    CORE --> CON
+    CORE --> DB
+    DB --> CON
 ```
 
-### Runtime & data-flow topology
+Notice that **`apps/worker` and `apps/actors` depend only on `packages/contracts`**, not `packages/core` or `packages/db`. Every mutation passes through `apps/api`'s auth, schema, idempotency, and policy gates.
 
-```mermaid
-flowchart LR
-    subgraph CLIENTS["Clients"]
-        H["Expo / Web"]
-        AG["External Agents<br/>(REST / MCP)"]
-    end
+---
 
-    subgraph SYNC["Boundary Host (apps/api)"]
-        GATE["Sender + Schema Gates<br/>(Principal resolver)"]
-        SVC["Domain Services<br/>(Commands + Reads)"]
-        SSE["Ordered SSE Lanes<br/>{streamId, epoch, seq}"]
-    end
+## 4. One Schema, Multiple Surfaces (No Custom Framework)
 
-    subgraph ASYNC["Orchestrator (apps/worker on Trigger.dev)"]
-        SAGA["Sagas: watch → judge → match<br/>→ revalidate → alert → redeem"]
-        WAIT["Durable Waits<br/>(approvals · replies)"]
-    end
+Rather than building a bespoke codegen framework, share **standard Zod contracts** in `packages/contracts`:
 
-    subgraph EXEC["Disposable Compute (apps/actors)"]
-        HTTP["impit HTTP actors"]
-        A37["Agent37 Sandboxes<br/>(Patchright / CU)"]
-    end
+- **REST + OpenAPI + Typed Client:** `@hono/zod-openapi` mounts routes directly from `packages/contracts`, emits OpenAPI 3.1, and generates the typed HTTP client consumed by `apps/mobile`, `apps/web`, and `apps/worker`.
+- **MCP Surface:** A thin (~50-line) registry wraps `@modelcontextprotocol/sdk`, registering the same Zod input/output schemas and domain handlers with `readOnlyHint` / `idempotentHint`.
+- **Signed Webhooks:** Event payloads are typed Zod schemas in `packages/contracts`, signed with HMAC-SHA256 by the outbox drainer.
 
-    subgraph STATE["Durable State"]
-        DB[("Neon Postgres<br/>pgvector + PostGIS<br/>domain tables + outbox + projections")]
-        R2[("Cloudflare R2<br/>photos · raw feeds · receipts")]
-    end
+Adding a field or command in `packages/contracts` updates REST, OpenAPI, the typed client, and MCP in the same PR.
 
-    H & AG --> GATE --> SVC
-    SVC <--> DB
-    SVC --> R2
-    DB -- "outbox drainer<br/>(LISTEN/NOTIFY + sweep)" --> SSE
-    DB -- "outbox events" --> SAGA
-    DB -- "outbox events" --> PRJ_NOTE["Projection updaters"]
-    PRJ_NOTE -- "refresh read views" --> DB
-    SSE --> H & AG
-    SAGA <--> WAIT
-    SAGA -- "named commands" --> SVC
-    SAGA -- "start/poll" --> HTTP & A37
-    HTTP & A37 -- "raw payloads" --> R2
-    HTTP & A37 -- "ingest contract" --> GATE
-```
+### Named Commands vs. Read Queries
 
-## Table ownership & core state machines
+- **Read queries** (`get`, `list`, `search`) are pure reads with no side effects.
+- **Named commands** (`claimListing`, `declareWant`, `revalidateListing`, `redeemVoucher`) represent explicit state transitions and return structured statuses (`{ status: "accepted" | "completed" | "failed", verifiedAt }`) — never ambiguous bare booleans.
 
-Every transactional table has one writer domain. Mutations touching contested
-state (`listings`, `settlements`, `claim_legs`, budget pools) use optimistic
-concurrency (`version` column CAS) or row locking (`SELECT ... FOR UPDATE`).
+---
 
-| Domain (`packages/domains/*`) | Owned write tables | Primary state machine |
+## 5. Trust Boundary, Typed Failures & Idempotency
+
+Every entry point (REST, MCP, webhook receiver, internal worker call) executes two mandatory gates before reaching any domain service:
+
+1. **Sender gate:** Resolves any credential (Better Auth session, agent API key, signed internal worker token, or webhook HMAC) into a unified `Principal`:
+   ```ts
+   type Principal = {
+     actorId: string;
+     actorType: "human" | "agent" | "system";
+     onBehalfOfUserId?: string;
+     scopes: string[];
+     spendCapCents?: number;
+     trustTier: number;
+   };
+   ```
+2. **Schema gate:** Validates inputs against the declared Zod contract.
+
+### Five Failure Classes
+
+| Failure class | Meaning | Handling |
 |---|---|---|
-| `identity` | `users`, `agents`, `delegations`, `api_keys`, `trust_tiers` | Key/delegation: `ACTIVE → REVOKED \| EXPIRED` |
+| **Untrusted sender** | Missing scope, delegation, or trust tier | `401`/`403` at boundary; handler never runs |
+| **Invalid arguments** | Zod schema violation | `400` with structured field errors |
+| **Domain failure** | Valid request, domain declines (`LISTING_GONE`, `LISTING_STALE`, `ALREADY_CLAIMED`, `CAP_EXCEEDED`, `TRUST_TIER_REQUIRED`, `IDEMPOTENCY_CONFLICT`) | Typed discriminated union mapped to 4xx |
+| **Handler failure** | Unexpected exception | Logged with `traceId`; generic `500` |
+| **Transport failure** | Timeout / network drop — **completion unknown** | Caller retries with same `idempotencyKey` |
+
+### Idempotency Contract
+
+Every mutating command (`claim`, `redeem`, `settle`, `sendMessage`, `charge`) requires an `idempotencyKey`. `command_receipts` keys on `(caller_scope, command_name, idempotency_key)` and stores the request input hash, status, and response:
+- Exact retry → returns the stored receipt without re-executing.
+- Same key with a different input hash → returns `409 IDEMPOTENCY_CONFLICT`.
+
+---
+
+## 6. Freshness, Realtime & Transactional Outbox
+
+- **Server-side availability:** Every listing carries `lastSeenAt`, `status`, and `freshUntil`. Matching queries filter on `ACTIVE` + fresh. Before any alert or claim commits, a point `revalidate` check confirms live availability and stamps `verifiedAt` on the receipt.
+- **Client-side freshness (keep it simple):** Clients use **cursor-paginated REST + TanStack Query** with lightweight SSE/Expo push invalidation events (`{ topic, resourceId, updatedAt }`). When an event arrives or reconnects, clients invalidate and refetch the affected query key. No custom client-side epoch/sequence replica engine is needed in v0.
+- **Transactional outbox (for durable side effects):** Domain state mutations and outbox rows commit atomically in one Postgres transaction using optimistic CAS (`WHERE id = $1 AND version = $2`) or row locking (`SELECT ... FOR UPDATE`):
+  ```sql
+  BEGIN;
+    UPDATE listings SET status = 'CLAIMED', version = version + 1
+     WHERE id = $1 AND version = $2;
+    INSERT INTO outbox_events (id, event_type, trace_id, payload) VALUES (...);
+  COMMIT;
+  ```
+- **Outbox drainer:** Runs inside `apps/api` over a **direct, non-pooled** Neon connection (`LISTEN/NOTIFY` for low latency + a 5-second `FOR UPDATE SKIP LOCKED` sweep for crash recovery). Consumers must be idempotent because at-least-once delivery can replay after a crash.
+
+---
+
+## 7. Data Ownership & Core State Machines
+
+One domain owns writes to each table. Cross-domain reads live in `packages/core/src/read-models/` as read-only SQL views/queries over the same Postgres database — no async CQRS replication lag in v0.
+
+| Domain | Owned write tables | Primary state machine |
+|---|---|---|
+| `identity` | `users`, `agents`, `delegations`, `api_keys`, `trust_tiers` | `ACTIVE → REVOKED \| EXPIRED` |
 | `supply` | `sources`, `raw_captures`, `listing_clusters`, `listings` | `INGESTED → PREFILTERED_OUT \| JUDGING → ACTIVE \| REJECTED → STALE \| GONE \| CLAIMED \| EXPIRED` |
 | `judge` | `policy_versions`, `verdicts`, `judge_receipts` | Policy: `DRAFT → EVALUATING → PROMOTED \| REJECTED \| ROLLED_BACK` |
 | `demand` | `wants`, `taste_profiles`, `matches` | Want: `ACTIVE → PAUSED \| FILLED \| WITHDRAWN` · Match: `CANDIDATE → REVALIDATING → ALERTED \| DROPPED_STALE → CLAIM_PENDING \| PASSED \| EXPIRED` |
-| `transactions` | `settlements`, `claim_legs`, `redemptions`, `contact_threads`, `contact_messages`, `campaigns`, `budget_pools`, `charges` | Settlement/Leg: `PROPOSED → AWAITING_APPROVAL → RESERVED → CONTACTING → FULFILLED \| RELEASED \| FAILED \| DISPUTED` |
-| `ledger` | `outbox_events`, `command_receipts`, `trajectories`, `outcome_events`, `why_memory` | Append-only (outbox transitions `PENDING → PUBLISHED → DEAD_LETTER`) |
+| `transactions` | `settlements`, `claims`, `redemptions`, `contact_threads`, `contact_messages`, `campaigns`, `budget_pools`, `charges` | Claim: `PROPOSED → AWAITING_APPROVAL → RESERVED → CONTACTING → FULFILLED \| RELEASED \| FAILED \| DISPUTED` *(claims carry `settlement_id` FK for future multi-leg clearing)* |
+| `ledger` | `outbox_events`, `command_receipts`, `trajectories`, `outcome_events`, `why_memory` | Append-only (outbox: `PENDING → PUBLISHED → DEAD_LETTER`) |
 | `gtm` | `city_zones`, `waitlist_entries`, `leads`, `outreach_runs` | Zone: `SEEDING → THRESHOLD_MET → ACTIVE → PAUSED` |
 
 ```mermaid
@@ -395,109 +228,56 @@ stateDiagram-v2
     STALE --> ACTIVE: revalidate OK (verifiedAt++)
     ACTIVE --> GONE: revalidate / poll missing
     STALE --> GONE: revalidate missing
-    ACTIVE --> CLAIMED: CAS version lock on settlement
+    ACTIVE --> CLAIMED: CAS version lock
     ACTIVE --> EXPIRED: max age reached
 ```
 
-## Security, trust & cost boundaries
+---
 
-- **Prompt-injection boundary:** Scraped listing text, metadata, and OCR text
-  are untrusted inputs. Judge prompts wrap scraped fields in explicit
-  untrusted-data delimiters and accept only strict typed outputs; MCP
-  responses sanitize/frame third-party text before returning it to external
-  agents.
-- **Anti-Sybil gate for unattended loops:** Digital giveaway redemptions that
-  execute without human approval require a minimum `Principal.trustTier` +
-  per-account/per-key velocity caps enforced at the `transactions` boundary.
-- **PII segregation for Neon eval branches:** Direct PII (phone numbers,
-  pickup street addresses, raw giver emails, DM bodies) lives in segregated
-  columns/tables and is scrubbed/anonymized by a post-branch hook before a
-  cloned Neon branch is exposed to eval runners or agents.
-- **Hard cost circuit breakers:** Enforced in `platform/*` and `worker` before
-  spending: max ingests/hour/source (catches dedupe regressions), max judge
-  $/day, max concurrent Agent37 sandboxes, and max metered residential proxy
-  GB/day. Tripping a breaker halts the stage and emits an ops alert.
+## 8. Enforced Guardrails (CI / Lint Checks)
 
-## Open architectural questions (intentionally unresolved)
+These rules are enforced via `eslint-plugin-boundaries`, `dependency-cruiser`, and contract tests — not comments:
 
-These decisions stay open until validated by Phase 0–2 load/cost data — do
-not silently hardcode an assumption without closing the question here:
+1. **No route/worker/actor writes Postgres directly** — all writes go through domain commands in `apps/api`.
+2. **No cross-domain imports** — `domains/A` cannot import `domains/B`; cross-domain reads go through `read-models/` or contracts.
+3. **No direct vendor imports inside domains** — LLM, R2, Stripe, Resend, and auth SDKs live strictly behind `packages/core/src/ports/`.
+4. **No long-running HTTP calls to compute** — browser scrapers execute via async start/poll from Trigger.dev.
+5. **No mutating command without `idempotencyKey`** on claims, redemptions, charges, and outbound messages.
+6. **Zero-SSH operations** — every deploy, migration, log read, and mobile verification step must be executable via API/CLI with no host-local state.
 
-1. **`[OPEN]` `apps/api` hosting & outbox drainer topology:** Persistent
-   container (e.g. Fly.io / Railway, API/CLI-managed, no SSH) vs. Vercel
-   Fluid Compute. Persistent containers make long-lived SSE lanes, Streamable
-   HTTP MCP, Postgres `LISTEN/NOTIFY` outbox draining, and warm Limitr Wasm
-   state trivial; Vercel keeps web+API under one vendor but constrains
-   long-lived connections and cold-start state.
-2. **`[OPEN]` Metering engine in Phase 3 (`MeterPort`):** Start with an
-   atomic Postgres ledger (`SELECT ... FOR UPDATE` on `budget_pools` +
-   `charges`) behind `MeterPort` until Limitr ships pluggable persistence &
-   scoped keys, OR adopt Limitr Cloud ($49/mo) directly?
-3. **`[OPEN]` Scraped-supply contact bridge in Phase 3:** For Tier-1 scraped
-   listings before first-party posting lands in Phase 4, does v0 use
-   (a) verified external deep-link + claim-intent tracking,
-   (b) automated Craigslist anonymized-email relay (inbound/outbound SMTP
-   parsing via Resend/Cloudflare Email Routing) + TrashNothing API, or
-   (c) lightweight first-party giver-reply links earlier?
-4. **`[OPEN]` Cross-source dedupe thresholds & canonical ownership:** Exact
-   similarity thresholds for perceptual photo hashing (`pHash/dHash`) +
-   geohash radius + title embedding clustering across CL/FBM/Nextdoor, and
-   whether `GONE` on one source marks the whole `listing_cluster` stale or
-   triggers cross-source revalidation first.
-5. **`[OPEN]` Neon eval-branch PII scrubbing pipeline:** SQL anonymization
-   migration run automatically inside `neon.branch.create` skill vs.
-   separate sanitized read replica / synthetic redaction table.
+---
 
-## Build order — one slice before any framework
+## 9. Security, Compliance, Cost & Observability
 
-Don't build the framework first. Build `watch → judge → alert` end to end
-and prove each mechanism on it; extract shared machinery only when `match`
-needs the same path:
+- **Prompt-injection defense (capability isolation):** Delimiters around scraped text are defense-in-depth, not a security boundary. The real guarantee is **capability separation**: any LLM call that inspects untrusted scraped titles, descriptions, or OCR text has **zero mutating tool privileges** and returns only strict Zod-validated structured outputs. Third-party text is sanitized before reaching external MCP responses.
+- **Anti-Sybil gating:** Unattended digital giveaway claims require a minimum `Principal.trustTier` plus per-account and per-key velocity limits enforced atomically in `transactions`.
+- **Compliance, ToS & PII boundaries:**
+  - Segregate direct PII (emails, phone numbers, street addresses, DM bodies) into dedicated columns/tables.
+  - Strip raw scraped PII before publishing programmatic SEO pages, external MCP responses, or Neon eval branches.
+  - Provide a public **listing takedown / opt-out** endpoint for scraped content.
+  - Require explicit channel consent before automated outbound giver messaging; treat any Tier-2 authenticated scraping as an explicit per-source legal/ToS decision, never default behavior.
+- **Hard cost circuit breakers:** Enforced before spending in `ports/` and `apps/worker`: max ingests/hr/source (catches dedupe loops), max judge $/day, max concurrent browser workers, and max metered proxy GB/day. Tripping a breaker halts the stage and raises an ops alert.
+- **Distributed tracing:** Generate/propagate an OpenTelemetry `traceId` across `apps/api` → `outbox_events` → `apps/worker` (Trigger.dev) → `apps/actors` → LLM calls, with structured JSON logs queryable via provider APIs/CLIs.
+- **Postgres hygiene & R2 offloading:** Store large raw scrape payloads, listing photos, and full trajectory transcripts in **R2**; keep only compact metadata + R2 object keys in Postgres. Apply TTL retention/archival to `outbox_events` and `trajectories` to prevent table/vacuum bloat.
+- **Safe migrations:** Use expand-and-contract Drizzle migrations so `apps/api` and `apps/worker` can roll out independently without downtime.
 
-1. **Owner** — ingest service owns `listings`; read handle + `revalidate`
-   command; nobody else can write the table. *Proof: a second domain can't
-   obtain a setter.*
-2. **Discovery** — contract files are discovered; a missing schema or
-   duplicate method name fails at build with file+repair. *Proof: adding a
-   method requires no registry edit.*
-3. **Contract + adapters** — REST and MCP expose `judgeListing` from one
-   declaration. *Proof: malformed args never reach the service; an
-   out-of-scope key can't call it; a typed `LISTING_GONE` survives the wire.*
-4. **Reliable replica** — app keeps lane state through a gap+reconnect via
-   snapshot+replay. *Proof: an old read can't overwrite a newer event;
-   a gap triggers resync, not guessed state.*
-5. **Paved path is shortest** — codegen a new domain skeleton; diagnostics
-   name the owner. *Proof: a generated feature passes the same checks;
-   importing raw transport fails the build.*
-6. **Add primitives as needed** — keyed lifecycles, giveaway campaign
-   pools, buyer placements — each new primitive must remove repeated product
-   logic and name its failure model.
+---
 
-## What NOT to copy
+## 10. Canonical Decisions (ADRs & Open Questions)
 
-- Electron machinery — surfaces, overlays, preload, WebContents checks.
-  Hoardr's process boundary is HTTP/MCP, not IPC.
-- Transcript cards — agent-chat UI concern.
-- Production-scale everything — the guide's own warning: don't rebuild
-  Temporal-grade scheduling to ship a settings page. Trigger.dev already
-  *is* your durable orchestrator; Dune's coordinator/daemon layers map to
-  it and Agent37, which exist.
-- The replica class is not a CRDT — matches and claims are server-decided;
-  you don't need multi-writer merge semantics. One authority decides;
-  clients are faithful replicas.
+This is the **single source of truth** for architectural decisions across the repo.
 
-## Why this fits Hoardr specifically
+### Decided for v0
 
-- **The judge is already designed this way** — frozen battery, typed
-  answers, code decides, receipt. Dune generalizes that: *typed answers in,
-  code decides, receipt out* is exactly "named commands + typed domain
-  failures + outbox." The moat (auditable verdicts) and the architecture
-  (auditable boundaries) are the same idea at two scales.
-- **Agent-first means agent-built** — if buyers' agents are the API's
-  primary users, your own agents are the codebase's primary authors. A
-  repository where the wrong move fails the build is what lets an agent
-  with minimal context ship a correct feature.
-- **Receipts as protocol** — Dune's `command_receipt`, `attempt_id`,
-  `verifiedAt`-style fields are the same shape as your verdict receipts.
-  The ledger mentality applies to infrastructure too: every mutation
-  carries evidence.
+| ID | Decision | Choice | Rationale |
+|---|---|---|---|
+| **ADR-1** | `apps/api` hosting | **Persistent container** (Fly.io or Railway, API/CLI-managed, zero SSH); `apps/web` on Vercel | Makes long-lived SSE, Streamable HTTP MCP, and direct-connection Postgres `LISTEN/NOTIFY` outbox draining simple and reliable. |
+| **ADR-2** | Local & CI database | **Docker Compose Postgres** (`pgvector` + `postgis`) locally & in CI; **Neon** in staging/prod | Zero-latency offline deterministic tests without burning branch quotas; Neon still gives prod-clone eval branches and read replicas. |
+| **ADR-3** | v0 metering backend | **Atomic Postgres ledger** (`SELECT ... FOR UPDATE` on `budget_pools`/`charges`) + **Stripe** behind `MeterPort` | Removes external metering dependencies and upstream feature blockers from Phase 3. Swappable to Limitr/edge metering later if latency demands it. |
+| **ADR-4** | Scraped-supply contact v0 | **Verified external deep-link + prefilled message + claim confirmation prompt** | Avoids brittle Craigslist SMTP relay hacks and ToS-violating third-party DM automation; native Hoardr DMs ship with first-party posting and digital giveaways. |
+| **ADR-5** | Repo granularity | **4 workspace packages** (modular monolith) with lint-enforced domain folders | Prevents premature build/tooling friction while keeping single-writer boundaries enforceable from day one. |
+
+### Open (validate with Phase 1–2 data)
+
+1. **`[OPEN-1]` Cross-source dedupe thresholds & cluster freshness:** Exact thresholds for perceptual photo hash (`pHash/dHash`) + geohash radius + title embedding similarity across sources, and whether `GONE` on one source marks the entire `listing_cluster` stale or triggers cross-source revalidation first.
+2. **`[OPEN-2]` Neon eval-branch PII scrubbing pipeline:** Automated SQL anonymization script executed immediately on branch creation vs. exporting a dedicated sanitized snapshot table.

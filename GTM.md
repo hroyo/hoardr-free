@@ -1,34 +1,27 @@
-# GTM — the go-to-market stack
+# GTM — Go-To-Market Stack & City Launch Playbook
 
-Modeled on Egbe's shape — the agent runs research → build → launch →
-grow, skills and tools behind one key, humans approve spend and
-anything public. But run on Hoardr's own substrate: **GTM is just more
-loops.** Trigger.dev orchestrates, the ledger receipts every action,
-Limitr meters the spend, authority bounds decide what needs a human.
+Run on Hoardr's own substrate: **GTM is just more workflows.** Trigger.dev
+orchestrates, the ledger receipts every action, `MeterPort` (Postgres budget
+pools + Stripe) caps spend, and authority bounds decide what needs a human.
 
 ## Rent the commodity, build the moat
 
-- **Rent:** ad accounts (Google/Meta/Reddit/LinkedIn), email outreach +
-  deliverability, lead discovery, research playbooks. **Egbe (or
-  equivalent) is the v0 tools layer** — working accounts and tested
-  skills exist today; building ad-account access + sender reputation
-  ourselves is weeks of toil that buys nothing differentiated. 15% on
-  paid usage is fine at this scale. Rule: every rented channel sits
-  behind a `channel` port in the contract layer — swapping Egbe for
-  direct API access later is a config change, not a rebuild (their
-  accounts, their reputation — assume neither ports).
-- **Build:** everything that *is* the product. Demand-graph-generated
-  surfaces, demand-backed giver outreach through the contact plane,
-  ledger-native attribution, metered spend via Limitr, the
-  agent-facing "connect your agent" surface for buyers. Egbe is a
-  *customer* of that pattern, not a substitute for it.
+- **Rent (behind `ports/channels`):** ad accounts (Google/Meta/Reddit),
+  transactional/outbound email deliverability, and research tooling. Where
+  managed GTM tool layers (e.g. Egbe or direct ad APIs) save weeks of account
+  setup toil, wrap them behind a channel port so swapping providers later is a
+  config change, never a rebuild.
+- **Build:** everything that *is* the product — demand-graph SEO pages (with
+  scraped PII stripped), consented giver-reply flows, ledger-native
+  attribution, metered ad budgets, and the self-serve "connect your agent"
+  surface for buyers.
 
 ## The loop
 
 research → surfaces → channels → measure → repeat
 
-Same four Egbe steps, aimed at one thing: **liquidity**. An exchange
-doesn't have "users," it has local density — resting wants per km².
+Four repeatable steps, aimed at one thing: **liquidity**. An exchange
+doesn't have "users," it has local density — standing wants per km².
 Every GTM metric rolls up to fill latency per city.
 
 ## Stack
@@ -36,14 +29,14 @@ Every GTM metric rolls up to fill latency per city.
 | Function | Pick | Notes |
 |---|---|---|
 | Research | agent-run deep research + ad libraries | Meta Ad Library API, Reddit, source-landscape mapping (where free stuff actually moves per city); competitor spend intel |
-| Surfaces | Next.js programmatic SEO | **city × category pages generated from the demand graph itself** — "14 people in Austin want a crib" is the landing page, the social proof, and the SEO. Giver reply pages + receipt links already exist. |
-| Agent-facing GTM | "connect your agent" flow | Egbe-style: docs + MCP server + one-prompt install for buyers' agents. The API *is* the GTM surface for the buyer side — self-serve keys, no sales call. |
-| Channels — recipients | Meta / Reddit / Google ad APIs | where free-stuff people already live; creative = real keeper receipts ("94 scanned · 3 worth your time") |
-| Channels — supply | **demand-backed outreach** | the pitch no competitor has: we scrape a giver's listing → demand graph already has takers → tell the giver *"someone wants yours"* via the external contact bridge (channel-specific — e.g. CL relay / TrashNothing API / giver reply link; exact v0 bridge `[OPEN]`, always human-approved for bulk outbound and respectful of platform terms). Scraped supply becomes the acquisition channel. |
-| Channels — community | seeding, not ads | Buy Nothing groups, local subreddits, Freecycle — presence where feeds already are; the watcher agent sells itself to people drowning in those feeds |
-| Analytics | PostHog (API/MCP-readable) | funnel: visit → signup → first want → first claim; must be agent-queryable so the growth loop reads its own numbers |
-| Unit economics | the ledger, not a dashboard | cost per activated recipient per city; claimed-value per dollar. GTM actions are trajectories with receipts — same substrate as product loops. |
-| Spend control | Limitr wallet | ad budgets are approval-gated pools — literally the same mechanism as promoter campaigns; governor + hard cap + human approval to raise |
+| Surfaces | Next.js programmatic SEO | **city × category pages generated from aggregate demand counts** — "14 people in SF want a crib" is the landing page, social proof, and SEO (strictly aggregate demand; raw scraped PII is never published). |
+| Agent-facing GTM | "connect your agent" flow | Docs + MCP server + one-prompt install for buyers' agents. The API *is* the GTM surface for the buyer side — self-serve keys, no sales call. |
+| Channels — recipients | Meta / Reddit / Google ad APIs | Where free-stuff people already live; creative = real keeper receipts ("94 scanned · 3 worth your time"). |
+| Channels — supply | **demand-backed giver conversion** | Convert givers with concrete demand proof ("14 people nearby want a crib") via consented channels: first-party giver-reply links, community posts, and opt-in promoter portals — **never** automated unsolicited scraping-derived spam or ToS-violating DM bots. |
+| Channels — community | seeding, not ads | Buy Nothing groups, local subreddits, Freecycle — presence where feeds already are; the watcher agent sells itself to people drowning in those feeds. |
+| Analytics | PostHog (API-queryable) | Funnel: visit → signup → first want → first claim; agent-queryable so growth analysis reads real numbers. |
+| Unit economics | the ledger, not a separate dashboard | Cost per activated recipient per city; claimed-value per dollar. GTM actions record trajectories and receipts on the same substrate as product loops. |
+| Spend control | `MeterPort` budget pools (Postgres + Stripe) | Ad budgets use the same approval-gated pool caps as promoter campaigns; human approval required to raise any cap. |
 | Email / outreach | Resend (transactional) + sequence tasks in Trigger.dev | promoter/buyer outreach, city waitlist nurtures; leads table in Postgres — no separate CRM until one earns its place |
 | Attribution | first-party events → ledger | signup source, claim source, channel per want. No third-party attribution tool — the ledger already records outcomes with inputs. |
 
@@ -55,8 +48,7 @@ Every GTM metric rolls up to fill latency per city.
   Coinbase-wallet pattern) fund recipient acquisition — buyers pay to
   acquire *our* users, not the reverse.
 - **The watcher demos itself.** "Connect your agent, tell it what you
-  need" is a one-message onboarding — the same agent-install pattern
-  Egbe proved for business tooling.
+  need" is a one-message onboarding via MCP or REST.
 - **Every spend is a metered command.** Ad launch, email blast,
   campaign budget — named commands with idempotency keys, typed
   failures, receipts. The GTM system obeys ARCHITECTURE.md too.
@@ -97,12 +89,12 @@ in the world.
 
 **The wedges, in order:**
 
-1. **Resellers/flippers** — already refreshing CL-free and FB
-   Marketplace hourly; the 95%-junk pain is money to them. "94
-   scanned · 3 worth your time" sells itself to this crowd, they post
-   receipts unprompted, and they're the future priority-window
-   revenue line. A few hundred of them in the Mission/Sunset/Richmond
-   is a live market.
+1. **Resellers/flippers** — already refreshing CL-free hourly; the 95%-junk
+   pain is money to them. "94 scanned · 3 worth your time" sells itself to
+   this crowd, they post receipts unprompted, and they're the future
+   commercial/surplus priority-window buyers (kept scoped to salvage/bulk
+   categories so regular consumer gems stay fair). A few hundred of them in
+   the Mission/Sunset/Richmond is a live market.
 2. **Moving churn** — end-of-month move cycles are SF's heartbeat:
    "furnishing a studio," "emptying my apartment Friday." Both sides
    of the transaction in one want-cluster.
@@ -112,15 +104,16 @@ in the world.
 **The sequence:**
 
 - **0–1k activated — manual.** Seed wants ourselves (agent waitlist
-  counts as wants). Scrape SF hard (CL-free, FB Marketplace, Nextdoor
-  free, Buy Nothing, Freecycle). Hand-recruit: r/sanfrancisco,
+  counts as wants). Ingest Tier-1 public SF feeds hard (Craigslist free,
+  Trash Nothing / Freecycle, r/SFlist, r/sanfrancisco; Tier-2 walled
+  sources only on explicit legal/ToS review). Hand-recruit: r/sanfrancisco,
   r/bayarea, r/SFlist, Buy Nothing groups, neighborhood Discords,
   UCSF/SFSU/USF channels (Berkeley is a separate city later).
   Content = receipts: keeper-alert screenshots posted where the pain
   lives.
 - **1–10k — playbook locks.** Demand-graph SEO pages
-  ("free crib · SF · 14 wants waiting"), giver-notify outreach through
-  the contact plane, giveaway drops (promoter-funded freebies = paid
+  ("free crib · SF · 14 wants waiting"), consented giver-reply onboarding
+  for first-party posting, giveaway drops (promoter-funded freebies = paid
   acquisition where the buyer pays), reseller word-of-mouth.
 - **10–50k — replicate.** SF unit economics proven → copy the
   playbook to 15–25 cities; the agent surface compounds alongside

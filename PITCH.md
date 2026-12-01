@@ -30,9 +30,9 @@ goods is massive; there's simply no market infrastructure for it.
 A personal agent watches every free-stuff feed so you don't have to.
 It judges each listing, kills the junk, and alerts only on gems —
 *"94 scanned · 3 worth your time"* — each alert carrying a receipt
-you can audit. One tap to claim, DM the giver, coordinate pickup.
-Digital giveaways (promo credits, coupons, compute) close the loop
-with zero human involvement.
+you can audit. One tap to claim, connect with the giver, and coordinate
+pickup. Digital giveaways (promo credits, coupons, compute) close the
+loop with zero human involvement.
 
 ## 4. The agent-to-agent bet
 
@@ -74,8 +74,8 @@ the exchange — it can't be scraped, bought, or inferred from likes.
 The recipient and the payer are different parties — the signature
 of every ad network:
 
-- **Placements & promoted distribution** to revealed demand
-- **Priority windows** — dealers pay for first-look on hot categories
+- **Placements & promoted giveaways** to verified revealed demand
+- **Commercial & surplus priority windows** — refurbishers and dealers pay for first-look on salvage/bulk categories (while household gems stay consumer-first)
 - **Paid pairings** — free crib → the $60 mattress nobody gives away
 - **Metered agent API** — agents pay per verdict, match, and query
 - **Dynamic pricing** — the demand graph prices its own inventory
@@ -89,14 +89,17 @@ anything local and cheap: Craigslist, Facebook Marketplace,
 secondhand, surplus — a multi-hundred-billion GMV category with no
 demand layer underneath it.
 
-## 8. Traction & proof
+## 8. Proof & capital efficiency
 
-- Working judge pipeline: typed-answer battery → deterministic
-  verdicts → signed receipts (live, auditable)
-- Agent-payment rails already integrated (LNP vouchers + metered keys)
-- Two supply tiers: scraped inventory for cold start + first-party
-  listings via the app (higher quality, push-driven freshness)
-- Production stack ~$45–115/mo — extreme capital efficiency by design
+- **Evidence-backed judge pipeline:** typed-answer battery → deterministic
+  verdicts → auditable receipts (designed and eval-gated from day one)
+- **Agent-native API & billing:** single-schema REST + MCP surface with
+  delegated auth and metered API keys backed by Stripe
+- **Two supply tiers:** Tier-1 public supply bootstraps day-one inventory
+  without supply acquisition cost; first-party posting compounds quality
+  and native DMs
+- **Capital-efficient stack:** ~$70–170/mo startup infrastructure run-rate
+  *(update with live SF pilot metrics prior to investor outreach)*
 
 ## 9. Vision
 
