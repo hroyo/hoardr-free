@@ -8,7 +8,7 @@ This document is **intentionally separate from v0 scope** (`../PRODUCT.md` and `
 - **"Free stuff you didn't know you ABSOLUTELY needed."**
 - **"Doomscrolling, fixed."**
 - **"In the future, everything will be free."**
-- "94 scanned. 3 worth your time."
+- "94 scanned · 3 worth your time."
 - "Your agent already found it."
 - "We dig the free pile so you don't have to."
 - "Someone's trash, algorithmically confirmed treasure."

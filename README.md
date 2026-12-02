@@ -1,0 +1,23 @@
+# Hoardr
+
+A three-sided exchange for free stuff, monetized like an ad network. Recipients get curated verified gems (*"94 scanned · 3 worth your time"*), givers get items gone fast, buyers pay for targeted giveaway distribution and metered access to judged supply and demand signals.
+
+## Documentation Map
+
+This repository uses a three-tier documentation system. Placement is deliberate — put new docs where they belong:
+
+| Tier | Location | Role | Docs |
+|---|---|---|---|
+| **Canonical contract** | repo root | Normative, enforced in CI/review. When conflict exists, these win. | [`PRODUCT.md`](./PRODUCT.md) — product & eval spec · [`ARCHITECTURE.md`](./ARCHITECTURE.md) — system design, boundaries, ADRs · [`BUILD_PLAN.md`](./BUILD_PLAN.md) — pinned v0 stack, cost & verification contract · [`UI_GUIDELINES.md`](./UI_GUIDELINES.md) — brand tokens, voice, mascot, UI review checklist · [`AGENTS.md`](./AGENTS.md) — coding-agent operating rules |
+| **Narrative & strategy** | `docs/` | Directional context. Informative, not enforced. | [`docs/VISION.md`](./docs/VISION.md) — long-term roadmap · [`docs/GTM.md`](./docs/GTM.md) — go-to-market playbook · [`docs/PITCH.md`](./docs/PITCH.md) — investor narrative · [`docs/FACTORY.md`](./docs/FACTORY.md) — company software & agent factory · [`docs/LANDING.md`](./docs/LANDING.md) — landing page UI/UX spec |
+| **Execution** | `plans/` | Owned, verifiable implementation tracks handed to agents. | [`plans/README.md`](./plans/README.md) — wave ordering & ownership matrix, then `00`–`08` |
+
+Rules:
+
+- **Canonical beats narrative beats execution** on conflict; fix the lower tier or escalate, never let them disagree silently.
+- New docs: root only if normative and enforced; `docs/` if directional; `plans/` only via the wave structure.
+- Coding agents start at [`AGENTS.md`](./AGENTS.md).
+
+## Build
+
+v0 stack: pnpm + Turborepo monorepo — Next.js (`apps/web`), Expo (`apps/mobile`), Hono API on Vercel Functions (`apps/api`), Vercel Workflows/Queues (`apps/worker`), Neon Postgres + Drizzle, Cloudflare R2, Better Auth. See [`BUILD_PLAN.md`](./BUILD_PLAN.md) for the pinned stack and the CI verification contract.

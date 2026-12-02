@@ -41,8 +41,8 @@ flowchart TB
 | [`03-judge-evals.md`](./03-judge-evals.md) | `packages/core/src/domains/judge/**`<br>`packages/core/src/ports/llm/**`<br>`packages/db/src/schema/judge.ts`<br>`apps/api/src/routes/judge.ts`<br>`packages/evals/**`<br>`apps/worker/src/tasks/judge/**` | `packages/contracts/**` |
 | [`04-demand-matching.md`](./04-demand-matching.md) | `packages/core/src/domains/demand/**`<br>`packages/core/src/read-models/match-search.ts`<br>`packages/db/src/schema/demand.ts`<br>`apps/api/src/routes/demand.ts`<br>`apps/worker/src/tasks/demand/**` | `packages/contracts/**`<br>`packages/db/src/schema/{supply,judge}.ts` |
 | [`05-transactions-billing.md`](./05-transactions-billing.md) | `packages/core/src/domains/transactions/**`<br>`packages/core/src/ports/{metering,channels}/**`<br>`packages/db/src/schema/transactions.ts`<br>`apps/api/src/routes/transactions.ts`<br>`apps/worker/src/tasks/transactions/**` | `packages/contracts/**` |
-| [`06-mobile-expo.md`](./06-mobile-expo.md) | `apps/mobile/**` | Typed client + OpenAPI mocks from `packages/contracts/**` |
-| [`07-web-gtm.md`](./07-web-gtm.md) | `apps/web/**`<br>`packages/core/src/domains/gtm/**`<br>`packages/core/src/read-models/seo-heatmaps.ts`<br>`packages/db/src/schema/gtm.ts`<br>`apps/api/src/routes/gtm.ts`<br>`apps/worker/src/tasks/gtm/**` | `packages/contracts/**` |
+| [`06-mobile-expo.md`](./06-mobile-expo.md) | `apps/mobile/**` | Typed client + OpenAPI mocks from `packages/contracts/**`<br>`packages/brand/**` |
+| [`07-web-gtm.md`](./07-web-gtm.md) | `apps/web/**`<br>`packages/core/src/domains/gtm/**`<br>`packages/core/src/read-models/seo-heatmaps.ts`<br>`packages/db/src/schema/gtm.ts`<br>`apps/api/src/routes/gtm.ts`<br>`apps/worker/src/tasks/gtm/**` | `packages/contracts/**`<br>`packages/brand/**` |
 
 ---
 
