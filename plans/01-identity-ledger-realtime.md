@@ -65,6 +65,18 @@ Implement user/agent identity and delegated authorization (`Principal` with spli
 
 ---
 
+## Watch Item (Not v0 Scope)
+
+**auth.md (WorkOS-authored open protocol, https://workos.com/auth-md):** standardizes agent-driven user registration — an agent fetches `/auth.md`, then either presents an ID-JAG verified identity assertion (zero human-in-the-loop) or completes a user-claimed code confirmation, receiving standard scoped OAuth tokens. Directly relevant to Hoardr's agent-native demand thesis (account creation without the human ever opening the app).
+
+v0 design implications to preserve (no extra work now):
+
+- Users must be creatable without a human web session — a credential mediated entirely by an agent. The `users`/`delegations` schema should not assume every user row has completed an interactive sign-in.
+- Agent-registered accounts enter at the lowest `trust_tier` always — unattended registration must never be a trust shortcut (Sybil surface).
+- Once the OAuth 2.1 provider ships, hosting a static `/auth.md` discovery file is near-zero cost and forward-compatible; implement the verified/claimed flows only when at least one major agent platform ships ID-JAG support.
+
+---
+
 ## Definition of Done
 
 - [ ] Schema pushes cleanly to Docker Postgres (`drizzle-kit push`).
