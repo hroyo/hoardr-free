@@ -32,21 +32,20 @@ Bootstrap the 4-package modular monolith, freeze all shared contracts (including
 ## Deliverables
 
 0. **Install Official Stack Skills (Prerequisite — Run Before Scaffolding)**
-   Install all official first-party skills into the repo and commit `skills-lock.json` so Wave 0 and every Wave 1 agent follow canonical SDK patterns:
+   Install all official first-party skills into the repo and commit `skills-lock.json` so Wave 0 and every Wave 1 agent follow canonical SDK patterns. **Note: since `.agents/skills/` and `skills-lock.json` are committed, cloning the repo already includes everything — the commands below are only needed for a fresh reproduction outside this repo or when re-auditing upstream changes:**
    - **Expo & EAS:** `npx skills add expo/skills -s expo-overview expo-project-structure expo-router expo-data-fetching expo-native-ui expo-ui expo-dev-client eas-simulator eas-app-stores eas-workflows -y`
    - **React / Next.js / Vercel Platform:**
      - `npx skills add vercel-labs/agent-skills -s vercel-react-best-practices vercel-react-native-skills vercel-composition-patterns deploy-to-vercel vercel-optimize -y`
      - `npx skills add vercel-labs/openreview -s next-best-practices -y`
      - `npx skills add vercel/turborepo -s turborepo -y`
      - `npx skills add vercel/vercel -s vercel-cli -y`
-     - `npx skills add vercel/workflow -s workflow-init -y`
      - `npx skills add vercel/vercel-plugin -s create-a-backend queues vercel-schedules vercel-tracing access-protected-vercel-deployment -y`
    - **Vercel AI SDK & Sandbox:** `npx skills add vercel/ai -s ai-sdk -y` and `npx skills add vercel/sandbox -s sandbox -y`
    - **Vercel plugin — extended platform coverage (expanded 2026-12 after repo audit; the `vercel/vercel-plugin` repo ships ~40 skills):**
      - `npx skills add vercel/vercel-plugin -s vercel-functions ai-gateway vercel-sandbox offload-to-sandbox botid cdn-caching runtime-cache env-vars deployments-cicd vercel-agent build-agents is-agentic workflow eve -y`
      - Rationale per skill: `vercel-functions` (core compute), `ai-gateway` (judge routing), `vercel-sandbox`+`offload-to-sandbox` (browser scraping ADR), `botid` (anti-Sybil + public endpoint protection), `cdn-caching` (programmatic SEO), `runtime-cache` (index-diff/freshness caching), `env-vars`+`deployments-cicd` (operational plumbing), `vercel-agent`+`build-agents`+`is-agentic` (factory tooling per docs/FACTORY.md), `workflow` (full SDK guidance beyond init), `eve` (**reference/exploratory only** — durable-agent framework knowledge; NOT adopted into product runtime unless a dedicated ADR says so).
      - Deliberately skipped: `microfrontends`, `vercel-storage` (R2 chosen over Vercel Blob per ADR-3 — installing invites drift), `chat-sdk` (exchange rooms are typed/custom), `domains`, `flags-sdk`/`vercel-flags` (policy_versions cover this), `marketplace`, `knowledge-update`, `auth` (better-auth skills are the single auth voice), `custom-metrics`, `daemons`, `vercel-connect`, `vercel-firewall`, `routing-middleware`, `vercel-services`, `verification`, `bootstrap`, `client-side-security`, `react-best-practices` (covered by vercel-labs/agent-skills copy), `access-protected-vercel-deployment`+`create-a-backend`+`queues`+`vercel-schedules`+`vercel-tracing`+`vercel-cli` (already pinned above).
-   - **Workflow SDK — full guidance:** `npx skills add vercel/workflow -s workflow -y` (the repo also ships `migrating-to-workflow-sdk`, `migrating-workflow-v4-to-v5`, `migrating-world-v4-to-v5` — skipped: greenfield, no migrations)
+   - **Workflow SDK — init scaffolding:** `npx skills add vercel/workflow -s workflow-init -y` *(install `workflow-init` ONLY from this repo — the full `workflow` skill ships in the vercel-plugin batch above and its copy has richer trigger metadata. Do NOT install `workflow` from both sources: last-install-wins makes the result nondeterministic. The vercel/workflow repo also ships `migrating-to-workflow-sdk`, `migrating-workflow-v4-to-v5`, `migrating-world-v4-to-v5` — skipped: greenfield, no migrations)*
    - **Neon Postgres:** `npx skills add neondatabase/agent-skills -s neon neon-postgres -y` *(audited 2026-12: `neon-postgres-branches` no longer exists upstream — branching folded into `neon-postgres`)*
    - **Better Auth:** `npx skills add better-auth/skills -s better-auth-best-practices better-auth-security-best-practices -y`
    - **Stripe:** `npx skills add stripe/ai -s stripe-best-practices -y`
