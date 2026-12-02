@@ -1,6 +1,16 @@
 # AGENTS.md — Hoardr Coding Agent Guide
 
-This file orients any coding agent working in `hoardr-free`. It is an operational summary only — when anything conflicts, the canonical sources win.
+## What this repo is
+
+**Hoardr** is a three-sided exchange for free stuff, monetized like an ad network. A personal agent watches free-stuff feeds (Craigslist free, Freecycle, curb alerts, first-party posts), filters out junk through an auditable judge, and alerts recipients only to verified gems — *"94 scanned · 3 worth your time."* Recipients get curated free goods; givers get items gone fast; buyers (brands, promoters, agents) pay for targeted giveaway distribution and metered API access. Read [`PRODUCT.md`](./PRODUCT.md) §1 for the full definition before your first task.
+
+This repository (`hroyo/hoardr-free`) **IS the product** — the monorepo containing the API, mobile app, web app, workers, and all product documentation. It is built by cofounders **Hadrien and Rod**, working both directly and through coding agents.
+
+## What this repo is NOT: the factory
+
+The company-operations machinery that helps build Hoardr — Devin worker orchestration, GTM/marketing loops, cloud `eve` agents, Vercel Board topology — lives in a **separate repository, `hroyo/hoardr-factory`**, documented in [`docs/FACTORY.md`](./docs/FACTORY.md). The separation is a deliberate security boundary (governance air-gap): agents with write access here must never be able to modify their own guardrails. This repo builds, tests, and deploys 100% independently of the factory. If you are an agent working here, you are building *the product* — factory instructions, approval policies, and ops connectors are out of scope and mostly out of reach by design.
+
+This file is an operational summary only — when anything conflicts, the canonical sources win.
 
 ## Source of Truth
 
