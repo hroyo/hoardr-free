@@ -7,50 +7,55 @@ High-level technical pins, startup run-rate, CI verification contract, and links
 
 ---
 
-## 1. Pinned v0 Stack (Boring Defaults First)
+## 1. Pinned v0 Stack (Vercel-Consolidated, Portable Core)
 
-Every external dependency lives behind a thin port in `packages/core/src/ports/`. Niche/early-stage vendors stay off the v0 critical path until measured bottlenecks justify a swap.
+Every external dependency lives behind a thin port in `packages/core/src/ports/`. Compute is consolidated onto **Vercel** (pinned to `pdx1` or `iad1` for ~38% lower compute rates than `sfo1`), while keeping **Cloudflare R2** ($0 egress) and **Expo** (native mobile).
 
 | Layer | v0 Pick | Notes |
 |---|---|---|
-| **API & Agent surface** | Hono + `@hono/zod-openapi` + `@modelcontextprotocol/sdk` | Single Zod source in `packages/contracts` → REST, OpenAPI 3.1, typed client, MCP tools, HMAC webhooks |
-| **API hosting** | Fly.io or Railway (persistent container) | API/CLI-managed (zero SSH); runs REST, MCP, SSE, and direct-connection Postgres outbox drainer (ADR-1) |
-| **Web & Mobile** | Thin Next.js on Vercel (`apps/web`); Expo (`apps/mobile`) | Clients contain zero domain logic; TanStack Query + SSE/push invalidation |
-| **Database** | Neon Postgres (`pgvector` + `PostGIS`) + Drizzle ORM | Scale-to-zero disabled in prod; Docker Compose Postgres for local/CI (ADR-2) |
-| **Orchestration** | Trigger.dev Cloud (`apps/worker`) | Durable multi-domain workflows, crons, retries, human-approval `wait.forToken()` |
-| **Scraping compute** | Trigger.dev tasks (`impit` HTTP) + Patchright container worker | One HTTP fetcher + one browser runner; static ISP proxy first, residential only on 403/429 |
-| **Judge** | Vercel AI SDK (`generateObject` + Zod) via AI Gateway | Deterministic pre-filter first → typed battery on small model → vision/frontier escalation on promise |
-| **Metering & billing** | Atomic Postgres ledger + Stripe (behind `MeterPort`) | `SELECT ... FOR UPDATE` on `budget_pools`/`charges` (ADR-3); zero external metering blockers |
-| **Object store** | Cloudflare R2 (S3-compatible) | Photos, raw scrape payloads, full trajectory transcripts — egress-free |
-| **Auth** | Better Auth (humans) + scoped API keys (agents) | Resolves to one delegated `Principal` in `packages/contracts` |
-| **Email & Push** | Resend (transactional email) + Expo Push (FCM/APNs) | Keeper alerts, giveaway receipts, giver reply notifications |
-| **Analytics & Tracing** | PostHog (API-queryable) + OpenTelemetry structured logs | Funnel metrics + end-to-end `traceId` across API, outbox, worker, and actors |
-| **Verification** | Vitest + Playwright (web) + local Simulator / EAS Simulators (mobile) | Zero live third-party credentials required for core CI |
+| **API & Agent surface** | Hono + `@hono/zod-openapi` + `mcp-handler@2` (`@modelcontextprotocol/server@2`) | Single Zod source in `packages/contracts` → REST, OpenAPI 3.1, typed client, Streamable HTTP MCP (OAuth 2.1 + **MCP Apps** `ui://`), HMAC webhooks |
+| **API & Web hosting** | Vercel Functions (Fluid Compute, `pdx1`/`iad1`) + Next.js (`apps/web`) | Standard Web `Request`/`Response` Hono app; zero SSH, preview deployments, instant rollback (ADR-1) |
+| **Mobile** | Expo (`apps/mobile`) | Native iOS/Android client (camera, Expo Push, widgets); TanStack Query + Expo Push + foreground refetch (no persistent mobile SSE; ADR-3) |
+| **Database** | Neon Postgres (`pgvector` + `PostGIS`, `pdx1`/`iad1`) + Drizzle ORM | Vercel Marketplace native; scale-to-zero disabled in prod; Docker Compose Postgres for local/CI (ADR-2) |
+| **Orchestration** | Vercel Workflows (`workflow` SDK) + Vercel Queues + Cron (`apps/worker`) | Durable workflows (`'use workflow'`, `sleep`, approval hooks, `auto-delete`) for claims/approvals/settlements; batched Cron/Queues for outbox + ingest. Portable via Postgres World |
+| **Bootstrap scraping & Evals sandbox** | Batched HTTP Cron/Function (`impit`) + **Vercel Sandbox** (bursty Patchright & CI agent evals) | Tier-1 index diffs every 10–15 min (~$0.10/mo); Sandbox Active CPU pricing for bursty browser runs & isolated evals; decoupled behind `supply.ingest` so scraping fades out as exclusive supply grows (ADR-5) |
+| **Judge** | Vercel AI SDK (`generateObject` + Zod) via AI Gateway | 0% token markup; deterministic pre-filter → typed intrinsic-value battery on small model → vision/frontier escalation on promise |
+| **Metering & billing** | Atomic Postgres ledger + Stripe (behind `MeterPort`) | `SELECT ... FOR UPDATE` on `budget_pools`/`charges`; `Principal` splits `apiSpendCapCents` vs. `commerceSpendCapCents` for future paid goods/escrow (ADR-4) |
+| **Object store** | Cloudflare R2 (S3-compatible) | Photos, raw scrape payloads, full trajectory transcripts — **$0 egress** (kept over Vercel Blob; ADR-3) |
+| **Auth** | Better Auth (humans + OAuth 2.1 provider for MCP hosts) + scoped API keys (headless bots) | Resolves to one delegated `Principal` in `packages/contracts` |
+| **Email & Push** | Resend (transactional email) + Expo Push (FCM/APNs) | Keeper alerts, approval prompts, giveaway receipts, giver reply notifications |
+| **Analytics & Tracing** | PostHog (API-queryable) + OpenTelemetry structured logs | Funnel metrics + end-to-end `traceId` across API, outbox, Queues/Workflows, actors, and LLM calls |
+| **Verification** | Vitest + Playwright (web) + local Simulator / EAS Simulators (mobile) + Vercel Sandbox (canonical agent suite) | Zero live third-party credentials required for core CI |
 
-### Startup Run-Rate (**~$70–170/mo**)
+### Startup Run-Rate (**~$75–135/mo**)
 
-- Fly.io / Railway (`apps/api` + occasional browser worker): ~$10–25
-- Neon Postgres (always-on starter): ~$15–20
-- Trigger.dev Cloud: ~$10–30
-- Vercel (`apps/web`): $0–20
-- Cloudflare R2: ~$0–5
-- Proxies + LLM judge usage: ~$15–40
-- Expo paid plan + remote simulator minutes *(optional — local `simctl`/`adb` is $0)*: ~$20–30
+- Vercel Pro (2 cofounder seats, includes $20/mo usage credit covering launch Functions + Queues + Workflows + bursty Sandbox): ~$40–55
+- Neon Postgres (always-on starter, `pdx1`/`iad1`): ~$15–20
+- Cloudflare R2 ($0 egress): ~$0–5
+- Proxies + LLM judge usage (via AI Gateway): ~$15–40
+- Expo paid plan + remote simulator minutes *(optional — local `simctl`/`adb` is $0)*: ~$0–30
+
+### Cost & Portability Guardrails (Enforced by Design)
+
+1. **Batch raw ingest — never 1 Workflow per raw scraped listing:** Workflows bill `$0.02/1K` events; reserve them for durable claim/approval/settlement lifecycles (with `auto-delete` on short-lived runs).
+2. **Use Sandbox only for bursty jobs:** Sandbox memory bills at `$0.0212/GB-hr` while alive. Keep Tier-1 HTTP scraping in plain Cron/Functions; if browser scraping ever runs 24/7 across many cities, move `apps/actors` to a raw container with zero core rewrite.
+3. **Keep core framework-agnostic:** Hono (`Request`/`Response`) + `workflow` SDK (Postgres World) + R2 + Neon mean nothing locks domain logic to Vercel.
 
 ### Explicitly Deferred / Not Carried Forward
 
-- **Dropped:** Workflow SDK (replaced by Trigger.dev), multi-store soup (SQLite×3 + Blob×4 + SingleStore → one Postgres), self-hosted BullMQ/VPS/SSH boxes, L402/Lightning, Airflow.
-- **Deferred off v0 critical path:** Custom `contract-kit` codegen, async CQRS projections, custom client `OrderedReplica` epoch sync, barter `offer` payloads, multi-way ring clearing, and niche early-stage vendors (Jev, Limitr, Egbe, treg, Hurdle).
+- **Dropped:** Multi-vendor compute split (Fly.io/Railway + Trigger.dev), persistent mobile SSE + `LISTEN/NOTIFY` server, Vercel Blob for listing media, multi-store soup (SQLite×3 + Blob×4 + SingleStore → one Postgres), self-hosted BullMQ/VPS/SSH boxes, L402/Lightning, Airflow.
+- **Deferred off v0 critical path:** Custom `contract-kit` codegen, async CQRS projections, custom client `OrderedReplica` epoch sync, live paid checkout/Stripe Connect payouts (schema is price/quantity-ready with `$0` default in v0), barter `offer` execution & multi-way ring clearing, live WebSocket auction rooms, Hoardr-hosted negotiation proxy LLM, and niche early-stage vendors (Jev, Limitr, Egbe, treg, Hurdle). *(Vercel Board + Vercel Agent are pinned as optional dev-team factory tooling, decoupled from product runtime.)*
 
 ---
 
-## 2. Supply Source Tiers (SF Launch)
+## 2. Supply Source Tiers (SF Launch — Transitional Bootstrap)
 
-| Tier | Sources | Method | v0 Status |
+| Tier | Sources | Method & Cadence | v0 Status |
 |---|---|---|---|
-| **Tier 1 (Public)** | Craigslist free (+materials, curb alerts) · Trash Nothing / Freecycle API · r/SFlist + r/sanfrancisco | Plain HTTP / `impit` adapters | **v0 launch inventory** |
-| **Tier 2 (Walled)** | Facebook Marketplace · Nextdoor · OfferUp · Buy Nothing FB groups | Patchright + residential proxies | **Explicit per-source legal/ToS decision — post-v0** |
-| **Digital lane** | Promoter giveaway campaigns (credits, coupons, compute) · public perk feeds | First-party intake API + light adapters | **v0 Wave 1 (`05-transactions-billing`)** |
+| **Tier 1 (Public)** | Craigslist free (+materials, curb alerts) · Trash Nothing / Freecycle API · r/SFlist + r/sanfrancisco | Batched HTTP / `impit` index-diff every 10–15 min (fast feeds) or 4×/day (slower feeds) | **v0 launch bootstrap** |
+| **First-Party & Agent Supply** | Expo giver photo→draft composer · external Claude/Grok agents posting via MCP | Push-driven direct writes via `supply.createFirstPartyListing` (100% fresh, exclusive) | **v0 launch + long-term core** |
+| **Digital lane** | Promoter giveaway campaigns (credits, coupons, compute) · public perk feeds | First-party intake API + multi-unit quantity pools (`05-transactions-billing`) | **v0 Wave 1** |
+| **Tier 2 (Walled)** | Facebook Marketplace · Nextdoor · OfferUp · Buy Nothing FB groups | Bursty Patchright in Vercel Sandbox + residential proxies | **Explicit per-source legal/ToS decision — post-v0** |
 | **Skip** | Buy Nothing app · Ring Neighbors · closed Discords · IG/X curb accounts | — | Out of scope |
 
 ---
@@ -59,16 +64,16 @@ Every external dependency lives behind a thin port in `packages/core/src/ports/`
 
 All implementation work is decomposed into **9 non-overlapping sub-plans** across 3 waves (see [`plans/README.md`](./plans/README.md) for ownership globs and anti-conflict rules):
 
-- **Wave 0 (Sequential Gate):** [`00-foundation-spine.md`](./plans/00-foundation-spine.md) — monorepo, boundary-lint, frozen contracts, port stubs.
+- **Wave 0 (Sequential Gate):** [`00-foundation-spine.md`](./plans/00-foundation-spine.md) — monorepo, boundary-lint, frozen contracts (price/mandate/typed-turn ready), `mcp-handler@2`, port stubs.
 - **Wave 1 (7 Parallel Tracks — Zero File Overlap):**
-  - [`01-identity-ledger-realtime.md`](./plans/01-identity-ledger-realtime.md) — Auth, `Principal`, ledger, outbox drainer, SSE/push.
-  - [`02-supply-actors.md`](./plans/02-supply-actors.md) — Supply domain, 3-tier dedupe, freshness/takedown, R2, Tier-1 scrapers.
-  - [`03-judge-evals.md`](./plans/03-judge-evals.md) — Spend-ladder judge, AI SDK port, `policy_versions`, `packages/evals` gate.
-  - [`04-demand-matching.md`](./plans/04-demand-matching.md) — Wants, PostGIS + pgvector match search, worth explanations.
-  - [`05-transactions-billing.md`](./plans/05-transactions-billing.md) — CAS claims, deep-link bridge + DMs, digital redemptions, Stripe/Postgres metering.
-  - [`06-mobile-expo.md`](./plans/06-mobile-expo.md) — Thin Expo app, keeper cards, receipts, claim/approval flows, giver composer.
-  - [`07-web-gtm.md`](./plans/07-web-gtm.md) — GTM domain, zero-PII SEO heatmaps, thin Next.js web app.
-- **Wave 2 (Integration Gate):** [`08-integration-e2e.md`](./plans/08-integration-e2e.md) — unified Drizzle migration, master Trigger.dev sagas, canonical 6-task agent suite, full CI sign-off.
+  - [`01-identity-ledger-realtime.md`](./plans/01-identity-ledger-realtime.md) — Auth (Better Auth + OAuth 2.1 MCP + API keys), split-cap `Principal`, ledger, Vercel Queues outbox drainer, Expo Push + webhooks.
+  - [`02-supply-actors.md`](./plans/02-supply-actors.md) — Price/quantity-ready supply domain, 3-tier dedupe, freshness/takedown, R2, transitional Tier-1 HTTP scrapers + Vercel Sandbox browser runner.
+  - [`03-judge-evals.md`](./plans/03-judge-evals.md) — Spend-ladder intrinsic-value judge, AI SDK port, `policy_versions`, `packages/evals` gate.
+  - [`04-demand-matching.md`](./plans/04-demand-matching.md) — Resting-order wants (`max_price_cents`, `mandate_json`, `bundle_id`), PostGIS + pgvector match search, worth explanations.
+  - [`05-transactions-billing.md`](./plans/05-transactions-billing.md) — Quantity-aware CAS claims + leases, typed exchange rooms, deep-link bridge + DMs, digital redemptions, Stripe/Postgres metering.
+  - [`06-mobile-expo.md`](./plans/06-mobile-expo.md) — Thin Expo app, keeper cards, receipts, claim/approval flows, typed exchange inbox, giver composer.
+  - [`07-web-gtm.md`](./plans/07-web-gtm.md) — GTM domain, zero-PII SEO heatmaps, thin Next.js web app + OAuth/MCP onboarding + MCP App card view.
+- **Wave 2 (Integration Gate):** [`08-integration-e2e.md`](./plans/08-integration-e2e.md) — unified Drizzle migration, master Vercel Workflows sagas, canonical 8-task agent suite (including two-sided & prompt-injection tests in Vercel Sandbox), full CI sign-off.
 
 ---
 
@@ -76,7 +81,7 @@ All implementation work is decomposed into **9 non-overlapping sub-plans** acros
 
 - **Verification sets ship speed.** Every sub-plan ships runnable proof artifacts, not verbal claims.
 - **Nothing self-edits live.** Poll cadences, strictness, match weights, and judge thresholds read from `policy_versions` and promote only via held-out eval gates with `why_memory` records.
-- **Official stack skills installed before scaffolding.** Wave 0 (`plans/00-foundation-spine.md`) installs verified first-party skills (`expo/skills`, `vercel-labs/agent-skills`, `vercel/ai`, `neondatabase/agent-skills`, `better-auth/skills`, `triggerdotdev/skills`, `stripe/ai`, `yusukebe/hono-skill`, `resend/resend-skills`, `posthog`) into `skills-lock.json` before any code is scaffolded. Repo-specific operational skills are added incrementally in Wave 2.
+- **Official stack skills installed before scaffolding.** Wave 0 (`plans/00-foundation-spine.md`) installs verified first-party skills (`expo/skills`, `vercel-labs/agent-skills`, `vercel-labs/openreview`, `vercel/turborepo`, `vercel/vercel`, `vercel/workflow`, `vercel/vercel-plugin`, `vercel/ai`, `vercel/sandbox`, `neondatabase/agent-skills`, `better-auth/skills`, `stripe/ai`, `yusukebe/hono-skill`, `resend/resend-skills`, `posthog`) into `skills-lock.json` before any code is scaffolded. Repo-specific operational skills are added incrementally in Wave 2.
 
 Every PR runs the same deterministic offline verification loop with **zero live third-party credentials**:
 
@@ -84,7 +89,7 @@ Every PR runs the same deterministic offline verification loop with **zero live 
 |---|---|
 | `pnpm check:types` | TypeScript compilation across all packages and apps |
 | `pnpm check:boundaries` | Package DAG, zero cross-domain imports, zero direct vendor imports in domains |
-| `pnpm test:unit` | Domain state machines, CAS concurrency, pre-filters, worth math, capability isolation |
-| `pnpm test:contract` | Replayed feed fixtures, REST/MCP parity, idempotency (`409`), sender/schema gates against Docker Postgres |
+| `pnpm test:unit` | Domain state machines, quantity CAS concurrency, leases, pre-filters, worth math, capability isolation |
+| `pnpm test:contract` | Replayed feed fixtures, REST/MCP parity, OAuth/API-key sender gates, idempotency (`409`), typed exchange turns against Docker Postgres |
 | `pnpm eval:regression` | Golden regression fixtures + deterministic/rubric trajectory checks |
 | `pnpm verify:web` / `pnpm verify:mobile` | Playwright screenshots for `apps/web` PRs; simulator capture for `apps/mobile` PRs |

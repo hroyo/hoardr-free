@@ -1,14 +1,14 @@
-# Plan 07 — Thin Web Surface & GTM Domain (Wave 1)
+# Plan 07 — Thin Web Surface, MCP Apps & GTM Domain (Wave 1)
 
 - **Wave:** 1 (Parallel — runs after Wave 0 merges)
 - **Depends on:** `00-foundation-spine.md`
-- **References:** `docs/GTM.md`, `PRODUCT.md` (§2), `ARCHITECTURE.md` (§7, §9)
+- **References:** `docs/GTM.md`, `PRODUCT.md` (§2), `ARCHITECTURE.md` (§4, §7, §9)
 
 ---
 
 ## Objective
 
-Build the `gtm` domain (city launch zones, neighborhood waitlists, leads, metered outreach/ad runs), the aggregate demand SEO read model, and the thin Next.js web app on Vercel (`apps/web`) covering landing, programmatic city×category SEO pages, public receipt links, giver reply links, and self-serve "Connect Your Agent" docs.
+Build the `gtm` domain (city launch zones, neighborhood waitlists, leads, metered outreach/ad runs), the aggregate demand SEO read model, and the thin Next.js web app on Vercel (`apps/web`) covering landing, programmatic city×category SEO pages, public receipt links, giver reply links, interactive MCP App card views (`ui://` for Claude/ChatGPT), and self-serve "Connect Your Agent" OAuth + API key onboarding.
 
 ---
 
@@ -47,13 +47,14 @@ Build the `gtm` domain (city launch zones, neighborhood waitlists, leads, metere
    - Consumes exclusively the typed API client from `packages/contracts` (zero domain/DB imports).
    - Pages:
      - **Landing & SF Waitlist:** Live keeper-receipt showcase + neighborhood waitlist check.
-     - **Programmatic City × Category SEO Pages (`/free/[city]/[category]`):** Live aggregate demand proof (*"14 people in San Francisco are waiting for a crib"*) + giver fast-post CTA.
+     - **Programmatic City × Category SEO Pages (`/free/[city]/[category]`):** Live aggregate demand proof (*"14 people in San Francisco are waiting for a crib"*) + giver fast-post CTA *(keep underlying data/routes price-agnostic so `/market/[city]/[category]` extends cleanly post-v0)*.
      - **Public Receipt Links (`/r/[verdictId]`):** Shareable, auditable keeper receipt card (no scraped PII).
-     - **Consented Giver Reply Pages (`/g/[claimToken]`):** Zero-app-install web page where a first-party or opted-in giver confirms availability and coordinates pickup.
-     - **Connect Your Agent (`/agents`):** Self-serve REST OpenAPI docs, MCP server URL + one-snippet setup instructions, and metered API key onboarding.
+     - **Consented Giver Reply Pages (`/g/[claimToken]`):** Zero-app-install web page where a first-party or opted-in giver confirms availability and responds to typed pickup-window proposals.
+     - **Connect Your Agent (`/agents`):** Self-serve REST OpenAPI docs, Streamable HTTP MCP URL + one-click OAuth 2.1 connect instructions for Claude.ai / ChatGPT / Grok, and metered API key onboarding for headless bots.
+     - **MCP App Embed View (`/mcp-app/keeper`):** Sandboxed `text/html;profile=mcp-app` UI view (`@modelcontextprotocol/ext-apps`) rendering an interactive Keeper Card + Receipt + One-Tap Claim/Approve widget inside Claude and ChatGPT conversations.
      - **Listing Takedown / Opt-Out Page (`/takedown`):** Public self-service form calling `supply.requestTakedown`.
 4. **Analytics & GTM Workflows (`apps/worker/src/tasks/gtm/**`)**
-   - PostHog event instrumentation (visit → signup → first want → first claim) and Trigger.dev city-zone threshold monitor task.
+   - PostHog event instrumentation (visit → signup → first want → first claim) and Vercel Workflows / Cron city-zone threshold monitor task.
 
 ---
 
@@ -64,5 +65,5 @@ Build the `gtm` domain (city launch zones, neighborhood waitlists, leads, metere
   - Out-of-zone signups route to `waitlist_entries`; threshold crossing transitions zone to `THRESHOLD_MET` and awaits human approval before `ACTIVE`.
   - `seo-heatmaps.ts` returns aggregate counts only and never exposes individual PII fields.
   - Bulk outreach or spend commands reject unapproved calls with `POLICY_BLOCKED`.
-- [ ] `pnpm verify:web` (Playwright) passes against mocked/local API with screenshots of landing, `/free/san-francisco/cribs`, `/r/[id]`, `/agents`, and `/takedown`.
+- [ ] `pnpm verify:web` (Playwright) passes against mocked/local API with screenshots of landing, `/free/san-francisco/cribs`, `/r/[id]`, `/agents`, `/mcp-app/keeper`, and `/takedown`.
 - [ ] `pnpm check:types && pnpm check:boundaries` pass offline.

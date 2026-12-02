@@ -1,6 +1,6 @@
 # GTM — Go-To-Market Stack & City Launch Playbook
 
-Run on Hoardr's own substrate: **GTM is just more workflows.** Trigger.dev
+Run on Hoardr's own substrate: **GTM is just more workflows.** Vercel Workflows
 orchestrates, the ledger receipts every action, `MeterPort` (Postgres budget
 pools + Stripe) caps spend, and authority bounds decide what needs a human.
 
@@ -37,7 +37,7 @@ Every GTM metric rolls up to fill latency per city.
 | Analytics | PostHog (API-queryable) | Funnel: visit → signup → first want → first claim; agent-queryable so growth analysis reads real numbers. |
 | Unit economics | the ledger, not a separate dashboard | Cost per activated recipient per city; claimed-value per dollar. GTM actions record trajectories and receipts on the same substrate as product loops. |
 | Spend control | `MeterPort` budget pools (Postgres + Stripe) | Ad budgets use the same approval-gated pool caps as promoter campaigns; human approval required to raise any cap. |
-| Email / outreach | Resend (transactional) + sequence tasks in Trigger.dev | promoter/buyer outreach, city waitlist nurtures; leads table in Postgres — no separate CRM until one earns its place |
+| Email / outreach | Resend (transactional) + sequence tasks in Vercel Workflows | promoter/buyer outreach, city waitlist nurtures; leads table in Postgres — no separate CRM until one earns its place |
 | Attribution | first-party events → ledger | signup source, claim source, channel per want. No third-party attribution tool — the ledger already records outcomes with inputs. |
 
 ## What makes this different from a normal GTM stack
@@ -65,7 +65,7 @@ Every GTM metric rolls up to fill latency per city.
 
 Launch is a density function. Per city: seed wants (agents + waitlist)
 → light supply scrape coverage → threshold crossed (wants per km²,
-match latency target) → turn on spend. The playbook is a Trigger.dev
+match latency target) → turn on spend. The playbook is a Vercel Workflow
 loop with a human gate at the spend step — repeatable per city, not a
 marketing department.
 

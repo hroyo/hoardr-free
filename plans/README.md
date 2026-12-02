@@ -28,7 +28,7 @@ flowchart TB
 
 1. **Wave 0 (`00-foundation-spine.md`)** runs first with **1 agent** and merges to `main`. It freezes all shared interfaces (`packages/contracts/*`), installs pinned dependencies, and creates stubbed barrel exports so parallel agents never touch shared root or index files.
 2. **Wave 1 (`01`–`07`)** runs up to **7 agents in parallel** on separate branches. Every track owns strictly disjoint paths.
-3. **Wave 2 (`08-integration-e2e.md`)** runs after Wave 1 merges, generating the unified SQL migration, wiring the full Trigger.dev master workflow, and proving the end-to-end system.
+3. **Wave 2 (`08-integration-e2e.md`)** runs after Wave 1 merges, generating the unified SQL migration, wiring the full Vercel Workflows master sagas, and proving the end-to-end system (including the 8-task canonical agent suite in Vercel Sandbox).
 
 ---
 
@@ -36,7 +36,7 @@ flowchart TB
 
 | Plan | Exclusive Write Ownership | Read-Only Dependencies |
 |---|---|---|
-| [`01-identity-ledger-realtime.md`](./01-identity-ledger-realtime.md) | `packages/core/src/domains/{identity,ledger}/**`<br>`packages/core/src/ports/{auth,realtime}/**`<br>`packages/db/src/schema/{identity,ledger}.ts`<br>`apps/api/src/routes/{identity,ledger}.ts`<br>`apps/api/src/realtime/**` | `packages/contracts/**` |
+| [`01-identity-ledger-realtime.md`](./01-identity-ledger-realtime.md) | `packages/core/src/domains/{identity,ledger}/**`<br>`packages/core/src/ports/{auth,realtime,queue}/**`<br>`packages/db/src/schema/{identity,ledger}.ts`<br>`apps/api/src/routes/{identity,ledger}.ts`<br>`apps/api/src/realtime/**` | `packages/contracts/**` |
 | [`02-supply-actors.md`](./02-supply-actors.md) | `packages/core/src/domains/supply/**`<br>`packages/core/src/ports/storage/**`<br>`packages/db/src/schema/supply.ts`<br>`apps/api/src/routes/supply.ts`<br>`apps/actors/**`<br>`apps/worker/src/tasks/supply/**` | `packages/contracts/**` |
 | [`03-judge-evals.md`](./03-judge-evals.md) | `packages/core/src/domains/judge/**`<br>`packages/core/src/ports/llm/**`<br>`packages/db/src/schema/judge.ts`<br>`apps/api/src/routes/judge.ts`<br>`packages/evals/**`<br>`apps/worker/src/tasks/judge/**` | `packages/contracts/**` |
 | [`04-demand-matching.md`](./04-demand-matching.md) | `packages/core/src/domains/demand/**`<br>`packages/core/src/read-models/match-search.ts`<br>`packages/db/src/schema/demand.ts`<br>`apps/api/src/routes/demand.ts`<br>`apps/worker/src/tasks/demand/**` | `packages/contracts/**`<br>`packages/db/src/schema/{supply,judge}.ts` |

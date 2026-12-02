@@ -20,52 +20,51 @@ If a review comment has to warn against the same mistake twice, turn it into a l
 
 ## 2. Runtime Roles & Data Flow
 
-Keep three runtime roles strictly separate:
+Keep three runtime roles strictly separate, consolidated onto **one compute platform (Vercel, pinned to `pdx1` or `iad1`)** with Neon Postgres and Cloudflare R2:
 
-1. **API & Boundary Host (`apps/api`)** — Single write authority and composition root. Hosts domain services, Hono REST routes, MCP server, signed webhook emitters, SSE invalidation stream, and the transactional outbox drainer.
-2. **Orchestrator (`apps/worker` on Trigger.dev)** — Multi-domain workflows (`watch → judge → match → revalidate → alert → claim → redeem`), scheduled crons, retries, and durable waits (human approvals). Calls `apps/api` internal authenticated commands; **never writes domain tables directly**.
-3. **Disposable Executors (`apps/actors`)** — Stateless HTTP (`impit`) and browser (Patchright) scrapers. Never import domain code or talk to Postgres; write raw payloads to R2 and submit normalized candidates through `apps/api`'s `supply.ingest` command.
+1. **API & Boundary Host (`apps/api` on Vercel Functions / Fluid Compute)** — Single write authority and composition root. Hosts standard Hono (`Request`/`Response`) REST routes, Streamable HTTP MCP server (`mcp-handler@2` with OAuth 2.1 + MCP Apps), signed webhook emitters, and transactional outbox enqueueing.
+2. **Orchestrator (`apps/worker` on Vercel Workflows + Queues + Cron)** — Multi-domain durable workflows (`claim → approve → lease → settle → redeem`, GTM city launches, drift backchecks) via the open-source `workflow` SDK (`'use workflow'`, `'use step'`, `sleep`, hooks), plus **batched** Cron/Queue jobs for outbox draining, stale TTL sweeps, and Tier-1 HTTP index polling. Calls `apps/api` internal authenticated commands; **never writes domain tables directly**.
+   - **Cost guardrail:** Never spawn 1 Workflow per raw scraped listing — batch raw ingest and pre-filtering in Cron/Queue jobs, and start Workflows only for durable, long-lived state (claims, human approvals, leases, settlements) with `auto-delete` enabled on short-lived runs.
+3. **Disposable Bootstrap Executors (`apps/actors` — HTTP Functions + Vercel Sandbox)** — Transitional scrapers completely decoupled from Postgres and `packages/core`. Tier-1 HTTP index diffs (`impit`) run in fast batched Vercel Cron/Function invocations; bursty Tier-2 browser scrapes (Patchright) and isolated canonical agent evals run on demand in **Vercel Sandbox** (Firecracker microVMs, Active CPU pricing). Write raw payloads to R2 and submit normalized candidates exclusively through `apps/api`'s `supply.ingest` command. As exclusive first-party and agent-posted supply grows, `apps/actors` can be throttled or retired with zero core code changes.
 
 ```mermaid
 flowchart LR
-    subgraph CLIENTS["Clients"]
+    subgraph CLIENTS["Clients & External Harnesses"]
         MOB["apps/mobile (Expo)"]
-        WEB["apps/web (Next.js)"]
-        AG["External Agents (REST / MCP)"]
+        WEB["apps/web (Next.js on Vercel)"]
+        AG["External Agents (Claude / Grok / ChatGPT / Bots)<br/>REST · Streamable HTTP MCP · MCP Apps"]
     end
 
-    subgraph API["Boundary Host (apps/api — persistent container)"]
-        GATE["Auth + Zod Gates (Principal)"]
+    subgraph API["Boundary Host (apps/api — Vercel Functions / Fluid Compute)"]
+        GATE["Auth (Better Auth + OAuth 2.1 + API Keys) + Zod Gates (Principal)"]
         SVC["Domain Services + Read Models"]
-        SSE["SSE Invalidation Stream"]
-        DRN["Outbox Drainer (direct pg LISTEN/NOTIFY + sweep)"]
+        OUT["Outbox Enqueue + Vercel Queues Consumer"]
     end
 
-    subgraph WORKER["Orchestrator (apps/worker — Trigger.dev)"]
-        SAGA["Workflows & Crons"]
-        WAIT["Durable Waits (human approval)"]
+    subgraph WORKER["Orchestrator (apps/worker — Vercel Workflows + Queues + Cron)"]
+        SAGA["Durable Workflows & Crons"]
+        WAIT["Durable Hooks (human approval & claim leases)"]
     end
 
-    subgraph ACTORS["Disposable Executors (apps/actors)"]
-        HTTP["HTTP / impit scrapers"]
-        BRW["Browser / Patchright workers"]
+    subgraph ACTORS["Disposable Executors (apps/actors — Transitional Bootstrap)"]
+        HTTP["Batched HTTP / impit index-diff"]
+        BRW["Bursty Browser / Patchright (Vercel Sandbox)"]
     end
 
     subgraph STATE["Durable State"]
-        DB[("Neon Postgres (pgvector + PostGIS)<br/>domain tables · read views · outbox")]
-        R2[("Cloudflare R2<br/>photos · raw scrapes · trajectories")]
+        DB[("Neon Postgres (pgvector + PostGIS, pdx1/iad1)<br/>domain tables · read views · outbox")]
+        R2[("Cloudflare R2 ($0 egress)<br/>photos · raw scrapes · trajectories")]
     end
 
     MOB & WEB & AG --> GATE --> SVC
     SVC <--> DB
     SVC --> R2
-    DB --> DRN
-    DRN --> SSE
-    DRN --> SAGA
-    SSE --> MOB & WEB & AG
+    DB --> OUT
+    OUT -- "Expo Push / signed webhooks" --> MOB & AG
+    OUT --> SAGA
     SAGA <--> WAIT
     SAGA -- "internal authenticated commands" --> GATE
-    SAGA -- "start / poll" --> HTTP & BRW
+    SAGA -- "batched cron / sandbox start" --> HTTP & BRW
     HTTP & BRW -- "raw payloads" --> R2
     HTTP & BRW -- "supply.ingest" --> GATE
 ```
@@ -80,31 +79,33 @@ Start with **4 workspace packages + 5 apps** instead of dozens of micro-packages
 hoardr/
 ├── packages/
 │   ├── contracts/               # Zero-runtime-DB Zod schemas, branded IDs, Principal,
-│   │                            #   command/query specs, typed DomainError codes, webhook events
+│   │                            #   command/query specs, typed exchange turns, DomainError codes, webhooks
 │   ├── db/                      # Drizzle client, per-domain schema files, migrations,
 │   │                            #   read-only SQL views, transactional outbox table
 │   ├── core/                    # Modular monolith (enforced folder isolation):
 │   │   ├── domains/             #   1 folder = 1 writer slice (NO cross-domain imports):
-│   │   │   ├── identity/        #     users, agents, delegations, keys, scopes, trust tiers
-│   │   │   ├── supply/          #     sources, raw_captures, listing_clusters, listings
-│   │   │   ├── judge/           #     policy_versions, verdicts, judge_receipts
-│   │   │   ├── demand/          #     wants, taste_profiles, matches
-│   │   │   ├── transactions/    #     settlements, claims, redemptions, DMs, campaigns, charges
-│   │   │   ├── ledger/          #     outbox_events, command_receipts, trajectories, outcomes
+│   │   │   ├── identity/        #     users, agents, delegations, OAuth clients, keys, scopes, trust tiers
+│   │   │   ├── supply/          #     sources, raw_captures, listing_clusters, listings (price/qty-ready)
+│   │   │   ├── judge/           #     policy_versions, verdicts (intrinsic value), judge_receipts
+│   │   │   ├── demand/          #     wants (resting mandates), taste_profiles, matches
+│   │   │   ├── transactions/    #     settlements, claims (leases), redemptions, typed exchange threads,
+│   │   │   │                    #     campaigns, budget_pools, metering charges
+│   │   │   ├── ledger/          #     outbox_events, command_receipts, trajectories, outcomes, why_memory
 │   │   │   └── gtm/             #     city_zones, waitlists, leads, outreach_runs
 │   │   ├── read-models/         #   Read-only cross-domain queries (PostGIS + pgvector match,
 │   │   │                        #     SEO city heatmaps, user hoard view) — zero writes
 │   │   └── ports/               #   Thin swappable vendor adapters:
 │   │                            #     storage (R2), metering (Postgres+Stripe), llm (AI SDK),
-│   │                            #     auth (Better Auth), realtime (SSE+Expo Push), channels (Resend)
+│   │                            #     auth (Better Auth + OAuth 2.1), realtime (Expo Push + Webhooks),
+│   │                            #     channels (Resend), queue (Vercel Queues)
 │   └── evals/                   # Golden regression/capability fixtures, rubric graders,
-│                                #   canonical agent-experience test suite
+│                                #   canonical agent-experience test suite (runs in Vercel Sandbox)
 ├── apps/
-│   ├── api/                     # Persistent Hono server: REST + OpenAPI + MCP + SSE + outbox drainer
-│   ├── worker/                  # Trigger.dev workflows, crons, durable waits
-│   ├── actors/                  # Disposable HTTP / Patchright scrapers
+│   ├── api/                     # Hono on Vercel Functions: REST + OpenAPI + mcp-handler@2 + MCP Apps + Queue consumers
+│   ├── worker/                  # Vercel Workflows (workflow SDK), Queues, Crons, durable hooks
+│   ├── actors/                  # Disposable HTTP (impit) + bursty Patchright (Vercel Sandbox) scrapers
 │   ├── mobile/                  # Expo app + widgets (consumes generated typed client only)
-│   └── web/                     # Thin Next.js on Vercel (SEO, receipt links, giver reply links, docs)
+│   └── web/                     # Thin Next.js on Vercel (SEO, receipt links, giver reply links, agent docs)
 └── .devin/skills/               # Versioned operational runbooks (added as integrations land)
 ```
 
@@ -139,15 +140,15 @@ Notice that **`apps/worker` and `apps/actors` depend only on `packages/contracts
 Rather than building a bespoke codegen framework, share **standard Zod contracts** in `packages/contracts`:
 
 - **REST + OpenAPI + Typed Client:** `@hono/zod-openapi` mounts routes directly from `packages/contracts`, emits OpenAPI 3.1, and generates the typed HTTP client consumed by `apps/mobile`, `apps/web`, and `apps/worker`.
-- **MCP Surface:** A thin (~50-line) registry wraps `@modelcontextprotocol/sdk`, registering the same Zod input/output schemas and domain handlers with `readOnlyHint` / `idempotentHint`.
-- **Signed Webhooks:** Event payloads are typed Zod schemas in `packages/contracts`, signed with HMAC-SHA256 by the outbox drainer.
+- **MCP Surface + MCP Apps:** `mcp-handler@2` (`@modelcontextprotocol/server@2`) exposes Streamable HTTP MCP from the same Zod input/output contracts with `readOnlyHint` / `idempotentHint`, OAuth 2.1 protection (`withMcpAuth` + RFC 9728 Protected Resource Metadata), and **MCP Apps (`ui://` resources via `@modelcontextprotocol/ext-apps`)** so Claude and ChatGPT render interactive keeper receipts and one-tap claim/approve cards inline.
+- **Signed Webhooks:** Event payloads are typed Zod schemas in `packages/contracts`, signed with HMAC-SHA256 by the outbox queue consumer for always-on external agents.
 
 Adding a field or command in `packages/contracts` updates REST, OpenAPI, the typed client, and MCP in the same PR.
 
 ### Named Commands vs. Read Queries
 
 - **Read queries** (`get`, `list`, `search`) are pure reads with no side effects.
-- **Named commands** (`claimListing`, `declareWant`, `revalidateListing`, `redeemVoucher`) represent explicit state transitions and return structured statuses (`{ status: "accepted" | "completed" | "failed", verifiedAt }`) — never ambiguous bare booleans.
+- **Named commands** (`claimListing`, `declareWant`, `revalidateListing`, `redeemVoucher`, `postExchangeTurn`) represent explicit state transitions and return structured statuses (`{ status: "accepted" | "completed" | "failed", verifiedAt }`) — never ambiguous bare booleans.
 
 ---
 
@@ -155,17 +156,19 @@ Adding a field or command in `packages/contracts` updates REST, OpenAPI, the typ
 
 Every entry point (REST, MCP, webhook receiver, internal worker call) executes two mandatory gates before reaching any domain service:
 
-1. **Sender gate:** Resolves any credential (Better Auth session, agent API key, signed internal worker token, or webhook HMAC) into a unified `Principal`:
+1. **Sender gate:** Resolves any credential (Better Auth session, OAuth 2.1 MCP access token, scoped agent API key, signed internal worker token, or webhook HMAC) into a unified `Principal`:
    ```ts
    type Principal = {
      actorId: string;
      actorType: "human" | "agent" | "system";
      onBehalfOfUserId?: string;
-     scopes: string[];
-     spendCapCents?: number;
+     scopes: string[]; // e.g. want:write, claim:propose, claim:commit_free, claim:commit_paid
+     apiSpendCapCents?: number;       // cap on metered Hoardr API fees
+     commerceSpendCapCents?: number;  // cap on marketplace purchase authority (0 in v0 free-only)
      trustTier: number;
    };
    ```
+   Splitting `apiSpendCapCents` from `commerceSpendCapCents` prevents platform API query budgets from ever authorizing marketplace purchases when paid secondhand listings and auctions launch.
 2. **Schema gate:** Validates inputs against the declared Zod contract.
 
 ### Five Failure Classes
@@ -174,31 +177,41 @@ Every entry point (REST, MCP, webhook receiver, internal worker call) executes t
 |---|---|---|
 | **Untrusted sender** | Missing scope, delegation, or trust tier | `401`/`403` at boundary; handler never runs |
 | **Invalid arguments** | Zod schema violation | `400` with structured field errors |
-| **Domain failure** | Valid request, domain declines (`LISTING_GONE`, `LISTING_STALE`, `ALREADY_CLAIMED`, `CAP_EXCEEDED`, `TRUST_TIER_REQUIRED`, `IDEMPOTENCY_CONFLICT`) | Typed discriminated union mapped to 4xx |
+| **Domain failure** | Valid request, domain declines (`LISTING_GONE`, `LISTING_STALE`, `ALREADY_CLAIMED`, `CAP_EXCEEDED`, `TRUST_TIER_REQUIRED`, `IDEMPOTENCY_CONFLICT`, `POLICY_BLOCKED`, `LEASE_EXPIRED`) | Typed discriminated union mapped to 4xx |
 | **Handler failure** | Unexpected exception | Logged with `traceId`; generic `500` |
 | **Transport failure** | Timeout / network drop — **completion unknown** | Caller retries with same `idempotencyKey` |
 
 ### Idempotency Contract
 
-Every mutating command (`claim`, `redeem`, `settle`, `sendMessage`, `charge`) requires an `idempotencyKey`. `command_receipts` keys on `(caller_scope, command_name, idempotency_key)` and stores the request input hash, status, and response:
+Every mutating command (`claim`, `redeem`, `settle`, `postExchangeTurn`, `charge`) requires an `idempotencyKey`. `command_receipts` keys on `(caller_scope, command_name, idempotency_key)` and stores the request input hash, status, and response:
 - Exact retry → returns the stored receipt without re-executing.
 - Same key with a different input hash → returns `409 IDEMPOTENCY_CONFLICT`.
 
 ---
 
-## 6. Freshness, Realtime & Transactional Outbox
+## 6. Freshness, Realtime, Exchange Coordination & Transactional Outbox
 
-- **Server-side availability:** Every listing carries `lastSeenAt`, `status`, and `freshUntil`. Matching queries filter on `ACTIVE` + fresh. Before any alert or claim commits, a point `revalidate` check confirms live availability and stamps `verifiedAt` on the receipt.
-- **Client-side freshness (keep it simple):** Clients use **cursor-paginated REST + TanStack Query** with lightweight SSE/Expo push invalidation events (`{ topic, resourceId, updatedAt }`). When an event arrives or reconnects, clients invalidate and refetch the affected query key. No custom client-side epoch/sequence replica engine is needed in v0.
-- **Transactional outbox (for durable side effects):** Domain state mutations and outbox rows commit atomically in one Postgres transaction using optimistic CAS (`WHERE id = $1 AND version = $2`) or row locking (`SELECT ... FOR UPDATE`):
+- **Server-side availability:** Every listing carries `lastSeenAt`, `status`, `quantityRemaining`, and `freshUntil`. Matching queries filter on `ACTIVE` + fresh + `quantityRemaining > 0`. Before any alert or claim commits, a point `revalidate` check confirms live availability and stamps `verifiedAt` on the receipt.
+- **Client-side freshness (no persistent SSE server in v0):**
+  - *Mobile (`apps/mobile`):* Cursor-paginated REST + TanStack Query + **Expo Push** invalidation + foreground/focus refetch (mobile OSes aggressively kill background SSE sockets anyway).
+  - *Web (`apps/web`):* TanStack Query + focus refetch.
+  - *External Agents:* Always-on bots receive **HMAC-SHA256 signed webhooks**; ephemeral chat agents (Claude, ChatGPT, Grok) pull open turns via MCP (`list_pending_exchanges`) while Expo Push / email alerts the human if a lease is ticking or approval is required.
+- **Resting-order exchange coordination (eBay proxy-bid model):**
+  - Users and external agents attach typed constraints (`maxPriceCents`, `mandateJson`: pickup windows, condition floor, auto-commit threshold, escalation channel) to standing `wants` / `claims`.
+  - Code clears deterministic overlap inside the mandate while external chat sessions sleep — keeping Hoardr **provably neutral on price** when paid goods/auctions arrive.
+  - When an exchange requires back-and-forth, the `claim` spins up a **typed exchange room** (`contact_threads` + structured `contact_messages` turns) with a ticking `leaseExpiresAt`. Exact pickup address/contact PII unlocks only after `RESERVED` + human approval, and archives on `FULFILLED | RELEASED`.
+- **Transactional outbox (for durable side effects):** Domain state mutations and outbox rows commit atomically in one Postgres transaction using optimistic CAS (`WHERE id = $1 AND version = $2 AND quantity_remaining > 0`) or row locking (`SELECT ... FOR UPDATE`):
   ```sql
   BEGIN;
-    UPDATE listings SET status = 'CLAIMED', version = version + 1
-     WHERE id = $1 AND version = $2;
+    UPDATE listings
+       SET quantity_remaining = quantity_remaining - 1,
+           status = CASE WHEN quantity_remaining - 1 = 0 THEN 'CLAIMED' ELSE status END,
+           version = version + 1
+     WHERE id = $1 AND version = $2 AND quantity_remaining > 0;
     INSERT INTO outbox_events (id, event_type, trace_id, payload) VALUES (...);
   COMMIT;
   ```
-- **Outbox drainer:** Runs inside `apps/api` over a **direct, non-pooled** Neon connection (`LISTEN/NOTIFY` for low latency + a 5-second `FOR UPDATE SKIP LOCKED` sweep for crash recovery). Consumers must be idempotent because at-least-once delivery can replay after a crash.
+- **Outbox delivery (Vercel Queues + Cron sweep):** After commit, `apps/api` publishes a wake-up message to **Vercel Queues** (`@vercel/queue`) to drain pending `outbox_events` immediately; a lightweight Vercel Cron runs a `FOR UPDATE SKIP LOCKED` sweep for crash recovery. Consumers must be idempotent because at-least-once delivery can replay after a crash.
 
 ---
 
@@ -208,11 +221,11 @@ One domain owns writes to each table. Cross-domain reads live in `packages/core/
 
 | Domain | Owned write tables | Primary state machine |
 |---|---|---|
-| `identity` | `users`, `agents`, `delegations`, `api_keys`, `trust_tiers` | `ACTIVE → REVOKED \| EXPIRED` |
-| `supply` | `sources`, `raw_captures`, `listing_clusters`, `listings` | `INGESTED → PREFILTERED_OUT \| JUDGING → ACTIVE \| REJECTED → STALE \| GONE \| CLAIMED \| EXPIRED` |
-| `judge` | `policy_versions`, `verdicts`, `judge_receipts` | Policy: `DRAFT → EVALUATING → PROMOTED \| REJECTED \| ROLLED_BACK` |
-| `demand` | `wants`, `taste_profiles`, `matches` | Want: `ACTIVE → PAUSED \| FILLED \| WITHDRAWN` · Match: `CANDIDATE → REVALIDATING → ALERTED \| DROPPED_STALE → CLAIM_PENDING \| PASSED \| EXPIRED` |
-| `transactions` | `settlements`, `claims`, `redemptions`, `contact_threads`, `contact_messages`, `campaigns`, `budget_pools`, `charges` | Claim: `PROPOSED → AWAITING_APPROVAL → RESERVED → CONTACTING → FULFILLED \| RELEASED \| FAILED \| DISPUTED` *(claims carry `settlement_id` FK for future multi-leg clearing)* |
+| `identity` | `users`, `agents`, `delegations`, `oauth_clients`, `api_keys`, `trust_tiers` | `ACTIVE → REVOKED \| EXPIRED` |
+| `supply` | `sources`, `raw_captures`, `listing_clusters`, `listings` *(includes `pricing_mode`, `ask_price_cents`, `quantity_total`, `quantity_remaining`, `owner_user_id`)* | `INGESTED → PREFILTERED_OUT \| JUDGING → ACTIVE \| REJECTED → STALE \| GONE \| CLAIMED \| EXPIRED` |
+| `judge` | `policy_versions`, `verdicts` *(intrinsic `fair_value_low/high_cents`, `condition_grade`, `structured_attributes_json`)*, `judge_receipts` | Policy: `DRAFT → EVALUATING → PROMOTED \| REJECTED \| ROLLED_BACK` |
+| `demand` | `wants` *(includes `max_price_cents`, `mandate_json`, `bundle_id`)*, `taste_profiles`, `matches` | Want: `ACTIVE → PAUSED \| FILLED \| WITHDRAWN` · Match: `CANDIDATE → REVALIDATING → ALERTED \| DROPPED_STALE → CLAIM_PENDING \| PASSED \| EXPIRED` |
+| `transactions` | `settlements`, `claims` *(includes `settlement_id`, `lease_expires_at`)*, `redemptions`, `contact_threads`, `contact_messages` *(typed turns)*, `campaigns`, `budget_pools`, `charges` *(metering kept separate from future commerce escrow)* | Claim: `PROPOSED → AWAITING_APPROVAL → RESERVED → CONTACTING → FULFILLED \| RELEASED \| FAILED \| DISPUTED` |
 | `ledger` | `outbox_events`, `command_receipts`, `trajectories`, `outcome_events`, `why_memory` | Append-only (outbox: `PENDING → PUBLISHED → DEAD_LETTER`) |
 | `gtm` | `city_zones`, `waitlist_entries`, `leads`, `outreach_runs` | Zone: `SEEDING → THRESHOLD_MET → ACTIVE → PAUSED` |
 
@@ -228,7 +241,7 @@ stateDiagram-v2
     STALE --> ACTIVE: revalidate OK (verifiedAt++)
     ACTIVE --> GONE: revalidate / poll missing
     STALE --> GONE: revalidate missing
-    ACTIVE --> CLAIMED: CAS version lock
+    ACTIVE --> CLAIMED: qty_remaining hits 0 (CAS)
     ACTIVE --> EXPIRED: max age reached
 ```
 
@@ -240,25 +253,26 @@ These rules are enforced via `eslint-plugin-boundaries`, `dependency-cruiser`, a
 
 1. **No route/worker/actor writes Postgres directly** — all writes go through domain commands in `apps/api`.
 2. **No cross-domain imports** — `domains/A` cannot import `domains/B`; cross-domain reads go through `read-models/` or contracts.
-3. **No direct vendor imports inside domains** — LLM, R2, Stripe, Resend, and auth SDKs live strictly behind `packages/core/src/ports/`.
-4. **No long-running HTTP calls to compute** — browser scrapers execute via async start/poll from Trigger.dev.
-5. **No mutating command without `idempotencyKey`** on claims, redemptions, charges, and outbound messages.
+3. **No direct vendor imports inside domains** — LLM, R2, Stripe, Resend, Queue, and auth SDKs live strictly behind `packages/core/src/ports/`.
+4. **No long-running HTTP calls to compute** — browser scrapers execute asynchronously in Vercel Sandbox; raw scraping is batched, never 1 Workflow per raw listing.
+5. **No mutating command without `idempotencyKey`** on claims, redemptions, charges, and outbound exchange turns.
 6. **Zero-SSH operations** — every deploy, migration, log read, and mobile verification step must be executable via API/CLI with no host-local state.
 
 ---
 
 ## 9. Security, Compliance, Cost & Observability
 
-- **Prompt-injection defense (capability isolation):** Delimiters around scraped text are defense-in-depth, not a security boundary. The real guarantee is **capability separation**: any LLM call that inspects untrusted scraped titles, descriptions, or OCR text has **zero mutating tool privileges** and returns only strict Zod-validated structured outputs. Third-party text is sanitized before reaching external MCP responses.
+- **Prompt-injection defense (capability isolation + typed exchange turns):** Delimiters around scraped text and counterparty messages are defense-in-depth, not a security boundary. The real guarantee is **capability separation**: any LLM call that inspects untrusted scraped text, OCR, or counterparty messages has **zero mutating tool privileges** and returns only strict Zod-validated structured outputs. Agent↔agent exchange turns use typed Zod payloads (`proposal`, `counter`, `accept`, `handoff_confirm`), and third-party text is sanitized before reaching external MCP responses.
 - **Anti-Sybil gating:** Unattended digital giveaway claims require a minimum `Principal.trustTier` plus per-account and per-key velocity limits enforced atomically in `transactions`.
 - **Compliance, ToS & PII boundaries:**
   - Segregate direct PII (emails, phone numbers, street addresses, DM bodies) into dedicated columns/tables.
+  - Progressive PII disclosure in exchange rooms: expose only neighborhood and proposed time windows during `PROPOSED`/`CONTACTING`; unlock exact pickup address/contact only after `RESERVED` + human approval.
   - Strip raw scraped PII before publishing programmatic SEO pages, external MCP responses, or Neon eval branches.
   - Provide a public **listing takedown / opt-out** endpoint for scraped content.
   - Require explicit channel consent before automated outbound giver messaging; treat any Tier-2 authenticated scraping as an explicit per-source legal/ToS decision, never default behavior.
-- **Hard cost circuit breakers:** Enforced before spending in `ports/` and `apps/worker`: max ingests/hr/source (catches dedupe loops), max judge $/day, max concurrent browser workers, and max metered proxy GB/day. Tripping a breaker halts the stage and raises an ops alert.
-- **Distributed tracing:** Generate/propagate an OpenTelemetry `traceId` across `apps/api` → `outbox_events` → `apps/worker` (Trigger.dev) → `apps/actors` → LLM calls, with structured JSON logs queryable via provider APIs/CLIs.
-- **Postgres hygiene & R2 offloading:** Store large raw scrape payloads, listing photos, and full trajectory transcripts in **R2**; keep only compact metadata + R2 object keys in Postgres. Apply TTL retention/archival to `outbox_events` and `trajectories` to prevent table/vacuum bloat.
+- **Hard cost circuit breakers:** Enforced before spending in `ports/` and `apps/worker`: max ingests/hr/source (catches dedupe loops), max judge $/day, max concurrent sandboxes, and max metered proxy GB/day. Tripping a breaker halts the stage and raises an ops alert.
+- **Distributed tracing:** Generate/propagate an OpenTelemetry `traceId` across `apps/api` → `outbox_events` → Vercel Queues / `apps/worker` (Workflows) → `apps/actors` → LLM calls, with structured JSON logs queryable via Vercel/provider CLIs.
+- **Postgres hygiene & R2 offloading:** Store large raw scrape payloads, listing photos, and full trajectory transcripts in **R2** ($0 egress); keep only compact metadata + R2 object keys in Postgres. Apply TTL retention/archival to `outbox_events` and `trajectories` (and `auto-delete` on short-lived Workflow runs) to prevent storage bloat.
 - **Safe migrations:** Use expand-and-contract Drizzle migrations so `apps/api` and `apps/worker` can roll out independently without downtime.
 
 ---
@@ -271,13 +285,15 @@ This is the **single source of truth** for architectural decisions across the re
 
 | ID | Decision | Choice | Rationale |
 |---|---|---|---|
-| **ADR-1** | `apps/api` hosting | **Persistent container** (Fly.io or Railway, API/CLI-managed, zero SSH); `apps/web` on Vercel | Makes long-lived SSE, Streamable HTTP MCP, and direct-connection Postgres `LISTEN/NOTIFY` outbox draining simple and reliable. |
-| **ADR-2** | Local & CI database | **Docker Compose Postgres** (`pgvector` + `postgis`) locally & in CI; **Neon** in staging/prod | Zero-latency offline deterministic tests without burning branch quotas; Neon still gives prod-clone eval branches and read replicas. |
-| **ADR-3** | v0 metering backend | **Atomic Postgres ledger** (`SELECT ... FOR UPDATE` on `budget_pools`/`charges`) + **Stripe** behind `MeterPort` | Removes external metering dependencies and upstream feature blockers from Phase 3. Swappable to Limitr/edge metering later if latency demands it. |
-| **ADR-4** | Scraped-supply contact v0 | **Verified external deep-link + prefilled message + claim confirmation prompt** | Avoids brittle Craigslist SMTP relay hacks and ToS-violating third-party DM automation; native Hoardr DMs ship with first-party posting and digital giveaways. |
-| **ADR-5** | Repo granularity | **4 workspace packages** (modular monolith) with lint-enforced domain folders | Prevents premature build/tooling friction while keeping single-writer boundaries enforceable from day one. |
+| **ADR-1** | Compute & API hosting | **Vercel-consolidated** (`apps/api` Hono + `mcp-handler@2` on Fluid Compute, `apps/worker` on Vercel Workflows + Queues + Cron, bursty `apps/actors` + evals on Vercel Sandbox, `apps/web` on Next.js), pinned to **`pdx1` or `iad1`** | Collapses 4 compute platforms into 1, unlocks OAuth 2.1 MCP + MCP Apps, and cuts ~38% compute cost vs. `sfo1`. Standard Hono `Request`/`Response` + open-source `workflow` SDK (Postgres World) preserve container portability if scale later favors persistent workers. |
+| **ADR-2** | Local & CI database | **Docker Compose Postgres** (`pgvector` + `postgis`) locally & in CI; **Neon** (Vercel Marketplace, `pdx1`/`iad1`) in staging/prod | Zero-latency offline deterministic tests without burning branch quotas; Neon gives prod-clone eval branches, preview DBs, and unified billing. |
+| **ADR-3** | Storage & Mobile | **Cloudflare R2** (object store, NOT Vercel Blob) + **Expo** (`apps/mobile`, NOT `v0.app/ios`) | R2 gives $0 egress for listing photos, raw scrapes, and trajectories; Expo provides true native iOS/Android camera, push, widgets, and App Store builds (`v0.app/ios` is a mobile web-app builder, not a native framework). |
+| **ADR-4** | v0 metering vs. commerce escrow | **Atomic Postgres ledger** (`SELECT ... FOR UPDATE` on `budget_pools`/`charges`) + **Stripe** behind `MeterPort`; `Principal` splits `apiSpendCapCents` vs. `commerceSpendCapCents` | Cleanly separates platform/ad metering from future peer-to-peer buyer→seller escrow (Stripe Connect manual-capture auth holds) when paid secondhand goods launch. |
+| **ADR-5** | Scraped-supply contact & bootstrap cadence | **Verified external deep-link + prefilled message + claim confirmation prompt**; Tier-1 HTTP index-diff every **10–15 min** (batched Cron/Function), slower/browser sources 2–4×/day | Avoids brittle Craigslist SMTP hacks and ToS-violating DM bots. Fast HTTP index polling (~$0.10/mo) prevents SF free gems from going stale before alerting, while keeping `apps/actors` disposable as exclusive first-party/agent listings replace scraping. |
+| **ADR-6** | Repo granularity | **4 workspace packages** (modular monolith) with lint-enforced domain folders | Prevents premature build/tooling friction while keeping single-writer boundaries enforceable from day one. |
 
 ### Open (validate with Phase 1–2 data)
 
 1. **`[OPEN-1]` Cross-source dedupe thresholds & cluster freshness:** Exact thresholds for perceptual photo hash (`pHash/dHash`) + geohash radius + title embedding similarity across sources, and whether `GONE` on one source marks the entire `listing_cluster` stale or triggers cross-source revalidation first.
 2. **`[OPEN-2]` Neon eval-branch PII scrubbing pipeline:** Automated SQL anonymization script executed immediately on branch creation vs. exporting a dedicated sanitized snapshot table.
+3. **`[OPEN-3]` Post-v0 real-time auction rooms:** Async proxy-bid clearing works natively on Vercel Functions + Workflows; evaluate adding a lightweight WebSocket layer (e.g., Cloudflare Durable Objects) only if live sub-second countdown bidding is added later.

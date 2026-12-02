@@ -8,13 +8,13 @@
 
 ## Objective
 
-Bootstrap the 4-package modular monolith, freeze all shared contracts and port interfaces, pre-install core dependencies, and wire empty domain stubs so all 7 Wave 1 agents can work in parallel with zero merge conflicts.
+Bootstrap the 4-package modular monolith, freeze all shared contracts (including price/quantity/mandate/typed-turn forward-compatibility) and port interfaces, pre-install core Vercel-consolidated dependencies, and wire empty domain stubs so all 7 Wave 1 agents can work in parallel with zero merge conflicts.
 
 ---
 
 ## Exclusive Write Ownership
 
-- Root workspace & tooling: `package.json`, `pnpm-workspace.yaml`, `pnpm-lock.yaml`, `skills-lock.json`, `.devin/skills/**`, `turbo.json`, `tsconfig.base.json`, `docker-compose.yml`, `eslint.config.*`, `.dependency-cruiser.*`, `.github/workflows/**`
+- Root workspace & tooling: `package.json`, `pnpm-workspace.yaml`, `pnpm-lock.yaml`, `skills-lock.json`, `.devin/skills/**`, `turbo.json`, `tsconfig.base.json`, `docker-compose.yml`, `vercel.json`, `eslint.config.*`, `.dependency-cruiser.*`, `.github/workflows/**`
 - Frozen shared contracts: `packages/contracts/**`
 - DB harness & stubbed barrels: `packages/db/package.json`, `packages/db/drizzle.config.ts`, `packages/db/src/client.ts`, `packages/db/src/schema/index.ts`, plus empty stub files for `packages/db/src/schema/{identity,ledger,supply,judge,demand,transactions,gtm}.ts`
 - Core ports & test doubles: `packages/core/package.json`, `packages/core/src/ports/interfaces.ts`, `packages/core/src/ports/test-doubles.ts`, `packages/core/src/tx.ts`
@@ -24,7 +24,7 @@ Bootstrap the 4-package modular monolith, freeze all shared contracts and port i
 ## Explicitly Out of Scope
 
 - Implementing business logic inside any domain (`identity`, `ledger`, `supply`, `judge`, `demand`, `transactions`, `gtm`) — leave clean typed stubs only.
-- Implementing real vendor adapters (R2, Stripe, Resend, AI SDK, Better Auth) — provide port interfaces and in-memory test doubles only.
+- Implementing real vendor adapters (R2, Stripe, Resend, AI SDK, Better Auth, Vercel Queues) — provide port interfaces and in-memory test doubles only.
 
 ---
 
@@ -33,11 +33,16 @@ Bootstrap the 4-package modular monolith, freeze all shared contracts and port i
 0. **Install Official Stack Skills (Prerequisite — Run Before Scaffolding)**
    Install all official first-party skills into the repo and commit `skills-lock.json` so Wave 0 and every Wave 1 agent follow canonical SDK patterns:
    - **Expo & EAS:** `npx skills add expo/skills -s expo-overview expo-project-structure expo-router expo-data-fetching expo-native-ui expo-ui expo-dev-client eas-simulator eas-app-stores eas-workflows -y`
-   - **React / Next.js / Vercel:** `npx skills add vercel-labs/agent-skills -s vercel-react-best-practices vercel-react-native-skills vercel-composition-patterns deploy-to-vercel -y` and `npx skills add vercel-labs/openreview -s next-best-practices -y`
-   - **Vercel AI SDK:** `npx skills add vercel/ai -s ai-sdk -y`
+   - **React / Next.js / Vercel Platform:**
+     - `npx skills add vercel-labs/agent-skills -s vercel-react-best-practices vercel-react-native-skills vercel-composition-patterns deploy-to-vercel vercel-optimize -y`
+     - `npx skills add vercel-labs/openreview -s next-best-practices -y`
+     - `npx skills add vercel/turborepo -s turborepo -y`
+     - `npx skills add vercel/vercel -s vercel-cli -y`
+     - `npx skills add vercel/workflow -s workflow-init -y`
+     - `npx skills add vercel/vercel-plugin -s create-a-backend queues vercel-schedules vercel-tracing access-protected-vercel-deployment -y`
+   - **Vercel AI SDK & Sandbox:** `npx skills add vercel/ai -s ai-sdk -y` and `npx skills add vercel/sandbox -s sandbox -y`
    - **Neon Postgres:** `npx skills add neondatabase/agent-skills -s neon-postgres neon-postgres-branches -y`
    - **Better Auth:** `npx skills add better-auth/skills -s better-auth-best-practices better-auth-security-best-practices -y`
-   - **Trigger.dev:** `npx skills add triggerdotdev/skills -s trigger-setup trigger-tasks trigger-config trigger-cost-savings -y`
    - **Stripe:** `npx skills add stripe/ai -s stripe-best-practices -y`
    - **Hono:** `npx skills add yusukebe/hono-skill -s hono -y`
    - **Resend:** `npx skills add resend/resend-skills -s resend -y` and `npx skills add resend/email-best-practices -s email-best-practices -y`
@@ -45,6 +50,7 @@ Bootstrap the 4-package modular monolith, freeze all shared contracts and port i
 
 1. **Monorepo, Official App Scaffolding & Local Postgres**
    - pnpm + Turborepo workspace (`packages/{contracts,db,core,evals}`, `apps/{api,worker,actors,mobile,web}`).
+   - Vercel region pin in `vercel.json` targeting `pdx1` or `iad1` (not `sfo1`).
    - **Official Expo scaffold (`apps/mobile`):** After `pnpm-workspace.yaml` exists, scaffold using `pnpm create expo-app apps/mobile` and link with `eas init`.
      - Add Expo/RN packages strictly via `pnpm expo install <pkg>` (including `@better-auth/expo`, `expo-secure-store`, `expo-linking`, `expo-notifications`).
      - Keep default `expo/metro-config` (SDK 52+ auto-detects `pnpm-workspace.yaml` — **no** custom `watchFolders` or `nodeModulesPaths` hacks).
@@ -52,24 +58,24 @@ Bootstrap the 4-package modular monolith, freeze all shared contracts and port i
      - Reference workspace contracts as `"@hoardr/contracts": "workspace:*"`.
    - **Official Next.js scaffold (`apps/web`):** Scaffold separately with `pnpm create next-app apps/web` (App Router). **Do NOT** use `@expo/next-adapter` or `with-nextjs` (unsupported with App Router).
    - `docker-compose.yml` running Postgres with `pgvector` and `postgis` extensions pre-enabled.
-   - Pre-installed pinned backend/shared dependencies (`hono`, `@hono/zod-openapi`, `@modelcontextprotocol/sdk`, `zod`, `drizzle-orm`, `postgres`, `ai`, `better-auth`, `stripe`, `resend`, `@trigger.dev/sdk`, `@aws-sdk/client-s3`, `vitest`, `playwright`) so Wave 1 agents do not collide on `pnpm-lock.yaml`.
+   - Pre-installed pinned backend/shared dependencies (`hono`, `@hono/zod-openapi`, `mcp-handler@2`, `@modelcontextprotocol/server@2`, `@modelcontextprotocol/ext-apps`, `zod`, `drizzle-orm`, `postgres`, `ai`, `better-auth`, `stripe`, `resend`, `workflow`, `@vercel/queue`, `@vercel/sandbox`, `@aws-sdk/client-s3`, `vitest`, `playwright`) so Wave 1 agents do not collide on `pnpm-lock.yaml`.
 2. **Enforced Boundary Linting (`pnpm check:boundaries`)**
    - `eslint-plugin-boundaries` + `dependency-cruiser` rules with actionable repair diagnostics:
      - No cross-domain imports (`domains/A` cannot import `domains/B`).
      - No direct vendor imports inside `packages/core/src/domains/**` (must go through `ports/`).
      - `apps/worker`, `apps/actors`, `apps/mobile`, and `apps/web` cannot import `packages/core` or `packages/db`.
 3. **Frozen `packages/contracts/**`**
-   - Branded IDs (`UserId`, `AgentId`, `ListingId`, `ClusterId`, `WantId`, `MatchId`, `ClaimId`, `SettlementId`, `PolicyVersionId`, `CampaignId`, `IdempotencyKey`).
-   - Unified `Principal` type (`actorId`, `actorType`, `onBehalfOfUserId?`, `scopes`, `spendCapCents?`, `trustTier`).
-   - Standard typed `DomainError` codes (`LISTING_GONE`, `LISTING_STALE`, `ALREADY_CLAIMED`, `CAP_EXCEEDED`, `TRUST_TIER_REQUIRED`, `IDEMPOTENCY_CONFLICT`, `POLICY_BLOCKED`).
-   - Zod request/response schemas and named command/query definitions for all 7 domains (`identity`, `ledger`, `supply`, `judge`, `demand`, `transactions`, `gtm`) + webhook event schemas.
+   - Branded IDs (`UserId`, `AgentId`, `ListingId`, `ClusterId`, `WantId`, `BundleId`, `MatchId`, `ClaimId`, `SettlementId`, `PolicyVersionId`, `CampaignId`, `IdempotencyKey`).
+   - Unified `Principal` type (`actorId`, `actorType`, `onBehalfOfUserId?`, `scopes`, `apiSpendCapCents?`, `commerceSpendCapCents?`, `trustTier`).
+   - Standard typed `DomainError` codes (`LISTING_GONE`, `LISTING_STALE`, `ALREADY_CLAIMED`, `CAP_EXCEEDED`, `TRUST_TIER_REQUIRED`, `IDEMPOTENCY_CONFLICT`, `POLICY_BLOCKED`, `LEASE_EXPIRED`).
+   - Forward-compatible Zod schemas for all 7 domains (`identity`, `ledger`, `supply` with `pricingMode`/`askPriceCents`/`quantity`, `judge` with intrinsic `fairValueLowCents`/`fairValueHighCents`/`conditionGrade`, `demand` with `maxPriceCents`/`mandateJson`/`bundleId`, `transactions` with `leaseExpiresAt` and typed `ExchangeTurn` payloads `text | proposal | counter | accept | handoff_confirm | needs_input`, `gtm`) + webhook event schemas.
    - Typed HTTP client generator script (from OpenAPI / Hono RPC) usable by `apps/mobile`, `apps/web`, and `apps/worker`.
-4. **API Shell & Thin MCP Adapter**
-   - Hono OpenAPI app (`apps/api/src/app.ts`) mounting all 7 pre-wired route stubs + `/openapi.json` + `/health`.
-   - Sender gate (`Principal` resolver interface), Zod schema gate, `traceId` OpenTelemetry propagation middleware, and typed error-to-HTTP mapper.
-   - Thin ~50-line MCP tool registry (`apps/api/src/mcp/registry.ts`) wrapping `@modelcontextprotocol/sdk` from the same Zod contracts.
+4. **API Shell & `mcp-handler@2` Adapter**
+   - Portable Web-standard Hono OpenAPI app (`apps/api/src/app.ts`) deployable to Vercel Functions (Fluid Compute), mounting all 7 pre-wired route stubs + `/openapi.json` + `/health`.
+   - Sender gate (`Principal` resolver supporting Better Auth sessions, OAuth 2.1 bearer tokens, scoped API keys, internal worker tokens, and webhook HMACs), Zod schema gate, `traceId` OpenTelemetry propagation middleware, and typed error-to-HTTP mapper.
+   - Streamable HTTP MCP adapter (`apps/api/src/mcp/registry.ts`) wrapping `mcp-handler@2` (`@modelcontextprotocol/server@2`) with `withMcpAuth` + RFC 9728 Protected Resource Metadata + `ui://` MCP App resource support from the same Zod contracts.
 5. **Port Interfaces & Test Doubles**
-   - Interfaces + deterministic in-memory test doubles for `StoragePort`, `MeterPort`, `JudgeModelPort`, `AuthPort`, `RealtimePort`, `ChannelPort`, and `Clock`.
+   - Interfaces + deterministic in-memory test doubles for `StoragePort`, `MeterPort`, `JudgeModelPort`, `AuthPort`, `RealtimePort`, `QueuePort`, `ChannelPort`, and `Clock`.
 
 ---
 
@@ -80,5 +86,5 @@ Bootstrap the 4-package modular monolith, freeze all shared contracts and port i
 - [ ] `docker compose up -d` starts Postgres with `pgvector` and `postgis` verified.
 - [ ] `pnpm check:types` passes across all packages and apps.
 - [ ] `pnpm check:boundaries` passes — and a unit test confirms deliberate cross-domain, direct-DB-from-worker, and direct-vendor-in-domain imports **fail** with clear repair messages.
-- [ ] One smoke route + one smoke MCP tool serve the same Zod contract and reject invalid input and missing scopes.
+- [ ] One smoke route + one smoke `mcp-handler@2` Streamable HTTP tool serve the same Zod contract and reject invalid input and missing scopes.
 - [ ] All CI checks pass offline with zero live API keys.

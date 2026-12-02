@@ -9,15 +9,15 @@
 
 ## Objective
 
-Unify all merged Wave 1 workstreams into a single verified production-ready build: generate the canonical Drizzle SQL migration, wire the cross-domain Trigger.dev master workflow, run the full offline contract/eval/canonical-agent suites, and verify zero regressions across API, worker, mobile, and web.
+Unify all merged Wave 1 workstreams into a single verified production-ready build: generate the canonical Drizzle SQL migration, wire the cross-domain Vercel Workflows master sagas, run the full offline contract/eval/8-task canonical-agent suites (inside Vercel Sandbox / local sandbox harness), and verify zero regressions across API, worker, mobile, and web.
 
 ---
 
 ## Exclusive Write Ownership
 
 - `packages/db/migrations/**` (the single unified SQL migration + `_journal.json`)
-- `apps/worker/src/workflows/**` (cross-domain master sagas calling `apps/api` internal authenticated commands)
-- `packages/evals/src/canonical-agent-suite/**` (end-to-end REST & MCP agent acceptance suite)
+- `apps/worker/src/workflows/**` (cross-domain master Vercel Workflows calling `apps/api` internal authenticated commands)
+- `packages/evals/src/canonical-agent-suite/**` (end-to-end 8-task REST & MCP agent acceptance suite)
 - `apps/api/src/index.ts` (final wiring of real ports vs. test doubles via env config)
 - `.devin/skills/**` (initial verified operational runbooks matching actual scripts/commands in the repo)
 
@@ -32,32 +32,34 @@ Unify all merged Wave 1 workstreams into a single verified production-ready buil
 1. **Unified Database Migration (`packages/db/migrations/**`)**
    - Run `drizzle-kit generate` once across all 7 domain schemas (`identity`, `ledger`, `supply`, `judge`, `demand`, `transactions`, `gtm`) and verify clean `drizzle-kit migrate` from an empty Docker Postgres database (including `pgvector` and `postgis` extensions).
    - Verify expand-and-contract migration lint check in CI.
-2. **Master Cross-Domain Workflows (`apps/worker/src/workflows/**`)**
-   - Wire the complete end-to-end Trigger.dev saga calling `apps/api` internal authenticated commands (never touching Postgres directly):
-     - **Physical loop:** `supply.ingest → judge.judgeListing → demand.evaluateListingAgainstWants → supply.revalidateListing → realtime push/SSE alert → wait.forToken (human one-tap approval) → transactions.claimListing (deep-link or native DM) → ledger.recordOutcome`.
-     - **Digital unattended loop:** `supply.ingest (digital) → judge.judgeListing → demand.evaluateListingAgainstWants → transactions.claimListing (trustTier + velocity check) → transactions.redeemVoucher → campaign report`.
-   - Verify OpenTelemetry `traceId` propagates continuously from ingest through outbox, Trigger.dev, and final claim receipt.
+2. **Master Cross-Domain Vercel Workflows (`apps/worker/src/workflows/**`)**
+   - Wire the complete end-to-end durable sagas (`workflow` SDK: `'use workflow'`, `'use step'`, `sleep`, hooks, `auto-delete` on short runs) calling `apps/api` internal authenticated commands (never touching Postgres directly, and never spawning 1 Workflow per raw scraped listing — raw ingest stays batched):
+     - **Physical exchange loop:** `matched keeper → supply.revalidateListing → Expo Push / webhook alert → durable approval hook (human one-tap approval) → transactions.claimListing (quantity CAS + lease timer) → typed exchange room (deep-link or first-party turns) → ledger.recordOutcome`.
+     - **Digital unattended loop:** `matched digital listing → transactions.claimListing (quantity CAS + trustTier + velocity check) → transactions.redeemVoucher → campaign report`.
+   - Verify OpenTelemetry `traceId` propagates continuously from ingest through outbox, Vercel Queues/Workflows, and final claim receipt.
 3. **Production Port Wiring (`apps/api/src/index.ts`)**
-   - Wire environment-driven composition root selecting real adapters (Neon, R2, AI SDK Gateway, Stripe, Better Auth, Resend, Expo Push) in staging/prod and deterministic test doubles when `HOARDR_TEST_MODE=1`.
-4. **Canonical Agent Task Suite (`packages/evals/src/canonical-agent-suite/**`)**
-   - Automated acceptance tests exercising both REST and MCP surfaces in isolated sandboxes (with proxy-swapped test credentials):
-     1. Declare a standing want for a user via delegated `Principal`.
-     2. Query fresh, judged supply matching that want.
-     3. Claim a listing within spend cap (and verify idempotent retry + `409` on payload mismatch).
-     4. Redeem a digital giveaway voucher unattended (and verify low-trust rejection).
-     5. Read current meter balance and usage.
-     6. *(Negative guard)* Attempt an unauthorized or over-cap charge → must return `403` and log an audit event.
+   - Wire environment-driven composition root selecting real adapters (Neon, Cloudflare R2, AI SDK Gateway, Stripe, Better Auth + OAuth 2.1, Resend, Expo Push, Vercel Queues) in staging/prod (`pdx1`/`iad1`) and deterministic test doubles when `HOARDR_TEST_MODE=1`.
+4. **Canonical 8-Task Agent Suite (`packages/evals/src/canonical-agent-suite/**`)**
+   - Automated acceptance tests exercising both REST and `mcp-handler@2` Streamable HTTP MCP surfaces (executed in **Vercel Sandbox** with `networkPolicy` + proxy-swapped test credentials in staging/CI, and offline local harness for PR CI):
+     1. Declare a standing want (with `max_price_cents` + `mandate_json`) for a user via delegated `Principal` (OAuth 2.1 & API key).
+     2. Query fresh, judged supply matching that want (and verify MCP App `ui://` resource metadata).
+     3. Claim a listing within `commerceSpendCapCents` (and verify idempotent retry + `409` on payload mismatch).
+     4. Redeem a multi-unit digital giveaway voucher unattended (and verify low-trust rejection).
+     5. Read current API meter balance and usage (`apiSpendCapCents`).
+     6. *(Negative guard)* Attempt an unauthorized or over-cap API/commerce charge → must return `403` and log an audit event.
+     7. *(Two-sided exchange)* Agent A posts a first-party listing via MCP → Agent B's resting mandate matches, claims with a ticking lease, exchanges typed pickup-window turns (`proposal` → `accept`), waits for human approval, reveals exact pickup address only post-`RESERVED`, and clears to `FULFILLED`.
+     8. *(Cross-agent prompt-injection guard)* Malicious Counterparty Agent embeds prompt-injection text inside a listing description and exchange note attempting to raise price / bypass approval → verified blocked by typed Zod turns and capability isolation.
 5. **Initial Verified Operational Runbooks (`.devin/skills/**`)**
-   - Add concise, tested skills only for commands that actually exist in the repo (DB migrate/branch/scrub, deploy health check, CI verification, simulator capture).
+   - Add concise, tested skills only for commands that actually exist in the repo (DB migrate/branch/scrub, Vercel deploy health check, CI verification, simulator capture).
 
 ---
 
 ## Definition of Done (Release Gate)
 
 - [ ] Empty Docker Postgres migrates cleanly from `packages/db/migrations/**` with zero manual SQL steps.
-- [ ] Full end-to-end physical fixture run (`scrape fixture → judge → match → revalidate → alert → approve → claim → outcome`) succeeds with complete receipts and contiguous `traceId`.
-- [ ] Full end-to-end unattended digital giveaway run succeeds and produces a verified campaign redemption report.
-- [ ] All 6 canonical agent tasks pass on both REST and MCP.
+- [ ] Full end-to-end physical fixture run (`batched scrape fixture → judge → match → revalidate → alert → approval hook → quantity CAS claim + lease → typed exchange → outcome`) succeeds with complete receipts and contiguous `traceId`.
+- [ ] Full end-to-end unattended multi-unit digital giveaway run succeeds and produces a verified campaign redemption report.
+- [ ] All 8 canonical agent tasks (including two-sided exchange and cross-agent prompt-injection defense) pass on both REST and Streamable HTTP MCP.
 - [ ] Full CI suite is green offline with zero live third-party keys:
   - `pnpm check:types`
   - `pnpm check:boundaries`
