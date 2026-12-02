@@ -1,0 +1,341 @@
+{
+  "skills": {
+    "access-protected-vercel-deployment": {
+      "commit": "cd52717804e50083ab9060d63ae1cb09312f6d9d",
+      "computedHash": "64d13ec924f401a57f616ff767adaf011e84385f77801066583f3c1a540776e0",
+      "skillPath": "skills/access-protected-vercel-deployment/SKILL.md",
+      "source": "vercel/vercel-plugin",
+      "sourceType": "github"
+    },
+    "ai-gateway": {
+      "commit": "cd52717804e50083ab9060d63ae1cb09312f6d9d",
+      "computedHash": "60d572906c64263f43978332a5b32722163fbd4b4811a9adb4dfb5a4643c134e",
+      "skillPath": "skills/ai-gateway/SKILL.md",
+      "source": "vercel/vercel-plugin",
+      "sourceType": "github"
+    },
+    "ai-sdk": {
+      "commit": "6a156f5d148ce0069e7867a2faafba513bca5f27",
+      "computedHash": "59cd2dc82c5458f2819992fc3d27204ed16edfc9170870c6f8f04c44bac17772",
+      "skillPath": "skills/ai-sdk/SKILL.md",
+      "source": "vercel/ai",
+      "sourceType": "github"
+    },
+    "better-auth-best-practices": {
+      "commit": "20c9e88a5c007461a703f1c213572b073196113e",
+      "computedHash": "2773c3687f2cf96d659049ebf2d8c86058a33541b09360712df0dc6b1404c403",
+      "skillPath": "better-auth/best-practices/SKILL.md",
+      "source": "better-auth/skills",
+      "sourceType": "github"
+    },
+    "better-auth-security-best-practices": {
+      "commit": "20c9e88a5c007461a703f1c213572b073196113e",
+      "computedHash": "36e9710eaa13c61c00bec00a4902fdc6ed829e6de13127238ae57494e93c1d9d",
+      "skillPath": "security/SKILL.md",
+      "source": "better-auth/skills",
+      "sourceType": "github"
+    },
+    "botid": {
+      "commit": "cd52717804e50083ab9060d63ae1cb09312f6d9d",
+      "computedHash": "d7b228d3ae9f8d922ca4b266426d6864dd2134a94292b67a6bb8215952984561",
+      "skillPath": "skills/botid/SKILL.md",
+      "source": "vercel/vercel-plugin",
+      "sourceType": "github"
+    },
+    "build-agents": {
+      "commit": "cd52717804e50083ab9060d63ae1cb09312f6d9d",
+      "computedHash": "dd6b2153adb0414005da97e106b1b47af9523e73b3ee01f54931a7881e5555ab",
+      "skillPath": "skills/build-agents/SKILL.md",
+      "source": "vercel/vercel-plugin",
+      "sourceType": "github"
+    },
+    "cdn-caching": {
+      "commit": "cd52717804e50083ab9060d63ae1cb09312f6d9d",
+      "computedHash": "5138d8e5460c1edeb64ab40911f9728faabb762d5924aff33819ca7bed0475d4",
+      "skillPath": "skills/cdn-caching/SKILL.md",
+      "source": "vercel/vercel-plugin",
+      "sourceType": "github"
+    },
+    "create-a-backend": {
+      "commit": "cd52717804e50083ab9060d63ae1cb09312f6d9d",
+      "computedHash": "079c0bde3317eb5027058dc20a55428e039427faac6324535860a7cd1f9e1f3d",
+      "skillPath": "skills/create-a-backend/SKILL.md",
+      "source": "vercel/vercel-plugin",
+      "sourceType": "github"
+    },
+    "deploy-to-vercel": {
+      "commit": "5a37a6329fbad3666c3207392a6a7c0110e92efb",
+      "computedHash": "66b99dfa063b1c405155e9bffd99c04ca3e312e81b168d540b757bb194b7400a",
+      "skillPath": "skills/deploy-to-vercel/SKILL.md",
+      "source": "vercel-labs/agent-skills",
+      "sourceType": "github"
+    },
+    "deployments-cicd": {
+      "commit": "cd52717804e50083ab9060d63ae1cb09312f6d9d",
+      "computedHash": "ab91a04414ea392f0e06b8a63f61298dd29d9d00615126a3cf2dc1e734317bab",
+      "skillPath": "skills/deployments-cicd/SKILL.md",
+      "source": "vercel/vercel-plugin",
+      "sourceType": "github"
+    },
+    "eas-app-stores": {
+      "commit": "a857fb5364531d58c6e702b3398acfbf40bbaf4b",
+      "computedHash": "1e7f6e78962fee16491dc004a32656021c972f7f3500222b0e26a115ee3e868c",
+      "skillPath": "plugins/expo/skills/eas-app-stores/SKILL.md",
+      "source": "expo/skills",
+      "sourceType": "github"
+    },
+    "eas-simulator": {
+      "commit": "a857fb5364531d58c6e702b3398acfbf40bbaf4b",
+      "computedHash": "caa0cd46bc72c73ec8be045b6c1a0af753e7d06cd8058ab2b8d7dc4181b311bd",
+      "skillPath": "plugins/expo/skills/eas-simulator/SKILL.md",
+      "source": "expo/skills",
+      "sourceType": "github"
+    },
+    "eas-workflows": {
+      "commit": "a857fb5364531d58c6e702b3398acfbf40bbaf4b",
+      "computedHash": "ecd2bfd95f4057414cf7bae1e2a1d81757b1906e49dd6386ff0a32ab9c2892f1",
+      "skillPath": "plugins/expo/skills/eas-workflows/SKILL.md",
+      "source": "expo/skills",
+      "sourceType": "github"
+    },
+    "email-best-practices": {
+      "commit": "cf5438cf10970d715dd204de721ffc89869d8f6d",
+      "computedHash": "865ee2b31418846f0076244970d8517c87a605e3b8affa5fd1894a8a7975237c",
+      "skillPath": "SKILL.md",
+      "source": "resend/email-best-practices",
+      "sourceType": "github"
+    },
+    "env-vars": {
+      "commit": "cd52717804e50083ab9060d63ae1cb09312f6d9d",
+      "computedHash": "e51800706c8739419e94d8fc58abbb361accea5c2f9730c655b6bf6bbbf490d3",
+      "skillPath": "skills/env-vars/SKILL.md",
+      "source": "vercel/vercel-plugin",
+      "sourceType": "github"
+    },
+    "eve": {
+      "commit": "cd52717804e50083ab9060d63ae1cb09312f6d9d",
+      "computedHash": "23a7ba980fad41317765343024974d7fe56fd9905fc275d642cd89e38abd96ad",
+      "skillPath": "skills/eve/SKILL.md",
+      "source": "vercel/vercel-plugin",
+      "sourceType": "github"
+    },
+    "expo-data-fetching": {
+      "commit": "a857fb5364531d58c6e702b3398acfbf40bbaf4b",
+      "computedHash": "bda9f3549d963b6c518f1c34646b55cc1ec751ed69c128356b7ecb2f371d6c94",
+      "skillPath": "plugins/expo/skills/expo-data-fetching/SKILL.md",
+      "source": "expo/skills",
+      "sourceType": "github"
+    },
+    "expo-dev-client": {
+      "commit": "a857fb5364531d58c6e702b3398acfbf40bbaf4b",
+      "computedHash": "e04d875eff8cbe80ff8179179eea3ed82865c9dbb9eb3172c831dcb4d94e632c",
+      "skillPath": "plugins/expo/skills/expo-dev-client/SKILL.md",
+      "source": "expo/skills",
+      "sourceType": "github"
+    },
+    "expo-native-ui": {
+      "commit": "a857fb5364531d58c6e702b3398acfbf40bbaf4b",
+      "computedHash": "6f2514b968534810bbabec5003d7ff9caa8553385e19fe6d6a7685ab5882e744",
+      "skillPath": "plugins/expo/skills/expo-native-ui/SKILL.md",
+      "source": "expo/skills",
+      "sourceType": "github"
+    },
+    "expo-overview": {
+      "commit": "a857fb5364531d58c6e702b3398acfbf40bbaf4b",
+      "computedHash": "c30b048909a6818752ebec9de343acf716ae2ef11e85a3ca0049b1373c7fe23b",
+      "skillPath": "plugins/expo/skills/expo-overview/SKILL.md",
+      "source": "expo/skills",
+      "sourceType": "github"
+    },
+    "expo-project-structure": {
+      "commit": "a857fb5364531d58c6e702b3398acfbf40bbaf4b",
+      "computedHash": "04c927facb55e9983bb26451f4fa6acbde2b97650c6566942c223be4766a308d",
+      "skillPath": "plugins/expo/skills/expo-project-structure/SKILL.md",
+      "source": "expo/skills",
+      "sourceType": "github"
+    },
+    "expo-router": {
+      "commit": "a857fb5364531d58c6e702b3398acfbf40bbaf4b",
+      "computedHash": "ee023d92fdf52f8ddf50c267b72e453e592249110e9ad262ed186248bc296199",
+      "skillPath": "plugins/expo/skills/expo-router/SKILL.md",
+      "source": "expo/skills",
+      "sourceType": "github"
+    },
+    "expo-ui": {
+      "commit": "a857fb5364531d58c6e702b3398acfbf40bbaf4b",
+      "computedHash": "7314eef4d38959d0223f70ed05df364ef67b976dc181fa223cc482af338bc3d2",
+      "skillPath": "plugins/expo/skills/expo-ui/SKILL.md",
+      "source": "expo/skills",
+      "sourceType": "github"
+    },
+    "is-agentic": {
+      "commit": "cd52717804e50083ab9060d63ae1cb09312f6d9d",
+      "computedHash": "1af7866b0c7d8c68db795fe6415881580d74f48806823ac00da827cfd35851b1",
+      "skillPath": "skills/is-agentic/SKILL.md",
+      "source": "vercel/vercel-plugin",
+      "sourceType": "github"
+    },
+    "neon": {
+      "commit": "0ee61459945ce5c1009850d5711e0e97550bed22",
+      "computedHash": "01d98c7c4351991f0ee9c2893d5b3a6dd08d6bf13631c04c21e16a31ff64f9d5",
+      "skillPath": "skills/neon/SKILL.md",
+      "source": "neondatabase/agent-skills",
+      "sourceType": "github"
+    },
+    "neon-postgres": {
+      "commit": "0ee61459945ce5c1009850d5711e0e97550bed22",
+      "computedHash": "0e1db49f25e9208cb24fa2084a542d52d60a85c09271b915acc3dad6901de6a0",
+      "skillPath": "skills/neon-postgres/SKILL.md",
+      "source": "neondatabase/agent-skills",
+      "sourceType": "github"
+    },
+    "next-best-practices": {
+      "commit": "672deb21e70e471e0536d5ad7a67c14b8359e97e",
+      "computedHash": "9ea546a01ce0f1e93a6d3895b8f1d81177ec08257457d6a3848060b50b203191",
+      "skillPath": ".agents/skills/next-best-practices/SKILL.md",
+      "source": "vercel-labs/openreview",
+      "sourceType": "github"
+    },
+    "offload-to-sandbox": {
+      "commit": "cd52717804e50083ab9060d63ae1cb09312f6d9d",
+      "computedHash": "19efd2c8b5dea401ab59b2b2a216204932760aba3589771c2758e50ae21dc4ea",
+      "skillPath": "skills/offload-to-sandbox/SKILL.md",
+      "source": "vercel/vercel-plugin",
+      "sourceType": "github"
+    },
+    "posthog-instrumentation": {
+      "commit": "4122119322584efc7a3e483b9c1cc2e4903ebeec",
+      "computedHash": "b5cd0a9913c6cb0ddfe0a954fa1b1061dd81dd7d44fedb53db46ba8b14437368",
+      "skillPath": "skills/posthog-instrumentation/SKILL.md",
+      "source": "PostHog/posthog-for-claude",
+      "sourceType": "github"
+    },
+    "queues": {
+      "commit": "cd52717804e50083ab9060d63ae1cb09312f6d9d",
+      "computedHash": "250260d5eaad98de3fc98d6b74c60ad0eabbad8691f67be21b1fffc7fec671ec",
+      "skillPath": "skills/queues/SKILL.md",
+      "source": "vercel/vercel-plugin",
+      "sourceType": "github"
+    },
+    "resend": {
+      "commit": "7135798c12daeed1ac05b0f3be6377188b2f24bd",
+      "computedHash": "5cba4361d5b03b5c41e265d046eb6f2985fc5fa233280edb5ddefdc24ce500e6",
+      "skillPath": "skills/resend/SKILL.md",
+      "source": "resend/resend-skills",
+      "sourceType": "github"
+    },
+    "runtime-cache": {
+      "commit": "cd52717804e50083ab9060d63ae1cb09312f6d9d",
+      "computedHash": "5e9b6062f098600b8359e219d87ef3ca0ded84a82f428a102dde229310784b5f",
+      "skillPath": "skills/runtime-cache/SKILL.md",
+      "source": "vercel/vercel-plugin",
+      "sourceType": "github"
+    },
+    "sandbox": {
+      "commit": "39f1053ce21e2fad11d39fbfe1ed15ff5db7168c",
+      "computedHash": "c2eea420990668a253cabf40b295b2acadccad5c5f253671d18f32b5065131eb",
+      "skillPath": "skills/sandbox/SKILL.md",
+      "source": "vercel/sandbox",
+      "sourceType": "github"
+    },
+    "stripe-best-practices": {
+      "commit": "97f0cc9ddcf2d032892e7e205222185274d18f99",
+      "computedHash": "abf8e949bcbcc38081c03eb66b22e741c3cf1be6bae627546d711e6d32327a09",
+      "skillPath": "skills/stripe-best-practices/SKILL.md",
+      "source": "stripe/ai",
+      "sourceType": "github"
+    },
+    "turborepo": {
+      "commit": "1ed4e37bcfdaeda194f6e4bc165a3df39d6a735a",
+      "computedHash": "49bb6427015253ce5d93f15dfa6c9ade3f8528f0fbe54769b6da1e1458f058d4",
+      "skillPath": "skills/turborepo/SKILL.md",
+      "source": "vercel/turborepo",
+      "sourceType": "github"
+    },
+    "vercel-agent": {
+      "commit": "cd52717804e50083ab9060d63ae1cb09312f6d9d",
+      "computedHash": "d94266e87e7ece5b571728a8b426422abe0683d7634d0dcc96d6b58f368abfdc",
+      "skillPath": "skills/vercel-agent/SKILL.md",
+      "source": "vercel/vercel-plugin",
+      "sourceType": "github"
+    },
+    "vercel-cli": {
+      "commit": "155eacfa16840e68ae54bc50ee72fc8e16733857",
+      "computedHash": "2adc0fa8dffa6b9867e47923aaa892727d6e8f073c6a7f87aa2ae59089dc422d",
+      "skillPath": "skills/vercel-cli/SKILL.md",
+      "source": "vercel/vercel",
+      "sourceType": "github"
+    },
+    "vercel-composition-patterns": {
+      "commit": "5a37a6329fbad3666c3207392a6a7c0110e92efb",
+      "computedHash": "f711ed8b16162eaa712abbcdbbae6c926f86c57e60127735fecc3ad0dd85b3fa",
+      "skillPath": "skills/composition-patterns/SKILL.md",
+      "source": "vercel-labs/agent-skills",
+      "sourceType": "github"
+    },
+    "vercel-functions": {
+      "commit": "cd52717804e50083ab9060d63ae1cb09312f6d9d",
+      "computedHash": "57a96443d286a72be08480691968e740f6fa280d88e8d9eff25a8fff80c193c8",
+      "skillPath": "skills/vercel-functions/SKILL.md",
+      "source": "vercel/vercel-plugin",
+      "sourceType": "github"
+    },
+    "vercel-optimize": {
+      "commit": "5a37a6329fbad3666c3207392a6a7c0110e92efb",
+      "computedHash": "f69b2d70e9928eb4ae0b0acdaabb2ba2f42ba694aa33df52b4ee41e8fb9ced60",
+      "skillPath": "skills/vercel-optimize/SKILL.md",
+      "source": "vercel-labs/agent-skills",
+      "sourceType": "github"
+    },
+    "vercel-react-best-practices": {
+      "commit": "5a37a6329fbad3666c3207392a6a7c0110e92efb",
+      "computedHash": "7991ed4fbecdac23f47c1a40c243e00a212a9e7f3604db93959b3ae11dffe299",
+      "skillPath": "skills/react-best-practices/SKILL.md",
+      "source": "vercel-labs/agent-skills",
+      "sourceType": "github"
+    },
+    "vercel-react-native-skills": {
+      "commit": "5a37a6329fbad3666c3207392a6a7c0110e92efb",
+      "computedHash": "4c160f1f4e623b989cadb71f42a0813be574d172acf5e32a6411c87f3e28c05a",
+      "skillPath": "skills/react-native-skills/SKILL.md",
+      "source": "vercel-labs/agent-skills",
+      "sourceType": "github"
+    },
+    "vercel-sandbox": {
+      "commit": "cd52717804e50083ab9060d63ae1cb09312f6d9d",
+      "computedHash": "316d662f3ccce273fb8c7f68b170b60163809e70efd9aad13512034ac0c9bd54",
+      "skillPath": "skills/vercel-sandbox/SKILL.md",
+      "source": "vercel/vercel-plugin",
+      "sourceType": "github"
+    },
+    "vercel-schedules": {
+      "commit": "cd52717804e50083ab9060d63ae1cb09312f6d9d",
+      "computedHash": "facae23bf4a18a45073c7fb4b08899990403eeb519416879b1370059d119e89e",
+      "skillPath": "skills/vercel-schedules/SKILL.md",
+      "source": "vercel/vercel-plugin",
+      "sourceType": "github"
+    },
+    "vercel-tracing": {
+      "commit": "cd52717804e50083ab9060d63ae1cb09312f6d9d",
+      "computedHash": "13d4df346cc3f9e909969c88387419024d342fea88da01e32a01c5cdcaecf816",
+      "skillPath": "skills/vercel-tracing/SKILL.md",
+      "source": "vercel/vercel-plugin",
+      "sourceType": "github"
+    },
+    "workflow": {
+      "commit": "cd52717804e50083ab9060d63ae1cb09312f6d9d",
+      "computedHash": "2aee8c7bce738c1f84567afea481b31216be1c5de04d1bd517b0d9bfd472b75a",
+      "skillPath": "skills/workflow/SKILL.md",
+      "source": "vercel/vercel-plugin",
+      "sourceType": "github"
+    },
+    "workflow-init": {
+      "commit": "41245ab05431ba34217d95260c4b2f089e5c1f50",
+      "computedHash": "e21b7fe0aeab17c7ea1762b6fa51c855ee13b8c3990588ecea5c693271406b06",
+      "skillPath": "skills/workflow-init/SKILL.md",
+      "source": "vercel/workflow",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}
