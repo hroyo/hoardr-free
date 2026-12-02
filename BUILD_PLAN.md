@@ -4,6 +4,7 @@ High-level technical pins, startup run-rate, CI verification contract, and links
 - Product & eval spec: [`PRODUCT.md`](./PRODUCT.md)
 - System architecture & ADRs: [`ARCHITECTURE.md`](./ARCHITECTURE.md)
 - Multi-agent execution plans: [`plans/README.md`](./plans/README.md)
+- Cofounder software & GTM factory plan: [`docs/FACTORY.md`](./docs/FACTORY.md)
 
 ---
 

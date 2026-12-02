@@ -6,6 +6,7 @@ Related docs:
 - Pinned v0 stack & CI verification contract: [`BUILD_PLAN.md`](./BUILD_PLAN.md)
 - Non-overlapping multi-agent execution plans: [`plans/README.md`](./plans/README.md)
 - Go-to-market playbook: [`docs/GTM.md`](./docs/GTM.md)
+- Company software & GTM factory blueprint: [`docs/FACTORY.md`](./docs/FACTORY.md)
 - Investor narrative: [`docs/PITCH.md`](./docs/PITCH.md)
 - Long-term roadmap & far-future concepts: [`docs/VISION.md`](./docs/VISION.md)
 
