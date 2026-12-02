@@ -73,7 +73,7 @@ flowchart LR
 
 ## 3. Simplified Monorepo Shape (Modular Monolith)
 
-Start with **4 workspace packages + 5 apps** instead of dozens of micro-packages. Domain isolation is enforced at the folder boundary via `eslint-plugin-boundaries` and `dependency-cruiser` in CI, giving full modularity with minimal TypeScript/tooling overhead. Split individual domains into separate packages only if independent deployment cadence later justifies it.
+Start with **5 workspace packages + 5 apps** instead of dozens of micro-packages. Domain isolation is enforced at the folder boundary via `eslint-plugin-boundaries` and `dependency-cruiser` in CI, giving full modularity with minimal TypeScript/tooling overhead. Split individual domains into separate packages only if independent deployment cadence later justifies it.
 
 ```text
 hoardr/
@@ -98,8 +98,11 @@ hoardr/
 │   │                            #     storage (R2), metering (Postgres+Stripe), llm (AI SDK),
 │   │                            #     auth (Better Auth + OAuth 2.1), realtime (Expo Push + Webhooks),
 │   │                            #     channels (Resend), queue (Vercel Queues)
-│   └── evals/                   # Golden regression/capability fixtures, rubric graders,
-│                                #   canonical agent-experience test suite (runs in Vercel Sandbox)
+│   ├── evals/                   # Golden regression/capability fixtures, rubric graders,
+│   │                            #   canonical agent-experience test suite (runs in Vercel Sandbox)
+│   └── brand/                   # Design tokens (TS + CSS custom properties), vendored font files,
+│                                #   mascot asset pipeline. Zero domain logic; the ONLY non-contract
+│                                #   package apps/web and apps/mobile may import
 ├── apps/
 │   ├── api/                     # Hono on Vercel Functions: REST + OpenAPI + mcp-handler@2 + MCP Apps + Queue consumers
 │   ├── worker/                  # Vercel Workflows (workflow SDK), Queues, Crons, durable hooks
@@ -114,7 +117,9 @@ hoardr/
 ```mermaid
 flowchart TB
     MOB["apps/mobile"] --> CON["packages/contracts"]
+    MOB --> BRAND["packages/brand"]
     WEB["apps/web"] --> CON
+    WEB --> BRAND
     ACT["apps/actors"] --> CON
     WRK["apps/worker"] --> CON
 

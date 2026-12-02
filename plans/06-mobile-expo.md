@@ -2,7 +2,7 @@
 
 - **Wave:** 1 (Parallel — runs after Wave 0 merges)
 - **Depends on:** `00-foundation-spine.md`
-- **References:** `PRODUCT.md` (§2), `ARCHITECTURE.md` (§3–§6, ADR-3)
+- **References:** `PRODUCT.md` (§2), `ARCHITECTURE.md` (§3–§6, ADR-3), `UI_GUIDELINES.md` (canonical for ALL in-product UI: tokens, keeper cards, receipts, tier naming, mascot usage — do not restate or reinvent)
 
 ---
 
@@ -18,7 +18,7 @@ Build the thin Expo (React Native) recipient & giver mobile client consuming exc
 
 ## Read-Only Dependencies
 
-- `packages/contracts/**` (generated typed client + Zod types + OpenAPI mock fixtures)
+- `packages/contracts/**` (generated typed client + Zod types + OpenAPI mock fixtures)<br>`packages/brand/**` (design tokens, fonts, mascot assets)
 
 ## Do Not Touch
 

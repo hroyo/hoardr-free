@@ -10,6 +10,11 @@ Read these before changing code:
 2. [`BUILD_PLAN.md`](./BUILD_PLAN.md) — pinned v0 stack, cost/verification contract, and execution workstreams.
 3. [`plans/README.md`](./plans/README.md) — wave ordering, ownership matrix, and anti-conflict rules.
 4. The specific `plans/*.md` file for the assigned task — implementation scope, deliverables, and verification gate.
+5. [`UI_GUIDELINES.md`](./UI_GUIDELINES.md) — **required for any task touching `apps/web`, `apps/mobile`, or `assets/`**: brand tokens, approved contrast pairings, typography, mascot rules, and the PR review checklist.
+
+## Documentation Layout
+
+Three tiers: root = canonical contract (normative, enforced — win on conflict); `docs/` = narrative & strategy (directional); `plans/` = execution tracks. See [`README.md`](./README.md) for the full map. Never place new docs outside this system.
 
 ## Plan Ownership Rules
 
