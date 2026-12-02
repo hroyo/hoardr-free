@@ -5,6 +5,13 @@
 set -euo pipefail
 
 INPUT="$(cat)"
+
+# Enforcement applies to unattended worker sessions only ( BOARD_TASK is set by
+# run-*-worker.sh in the worker's own process env — inherited here from the devin
+# process, NOT from the command being inspected, so the agent cannot tamper with it).
+# Interactive human-driven sessions in this repo are supervised and unaffected.
+[[ -z "${BOARD_TASK:-}" ]] && exit 0
+
 CMD="$(printf '%s' "$INPUT" | python3 -c 'import sys,json; print(json.load(sys.stdin).get("tool_input",{}).get("command",""))' 2>/dev/null || true)"
 
 block() {
