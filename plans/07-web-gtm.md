@@ -2,7 +2,7 @@
 
 - **Wave:** 1 (Parallel — runs after Wave 0 merges)
 - **Depends on:** `00-foundation-spine.md`
-- **References:** `docs/GTM.md`, `PRODUCT.md` (§2), `ARCHITECTURE.md` (§4, §7, §9)
+- **References:** `docs/GTM.md`, `docs/LANDING.md` (landing page UI/UX spec — canonical for marketing pages), `UI_GUIDELINES.md` (canonical tokens/voice/mascot), `PRODUCT.md` (§2), `ARCHITECTURE.md` (§4, §7, §9)
 
 ---
 
@@ -44,9 +44,13 @@ Build the `gtm` domain (city launch zones, neighborhood waitlists, leads, metere
    - Pure read-only SQL aggregation over `wants` and `city_zones` returning **strictly aggregate counts** (e.g., `{ city: "San Francisco", category: "cribs", activeWantCount: 14 }`).
    - Enforces zero PII leakage (no user names, addresses, phone numbers, or raw scraped text).
 3. **Thin Next.js Web App (`apps/web/**`)**
-   - Consumes exclusively the typed API client from `packages/contracts` (zero domain/DB imports).
+   - Consumes exclusively the typed API client from `packages/contracts` (zero domain/DB imports). `packages/brand` is the only additional package import (tokens, fonts, mascot assets).
+   - **Route-group split from day one — two skins, one app:**
+     - `app/(marketing)/**` — the collage/blue/brutalist treatment per `docs/LANDING.md`: `#0B35F1` canvas, Onest display + body, VT323 hit-counters (subsetted, marketing routes only), photoreal raccoon collage, functional side rails. Implements the section spec in `docs/LANDING.md` exactly (hero with product visual above the fold, no dead scroll zones, benefit-titled feature cards, strictness tier card).
+     - `app/(product)/**` — compact task-oriented dark-token surfaces per `UI_GUIDELINES.md` (public receipts, giver replies, takedown, agent connect). Onest body + Geist Mono facts; no VT323, no collage.
+   - **Font loading:** Onest variable + Geist Mono self-hosted via `next/font` from `packages/brand` files; VT323 subsetted to needed glyphs and loaded only inside `(marketing)`. Total custom font payload target < 100KB on marketing routes.
    - Pages:
-     - **Landing & SF Waitlist:** Live keeper-receipt showcase + neighborhood waitlist check.
+     - **Landing & SF Waitlist:** Implements `docs/LANDING.md` section-by-section (hero `94 scanned · 3 worth your time`, problem beats, Watch→Judge→Alert, keeper-alert anatomy, Chill/Picky/Full Raccoon tier card, benefit feature cards, agent band, footer) + neighborhood waitlist check.
      - **Programmatic City × Category SEO Pages (`/free/[city]/[category]`):** Live aggregate demand proof (*"14 people in San Francisco are waiting for a crib"*) + giver fast-post CTA *(keep underlying data/routes price-agnostic so `/market/[city]/[category]` extends cleanly post-v0)*.
      - **Public Receipt Links (`/r/[verdictId]`):** Shareable, auditable keeper receipt card (no scraped PII).
      - **Consented Giver Reply Pages (`/g/[claimToken]`):** Zero-app-install web page where a first-party or opted-in giver confirms availability and responds to typed pickup-window proposals.
@@ -65,5 +69,5 @@ Build the `gtm` domain (city launch zones, neighborhood waitlists, leads, metere
   - Out-of-zone signups route to `waitlist_entries`; threshold crossing transitions zone to `THRESHOLD_MET` and awaits human approval before `ACTIVE`.
   - `seo-heatmaps.ts` returns aggregate counts only and never exposes individual PII fields.
   - Bulk outreach or spend commands reject unapproved calls with `POLICY_BLOCKED`.
-- [ ] `pnpm verify:web` (Playwright) passes against mocked/local API with screenshots of landing, `/free/san-francisco/cribs`, `/r/[id]`, `/agents`, `/mcp-app/keeper`, and `/takedown`.
+- [ ] `pnpm verify:web` (Playwright) passes against mocked/local API with screenshots of landing, `/free/san-francisco/cribs`, `/r/[id]`, `/agents`, `/mcp-app/keeper`, and `/takedown` — plus axe accessibility pass and the `UI_GUIDELINES.md` §14 checklist reviewed against screenshots (approved contrast pairings, no full-viewport dead zones, reduced-motion renders complete).
 - [ ] `pnpm check:types && pnpm check:boundaries` pass offline.

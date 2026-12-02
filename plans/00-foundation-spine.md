@@ -18,6 +18,7 @@ Bootstrap the 4-package modular monolith, freeze all shared contracts (including
 - Frozen shared contracts: `packages/contracts/**`
 - DB harness & stubbed barrels: `packages/db/package.json`, `packages/db/drizzle.config.ts`, `packages/db/src/client.ts`, `packages/db/src/schema/index.ts`, plus empty stub files for `packages/db/src/schema/{identity,ledger,supply,judge,demand,transactions,gtm}.ts`
 - Core ports & test doubles: `packages/core/package.json`, `packages/core/src/ports/interfaces.ts`, `packages/core/src/ports/test-doubles.ts`, `packages/core/src/tx.ts`
+- Brand tokens & assets package: `packages/brand/**` (design tokens, font files, mascot asset pipeline — see deliverable 1b)
 - API shell & middleware gates: `apps/api/package.json`, `apps/api/src/index.ts`, `apps/api/src/app.ts`, `apps/api/src/middleware/{auth,trace,idempotency,errors}.ts`, `apps/api/src/mcp/registry.ts`, `apps/api/src/routes/index.ts`, plus empty stub route modules for all 7 domains
 - App skeletons (official CLI scaffold only — no feature screens/business logic): `apps/mobile/**` (initial `create-expo-app` shell only), `apps/web/**` (initial `create-next-app` shell only), `apps/{worker,actors}/package.json`, `packages/evals/package.json`
 
@@ -49,7 +50,7 @@ Bootstrap the 4-package modular monolith, freeze all shared contracts (including
    - **PostHog:** `npx skills add posthog/posthog-for-claude -s posthog-instrumentation -y`
 
 1. **Monorepo, Official App Scaffolding & Local Postgres**
-   - pnpm + Turborepo workspace (`packages/{contracts,db,core,evals}`, `apps/{api,worker,actors,mobile,web}`).
+   - pnpm + Turborepo workspace (`packages/{contracts,db,core,evals,brand}`, `apps/{api,worker,actors,mobile,web}`).
    - Vercel region pin in `vercel.json` targeting `pdx1` or `iad1` (not `sfo1`).
    - **Official Expo scaffold (`apps/mobile`):** After `pnpm-workspace.yaml` exists, scaffold using `pnpm create expo-app apps/mobile` and add an `eas.json` scaffold (all dev builds and simulator runs execute exclusively on **EAS Cloud** — no local Xcode/simctl builds; run `eas init` as part of the post-merge Wave 0 owner gate if `EXPO_TOKEN` is not present during automated runs).
      - Add Expo/RN packages strictly via `pnpm expo install <pkg>` (including `@better-auth/expo`, `expo-secure-store`, `expo-linking`, `expo-notifications`).
@@ -59,11 +60,17 @@ Bootstrap the 4-package modular monolith, freeze all shared contracts (including
    - **Official Next.js scaffold (`apps/web`):** Scaffold separately with `pnpm create next-app apps/web` (App Router). **Do NOT** use `@expo/next-adapter` or `with-nextjs` (unsupported with App Router).
    - `docker-compose.yml` running Postgres with `pgvector` and `postgis` extensions pre-enabled.
    - Pre-installed pinned backend/shared dependencies (`hono`, `@hono/zod-openapi`, `mcp-handler@2`, `@modelcontextprotocol/server@2`, `@modelcontextprotocol/ext-apps`, `zod`, `drizzle-orm`, `postgres`, `ai`, `better-auth`, `stripe`, `resend`, `workflow`, `@vercel/queue`, `@vercel/sandbox`, `@aws-sdk/client-s3`, `vitest`, `playwright`) so Wave 1 agents do not collide on `pnpm-lock.yaml`.
+1b. **Brand Tokens & Asset Pipeline (`packages/brand`)**
+   - Typed design-token module implementing the locked system in `UI_GUIDELINES.md`: product neutrals + status accents, `brand-blue` `#0B35F1`, exact radii, motion tokens, type scale, spacing steps. Exported as TS constants + CSS custom properties (Tailwind theme consumable by `apps/web`; plain JS object consumable by `apps/mobile`).
+   - Font files vendored once, shared by both apps: Onest variable (OFL), Geist Mono (OFL), VT323 subset (OFL, marketing-only). `apps/web` loads via `next/font` pointing at these files; `apps/mobile` bundles Onest for brand moments. No second copies drift.
+   - Mascot asset pipeline spec + script scaffold: photorealistic character-sheet-first generation workflow → automated edge cleanup → thin white keyline/sticker outline → transparent WebP exports at 1x/2x/3x (see `UI_GUIDELINES.md` §12 and `docs/LANDING.md`). Script implementation may be deferred, but the folder structure and naming convention ship now.
+   - Boundary exception: `packages/brand` is importable by `apps/web` and `apps/mobile` despite the no-core/db rule — it contains zero domain logic.
+
 2. **Enforced Boundary Linting (`pnpm check:boundaries`)**
    - `eslint-plugin-boundaries` + `dependency-cruiser` rules with actionable repair diagnostics:
      - No cross-domain imports (`domains/A` cannot import `domains/B`).
      - No direct vendor imports inside `packages/core/src/domains/**` (must go through `ports/`).
-     - `apps/worker`, `apps/actors`, `apps/mobile`, and `apps/web` cannot import `packages/core` or `packages/db`.
+     - `apps/worker`, `apps/actors`, `apps/mobile`, and `apps/web` cannot import `packages/core` or `packages/db`. (`packages/brand` is explicitly allowed in `apps/web` and `apps/mobile`.)
 3. **Frozen `packages/contracts/**`**
    - Branded IDs (`UserId`, `AgentId`, `ListingId`, `ClusterId`, `WantId`, `BundleId`, `MatchId`, `ClaimId`, `SettlementId`, `PolicyVersionId`, `CampaignId`, `IdempotencyKey`).
    - Unified `Principal` type (`actorId`, `actorType`, `onBehalfOfUserId?`, `scopes`, `apiSpendCapCents?`, `commerceSpendCapCents?`, `trustTier`).
