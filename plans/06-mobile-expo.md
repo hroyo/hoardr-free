@@ -58,4 +58,4 @@ Build the thin Expo (React Native) recipient & giver mobile client consuming exc
 - [ ] `apps/mobile` imports **zero** code from `packages/core` or `packages/db` (`pnpm check:boundaries` passes).
 - [ ] All core user flows render cleanly against offline contract fixtures: keeper feed, receipt view, want + mandate creation, pass/claim, scraped deep-link flow, approval card, typed exchange thread, and giver draft composer.
 - [ ] `pnpm check:types` and mobile unit/component tests pass offline.
-- [ ] Simulator verification flow (`pnpm verify:mobile` via local `simctl`/`adb` or EAS Simulator) captures screenshots/recording of the keeper → receipt → claim happy path.
+- [ ] EAS Cloud simulator verification flow (`pnpm verify:mobile` via **EAS Build (`simulator` profile) + EAS Simulators exclusively** — never local `simctl`/`adb` or local dev builds) captures screenshots/recording of the keeper → receipt → claim happy path.

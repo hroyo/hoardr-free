@@ -26,7 +26,7 @@ Every external dependency lives behind a thin port in `packages/core/src/ports/`
 | **Auth** | Better Auth (humans + OAuth 2.1 provider for MCP hosts) + scoped API keys (headless bots) | Resolves to one delegated `Principal` in `packages/contracts` |
 | **Email & Push** | Resend (transactional email) + Expo Push (FCM/APNs) | Keeper alerts, approval prompts, giveaway receipts, giver reply notifications |
 | **Analytics & Tracing** | PostHog (API-queryable) + OpenTelemetry structured logs | Funnel metrics + end-to-end `traceId` across API, outbox, Queues/Workflows, actors, and LLM calls |
-| **Verification** | Vitest + Playwright (web) + local Simulator / EAS Simulators (mobile) + Vercel Sandbox (canonical agent suite) | Zero live third-party credentials required for core CI |
+| **Verification** | Vitest + Playwright (web) + **EAS Build & EAS Simulators exclusively** (mobile — no local Xcode/simctl/adb dev builds) + Vercel Sandbox (canonical agent suite) | Zero live third-party credentials required for core CI |
 
 ### Startup Run-Rate (**~$75–135/mo**)
 
@@ -34,7 +34,7 @@ Every external dependency lives behind a thin port in `packages/core/src/ports/`
 - Neon Postgres (always-on starter, `pdx1`/`iad1`): ~$15–20
 - Cloudflare R2 ($0 egress): ~$0–5
 - Proxies + LLM judge usage (via AI Gateway): ~$15–40
-- Expo paid plan + remote simulator minutes *(optional — local `simctl`/`adb` is $0)*: ~$0–30
+- Expo EAS plan + remote simulator/build minutes *(all Expo dev builds and simulator verification run exclusively on EAS Cloud — no local Xcode/simctl builds)*: ~$20–30
 
 ### Cost & Portability Guardrails (Enforced by Design)
 

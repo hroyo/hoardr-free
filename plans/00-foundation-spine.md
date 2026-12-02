@@ -51,7 +51,7 @@ Bootstrap the 4-package modular monolith, freeze all shared contracts (including
 1. **Monorepo, Official App Scaffolding & Local Postgres**
    - pnpm + Turborepo workspace (`packages/{contracts,db,core,evals}`, `apps/{api,worker,actors,mobile,web}`).
    - Vercel region pin in `vercel.json` targeting `pdx1` or `iad1` (not `sfo1`).
-   - **Official Expo scaffold (`apps/mobile`):** After `pnpm-workspace.yaml` exists, scaffold using `pnpm create expo-app apps/mobile` and link with `eas init`.
+   - **Official Expo scaffold (`apps/mobile`):** After `pnpm-workspace.yaml` exists, scaffold using `pnpm create expo-app apps/mobile` and add an `eas.json` scaffold (all dev builds and simulator runs execute exclusively on **EAS Cloud** — no local Xcode/simctl builds; run `eas init` as part of the post-merge Wave 0 owner gate if `EXPO_TOKEN` is not present during automated runs).
      - Add Expo/RN packages strictly via `pnpm expo install <pkg>` (including `@better-auth/expo`, `expo-secure-store`, `expo-linking`, `expo-notifications`).
      - Keep default `expo/metro-config` (SDK 52+ auto-detects `pnpm-workspace.yaml` — **no** custom `watchFolders` or `nodeModulesPaths` hacks).
      - Use SDK 54+/55+ isolated pnpm installs & automatic `autolinkingModuleResolution` (only add `nodeLinker: hoisted` to `pnpm-workspace.yaml` if a specific RN package breaks). Verify single copies of `react`/`react-native` via `pnpm why --depth=10 react-native`.
