@@ -49,3 +49,7 @@ All Expo and mobile builds run exclusively on **EAS Cloud**. Never run local Xco
 - Ship deterministic, offline proof; do not fabricate test results.
 - Use the verification commands required by the assigned plan. Common gates include `pnpm check:types`, `pnpm check:boundaries`, `pnpm test:unit`, and `pnpm test:contract`.
 - Paste actual command output in PRs and task updates.
+
+## Progress Pings
+
+If given a Board thread/task (e.g. `BOARD_TASK`): `vercel board post <id>` **immediately when blocked** with the specific question, and **when done** with summary + real verification output + PR link. Milestones only. No thread given — skip this rule.
