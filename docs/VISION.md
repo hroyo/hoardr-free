@@ -43,6 +43,7 @@ In v0 engineering docs and code we use plain nouns (`listing`, `want`, `match`, 
 7. **Commercial & surplus priority windows** — Paid first-look alerts strictly scoped to **commercial, salvage, and bulk-surplus categories** (e.g., dead ThinkPads for refurbishers, construction materials, store liquidations). Consumer household gems remain general-release first so resellers never erode core consumer trust.
 8. **Dynamic demand-graph pricing** — Real-time auction/dynamic pricing on giveaway campaign slots, paid pairings, and agent query rates as buyer competition rises.
 9. **Secondhand, priced goods, and auctions** — Extending the same judge ("worth it up to $X") and demand graph from free goods to local cheap secondhand listings and ceiling-capped bidding.
+10. **auth.md agent-mediated registration** — Implement the verified/claimed flows of the auth.md open protocol (https://workos.com/auth-md) so an agent can register its human with Hoardr with zero signup form — account creation as an agent action, not a human chore. Watch item only until at least one major agent platform ships ID-JAG identity assertions; schema compatibility preserved in v0 (users creatable without interactive sessions, agent-registered accounts always lowest trust tier). Publish a static `/auth.md` discovery file as soon as the OAuth 2.1 provider ships.
 
 ## Far future (post-scarcity concepts)
 
