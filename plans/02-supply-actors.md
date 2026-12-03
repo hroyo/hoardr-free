@@ -66,7 +66,7 @@ Build the price- and quantity-ready `supply` domain (normalized listings, 3-tier
 
 ## Definition of Done
 
-- [ ] Schema pushes cleanly to Docker Postgres (`drizzle-kit push`).
+- [ ] Schema pushes cleanly to the dev-lane Neon database (`pnpm db:push:dev`).
 - [ ] Replayed Tier-1 HTML/JSON fixtures ingest end-to-end → R2 raw archive → normalized `listings` (with `pricing_mode = 'free'`, `ask_price_cents = 0`, `quantity_remaining >= 1`) with zero live network calls.
 - [ ] Unit & contract tests prove:
   - All 3 dedupe tiers collapse exact and near-duplicate listings into one `listing_cluster`.

@@ -60,7 +60,7 @@ Implement the `demand` domain (standing resting-order wants with `max_price_cent
 
 ## Definition of Done
 
-- [ ] Schema pushes cleanly to Docker Postgres (`drizzle-kit push`) with PostGIS and pgvector indexes verified.
+- [ ] Schema pushes cleanly to the dev-lane Neon database (`pnpm db:push:dev`) with PostGIS and pgvector indexes verified.
 - [ ] Unit & contract tests prove:
   - A declared want matches a fresh `ACTIVE` + `KEEPER` + `quantity_remaining > 0` listing within radius and price ceiling (`ask_price_cents <= max_price_cents`), and skips `STALE`, `GONE`, `REJECTED`, sold-out, over-budget, and out-of-radius listings.
   - Cross-source duplicate listings in the same cluster produce at most one match per want; `first_party` outranks `scraped` on tie.

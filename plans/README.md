@@ -50,5 +50,5 @@ flowchart TB
 
 1. **Stay inside your owned paths.** Never edit files outside your plan's `Exclusive Write Ownership` list — including root `package.json`, `pnpm-lock.yaml`, `schema/index.ts`, or `routes/index.ts`.
 2. **Contracts are frozen during Wave 1.** Never edit `packages/contracts/**` inside a feature PR. If a schema change is genuinely required, open a tiny standalone contract PR first and rebase after merge.
-3. **Do not generate SQL migrations in Wave 1.** Test your Drizzle schema locally with `drizzle-kit push` against Docker Compose Postgres. Wave 2 runs `drizzle-kit generate` once after all Wave 1 PRs merge so `_journal.json` never collides.
+3. **Do not generate SQL migrations in Wave 1.** Test your Drizzle schema with `pnpm db:push:dev` (`drizzle-kit push`) against the dev-lane Neon database — never bare/ambiguous commands, lane selection is always explicit (ADR-2). Wave 2 runs `drizzle-kit generate` once after all Wave 1 PRs merge so `_journal.json` never collides.
 4. **Ship with deterministic offline proof.** Every Wave 1 PR must pass `pnpm check:types`, `pnpm check:boundaries`, and its own unit + contract tests with zero live third-party API keys (use port test doubles from Wave 0).

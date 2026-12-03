@@ -14,7 +14,7 @@ Bootstrap the 4-package modular monolith, freeze all shared contracts (including
 
 ## Exclusive Write Ownership
 
-- Root workspace & tooling: `package.json`, `pnpm-workspace.yaml`, `pnpm-lock.yaml`, `skills-lock.json`, `.devin/skills/**`, `turbo.json`, `tsconfig.base.json`, `docker-compose.yml`, `vercel.json`, `eslint.config.*`, `.dependency-cruiser.*`, `.github/workflows/**`
+- Root workspace & tooling: `package.json`, `pnpm-workspace.yaml`, `pnpm-lock.yaml`, `skills-lock.json`, `.devin/skills/**`, `turbo.json`, `tsconfig.base.json`, `scripts/lane/**`, `env/dev.env`, `vercel.json`, `eslint.config.*`, `.dependency-cruiser.*`, `.github/workflows/**`
 - Frozen shared contracts: `packages/contracts/**`
 - DB harness & stubbed barrels: `packages/db/package.json`, `packages/db/drizzle.config.ts`, `packages/db/src/client.ts`, `packages/db/src/schema/index.ts`, plus empty stub files for `packages/db/src/schema/{identity,ledger,supply,judge,demand,transactions,gtm}.ts`
 - Core ports & test doubles: `packages/core/package.json`, `packages/core/src/ports/interfaces.ts`, `packages/core/src/ports/test-doubles.ts`, `packages/core/src/tx.ts`
@@ -62,7 +62,8 @@ Bootstrap the 4-package modular monolith, freeze all shared contracts (including
      - Use SDK 54+/55+ isolated pnpm installs & automatic `autolinkingModuleResolution` (only add `nodeLinker: hoisted` to `pnpm-workspace.yaml` if a specific RN package breaks). Verify single copies of `react`/`react-native` via `pnpm why --depth=10 react-native`.
      - Reference workspace contracts as `"@hoardr/contracts": "workspace:*"`.
    - **Official Next.js scaffold (`apps/web`):** Scaffold separately with `pnpm create next-app apps/web` (App Router). **Do NOT** use `@expo/next-adapter` or `with-nextjs` (unsupported with App Router).
-   - `docker-compose.yml` running Postgres with `pgvector` and `postgis` extensions pre-enabled.
+   - **Lane enforcement scripts (`scripts/lane/**`, ADR-2):** every runnable command must explicitly choose `:dev` or `:prod`; bare/ambiguous commands (`start`, `build`, `deploy`, `db:push`) refuse with the valid matrix printed. Lane wrapper responsibilities: explicit env loading (`env/dev.env` vs prod env — `.env.local` never read implicitly), `EXPO_NO_DOTENV=1` and equivalent for other frameworks so no implicit dotenv contamination, required-key validation, explicit project/target names passed to deploy CLIs (Vercel dev/prod projects, Neon dev/prod, EAS profiles), and refusal of unknown lanes. Pattern reference: thonked `devLane.js`/`deployTarget.js` model — dev is prod-shaped infrastructure with different credentials, never a special local harness.
+   - **Neon dev project provisioning:** dev-lane Neon project (separate from prod), `pgvector` + `postgis` pre-enabled on the template branch, documented branch-per-machine and ephemeral branch-per-CI-run workflow. No `docker-compose.yml` — deleted from the architecture entirely.
    - Pre-installed pinned backend/shared dependencies (`hono`, `@hono/zod-openapi`, `mcp-handler@2`, `@modelcontextprotocol/server@2`, `@modelcontextprotocol/ext-apps`, `zod`, `drizzle-orm`, `postgres`, `ai`, `better-auth`, `stripe`, `resend`, `workflow`, `@vercel/queue`, `@vercel/sandbox`, `@aws-sdk/client-s3`, `vitest`, `playwright`) so Wave 1 agents do not collide on `pnpm-lock.yaml`.
 1b. **Brand Tokens & Asset Pipeline (`packages/brand`)**
    - Typed design-token module implementing the locked system in `UI_GUIDELINES.md`: product neutrals + status accents, `brand-blue` `#0B35F1`, exact radii, motion tokens, type scale, spacing steps. Exported as TS constants + CSS custom properties (Tailwind theme consumable by `apps/web`; plain JS object consumable by `apps/mobile`).
@@ -94,7 +95,7 @@ Bootstrap the 4-package modular monolith, freeze all shared contracts (including
 
 - [ ] Official stack skills installed and locked in `skills-lock.json` (`npx skills list` shows all pinned official skills).
 - [ ] `apps/mobile` scaffolded via `pnpm create expo-app` with zero duplicate `react`/`react-native` copies (`pnpm why --depth=10 react-native`) and zero custom Metro monorepo hacks; `apps/web` scaffolded cleanly as standalone Next.js App Router.
-- [ ] `docker compose up -d` starts Postgres with `pgvector` and `postgis` verified.
+- [ ] `pnpm db:push:dev` reaches the dev-lane Neon database with `pgvector` and `postgis` verified; bare `pnpm db:push` refuses with the lane matrix; ephemeral branch creation/teardown for CI verified end-to-end.
 - [ ] `pnpm check:types` passes across all packages and apps.
 - [ ] `pnpm check:boundaries` passes — and a unit test confirms deliberate cross-domain, direct-DB-from-worker, and direct-vendor-in-domain imports **fail** with clear repair messages.
 - [ ] One smoke route + one smoke `mcp-handler@2` Streamable HTTP tool serve the same Zod contract and reject invalid input and missing scopes.

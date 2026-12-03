@@ -62,7 +62,7 @@ Implement the `judge` domain (deterministic pre-filter → capability-isolated t
 
 ## Definition of Done
 
-- [ ] Schema pushes cleanly to Docker Postgres (`drizzle-kit push`).
+- [ ] Schema pushes cleanly to the dev-lane Neon database (`pnpm db:push:dev`).
 - [ ] Unit & contract tests prove:
   - Deterministic pre-filter rejects scam/missing-photo physical listings with zero LLM calls.
   - Prompt-injection test payloads inside listing titles/descriptions cannot alter output schema or invoke any mutating operation.

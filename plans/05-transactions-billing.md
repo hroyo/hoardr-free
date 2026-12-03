@@ -63,7 +63,7 @@ Implement the `transactions` domain: quantity-aware CAS-protected claims (with `
 
 ## Definition of Done
 
-- [ ] Schema pushes cleanly to Docker Postgres (`drizzle-kit push`).
+- [ ] Schema pushes cleanly to the dev-lane Neon database (`pnpm db:push:dev`).
 - [ ] Unit & contract tests prove:
   - Parallel concurrent claim calls on a `quantity_remaining = 1` listing yield exactly 1 winner and 1 `ALREADY_CLAIMED`; on a `quantity_remaining = 3` digital campaign yield 3 winners and 1 `ALREADY_CLAIMED`.
   - Expired `lease_expires_at` releases the reservation, restores `quantity_remaining`, and returns `LEASE_EXPIRED` on late confirmation.
