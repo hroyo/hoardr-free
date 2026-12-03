@@ -83,8 +83,9 @@ Vercel Workflows, Queues, and Cron do not have separate manually provisioned pro
 ## Remaining human-only provisioning
 
 1. ~~Neon paid-plan decision~~ — **DONE** (2026-12-04): org upgraded to Launch; prod scale-to-zero disabled (`suspend_timeout_seconds=-1`), dev intentionally keeps 5-minute autosuspend. Weekly manual prod compute restart required for Neon image updates.
-2. **Prod Git connection/deployment policy**: decide whether `hoardr-prod` connects to GitHub, which branch/settings it uses, and how production secrets are protected.
-3. **Production secrets**: create protected production-lane secret storage before any prod deployment or CI use.
+2. **API deployment topology**: `hoardr-dev` is a Next.js project rooted at `apps/web`; it cannot deploy the Hono API, private queue consumer, or API cron config rooted at `apps/api`. Create explicit per-lane API projects (recommended names `hoardr-api-dev` / `hoardr-api-prod`) with root directory `apps/api`, then decide whether web projects should be renamed/kept as `hoardr-web-*` or the existing `hoardr-dev`/`hoardr-prod` projects remain the marketing/web projects. Update lane env keys and deploy wrappers only after that topology decision. Until then `pnpm deploy:dev` proves only the web project, not the API.
+3. **Prod Git connection/deployment policy**: decide whether `hoardr-prod` connects to GitHub, which branch/settings it uses, and how production secrets are protected.
+4. **Production secrets**: create protected production-lane secret storage before any prod deployment or CI use. `CRON_SECRET` is now required for the API outbox cron in addition to the existing auth/worker/webhook secrets.
 
 ## Command discipline
 
