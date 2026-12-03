@@ -35,10 +35,11 @@ Three tiers: root = canonical contract (normative, enforced — win on conflict)
 
 ## Git Rules
 
-- Never push to `main`.
-- Work only on `factory/*` branches.
-- Never merge PRs unless explicitly authorized by a human maintainer.
-- Open draft PRs for implementation work and include real verification command output.
+- Human maintainers decide when `main` is updated.
+- Interactive product-development agents may update `main` or merge a PR only when a human maintainer explicitly instructs them in the current session. Prefer the PR path for substantial work so verification and review evidence remain attached.
+- Factory automation must never push to `main` or merge PRs. Factory agents work only on `factory/*` branches and open draft PRs for human review.
+- Interactive agents should use `feature/*`, `fix/*`, or `agent/*` branches unless a human chooses another branch name; `factory/*` is reserved for factory automation.
+- Implementation PRs should include real verification command output.
 
 ## Mobile / Expo Rule
 
