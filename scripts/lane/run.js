@@ -117,6 +117,8 @@ function assertHostedApiConfig(values) {
 }
 
 function deploymentUrlFromOutput(output) {
+  const productionMatches = [...output.matchAll(/^\s*Production\s+(https:\/\/[a-zA-Z0-9.-]+\.vercel\.app)\s*$/gm)].map((match) => match[1]);
+  if (productionMatches.length > 0) return productionMatches.at(-1);
   const matches = [...output.matchAll(/https:\/\/[a-zA-Z0-9.-]+\.vercel\.app/g)].map((match) => match[0]);
   return matches.at(-1);
 }
