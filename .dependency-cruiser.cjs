@@ -33,14 +33,15 @@ module.exports = {
     { name: "no-circular", severity: "error", from: {}, to: { circular: true } },
     rule("contracts-is-a-leaf", "packages/contracts", []),
     rule("brand-is-a-leaf", "packages/brand", []),
+    rule("ui-only-brand", "packages/ui", ["packages/brand"]),
     rule("db-only-contracts", "packages/db", ["packages/contracts"]),
     rule("core-only-contracts-db", "packages/core", ["packages/contracts", "packages/db"]),
     rule("api-dag", "apps/api", ["packages/contracts", "packages/core", "packages/db"]),
     rule("evals-dag", "packages/evals", ["packages/contracts", "packages/core", "packages/db"]),
     rule("worker-contracts-only", "apps/worker", ["packages/contracts"]),
     rule("actors-contracts-only", "apps/actors", ["packages/contracts"]),
-    rule("mobile-contracts-brand-only", "apps/mobile", ["packages/contracts", "packages/brand"]),
-    rule("web-contracts-brand-only", "apps/web", ["packages/contracts", "packages/brand"])
+    rule("mobile-contracts-brand-only", "apps/mobile", ["packages/contracts", "packages/brand", "packages/ui"]),
+    rule("web-contracts-brand-only", "apps/web", ["packages/contracts", "packages/brand", "packages/ui"])
   ],
   options: {
     doNotFollow: { path: "node_modules" },
