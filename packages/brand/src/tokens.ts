@@ -1,20 +1,43 @@
+// Two-layer model: primitives hold raw values; semantic tokens name the intent.
+// App code consumes semantic tokens only — primitives stay inside this package's
+// boundary by convention (they are exported for tooling, not for screens).
+
+export const primitiveColorTokens = {
+  black: "#000000",
+  white: "#FFFFFF",
+  neutral900: "#1A1A1A",
+  neutral850: "#232323",
+  neutral825: "#222222",
+  neutral700: "#343434",
+  neutral500: "#8A8A8A",
+  neutral400: "#9B9B9B",
+  blue600: "#0B35F1",
+  pink400: "#FF6B87",
+  green400: "#54EE7A",
+  cyan400: "#38D6F6",
+  red400: "#FF6568",
+  whiteAlpha10: "rgba(255,255,255,0.10)",
+  whiteAlpha15: "rgba(255,255,255,0.15)",
+  whiteAlpha60: "rgba(255,255,255,0.60)"
+} as const;
+
 export const colorTokens = {
-  background: "#000000",
-  surface: "#1A1A1A",
-  surfaceRaised: "#232323",
-  surfaceInputStart: "#222222",
-  surfaceInputEnd: "#343434",
-  borderSubtle: "rgba(255,255,255,0.10)",
-  borderStrong: "rgba(255,255,255,0.15)",
-  ink: "#FFFFFF",
-  inkMuted: "rgba(255,255,255,0.60)",
-  inkPlaceholder: "#8A8A8A",
-  brandBlue: "#0B35F1",
-  keeperPink: "#FF6B87",
-  freeGreen: "#54EE7A",
-  scanCyan: "#38D6F6",
-  raccoonGray: "#9B9B9B",
-  dangerRed: "#FF6568"
+  background: primitiveColorTokens.black,
+  surface: primitiveColorTokens.neutral900,
+  surfaceRaised: primitiveColorTokens.neutral850,
+  surfaceInputStart: primitiveColorTokens.neutral825,
+  surfaceInputEnd: primitiveColorTokens.neutral700,
+  borderSubtle: primitiveColorTokens.whiteAlpha10,
+  borderStrong: primitiveColorTokens.whiteAlpha15,
+  ink: primitiveColorTokens.white,
+  inkMuted: primitiveColorTokens.whiteAlpha60,
+  inkPlaceholder: primitiveColorTokens.neutral500,
+  brandBlue: primitiveColorTokens.blue600,
+  keeperPink: primitiveColorTokens.pink400,
+  freeGreen: primitiveColorTokens.green400,
+  scanCyan: primitiveColorTokens.cyan400,
+  raccoonGray: primitiveColorTokens.neutral400,
+  dangerRed: primitiveColorTokens.red400
 } as const;
 
 export const spacingTokens = {
@@ -48,8 +71,20 @@ export const motionTokens = {
   shadowFloat: "0 8px 15px rgba(0,0,0,0.18)"
 } as const;
 
+export const easingTokens = {
+  enter: "cubic-bezier(0.0, 0.0, 0.2, 1)",
+  exit: "cubic-bezier(0.4, 0.0, 1.0, 1.0)",
+  standard: "cubic-bezier(0.4, 0.0, 0.2, 1)",
+  linear: "linear",
+  springGentle: { damping: 20, stiffness: 180, mass: 1 }
+} as const;
+
+export const textureTokens = {
+  grainOpacity: "0.06"
+} as const;
+
 export const typeScaleTokens = {
-  display: { size: 40, lineHeight: 44, mobileSize: 34, mobileLineHeight: 40, weight: 800, tracking: "-0.015em" },
+  display: { size: 40, lineHeight: 44, mobileSize: 34, mobileLineHeight: 40, weight: 800, tracking: "-0.015em", fluidSize: "clamp(2.125rem, 1.969rem + 0.66vw, 2.5rem)" },
   title: { size: 28, lineHeight: 34, weight: 600, tracking: "-0.015em" },
   headline: { size: 22, lineHeight: 28, weight: 600, tracking: "0" },
   body: { size: 17, lineHeight: 24, weight: 400, tracking: "0" },
@@ -66,29 +101,15 @@ export const fontFamilyTokens = {
 } as const;
 
 export const brandTokens = {
+  primitives: primitiveColorTokens,
   colors: colorTokens,
   spacing: spacingTokens,
   radii: radiusTokens,
   motion: motionTokens,
+  easing: easingTokens,
+  texture: textureTokens,
   typeScale: typeScaleTokens,
   fontFamilies: fontFamilyTokens
 } as const;
 
 export type BrandTokens = typeof brandTokens;
-
-export const tailwindThemeTokens = {
-  colors: colorTokens,
-  spacing: Object.fromEntries(Object.entries(spacingTokens).map(([key, value]) => [key, `${value}px`])),
-  borderRadius: {
-    chip: `${radiusTokens.chip}px`,
-    control: `${radiusTokens.control}px`,
-    card: `${radiusTokens.card}px`,
-    "card-compact": `${radiusTokens.cardCompact}px`,
-    sheet: `${radiusTokens.sheet}px`
-  },
-  fontFamily: {
-    sans: [fontFamilyTokens.brandSans, "system-ui", "sans-serif"],
-    mono: [fontFamilyTokens.functionalMono, "ui-monospace", "monospace"],
-    pixel: [fontFamilyTokens.displayPixel, "monospace"]
-  }
-} as const;

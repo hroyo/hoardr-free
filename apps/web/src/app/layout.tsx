@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import localFont from "next/font/local";
+import { brandCssCustomProperties } from "@hoardr/brand";
 import "./globals.css";
 
 const onest = localFont({
@@ -16,7 +17,10 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="en">
-      <body className={onest.variable}>{children}</body>
+      <body className={onest.variable}>
+        <style dangerouslySetInnerHTML={{ __html: brandCssCustomProperties }} />
+        {children}
+      </body>
     </html>
   );
 }
