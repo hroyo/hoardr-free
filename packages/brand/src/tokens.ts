@@ -1,6 +1,12 @@
 // Two-layer model: primitives hold raw values; semantic tokens name the intent.
 // App code consumes semantic tokens only — primitives stay inside this package's
 // boundary by convention (they are exported for tooling, not for screens).
+//
+// Renderer-neutral rule: every canonical token value must be consumable by all
+// three renderers — CSS custom properties, RN StyleSheet, and Skia props — and
+// legible to a model composing UI (OpenUI). Store numbers, hex/rgba strings,
+// and numeric tuples here; renderer-specific formats (cubic-bezier() strings,
+// clamp(), box-shadow) are derived by adapters like css.ts, never stored.
 
 export const primitiveColorTokens = {
   black: "#000000",
@@ -71,16 +77,18 @@ export const motionTokens = {
   shadowFloat: "0 8px 15px rgba(0,0,0,0.18)"
 } as const;
 
+// Bezier control points as tuples: spread into Reanimated's Easing.bezier()
+// and Skia; css.ts derives the cubic-bezier() strings for web.
 export const easingTokens = {
-  enter: "cubic-bezier(0.0, 0.0, 0.2, 1)",
-  exit: "cubic-bezier(0.4, 0.0, 1.0, 1.0)",
-  standard: "cubic-bezier(0.4, 0.0, 0.2, 1)",
-  linear: "linear",
+  enter: [0.0, 0.0, 0.2, 1],
+  exit: [0.4, 0.0, 1.0, 1.0],
+  standard: [0.4, 0.0, 0.2, 1],
+  linear: [0, 0, 1, 1],
   springGentle: { damping: 20, stiffness: 180, mass: 1 }
 } as const;
 
 export const textureTokens = {
-  grainOpacity: "0.06"
+  grainOpacity: 0.06
 } as const;
 
 export const typeScaleTokens = {

@@ -15,6 +15,7 @@ Scratchpad for external UI/UX research inputs. Each source gets a readout; each 
 | 1 | [Tubik — 7 UI Design Trends of 2026](https://tubikstudio.com/blog/ui-design-trends-2026/) | 2026-12-03 | Deliberate over decorative: AI as copilot, purposeful motion, raw/honest layouts, user-controlled motion, fluid type, authored craft, anti-liquid-glass. |
 | 2 | Design tokens adoption piece (excerpt, source TBD) | 2026-12-03 | Token adoption went 56%→84% in 12 months via Figma Variables + W3C DTCG spec; payoff is build speed, not just consistency. |
 | 3 | [Figma Resource Library — Design basics](https://www.figma.com/resource-library/design-basics/) (19 listed articles, all read) | 2026-12-03 | Collection; per-article verdicts below. Two standouts: design-token workflow + token architecture. |
+| 4 | Animation stack research — [andreev-danila/skills](https://github.com/andreev-danila/skills) (reanimated-skia-performance), [zakariaf/ReactNative-Skills](https://github.com/zakariaf/ReactNative-Skills) (79-skill catalog), [HoangNguyen0403 common-mobile-animation](https://github.com/HoangNguyen0403/agent-skills-standard/tree/develop/skills/common/common-mobile-animation) | 2026-12-03 | Is Skia the right renderer for the game-like live-scan surface (raccoon sifting listings, judge battery visualized in realtime)? Verdict below. |
 
 ---
 
@@ -177,6 +178,64 @@ Token systems crossed mass adoption (84% of teams, per Design Systems Report 202
 - **Figma-variable-mode mirroring in code:** no Figma file exists; modes map to "lanes/themes" we deliberately don't have yet (dark-only v0). Revisit post-v0.
 - **Glassmorphism adoption:** rejected twice now (Tubik anti-glass + Figma's own caveats). Fermé.
 - **Post-production/lower-third/cinemagraph-as-video:** video pipeline is out of scope; DS-11 keeps only the attention mechanic.
+
+---
+
+---
+
+## Source 4 — Animation stack for the live-scan surface
+
+### The question
+
+A game-like surface where a human watches the raccoon sift through listings and the judge battery run in realtime. Options evaluated: `react-native-skia` v3 (Graphite), Rive, Lottie, Reanimated-only, spritesheet vs. rigged animation.
+
+### Verdict: Skia v3 is the right renderer — and spritesheet is the right medium
+
+The deciding factor is the brand constraint, not performance: **the canonical raccoon is a photograph.** You cannot bone-rig a photoreal cutout (Rive's model) — frame animation is the only medium that preserves the locked collage look. A spritesheet of hand-cut poses (idle, dig-cycle, reject-flick, keeper-grab, blink) is exactly what `Atlas` + `useRSXformBuffer` exists for: one `drawVertices` call draws every textured/rotated/scaled sprite on screen.
+
+| Tool | Role | Verdict |
+|------|------|---------|
+| `react-native-skia` v3 | The scan scene itself: item sprites flowing through stages, raccoon sprite animation, HUD counters, particle/confetti on keeper hits | **Primary** — Graphite threads replay frames off the UI thread; `select()` drives many props from one SharedValue; `useFrameCallback` gives the fixed-step loop (zakariaf's `realtime-game-loop` skill describes the same pattern) |
+| Reanimated 4 (installed) | Everything outside the canvas: screen transitions, card entrances, `Animated.Text` counters, gestures | **Primary** — already in the stack (4.7.1 + worklets 0.13) |
+| Rive | Rigged vector mascot | **Rejected for v0** — fights the photoreal-lock; would double the asset pipeline (Rive files + photo pipeline). Revisit only if a vector mascot variant is ever approved |
+| Lottie | Decorative loops | **Skip for now** — no data binding; if needed for a one-off loader, `lottie-react-native` is a dev-build-safe add later |
+| Reanimated-only (no canvas) | Alternative: build the scan UI from views | **Rejected for the scene** — fine for ~dozens of views; janky and state-heavy for a flowing item stream. Use for chrome, not the scene |
+
+### Constraints & caveats
+
+- **No Expo Go** (already true — Vulkan/API 26+/iOS 15.1+ required for Skia v3; we ship EAS dev builds anyway).
+- **Version posture:** install `react-native-skia` (v3 line, not `@shopify/react-native-skia` v2) via `npx @expo/agent-cli install` — never raw `pnpm add` in apps/mobile. Skill targets worklets 0.14+; we have 0.13 — bump together.
+- **Discipline that makes it work:** all animation state as SharedValues on the UI thread; never per-frame `setState`; never JS-thread reads of shared values; dispose per-frame Skia NativeState objects; one shared `useTimestamp` clock per scene.
+- **Web lane caveat:** the EAS Hosting static export (ADR-7) would need Skia's web backend (canvaskit-wasm, ~3MB) — the scan scene should degrade to a static/receipt view on web, or be excluded from the export. Decide when the surface is specced.
+- **Skill asset available:** `andreev-danila/skills` (reanimated-skia-performance, MIT-style shareable) is directly installable via `npx add-skill` — worth vendoring into `.agents/skills/` when this work starts; zakariaf's catalog has `skia-canvas-rendering`, `motion-and-animation`, and a `realtime-game-loop` game skill for reference patterns.
+
+### Worth stealing
+
+#### DS-14. Live-scan scene architecture — `proposed`
+
+- **What:** One Skia `<Canvas>` scene (name: e.g. "the sift" — items enter left as listing sprites, pass through judge stages, exits as keeper or junk) + Reanimated chrome (HUD: scan counter, battery-of-checks indicator, tier paw display). Data arrives as events → translated to SharedValue state → the frame loop renders. Static fallback = the existing scan-summary banner.
+- **Why it fits:** It demos the actual product promise (`94 scanned · 3 worth your time`) as theater — the same instinct as receipts, but emotional. Game-feel is honest here: the user really is watching a deterministic filter run.
+- **Guardrails:** it's theater layered on real data — never fake throughput. If the pipeline isn't running, show the honest state (empty/waitlist), not a canned animation. Reduced-motion → static summary. Dark canvas, mono HUD numbers, one accent — the scene obeys §5/§8 like everything else.
+- **Lands in:** `apps/mobile` (new surface, likely a scan/activity route) + spritesheet assets under `packages/brand/assets/` (pose frames from the same character sheet as the marketing stickers).
+- **Cost:** real — new dependency, scene code, ~8–12 sprite poses. This is a Wave-2+ item, not foundation work; needs its own plan file before code.
+- **Open:** whether the web version of this surface exists at all (see canvas-web caveat above).
+
+### Cross-cutting constraint: tokens must triple-render + stay model-legible
+
+User requirement (2026-12-03): the design system must serve **OpenUI** (Thesys generative-UI — a model composes screens from our component library), **Skia** (canvas scenes), and **React Native** (StyleSheet). Consequences:
+
+- **Canonical values are renderer-neutral primitives only:** numbers, hex/rgba strings, numeric tuples. Renderer-specific formats are adapter output, never stored. Applied immediately: `easingTokens` now stores `[x1,y1,x2,y2]` tuples (spread into `Easing.bezier()` / Skia; `css.ts` derives `cubic-bezier()`), `grainOpacity` is `0.06` not `"0.06"`.
+- **Web-only fields stay namespaced and must not leak into RN/Skia consumers:** `typeScale.display.fluidSize` (clamp string), `motion.shadowFloat` (box-shadow string), `typeScale.*.tracking` (em strings). If this list grows, split a `webTokens` surface to make the boundary mechanical rather than conventional.
+- **Skia consumption is already free:** hex + rgba strings are valid Skia colors; spacing/radii numbers are canvas units; ms durations feed `withTiming` directly.
+- **OpenUI consequence (the big one):** OpenUI's model never writes styles — it composes *components*. That means the "component layer" open question below is effectively decided in one direction: we need a small typed primitive set (`KeeperCard`, `Chip`, `ReceiptRow`, `Metric`, `Stack`…) with **semantic prop enums** (`tone="surface"|"raised"`, `tier`, `state`), tokens baked inside. Enforcement then happens at generation level — the model literally cannot emit off-token UI because hex values aren't expressible in its vocabulary. This is stronger than DS-7's lint (which only catches human/agent-written code).
+
+#### DS-15. Token-bound component primitives, specced for OpenUI — `proposed`
+
+- **What:** Define the minimal primitive set in `packages/brand` (or a new `packages/ui`) as platform-variant components (`.native.tsx` / `.tsx`) whose props expose token names, not values. Publish the library spec (OpenUI `createLibrary` + generated `*.spec.json`) so a future agent surface can compose screens on-token by construction.
+- **Why it fits:** Hoardr is agent-native — "the model composes the interface" is likely how agent-answer surfaces, approval cards, and maybe waitlist/admin tooling get built. Skia + RN + web all need the same primitives anyway; OpenUI just makes the payoff concrete.
+- **Where it lands:** `packages/ui` (new) or `packages/brand/components/`; spec JSON generated in CI.
+- **Effort:** Medium-high — this is the real "component layer" decision, deferred until a wave owns it.
+- **Open:** OpenUI's RN runtime maturity for native (React runtime is first-party; RN path listed as supported but thinner). Validate against SDK 58 before committing.
 
 ---
 
