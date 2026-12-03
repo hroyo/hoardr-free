@@ -268,6 +268,7 @@ All open questions resolved — see "Where we are" above for live status. Execut
 - **Phase A — Landing page** (`apps/web`, `docs/LANDING.md`, `plans/07-web-gtm`): owned by the plan 07 agent; our tokens/CSS vars/spec shipped ahead of it.
 - **Phase B — Token-bound primitives** (DS-15, `packages/ui`): shipped ahead of schedule — designed abstractly rather than against real screens; expect refinement as Wave 1 adopts.
 - **Phase C — Agent-composed UI** (OpenUI): spec layer + off-DOM render proof shipped (`genui.ts`, `genui-render.test.ts` — the `adapt()` wrapper is the app-side reference). What remains: `createLibrary` + `spec.json` in whichever app owns the first assistant surface (plans 06/07).
+- **Landing token port** (`docs/landing-token-port.patch`): ready-to-apply diff for the `feature/listing-claim-skeleton` landing CSS. All token-equal hexes → `var(--hoardr-*, <hex>)` fallbacks (works pre/post-merge); machine/paper material colors hoisted into a local `--mkt-*` palette block. Surfaced gaps: alpha ramp beyond 0.10/0.15/0.60, `#0a8a3c` verdict green, paper/receipt materials — all candidates for token promotion if reused in product UI. Bespoke collage spacing/radii intentionally left in px.
 - **Phase D — The sift** (DS-14, Wave 2+): `plans/09-scan-sift-scene.md` spec'd; gated on the scan pipeline emitting real events.
 
 **Resolved:** Tailwind removed (CSS vars distribute). Component layer = yes, via DS-15/OpenUI shape. Doc PR + tokens PR already shipped (`be26cb9`, `1747749`, `b8479c3`).
