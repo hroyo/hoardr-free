@@ -170,6 +170,7 @@ export class SqlTransactionsRepository implements TransactionsRepository {
     const claimRows = await this.sql<ClaimRow[]>`
       select id, listing_id, claimant_user_id, want_id, settlement_id, status, quantity, lease_expires_at, approved_at, created_at, updated_at
       from claims where id = ${claimId} limit 1
+      for update
     `;
     const claimRow = claimRows[0];
     if (!claimRow) return undefined;
