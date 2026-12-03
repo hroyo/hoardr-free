@@ -169,7 +169,7 @@ describe("Craigslist ingestion orchestration", () => {
     expect([...objects.keys()].some((key) => key.includes("detail-token123"))).toBe(true);
 
     const apiCall = calls.find((call) => call.url.includes("/commands/ingest-external-listings"));
-    expect(apiCall?.init?.headers).toMatchObject({ authorization: "Bearer token" });
+    expect(apiCall?.init?.headers).toMatchObject({ "x-hoardr-internal-token": "token" });
     const body = JSON.parse(String(apiCall?.init?.body)) as { source: { kind: string }; listings: Array<Record<string, unknown>> };
     expect(body.source.kind).toBe("craigslist");
     expect(body.listings[0]).toMatchObject({
