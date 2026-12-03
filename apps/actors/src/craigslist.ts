@@ -256,7 +256,7 @@ export async function ingestCraigslistSfFree(input: {
     headers: {
       "content-type": "application/json",
       "x-hoardr-internal-token": input.authToken,
-      "idempotency-key": `craigslist-sfbay-free-${searchHash}-${now.toISOString().slice(0, 13)}`
+      "idempotency-key": `craigslist-sfbay-free-${searchHash}-${now.toISOString()}`
     },
     body: JSON.stringify({
       source: {
