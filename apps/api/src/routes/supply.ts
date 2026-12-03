@@ -77,9 +77,14 @@ export const supplyRoutes = new Hono<{ Variables: Variables }>()
       eventPayload: (response) => ({
         listingId: (response.listing as { id: string }).id,
         ownerUserId,
+        matchCount: response.matchCount,
         occurredAt: new Date().toISOString()
       }),
-      execute: async (tx) => ({ listing: await tx.supply.createFirstPartyListing(ownerUserId, input) })
+      execute: async (tx) => {
+        const listing = await tx.supply.createFirstPartyListing(ownerUserId, input);
+        const matches = await tx.demand.matchListingAgainstWants(listing);
+        return { listing, matchCount: matches.length };
+      }
     });
     return c.json({ status: "completed", ...(result.response as { listing: unknown }), verifiedAt: new Date().toISOString() }, 200);
   });

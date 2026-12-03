@@ -1,0 +1,196 @@
+import type { Listing, Match, Want } from "@hoardr/contracts";
+import type { HoardrDbClient } from "@hoardr/db/client";
+import type { DemandRepository, MatchWithContext } from "@hoardr/core/domains/demand/service";
+
+type WantRow = {
+  id: string;
+  user_id: string;
+  query: string;
+  category: string | null;
+  status: Want["status"];
+  strictness_tier: Want["strictnessTier"];
+  max_price_cents: number;
+  mandate_json: Record<string, unknown> | string;
+  bundle_id: string | null;
+  created_at: Date;
+  updated_at: Date;
+};
+
+type MatchRow = {
+  id: string;
+  want_id: string;
+  listing_id: string;
+  status: Match["status"];
+  score: number;
+  worth_explanation: string;
+  distance_meters: number | null;
+  created_at: Date;
+  updated_at: Date;
+};
+
+type ListingRow = {
+  id: string;
+  cluster_id: string;
+  source_id: string;
+  owner_user_id: string | null;
+  title: string;
+  description: string;
+  category: string | null;
+  pricing_mode: Listing["pricingMode"];
+  ask_price_cents: number;
+  quantity_total: number;
+  quantity_remaining: number;
+  status: Listing["status"];
+  neighborhood: string | null;
+  latitude: number | null;
+  longitude: number | null;
+  image_keys: string[] | string;
+  attributes_json: Record<string, unknown> | string;
+  last_seen_at: Date;
+  fresh_until: Date;
+  verified_at: Date | null;
+  created_at: Date;
+  updated_at: Date;
+};
+
+function iso(value: Date | string): string {
+  return value instanceof Date ? value.toISOString() : new Date(value).toISOString();
+}
+
+function jsonObject(value: Record<string, unknown> | string): Record<string, unknown> {
+  return typeof value === "string" ? JSON.parse(value) as Record<string, unknown> : value;
+}
+
+function jsonArray(value: string[] | string): string[] {
+  return typeof value === "string" ? JSON.parse(value) as string[] : value;
+}
+
+function asWant(row: WantRow): Want {
+  return {
+    id: row.id,
+    userId: row.user_id,
+    query: row.query,
+    ...(row.category ? { category: row.category } : {}),
+    status: row.status,
+    strictnessTier: row.strictness_tier,
+    maxPriceCents: row.max_price_cents,
+    mandateJson: jsonObject(row.mandate_json),
+    ...(row.bundle_id ? { bundleId: row.bundle_id } : {}),
+    createdAt: iso(row.created_at),
+    updatedAt: iso(row.updated_at)
+  } as Want;
+}
+
+function asMatch(row: MatchRow): Match {
+  return {
+    id: row.id,
+    wantId: row.want_id,
+    listingId: row.listing_id,
+    status: row.status,
+    score: row.score,
+    worthExplanation: row.worth_explanation,
+    ...(row.distance_meters !== null ? { distanceMeters: row.distance_meters } : {}),
+    createdAt: iso(row.created_at),
+    updatedAt: iso(row.updated_at)
+  } as Match;
+}
+
+function asListing(row: ListingRow): Listing {
+  return {
+    id: row.id,
+    clusterId: row.cluster_id,
+    sourceId: row.source_id,
+    ...(row.owner_user_id ? { ownerUserId: row.owner_user_id } : {}),
+    title: row.title,
+    description: row.description,
+    ...(row.category ? { category: row.category } : {}),
+    pricingMode: row.pricing_mode,
+    askPriceCents: row.ask_price_cents,
+    quantityTotal: row.quantity_total,
+    quantityRemaining: row.quantity_remaining,
+    status: row.status,
+    ...(row.neighborhood ? { neighborhood: row.neighborhood } : {}),
+    ...(row.latitude !== null ? { latitude: row.latitude } : {}),
+    ...(row.longitude !== null ? { longitude: row.longitude } : {}),
+    imageKeys: jsonArray(row.image_keys),
+    attributesJson: jsonObject(row.attributes_json),
+    lastSeenAt: iso(row.last_seen_at),
+    freshUntil: iso(row.fresh_until),
+    ...(row.verified_at ? { verifiedAt: iso(row.verified_at) } : {}),
+    createdAt: iso(row.created_at),
+    updatedAt: iso(row.updated_at)
+  } as Listing;
+}
+
+export class SqlDemandRepository implements DemandRepository {
+  private readonly sql: HoardrDbClient["sql"];
+
+  constructor(client: Pick<HoardrDbClient, "sql">) {
+    this.sql = client.sql;
+  }
+
+  async insertWant(want: Want): Promise<void> {
+    await this.sql`
+      insert into wants (id, user_id, query, category, status, strictness_tier, max_price_cents, mandate_json, bundle_id, created_at, updated_at)
+      values (${want.id}, ${want.userId}, ${want.query}, ${want.category ?? null}, ${want.status}, ${want.strictnessTier}, ${want.maxPriceCents},
+        ${JSON.stringify(want.mandateJson)}::jsonb, ${want.bundleId ?? null}, ${want.createdAt}, ${want.updatedAt})
+    `;
+  }
+
+  async findWant(id: string): Promise<Want | undefined> {
+    const rows = await this.sql<WantRow[]>`select id, user_id, query, category, status, strictness_tier, max_price_cents, mandate_json, bundle_id, created_at, updated_at from wants where id = ${id} limit 1`;
+    return rows[0] ? asWant(rows[0]) : undefined;
+  }
+
+  async listWantsForUser(userId: string): Promise<Want[]> {
+    const rows = await this.sql<WantRow[]>`select id, user_id, query, category, status, strictness_tier, max_price_cents, mandate_json, bundle_id, created_at, updated_at from wants where user_id = ${userId} order by created_at desc limit 100`;
+    return rows.map(asWant);
+  }
+
+  async listActiveWants(): Promise<Want[]> {
+    const rows = await this.sql<WantRow[]>`select id, user_id, query, category, status, strictness_tier, max_price_cents, mandate_json, bundle_id, created_at, updated_at from wants where status = 'ACTIVE' order by created_at asc limit 500`;
+    return rows.map(asWant);
+  }
+
+  async listActiveListings(limit: number): Promise<Listing[]> {
+    const rows = await this.sql<ListingRow[]>`
+      select id, cluster_id, source_id, owner_user_id, title, description, category, pricing_mode, ask_price_cents,
+          quantity_total, quantity_remaining, status, neighborhood, latitude, longitude, image_keys, attributes_json,
+          last_seen_at, fresh_until, verified_at, created_at, updated_at from listings
+      where status = 'ACTIVE' and fresh_until > now() and takedown_requested_at is null
+      order by created_at desc
+      limit ${limit}
+    `;
+    return rows.map(asListing);
+  }
+
+  async insertMatchIgnore(match: Match): Promise<boolean> {
+    const rows = await this.sql<{ id: string }[]>`
+      insert into matches (id, want_id, listing_id, status, score, worth_explanation, distance_meters, created_at, updated_at)
+      values (${match.id}, ${match.wantId}, ${match.listingId}, ${match.status}, ${match.score}, ${match.worthExplanation},
+        ${match.distanceMeters ?? null}, ${match.createdAt}, ${match.updatedAt})
+      on conflict (want_id, listing_id) do nothing
+      returning id
+    `;
+    return rows.length > 0;
+  }
+
+  async listMatchesForUser(userId: string, limit: number): Promise<MatchWithContext[]> {
+    const wants = await this.listWantsForUser(userId);
+    const output: MatchWithContext[] = [];
+    for (const want of wants) {
+      const rows = await this.sql<MatchRow[]>`
+        select id, want_id, listing_id, status, score, worth_explanation, distance_meters, created_at, updated_at from matches where want_id = ${want.id} order by score desc, created_at desc limit ${limit}
+      `;
+      for (const row of rows) {
+        const listingRows = await this.sql<ListingRow[]>`select id, cluster_id, source_id, owner_user_id, title, description, category, pricing_mode, ask_price_cents,
+          quantity_total, quantity_remaining, status, neighborhood, latitude, longitude, image_keys, attributes_json,
+          last_seen_at, fresh_until, verified_at, created_at, updated_at from listings where id = ${row.listing_id} limit 1`;
+        if (listingRows[0]) output.push({ match: asMatch(row), want, listing: asListing(listingRows[0]) });
+      }
+    }
+    return output
+      .sort((a, b) => b.match.score - a.match.score || b.match.createdAt.localeCompare(a.match.createdAt))
+      .slice(0, limit);
+  }
+}

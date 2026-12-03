@@ -13,13 +13,15 @@ import { CompositeRealtimePort, ExpoPushRealtimePort, WebhookRealtimePort } from
 import { SqlIdentityRepository } from "./drizzle-identity-repository.js";
 import { SqlLedgerRepository } from "./sql-ledger-repository.js";
 import { SqlSupplyRepository } from "./sql-supply-repository.js";
-import { SupplyService } from "@hoardr/core";
+import { SqlDemandRepository } from "./sql-demand-repository.js";
+import { DemandService, SupplyService } from "@hoardr/core";
 
 export type ApiServices = {
   client: HoardrDbClient;
   identity: IdentityService;
   ledger: LedgerService;
   supply: SupplyService;
+  demand: DemandService;
   authPort: ServiceAuthPort;
   outboxDelivery: OutboxDeliveryService;
   betterAuth: ReturnType<typeof createBetterAuth>;
@@ -30,7 +32,7 @@ export type ApiServices = {
     commandInput: unknown;
     eventType: string;
     eventPayload: (response: T) => Record<string, unknown>;
-    execute: (services: { identity: IdentityService; ledger: LedgerService; supply: SupplyService }) => Promise<T>;
+    execute: (services: { identity: IdentityService; ledger: LedgerService; supply: SupplyService; demand: DemandService }) => Promise<T>;
   }) => Promise<{ response: T; replayed: boolean; event: import("@hoardr/contracts").OutboxEvent }>;
 };
 
@@ -50,6 +52,7 @@ export function getApiServices(): ApiServices {
   const identity = new IdentityService(new SqlIdentityRepository(client), required("WEBHOOK_SIGNING_SECRET"));
   const ledger = new LedgerService(new SqlLedgerRepository(client));
   const supply = new SupplyService(new SqlSupplyRepository(client));
+  const demand = new DemandService(new SqlDemandRepository(client));
   const queue = new VercelQueuePort({ region: process.env.VERCEL_QUEUE_REGION ?? "iad1" });
   const push = new ExpoPushRealtimePort(async (userId) => identity.activePushTokens(userId));
   const webhook = new WebhookRealtimePort(async (event) => identity.listActiveWebhookEndpoints(event.type));
@@ -97,6 +100,7 @@ export function getApiServices(): ApiServices {
     const txIdentity = new IdentityService(new SqlIdentityRepository({ sql: sql as never }), required("WEBHOOK_SIGNING_SECRET"));
     const txLedger = new LedgerService(new SqlLedgerRepository({ sql: sql as never }));
     const txSupply = new SupplyService(new SqlSupplyRepository({ sql: sql as never }));
+    const txDemand = new DemandService(new SqlDemandRepository({ sql: sql as never }));
     return txLedger.executeIdempotentWithOutbox({
       callerScope: input.callerScope,
       commandName: input.commandName,
@@ -104,10 +108,10 @@ export function getApiServices(): ApiServices {
       commandInput: input.commandInput,
       eventType: input.eventType,
       eventPayload: input.eventPayload,
-      execute: () => input.execute({ identity: txIdentity, ledger: txLedger, supply: txSupply })
+      execute: () => input.execute({ identity: txIdentity, ledger: txLedger, supply: txSupply, demand: txDemand })
     });
   });
-  services = { client, identity, ledger, supply, authPort, outboxDelivery, betterAuth, runDomainCommand };
+  services = { client, identity, ledger, supply, demand, authPort, outboxDelivery, betterAuth, runDomainCommand };
   return services;
 }
 

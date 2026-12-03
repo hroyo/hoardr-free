@@ -1,4 +1,4 @@
-import type { Claim, Listing } from "@hoardr/contracts";
+import type { Claim, Listing, Match, Want } from "@hoardr/contracts";
 import { getStoredValue, removeStoredValue, setStoredValue } from "./session-storage";
 
 const sessionKey = "hoardr.sessionToken";
@@ -121,6 +121,32 @@ export async function createListing(token: string, input: {
     body: input
   });
   return data.listing;
+}
+
+
+export type MatchWithContext = {
+  match: Match;
+  want: Want;
+  listing: Listing;
+};
+
+export async function fetchWants(token: string): Promise<Want[]> {
+  const data = await request<{ wants: Want[] }>("/v1/demand/wants", { token });
+  return data.wants;
+}
+
+export async function fetchMatches(token: string): Promise<MatchWithContext[]> {
+  const data = await request<{ matches: MatchWithContext[] }>("/v1/demand/matches", { token });
+  return data.matches;
+}
+
+export async function createWant(token: string, input: { query: string; category?: string }): Promise<{ want: Want; matches: MatchWithContext[] }> {
+  return request<{ want: Want; matches: MatchWithContext[] }>("/v1/demand/commands/declare-want", {
+    method: "POST",
+    token,
+    idempotencyKey: `web-want-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+    body: input
+  });
 }
 
 export async function claimListing(token: string, listingId: string, expectedListingVersion?: number): Promise<{ claim: Claim; leaseExpiresAt: string }> {

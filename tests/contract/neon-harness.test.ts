@@ -77,9 +77,9 @@ describe("live ephemeral Neon dev branch", () => {
     expect(sql).toBeDefined();
     const tables = await sql!<{ table_name: string }[]>`
       select table_name from information_schema.tables
-      where table_schema = 'public' and table_name in ('users', 'agents', 'delegations', 'api_keys', 'outbox_events', 'command_receipts', 'why_memory', 'listings', 'claims')
+      where table_schema = 'public' and table_name in ('users', 'agents', 'delegations', 'api_keys', 'outbox_events', 'command_receipts', 'why_memory', 'listings', 'claims', 'wants', 'matches')
     `;
-    expect(new Set(tables.map((row) => row.table_name))).toEqual(new Set(["users", "agents", "delegations", "api_keys", "outbox_events", "command_receipts", "why_memory", "listings", "claims"]));
+    expect(new Set(tables.map((row) => row.table_name))).toEqual(new Set(["users", "agents", "delegations", "api_keys", "outbox_events", "command_receipts", "why_memory", "listings", "claims", "wants", "matches"]));
 
     const state = JSON.parse(readFileSync(statePath, "utf8"));
     const client = createDbClient(state.databaseUrl);
@@ -331,6 +331,15 @@ describe("live ephemeral Neon dev branch", () => {
       `;
       expect(posterRows.length).toBeGreaterThan(0);
       const posterSessionToken = posterRows[0]!.token;
+      const declareWantResponse = await app.fetch(new Request("http://test/v1/demand/commands/declare-want", {
+        method: "POST",
+        headers: { "content-type": "application/json", "idempotency-key": `contract-want-${Date.now()}`, "x-hoardr-session-token": sessionToken },
+        body: JSON.stringify({ query: "crib", category: "baby" })
+      }));
+      expect(declareWantResponse.status).toBe(200);
+      const declareWantBody = await declareWantResponse.json() as { want: { id: string; query: string }; matches: unknown[] };
+      expect(declareWantBody.want).toMatchObject({ query: "crib" });
+
       const createListingResponse = await app.fetch(new Request("http://test/v1/supply/commands/create-first-party-listing", {
         method: "POST",
         headers: { "content-type": "application/json", "idempotency-key": `contract-listing-${Date.now()}`, "x-hoardr-session-token": posterSessionToken },
@@ -339,6 +348,23 @@ describe("live ephemeral Neon dev branch", () => {
       expect(createListingResponse.status).toBe(200);
       const createdListingBody = await createListingResponse.json() as { listing: { id: string; status: string; ownerUserId: string; version?: number } };
       expect(createdListingBody.listing.status).toBe("ACTIVE");
+
+      const matchesResponse = await app.fetch(new Request("http://test/v1/demand/matches", {
+        headers: { "x-hoardr-session-token": sessionToken }
+      }));
+      expect(matchesResponse.status).toBe(200);
+      const matchesBody = await matchesResponse.json() as { matches: Array<{ match: { wantId: string; listingId: string; score: number; worthExplanation: string }; listing: { id: string; title: string } }> };
+      const cribMatch = matchesBody.matches.find((row) => row.match.listingId === createdListingBody.listing.id);
+      expect(cribMatch).toBeTruthy();
+      expect(cribMatch?.match.wantId).toBe(declareWantBody.want.id);
+      expect(cribMatch?.match.score).toBeGreaterThanOrEqual(0.5);
+      expect(cribMatch?.match.worthExplanation).toContain("crib");
+
+      const wantsResponse = await app.fetch(new Request("http://test/v1/demand/wants", {
+        headers: { "x-hoardr-session-token": sessionToken }
+      }));
+      expect(wantsResponse.status).toBe(200);
+      await expect(wantsResponse.json()).resolves.toMatchObject({ wants: [{ id: declareWantBody.want.id }] });
 
       const listResponse = await app.fetch(new Request("http://test/v1/supply/listings?query=crib", {
         headers: { "x-hoardr-session-token": posterSessionToken }
