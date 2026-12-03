@@ -44,6 +44,26 @@ describe("lane env loading", () => {
     }, "dev")).toThrow(/does not match NEON_DATABASE_HOST/);
   });
 
+
+  it("rejects public API hosts that do not exactly match the expected host", () => {
+    expect(() => validateLaneValues({
+      HOARDR_LANE: "dev",
+      EXPO_PUBLIC_HOARDR_LANE: "dev",
+      API_BASE_URL: "https://dev-api.example.com",
+      EXPO_PUBLIC_API_BASE_URL: "https://dev-api.example.com",
+      EXPO_PUBLIC_EXPECTED_API_HOST: "evil-dev-api.example.com"
+    }, "dev")).toThrow(/does not exactly match/);
+  });
+
+  it("rejects server and mobile API URL drift", () => {
+    expect(() => validateLaneValues({
+      HOARDR_LANE: "dev",
+      API_BASE_URL: "http://localhost:8787",
+      EXPO_PUBLIC_API_BASE_URL: "https://dev-api.example.com",
+      EXPO_PUBLIC_EXPECTED_API_HOST: "dev-api.example.com"
+    }, "dev")).toThrow(/must match within a lane/);
+  });
+
   it("rejects Postgres credentials in public mobile config", () => {
     expect(() => validateLaneValues({
       HOARDR_LANE: "dev",
