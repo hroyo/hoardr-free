@@ -1,3 +1,4 @@
+import "hono";
 import app from "./dist/index.js";
 
 if (!app || typeof app.fetch !== "function") {
