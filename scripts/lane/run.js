@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { spawnSync } from "node:child_process";
-import { cpSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, rmSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { laneCommandMatrix, renderLaneMatrix } from "./matrix.js";
@@ -160,20 +160,6 @@ function expoDeploymentUrlFromOutput(output) {
   return matches.at(-1);
 }
 
-function materializeSymlinks(path) {
-  for (const entry of readdirSync(path)) {
-    const child = join(path, entry);
-    const stat = lstatSync(child);
-    if (stat.isSymbolicLink()) {
-      const target = join(path, readlinkSync(child));
-      rmSync(child, { recursive: true, force: true });
-      cpSync(target, child, { recursive: true, dereference: true });
-    } else if (stat.isDirectory()) {
-      materializeSymlinks(child);
-    }
-  }
-}
-
 function runOrExit(bin, args, options) {
   const result = spawnSync(bin, args, { stdio: "inherit", shell: false, ...options });
   if (result.status !== 0) process.exit(result.status ?? 1);
@@ -279,22 +265,15 @@ try {
       { kind: "web", name: values.VERCEL_PROJECT_NAME, cwd: join(root, "apps", "web") },
       { kind: "api", name: values.VERCEL_API_PROJECT_NAME, cwd: join(root, "apps", "api") }
     ];
-    for (const project of vercelProjects) {
-      runOrExit("vercel", ["pull", "--yes", "--environment", "production", "--project", project.name, "--scope", values.VERCEL_SCOPE], { cwd: project.cwd, env: selected.env });
-      runOrExit("vercel", ["build", "--yes", "--prod", "--project", project.name, "--scope", values.VERCEL_SCOPE], { cwd: project.cwd, env: selected.env });
-    }
-
-    const prebuiltAudit = spawnSync(process.execPath, ["scripts/lane/audit-artifacts.js", lane], { cwd: root, env: selected.env, stdio: "inherit", shell: false });
-    if (prebuiltAudit.status !== 0) process.exit(prebuiltAudit.status ?? 1);
-
     const deploymentUrls = {};
     for (const project of vercelProjects) {
+      runOrExit("vercel", ["pull", "--yes", "--environment", "production", "--project", project.name, "--scope", values.VERCEL_SCOPE], { cwd: root, env: selected.env });
+      runOrExit("vercel", ["build", "--yes", "--prod", "--project", project.name, "--scope", values.VERCEL_SCOPE], { cwd: root, env: selected.env });
+
+      const prebuiltAudit = spawnSync(process.execPath, ["scripts/lane/audit-artifacts.js", lane], { cwd: root, env: selected.env, stdio: "inherit", shell: false });
+      if (prebuiltAudit.status !== 0) process.exit(prebuiltAudit.status ?? 1);
+
       const args = ["deploy", "--yes", "--prebuilt", "--prod", "--project", project.name, "--scope", values.VERCEL_SCOPE, "--regions", values.VERCEL_REGIONS, ...runtimeIdentityDeployArgs, ...passthrough];
-      const rootOutput = join(root, ".vercel", "output");
-      rmSync(rootOutput, { recursive: true, force: true });
-      mkdirSync(join(root, ".vercel"), { recursive: true });
-      cpSync(join(project.cwd, ".vercel", "output"), rootOutput, { recursive: true, dereference: true });
-      materializeSymlinks(rootOutput);
       const result = spawnSync("vercel", args, { cwd: root, env: selected.env, encoding: "utf8", shell: false, maxBuffer: 10 * 1024 * 1024 });
       if (result.stdout) process.stdout.write(result.stdout);
       if (result.stderr) process.stderr.write(result.stderr);
