@@ -4,7 +4,7 @@
     "iad1"
   ],
   "functions": {
-    "api/queues/outbox.ts": {
+    "api/queues/outbox.js": {
       "experimentalTriggers": [
         {
           "type": "queue/v2beta",

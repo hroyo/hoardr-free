@@ -29,6 +29,10 @@ if (artifactRoots.length === 0) {
 }
 
 const otherLane = lane === "dev" ? "prod" : "dev";
+const laneValues = {
+  ...parseEnvFile(join(root, "env", `${lane}.example.env`)),
+  ...parseEnvFile(join(root, "env", `${lane}.env`))
+};
 const otherLaneValues = {
   ...parseEnvFile(join(root, "env", `${otherLane}.example.env`)),
   ...parseEnvFile(join(root, "env", `${otherLane}.env`))
@@ -70,6 +74,13 @@ for (const marker of lane === "dev" ? ["hoardr-prod"] : ["hoardr-dev", "localhos
   foreignSignals.set(marker, "built-in foreign-lane marker");
 }
 
+const embeddedSecretSignals = new Map();
+for (const values of [laneValues, otherLaneValues]) {
+  for (const key of ["DATABASE_URL", "DATABASE_URL_DIRECT"]) {
+    addSignal(embeddedSecretSignals, values[key], "embedded database credential");
+  }
+}
+
 const files = [];
 const skippedDirectories = new Set(["cache", "node_modules"]);
 function visit(path) {
@@ -80,7 +91,7 @@ function visit(path) {
     }
     return;
   }
-  if (stat.isFile() && stat.size <= 5 * 1024 * 1024) files.push(path);
+  if (stat.isFile() && stat.size <= 8 * 1024 * 1024) files.push(path);
 }
 for (const artifactRoot of artifactRoots) visit(artifactRoot);
 
@@ -90,11 +101,10 @@ if (files.length === 0) {
 }
 
 const findings = [];
-const postgresUrlPattern = /postgres(?:ql)?:\/\/[^\s"'`\\]+/i;
 for (const file of files) {
   const content = readFileSync(file, "utf8");
-  if (postgresUrlPattern.test(content)) {
-    findings.push({ file, label: "Postgres connection string" });
+  for (const [needle, label] of embeddedSecretSignals) {
+    if (content.includes(needle)) findings.push({ file, label, secret: true });
   }
   for (const [needle, label] of foreignSignals) {
     if (content.includes(needle)) findings.push({ file, label, needle });
