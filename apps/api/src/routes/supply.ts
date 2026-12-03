@@ -1,5 +1,7 @@
 import { Hono, type Context } from "hono";
 import { z, ZodError } from "zod";
+import { IngestListingInputSchema } from "@hoardr/contracts";
+import type { IngestExternalListingsResult } from "@hoardr/core";
 import type { AuthVariables } from "../middleware/auth.js";
 import type { TraceVariables } from "../middleware/trace.js";
 import { getApiServices } from "../realtime/composition.js";
@@ -18,6 +20,21 @@ const createFirstPartyListingSchema = z.object({
   imageKeys: z.array(z.string().min(1)).max(8).default([]),
   attributesJson: z.record(z.string(), z.unknown()).default({}),
   freshnessHours: z.number().positive().max(24 * 14).default(72)
+});
+
+const ingestCandidateSchema = IngestListingInputSchema.extend({
+  externalKey: z.string().min(1).max(240)
+});
+
+const ingestExternalListingsSchema = z.object({
+  source: z.object({
+    id: z.string().min(1).max(120),
+    kind: z.enum(["first_party", "craigslist", "freecycle", "reddit", "agent_posted", "promoter_campaign", "other"]),
+    externalKey: z.string().min(1).max(240).optional(),
+    url: z.url().optional()
+  }),
+  freshnessHours: z.number().positive().max(24 * 14).default(48),
+  listings: z.array(ingestCandidateSchema).min(1).max(50)
 });
 
 function invalid(error: ZodError): Response {
@@ -60,6 +77,42 @@ export const supplyRoutes = new Hono<{ Variables: Variables }>()
     const listing = await getApiServices().supply.getListing(c.req.param("id"));
     if (!listing) return c.json({ type: "domain", code: "LISTING_GONE", message: "Listing not found." }, 404);
     return c.json({ listing }, 200);
+  })
+  .post("/commands/ingest-external-listings", async (c) => {
+    if (!hasScope(c, "supply:ingest")) return forbidden(c, "supply:ingest");
+    const input = await parseBody(c, ingestExternalListingsSchema);
+    if (input instanceof Response) return input;
+    const principal = c.get("principal");
+    const idempotencyKey = c.req.header("idempotency-key")!;
+    const result = await getApiServices().runDomainCommand({
+      callerScope: principal.actorId,
+      commandName: "supply.ingestExternalListings",
+      idempotencyKey,
+      commandInput: input,
+      eventType: "supply.external_listings_ingested",
+      eventPayload: (response) => {
+        const ingestion = (response as { ingestion: IngestExternalListingsResult }).ingestion;
+        return {
+          sourceId: ingestion.sourceId,
+          insertedCount: ingestion.insertedCount,
+          updatedCount: ingestion.updatedCount,
+          skippedCount: ingestion.skippedCount,
+          matchCount: (response as { matchCount: number }).matchCount,
+          listingIds: ingestion.newListings.map((listing) => listing.id),
+          occurredAt: new Date().toISOString()
+        };
+      },
+      execute: async (tx) => {
+        const ingestion = await tx.supply.ingestExternalListings(input);
+        let matchCount = 0;
+        for (const listing of ingestion.newListings) {
+          const matches = await tx.demand.matchListingAgainstWants(listing);
+          matchCount += matches.length;
+        }
+        return { ingestion, matchCount };
+      }
+    });
+    return c.json({ status: "completed", ...(result.response as Record<string, unknown>), verifiedAt: new Date().toISOString() }, 200);
   })
   .post("/commands/create-first-party-listing", async (c) => {
     if (!hasScope(c, "supply:write")) return forbidden(c, "supply:write");

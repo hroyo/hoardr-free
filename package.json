@@ -39,7 +39,10 @@
     "test:contract": "vitest run --config vitest.contract.config.ts",
     "eval:regression": "vitest run --config vitest.config.ts packages/evals",
     "verify:web": "node scripts/lane/refuse.js verify:web",
-    "verify:mobile": "node scripts/lane/refuse.js verify:mobile"
+    "verify:mobile": "node scripts/lane/refuse.js verify:mobile",
+    "ingest:craigslist": "node scripts/lane/refuse.js ingest:craigslist",
+    "ingest:craigslist:dev": "node scripts/lane/run.js dev ingest:craigslist",
+    "ingest:craigslist:prod": "node scripts/lane/run.js prod ingest:craigslist"
   },
   "devDependencies": {
     "@types/node": "24.19.4",

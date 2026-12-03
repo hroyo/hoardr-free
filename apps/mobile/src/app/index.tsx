@@ -4,6 +4,7 @@ import { useRouter } from "expo-router";
 import type { Listing } from "@hoardr/contracts";
 import { colorTokens, radiusTokens, typeScaleTokens } from "@hoardr/brand";
 import { clearSession, fetchListings, getSessionToken, getSessionUser } from "../lib/api";
+import { externalSourceLabel } from "../lib/listing-source";
 
 export default function HomeFeed() {
   const router = useRouter();
@@ -117,7 +118,7 @@ export default function HomeFeed() {
                 </View>
                 {listing.description ? <Text numberOfLines={2} style={{ color: colorTokens.inkMuted, lineHeight: 21 }}>{listing.description}</Text> : null}
                 <Text style={{ color: colorTokens.scanCyan, fontSize: 13 }}>
-                  {[listing.neighborhood, listing.category, `qty ${listing.quantityRemaining}`].filter(Boolean).join(" · ")}
+                  {[externalSourceLabel(listing), listing.neighborhood, listing.category, `qty ${listing.quantityRemaining}`].filter(Boolean).join(" · ")}
                 </Text>
               </Pressable>
             ))}

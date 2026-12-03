@@ -181,7 +181,8 @@ try {
     "db:migrate": ["DATABASE_URL", "DATABASE_URL_DIRECT", "NEON_DATABASE_HOST", "NEON_DATABASE_DIRECT_HOST", "NEON_PROJECT_ID", "NEON_DATABASE", "NEON_ROLE"],
     "build:mobile": ["EAS_PROJECT_OWNER", "EAS_PROJECT_ID", "EXPO_PUBLIC_HOARDR_LANE", "EXPO_PUBLIC_API_BASE_URL", "EXPO_PUBLIC_EXPECTED_API_HOST"],
     "export:web": ["EAS_PROJECT_OWNER", "EAS_PROJECT_ID", "EXPO_PUBLIC_HOARDR_LANE", "EXPO_PUBLIC_API_BASE_URL", "EXPO_PUBLIC_EXPECTED_API_HOST"],
-    "deploy:web": ["EAS_PROJECT_OWNER", "EAS_PROJECT_ID", "EXPO_PUBLIC_HOARDR_LANE", "EXPO_PUBLIC_API_BASE_URL", "EXPO_PUBLIC_EXPECTED_API_HOST"]
+    "deploy:web": ["EAS_PROJECT_OWNER", "EAS_PROJECT_ID", "EXPO_PUBLIC_HOARDR_LANE", "EXPO_PUBLIC_API_BASE_URL", "EXPO_PUBLIC_EXPECTED_API_HOST"],
+    "ingest:craigslist": ["API_BASE_URL", "R2_ACCOUNT_ID", "R2_BUCKET", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY"]
   }[command] ?? [];
   validateRequiredKeys(values, required, lane);
 
@@ -238,6 +239,12 @@ try {
       args: ["--yes", "eas-cli@latest", "deploy", "--non-interactive", "--json"],
       cwd: mobileRoot,
       env: webChildEnv(values, lane, files, command)
+    },
+    "ingest:craigslist": {
+      bin: "pnpm",
+      args: ["--filter", "@hoardr/actors", "ingest:craigslist", ...passthrough],
+      cwd: root,
+      env: baseChildEnv(values, lane, files, command)
     }
   };
 

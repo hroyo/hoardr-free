@@ -373,6 +373,73 @@ describe("live ephemeral Neon dev branch", () => {
       const listBody = await listResponse.json() as { listings: Array<{ id: string; title: string }> };
       expect(listBody.listings.some((listing) => listing.id === createdListingBody.listing.id)).toBe(true);
 
+      process.env.INTERNAL_WORKER_TOKEN = "contract-internal-token";
+      const externalCandidate = {
+        idempotencyKey: `contract-external-candidate-${Date.now()}`,
+        sourceId: "src_craigslist_sfbay_free",
+        externalKey: `contract-post-${Date.now()}`,
+        url: "https://www.craigslist.org/view/d/example-contract-post/token123",
+        title: "Contract external crib",
+        description: "Archived public listing used to prove exact-ID external ingestion.",
+        category: "baby",
+        pricingMode: "free",
+        askPriceCents: 0,
+        quantity: 1,
+        neighborhood: "Mission",
+        imageKeys: [],
+        attributesJson: {
+          sourceName: "Craigslist SF Bay free",
+          rawCaptureObjectKey: "raw/contract/external-search.html",
+          rawCapturePayloadHash: "contract-hash"
+        },
+        observedAt: new Date().toISOString()
+      };
+      const ingestBody = {
+        source: {
+          id: "src_craigslist_sfbay_free",
+          kind: "craigslist",
+          externalKey: "sfbay-free",
+          url: "https://sfbay.craigslist.org/search/zip"
+        },
+        freshnessHours: 48,
+        listings: [externalCandidate]
+      };
+      const ingestResponse = await app.fetch(new Request("http://test/v1/supply/commands/ingest-external-listings", {
+        method: "POST",
+        headers: { "content-type": "application/json", "idempotency-key": `contract-ingest-${Date.now()}`, "x-hoardr-internal-token": "contract-internal-token" },
+        body: JSON.stringify(ingestBody)
+      }));
+      expect(ingestResponse.status).toBe(200);
+      const ingestResult = await ingestResponse.json() as { ingestion: { insertedCount: number; updatedCount: number; newListings: Array<{ id: string; attributesJson: Record<string, unknown> }> }; matchCount: number };
+      expect(ingestResult.ingestion.insertedCount).toBe(1);
+      expect(ingestResult.matchCount).toBeGreaterThanOrEqual(1);
+      const externalListingId = ingestResult.ingestion.newListings[0]!.id;
+      expect(ingestResult.ingestion.newListings[0]!.attributesJson).toMatchObject({
+        sourceKind: "craigslist",
+        verification: "unverified_external"
+      });
+
+      const ingestDedupeResponse = await app.fetch(new Request("http://test/v1/supply/commands/ingest-external-listings", {
+        method: "POST",
+        headers: { "content-type": "application/json", "idempotency-key": `contract-ingest-dedupe-${Date.now()}`, "x-hoardr-internal-token": "contract-internal-token" },
+        body: JSON.stringify(ingestBody)
+      }));
+      expect(ingestDedupeResponse.status).toBe(200);
+      const ingestDedupeResult = await ingestDedupeResponse.json() as { ingestion: { insertedCount: number; updatedCount: number } };
+      expect(ingestDedupeResult.ingestion).toMatchObject({ insertedCount: 0, updatedCount: 1 });
+
+      const rawCaptureRows = await client.sql<Array<{ count: number }>>`
+        select count(*)::int as count from raw_captures where external_key = ${externalCandidate.externalKey}
+      `;
+      expect(rawCaptureRows[0]?.count).toBeGreaterThanOrEqual(1);
+
+      const externalClaimResponse = await app.fetch(new Request("http://test/v1/transactions/commands/claim-listing", {
+        method: "POST",
+        headers: { "content-type": "application/json", "idempotency-key": `contract-external-claim-${Date.now()}`, "x-hoardr-session-token": sessionToken },
+        body: JSON.stringify({ listingId: externalListingId, quantity: 1 })
+      }));
+      expect(externalClaimResponse.status).toBe(403);
+
       const claimIdempotencyKey = `contract-claim-${Date.now()}`;
       const claimResponse = await app.fetch(new Request("http://test/v1/transactions/commands/claim-listing", {
         method: "POST",

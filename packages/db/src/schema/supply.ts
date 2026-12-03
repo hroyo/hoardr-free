@@ -35,6 +35,7 @@ export const listings = pgTable("listings", {
   id: text("id").primaryKey(),
   clusterId: text("cluster_id").notNull().references(() => listingClusters.id, { onDelete: "cascade" }),
   sourceId: text("source_id").notNull().references(() => sources.id, { onDelete: "restrict" }),
+  externalKey: text("external_key"),
   ownerUserId: text("owner_user_id").references(() => users.id, { onDelete: "set null" }),
   title: text("title").notNull(),
   description: text("description").notNull().default(""),
@@ -59,7 +60,8 @@ export const listings = pgTable("listings", {
 }, (table) => [
   index("listings_status_created_idx").on(table.status, table.createdAt),
   index("listings_owner_idx").on(table.ownerUserId),
-  index("listings_cluster_idx").on(table.clusterId)
+  index("listings_cluster_idx").on(table.clusterId),
+  uniqueIndex("listings_source_external_key_unique").on(table.sourceId, table.externalKey)
 ]);
 
 export const supplyTables = {

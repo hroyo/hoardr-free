@@ -7,6 +7,7 @@ type ListingRow = {
   id: string;
   cluster_id: string;
   source_id: string;
+  external_key: string | null;
   owner_user_id: string | null;
   title: string;
   description: string;
@@ -107,13 +108,36 @@ export class SqlSupplyRepository implements SupplyRepository {
   }
 
   async ensureFirstPartySource(): Promise<string> {
-    const id = "src_first_party";
+    return this.ensureSource({ id: "src_first_party", kind: "first_party", externalKey: "first_party" });
+  }
+
+  async ensureSource(input: { id: string; kind: string; externalKey?: string | undefined; url?: string | undefined }): Promise<string> {
+    const rows = await this.sql<Array<{ id: string }>>`
+      insert into sources (id, kind, external_key, url, enabled)
+      values (${input.id}, ${input.kind}, ${input.externalKey ?? null}, ${input.url ?? null}, true)
+      on conflict (id) do update
+      set kind = excluded.kind,
+          external_key = coalesce(excluded.external_key, sources.external_key),
+          url = coalesce(excluded.url, sources.url),
+          enabled = true
+      returning id
+    `;
+    return rows[0]?.id ?? input.id;
+  }
+
+  async insertRawCapture(input: {
+    id: string;
+    sourceId: string;
+    externalKey?: string | undefined;
+    objectKey?: string | undefined;
+    payloadHash?: string | undefined;
+    capturedAt?: string | undefined;
+  }): Promise<void> {
     await this.sql`
-      insert into sources (id, kind, external_key, enabled)
-      values (${id}, 'first_party', 'first_party', true)
+      insert into raw_captures (id, source_id, external_key, object_key, payload_hash, captured_at)
+      values (${input.id}, ${input.sourceId}, ${input.externalKey ?? null}, ${input.objectKey ?? null}, ${input.payloadHash ?? null}, ${input.capturedAt ?? new Date().toISOString()})
       on conflict (id) do nothing
     `;
-    return id;
   }
 
   async insertListingWithCluster(input: { listing: Listing; clusterId: string; sourceId: string; version: number }): Promise<void> {
@@ -121,15 +145,18 @@ export class SqlSupplyRepository implements SupplyRepository {
     await this.sql.begin(async (sql) => {
       await sql`
         insert into listing_clusters (id, canonical_listing_id, dedupe_keys_json)
-        values (${input.clusterId}, ${listing.id}, ${JSON.stringify({ firstParty: true })}::jsonb)
+        values (${input.clusterId}, ${listing.id}, ${JSON.stringify({
+        exactSourceExternalKey: typeof listing.attributesJson.externalKey === "string" ? `${input.sourceId}:${listing.attributesJson.externalKey}` : undefined,
+        firstParty: input.sourceId === "src_first_party"
+      })}::jsonb)
       `;
       await sql`
         insert into listings (
-          id, cluster_id, source_id, owner_user_id, title, description, category, pricing_mode, ask_price_cents,
+          id, cluster_id, source_id, external_key, owner_user_id, title, description, category, pricing_mode, ask_price_cents,
           quantity_total, quantity_remaining, status, neighborhood, latitude, longitude, image_keys, attributes_json,
           version, last_seen_at, fresh_until, verified_at, created_at, updated_at
         ) values (
-          ${listing.id}, ${input.clusterId}, ${input.sourceId}, ${listing.ownerUserId ?? null}, ${listing.title}, ${listing.description}, ${listing.category ?? null},
+          ${listing.id}, ${input.clusterId}, ${input.sourceId}, ${typeof listing.attributesJson.externalKey === "string" ? listing.attributesJson.externalKey : null}, ${listing.ownerUserId ?? null}, ${listing.title}, ${listing.description}, ${listing.category ?? null},
           ${listing.pricingMode}, ${listing.askPriceCents}, ${listing.quantityTotal}, ${listing.quantityRemaining}, ${listing.status}, ${listing.neighborhood ?? null},
           ${listing.latitude ?? null}, ${listing.longitude ?? null}, ${JSON.stringify(listing.imageKeys)}::jsonb, ${JSON.stringify(listing.attributesJson)}::jsonb,
           ${input.version}, ${listing.lastSeenAt}, ${listing.freshUntil}, ${listing.verifiedAt ?? null}, ${listing.createdAt}, ${listing.updatedAt}
@@ -140,9 +167,55 @@ export class SqlSupplyRepository implements SupplyRepository {
 
   async findListing(id: string): Promise<(Listing & { version: number }) | undefined> {
     const rows = await this.sql<ListingRow[]>`
-      select id, cluster_id, source_id, owner_user_id, title, description, category, pricing_mode, ask_price_cents,
+      select id, cluster_id, source_id, external_key, owner_user_id, title, description, category, pricing_mode, ask_price_cents,
           quantity_total, quantity_remaining, status, neighborhood, latitude, longitude, image_keys, attributes_json,
           version, last_seen_at, fresh_until, verified_at, created_at, updated_at from listings where id = ${id} limit 1
+    `;
+    return rows[0] ? asListing(rows[0]) : undefined;
+  }
+
+  async findListingBySourceExternalKey(sourceId: string, externalKey: string): Promise<(Listing & { version: number }) | undefined> {
+    const rows = await this.sql<ListingRow[]>`
+      select id, cluster_id, source_id, external_key, owner_user_id, title, description, category, pricing_mode, ask_price_cents,
+          quantity_total, quantity_remaining, status, neighborhood, latitude, longitude, image_keys, attributes_json,
+          version, last_seen_at, fresh_until, verified_at, created_at, updated_at
+      from listings
+      where source_id = ${sourceId} and external_key = ${externalKey}
+      limit 1
+    `;
+    return rows[0] ? asListing(rows[0]) : undefined;
+  }
+
+  async updateExternalListing(input: {
+    listingId: string;
+    title: string;
+    description: string;
+    category?: string | undefined;
+    neighborhood?: string | undefined;
+    latitude?: number | undefined;
+    longitude?: number | undefined;
+    attributesJson: Record<string, unknown>;
+    lastSeenAt: string;
+    freshUntil: string;
+  }): Promise<(Listing & { version: number }) | undefined> {
+    const rows = await this.sql<ListingRow[]>`
+      update listings
+      set title = ${input.title},
+          description = ${input.description},
+          category = ${input.category ?? null},
+          neighborhood = ${input.neighborhood ?? null},
+          latitude = ${input.latitude ?? null},
+          longitude = ${input.longitude ?? null},
+          attributes_json = ${JSON.stringify(input.attributesJson)}::jsonb,
+          last_seen_at = ${input.lastSeenAt},
+          fresh_until = ${input.freshUntil},
+          version = version + 1,
+          updated_at = now()
+      where id = ${input.listingId}
+        and status in ('INGESTED', 'ACTIVE', 'STALE')
+      returning id, cluster_id, source_id, external_key, owner_user_id, title, description, category, pricing_mode, ask_price_cents,
+          quantity_total, quantity_remaining, status, neighborhood, latitude, longitude, image_keys, attributes_json,
+          version, last_seen_at, fresh_until, verified_at, created_at, updated_at
     `;
     return rows[0] ? asListing(rows[0]) : undefined;
   }
@@ -151,7 +224,7 @@ export class SqlSupplyRepository implements SupplyRepository {
     const pattern = input.query ? `%${input.query}%` : undefined;
     const rows = pattern
       ? await this.sql<ListingRow[]>`
-          select id, cluster_id, source_id, owner_user_id, title, description, category, pricing_mode, ask_price_cents,
+          select id, cluster_id, source_id, external_key, owner_user_id, title, description, category, pricing_mode, ask_price_cents,
           quantity_total, quantity_remaining, status, neighborhood, latitude, longitude, image_keys, attributes_json,
           version, last_seen_at, fresh_until, verified_at, created_at, updated_at from listings
           where status = 'ACTIVE'
@@ -162,7 +235,7 @@ export class SqlSupplyRepository implements SupplyRepository {
           limit ${input.limit}
         `
       : await this.sql<ListingRow[]>`
-          select id, cluster_id, source_id, owner_user_id, title, description, category, pricing_mode, ask_price_cents,
+          select id, cluster_id, source_id, external_key, owner_user_id, title, description, category, pricing_mode, ask_price_cents,
           quantity_total, quantity_remaining, status, neighborhood, latitude, longitude, image_keys, attributes_json,
           version, last_seen_at, fresh_until, verified_at, created_at, updated_at from listings
           where status = 'ACTIVE' and fresh_until > now() and takedown_requested_at is null
@@ -180,7 +253,7 @@ export class SqlSupplyRepository implements SupplyRepository {
   }): Promise<{ claim: Claim; listing: Listing & { version: number } }> {
     return this.sql.begin(async (sql) => {
       const rows = await sql<ListingRow[]>`
-        select id, cluster_id, source_id, owner_user_id, title, description, category, pricing_mode, ask_price_cents,
+        select id, cluster_id, source_id, external_key, owner_user_id, title, description, category, pricing_mode, ask_price_cents,
           quantity_total, quantity_remaining, status, neighborhood, latitude, longitude, image_keys, attributes_json,
           version, last_seen_at, fresh_until, verified_at, created_at, updated_at from listings where id = ${input.listingId} for update
       `;
@@ -203,7 +276,7 @@ export class SqlSupplyRepository implements SupplyRepository {
         update listings
         set quantity_remaining = ${nextQuantity}, status = ${nextStatus}, version = version + 1, updated_at = now()
         where id = ${input.listingId}
-        returning id, cluster_id, source_id, owner_user_id, title, description, category, pricing_mode, ask_price_cents,
+        returning id, cluster_id, source_id, external_key, owner_user_id, title, description, category, pricing_mode, ask_price_cents,
           quantity_total, quantity_remaining, status, neighborhood, latitude, longitude, image_keys, attributes_json,
           version, last_seen_at, fresh_until, verified_at, created_at, updated_at
       `;

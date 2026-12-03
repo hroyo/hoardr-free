@@ -5,7 +5,8 @@
   "type": "module",
   "scripts": {
     "check:types": "tsc --noEmit",
-    "build": "node ../../scripts/lane/assert-child.js && tsc -p tsconfig.json"
+    "build": "node ../../scripts/lane/assert-child.js && tsc -p tsconfig.json",
+    "ingest:craigslist": "tsx src/craigslist-ingest.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "3.1184.0",

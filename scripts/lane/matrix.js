@@ -38,6 +38,11 @@ export const laneCommandMatrix = {
     description: "export then deploy the Expo web build to EAS Hosting for the selected lane",
     dev: "pnpm deploy:web:dev",
     prod: "pnpm deploy:web:prod"
+  },
+  "ingest:craigslist": {
+    description: "archive Craigslist SF free raw captures to R2 and ingest normalized listings through apps/api",
+    dev: "pnpm ingest:craigslist:dev",
+    prod: "pnpm ingest:craigslist:prod"
   }
 };
 

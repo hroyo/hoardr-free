@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
-import { ActivityIndicator, Pressable, ScrollView, Text, View } from "react-native";
+import { ActivityIndicator, Linking, Pressable, ScrollView, Text, View } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import type { Listing } from "@hoardr/contracts";
 import { colorTokens, radiusTokens } from "@hoardr/brand";
 import { claimListing, fetchListing, getSessionToken } from "../../lib/api";
+import { externalListingMetadata } from "../../lib/listing-source";
 
 export default function ListingDetailScreen() {
   const router = useRouter();
@@ -50,6 +51,8 @@ export default function ListingDetailScreen() {
     }
   };
 
+  const external = listing ? externalListingMetadata(listing) : undefined;
+
   return (
     <View style={{ flex: 1, backgroundColor: colorTokens.background }}>
       <ScrollView contentContainerStyle={{ padding: 20, paddingTop: 56, maxWidth: 720, width: "100%", alignSelf: "center", gap: 16 }}>
@@ -64,10 +67,26 @@ export default function ListingDetailScreen() {
             <Text style={{ color: colorTokens.scanCyan, fontSize: 13 }}>
               {[listing.neighborhood, listing.category, `qty ${listing.quantityRemaining}`, listing.status].filter(Boolean).join(" · ")}
             </Text>
+            {external ? (
+              <View style={{ backgroundColor: colorTokens.surfaceRaised, borderRadius: radiusTokens.control, padding: 12, gap: 4 }}>
+                <Text style={{ color: colorTokens.scanCyan, fontWeight: "800" }}>External · {external.sourceName} · unverified</Text>
+                <Text style={{ color: colorTokens.inkMuted, fontSize: 13 }}>Hoardr archived this public listing, but pickup and availability are controlled by the original source.</Text>
+              </View>
+            ) : null}
             {listing.description ? <Text style={{ color: colorTokens.inkMuted, fontSize: 16, lineHeight: 24 }}>{listing.description}</Text> : null}
             <Text style={{ color: colorTokens.inkMuted, fontSize: 13 }}>Verified {new Date(listing.verifiedAt ?? listing.createdAt).toLocaleString()}</Text>
             {error ? <Text style={{ color: colorTokens.dangerRed }}>{error}</Text> : null}
-            {claimed || listing.status === "CLAIMED" ? (
+            {external ? (
+              external.sourceUrl ? (
+                <Pressable onPress={() => void Linking.openURL(external.sourceUrl!)} style={{ backgroundColor: colorTokens.scanCyan, borderRadius: radiusTokens.control, paddingVertical: 14, alignItems: "center" }}>
+                  <Text style={{ color: colorTokens.background, fontWeight: "800", fontSize: 16 }}>Open original listing</Text>
+                </Pressable>
+              ) : (
+                <View style={{ backgroundColor: colorTokens.surfaceRaised, borderRadius: radiusTokens.control, padding: 14 }}>
+                  <Text style={{ color: colorTokens.inkMuted }}>The original source link is unavailable for this external listing.</Text>
+                </View>
+              )
+            ) : claimed || listing.status === "CLAIMED" ? (
               <View style={{ backgroundColor: colorTokens.surfaceRaised, borderRadius: radiusTokens.control, padding: 14 }}>
                 <Text style={{ color: colorTokens.freeGreen, fontWeight: "800" }}>Reserved</Text>
                 <Text style={{ color: colorTokens.inkMuted, marginTop: 4 }}>The claim is recorded. Pickup coordination arrives in the next transaction slice.</Text>
