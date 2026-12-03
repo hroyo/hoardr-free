@@ -1,0 +1,39 @@
+{
+  "$schema": "https://turbo.build/schema.json",
+  "globalPassThroughEnv": [
+    "HOARDR_LANE",
+    "HOARDR_LANE_ENV_FILES",
+    "EXPO_NO_DOTENV",
+    "DATABASE_URL",
+    "DATABASE_URL_DIRECT",
+    "NEON_PROJECT_ID",
+    "NEON_BRANCH",
+    "NEON_DATABASE",
+    "NEON_ROLE",
+    "VERCEL_SCOPE",
+    "VERCEL_PROJECT_NAME",
+    "VERCEL_REGIONS",
+    "API_BASE_URL",
+    "INTERNAL_WORKER_TOKEN",
+    "WEBHOOK_SIGNING_SECRET"
+  ],
+  "tasks": {
+    "build": {
+      "dependsOn": ["^build"],
+      "outputs": ["dist/**", ".next/**", "!.next/cache/**", "!.next/dev/**"],
+      "env": ["HOARDR_LANE", "NEXT_PUBLIC_*", "EXPO_PUBLIC_*"]
+    },
+    "dev": {
+      "cache": false,
+      "persistent": true
+    },
+    "check:types": {
+      "dependsOn": ["^check:types"],
+      "outputs": []
+    },
+    "lint": {
+      "dependsOn": ["^lint"],
+      "outputs": []
+    }
+  }
+}

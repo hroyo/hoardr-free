@@ -1,0 +1,47 @@
+{
+  "name": "hoardr",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@9.15.0",
+  "engines": {
+    "node": ">=22.0.0",
+    "pnpm": "9.15.0"
+  },
+  "scripts": {
+    "start": "node scripts/lane/refuse.js start",
+    "start:dev": "node scripts/lane/run.js dev start",
+    "start:prod": "node scripts/lane/run.js prod start",
+    "build": "node scripts/lane/refuse.js build",
+    "build:dev": "node scripts/lane/run.js dev build",
+    "build:prod": "node scripts/lane/run.js prod build",
+    "deploy": "node scripts/lane/refuse.js deploy",
+    "deploy:dev": "node scripts/lane/run.js dev deploy",
+    "deploy:prod": "node scripts/lane/run.js prod deploy",
+    "db:push": "node scripts/lane/refuse.js db:push",
+    "db:push:dev": "node scripts/lane/run.js dev db:push",
+    "db:push:prod": "node scripts/lane/run.js prod db:push",
+    "check:types": "turbo run check:types",
+    "check:boundaries": "eslint \"apps/**/*.{ts,tsx}\" \"packages/**/*.{ts,tsx}\" && dependency-cruiser apps packages --config .dependency-cruiser.cjs && node scripts/lane/check-boundary-negative.mjs",
+    "test:unit": "vitest run --config vitest.config.ts",
+    "test:contract": "vitest run --config vitest.contract.config.ts",
+    "eval:regression": "vitest run --config vitest.config.ts packages/evals",
+    "verify:web": "node scripts/lane/refuse.js verify:web",
+    "verify:mobile": "node scripts/lane/refuse.js verify:mobile"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.4",
+    "dependency-cruiser": "18.9.0",
+    "dotenv-cli": "11.1.0",
+    "eslint": "9.39.5",
+    "eslint-plugin-boundaries": "7.4.5",
+    "playwright": "1.65.2",
+    "tsx": "4.23.15",
+    "turbo": "2.11.13",
+    "typescript": "5.9.3",
+    "vitest": "5.1.2",
+    "typescript-eslint": "8.74.0",
+    "eslint-import-resolver-typescript": "4.4.5",
+    "postgres": "4.2.0"
+  }
+}

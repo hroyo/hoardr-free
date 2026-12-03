@@ -1,0 +1,14 @@
+# DECISIONS — Wave 0 unattended execution
+
+Running log of judgment calls made without a human available. Canonical docs win when they conflict with these notes.
+
+- 2026-12-03: Chose Neon `aws-us-east-2` + Vercel `iad1` as the coherent low-latency pairing. The plan allows `pdx1` or `iad1` for Vercel and the overnight instructions prefer `aws-us-east-1`/`aws-us-east-2` for Neon Realtime; `us-east-2` satisfies both constraints.
+- 2026-12-03: Initially provisioned PostgreSQL 17, discovered Neon Realtime requires PostgreSQL 18, renamed the empty PG17 project to `hoardr-dev-pg17-retained-empty` instead of deleting cloud infrastructure unattended, and provisioned the real `hoardr-dev` project on PostgreSQL 18. Human cleanup of the empty retained project is pending.
+- 2026-12-03: Used the Neon account-scoped personal organization rather than the Vercel-managed organization because the latter is managed by the Vercel integration; project access remains with the authenticated cofounder account and CI uses a project-scoped API key.
+- 2026-12-03: Kept the Expo scaffold on its SDK-generated TypeScript `~6.0.3` while the rest of the workspace uses pinned TypeScript `5.9.3`; changing Expo's compiler major without SDK compatibility evidence seemed riskier than accepting the official scaffold pin.
+- 2026-12-03: Removed Expo/Next demo screens and sample components after scaffolding rather than treating template code as product code. This keeps Wave 0 inside "shell only" scope and avoids platform-conditional scaffold patterns prohibited by the repo rules.
+- 2026-12-03: Added `next typegen` to the web typecheck because Next.js 16 route-aware helper types (`LayoutProps`) are generated artifacts; fresh CI checkouts otherwise cannot typecheck the official scaffold.
+- 2026-12-03: Standardized the workspace on ESLint 9.39.5 instead of the scaffold's ESLint 10 pre-release because `eslint-config-next` and adjacent plugins declare peer support through ESLint 9.x. This is a deliberate compatibility deviation from the newest scaffold output.
+- 2026-12-03: Added `extensionsFilters: ["postgis"]` to the Drizzle config after observing that an empty Wave 0 schema diff attempted to drop PostGIS-owned catalog objects. The first invocation prompted non-interactively and made no changes; the filter now prevents that class of destructive diff.
+- 2026-12-03: MCP/REST smoke authentication accepts fixed test credentials only when `NODE_ENV=test`. Real Better Auth/OAuth/API-key/webhook verification remains a Wave 1 adapter responsibility; Wave 0 proves the boundary shape without shipping default credentials to development or production runtime modes.
+- 2026-12-03: Did not connect the Vercel project to Git or deploy code. Wave 0 requires infrastructure and verification, and unattended deployment would create an externally visible side effect beyond the requested draft-PR output.

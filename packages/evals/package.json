@@ -1,0 +1,23 @@
+{
+  "name": "@hoardr/evals",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "check:types": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@hoardr/contracts": "workspace:*",
+    "@hoardr/core": "workspace:*",
+    "@hoardr/db": "workspace:*",
+    "ai": "7.0.188",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "typescript": "5.9.3",
+    "vitest": "5.1.2"
+  }
+}

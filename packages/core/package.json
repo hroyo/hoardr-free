@@ -1,0 +1,29 @@
+{
+  "name": "@hoardr/core",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./ports": "./src/ports/interfaces.ts",
+    "./ports/test-doubles": "./src/ports/test-doubles.ts"
+  },
+  "scripts": {
+    "check:types": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@aws-sdk/client-s3": "3.1184.0",
+    "@hoardr/contracts": "workspace:*",
+    "@hoardr/db": "workspace:*",
+    "@vercel/queue": "0.11.1",
+    "@vercel/sandbox": "5.1.0",
+    "ai": "7.0.188",
+    "better-auth": "1.7.29",
+    "resend": "6.41.0",
+    "stripe": "23.2.0",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "typescript": "5.9.3"
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "name": "@hoardr/brand",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./tokens": "./src/tokens.ts",
+    "./css": "./src/css.ts",
+    "./fonts": "./src/fonts.ts",
+    "./mascot": "./src/mascot.ts"
+  },
+  "scripts": {
+    "check:types": "tsc --noEmit",
+    "build:mascot": "node scripts/build-mascot-assets.mjs"
+  },
+  "devDependencies": {
+    "typescript": "5.9.3"
+  }
+}
