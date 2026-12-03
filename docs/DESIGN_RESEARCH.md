@@ -24,6 +24,10 @@ Scratchpad for external UI/UX research inputs. Each source gets a readout; each 
 
 **Next actions available:** `createLibrary`/`spec.json` when a web agent surface exists · more primitives as Wave 1 needs them · sprite production once `character-sheet/` assets land · keep digesting links below.
 
+### ⚠ Coordination: `origin/factory/openui-generative-ui` (unmerged, 2026-12-03)
+
+A factory lane added OpenUI to the wave plans: vendored `openui-forge` skills (`.agents/skills/`), a `/assistant` surface in plan 07 (`@openuidev/react-lang` + Vercel AI SDK `streamText` via AI Gateway — **correct and viable**), and a matching assistant screen in plan 06. One defect: plan 06's text calls `<Renderer />` "the official OpenUI Expo/RN pattern" — **no RN runtime exists** (this file's spike, same day). An agent executing that line will stall or fake it. Options: (a) thin renderer over `@openuidev/lang-core` mapping component names to our `.native.tsx` primitives — bounded, recommended; (b) webview the web assistant; (c) defer native assistant to Wave 2. The offline-Lang-fixtures deliverable is sound either way. Its other guardrails (display-only generated UI, deep-link actions back to native screens, no mutation bypass, no keys in bundle) match DS-15's model — the lanes agree on architecture; only the RN-runtime sentence is wrong.
+
 ---
 
 ## Sources
