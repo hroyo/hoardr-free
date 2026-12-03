@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { colorTokens } from "@hoardr/brand";
-import { accentColors, chipColors, surfaceColors } from "@hoardr/ui";
+import { accentColors, accentFillText, chipColors, inkColors, surfaceColors, textColors } from "@hoardr/ui";
 
 describe("ui primitives tone mapping", () => {
   it("maps every accent tone to a brand token value", () => {
@@ -32,5 +32,24 @@ describe("ui primitives tone mapping", () => {
       border: colorTokens.keeperPink,
       text: colorTokens.keeperPink
     });
+  });
+
+  it("maps ink tones to the three approved text colors", () => {
+    expect(inkColors).toEqual({
+      ink: colorTokens.ink,
+      muted: colorTokens.inkMuted,
+      placeholder: colorTokens.inkPlaceholder
+    });
+  });
+
+  it("textColors covers both ink and accent tones", () => {
+    expect(textColors.muted).toBe(colorTokens.inkMuted);
+    expect(textColors.scan).toBe(colorTokens.scanCyan);
+  });
+
+  it("filled accents pair with the approved contrast ink", () => {
+    expect(accentFillText.brand).toBe(colorTokens.ink);
+    expect(accentFillText.free).toBe(colorTokens.background);
+    expect(accentFillText.keeper).toBe(colorTokens.background);
   });
 });

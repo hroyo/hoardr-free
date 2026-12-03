@@ -21,6 +21,10 @@ This is deliberate: a caller — human, agent, or an OpenUI model composing scre
 | `Metric` | Mono fact pair: `label` (muted caps) + `value` (tabular-nums, optional `accent`) — the `94 scanned` pattern |
 | `ReceiptRow` | Mono key/value row: `label`, `value`, optional `accent` + `divider` |
 | `KeeperCard` | Surface container: `tone`, optional `accent` left strip, `padding` |
+| `Text` | Type scale: `level`, `tone` (`InkTone` or `AccentTone`), `family` (`sans`/`mono`/`pixel`) |
+| `Button` | Filled accent action: `label`, `tone`, `onAction` — 44px target, contrast-paired ink |
+| `Sheet` | Bottom-sheet container: `tone`, `handle` bar, rounded sheet corners |
+| `KeeperListing` | §10 keeper-card anatomy composed from the primitives: `title`, `distance`, `worth`, `freshnessLabel`, `actionLabel`, optional `valueLabel` + `image` slot (deterministic fallback) |
 
 ## Adding a primitive
 
