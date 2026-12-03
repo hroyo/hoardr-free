@@ -8,6 +8,24 @@ Scratchpad for external UI/UX research inputs. Each source gets a readout; each 
 
 ---
 
+## Where we are (updated 2026-12-03)
+
+| Phase | Scope | Status |
+|-------|-------|--------|
+| **Token system** | Two-layer, renderer-neutral, CSS vars, easing/fluid/grain tokens, Tailwind removed | ✅ **Shipped** (`1747749`, `b8479c3`) |
+| **Guidelines** | Confirmation beats, 60-30-10, grain, glass, Never list, primitives-first | ✅ **Shipped** (`be26cb9`, `5a73e37`) |
+| **DS-7 gate** | `tests/unit/tokens.test.ts` — hardcoded-value scanner in `pnpm test:unit` | ✅ **Shipped** (`1747749`) |
+| **A — Landing page** | `apps/web` per `docs/LANDING.md` | 🅿️ **Owned by plan 07** (Wave 1 agent) — our spec/tokens already support it |
+| **B — `packages/ui`** | 9 primitives: `Stack`, `Chip`, `Metric`, `ReceiptRow`, `KeeperCard`, `Text`, `Button`, `Sheet`, `KeeperListing` | ✅ **Substantively done** (`f75f340`, `2e9518a`) — adoption is on Wave 1 app owners |
+| **C — OpenUI** | Model-composed UI from the primitive set | 🔬 **Spike done** (`f34cd21`): web-first only — no RN runtime exists; native = thin custom renderer later |
+| **D — The sift** | Skia scene, sprite pipeline, HUD | 📋 **Spec'd** (`plans/09-scan-sift-scene.md` + `assets/mascot/sprites/README.md`) — Wave 2+ |
+
+**Working setup:** design-system work lives on branch `agent/design-ui` in worktree `../hoardr-ds` (this keeps it off Wave 1's shared checkout). All DS items DS-1…DS-15 are decided; the only open technical question left is whether a web variant of the sift exists.
+
+**Next actions available:** `createLibrary`/`spec.json` when a web agent surface exists · more primitives as Wave 1 needs them · sprite production once `character-sheet/` assets land · keep digesting links below.
+
+---
+
 ## Sources
 
 | # | Source | Read | Core thesis |
@@ -241,12 +259,12 @@ User requirement (2026-12-03): the design system must serve **OpenUI** (Thesys g
 
 ## Consolidated plan (agreed 2026-12-03)
 
-All open questions resolved. Execution order, in dependency sequence:
+All open questions resolved — see "Where we are" above for live status. Execution order, in dependency sequence:
 
-- **Phase A — Landing page** (`apps/web`, `docs/LANDING.md`, `plans/07-web-gtm`): first real surface; CSS vars already injected, fluid type ready, craft-claim + cinemagraph hero specced. No component library needed — bespoke collage work. Next up.
-- **Phase B — Token-bound primitives** (DS-15, `packages/ui`): `KeeperCard`, `Chip`, `ReceiptRow`, `Metric`, `Stack`, `Sheet` as platform variants; token props only. Build alongside first real mobile surfaces (Wave 1 keeper feed) so primitives are designed against real screens.
-- **Phase C — Agent-composed UI** (OpenUI): `createLibrary` over Phase B primitives → `spec.json` → system prompt. Prereq spike: validate OpenUI's RN runtime against Expo SDK 58.
-- **Phase D — The sift** (DS-14, Wave 2+): `react-native-skia` + worklets bump, ~8–12 sprite poses, canvas scene + Reanimated HUD. Needs its own plan file; gated on the scan pipeline emitting real events.
+- **Phase A — Landing page** (`apps/web`, `docs/LANDING.md`, `plans/07-web-gtm`): owned by the plan 07 agent; our tokens/CSS vars/spec shipped ahead of it.
+- **Phase B — Token-bound primitives** (DS-15, `packages/ui`): shipped ahead of schedule — designed abstractly rather than against real screens; expect refinement as Wave 1 adopts.
+- **Phase C — Agent-composed UI** (OpenUI): `createLibrary` over Phase B primitives → `spec.json` → system prompt. Spike resolved: web-first; native needs a custom renderer over `lang-core`.
+- **Phase D — The sift** (DS-14, Wave 2+): `plans/09-scan-sift-scene.md` spec'd; gated on the scan pipeline emitting real events.
 
 **Resolved:** Tailwind removed (CSS vars distribute). Component layer = yes, via DS-15/OpenUI shape. Doc PR + tokens PR already shipped (`be26cb9`, `1747749`, `b8479c3`).
 
