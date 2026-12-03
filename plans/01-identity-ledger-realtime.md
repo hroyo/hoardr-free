@@ -79,7 +79,7 @@ v0 design implications to preserve (no extra work now):
 
 ## Definition of Done
 
-- [ ] Schema pushes cleanly to Docker Postgres (`drizzle-kit push`).
+- [ ] Schema pushes cleanly to the dev-lane Neon database (`pnpm db:push:dev`).
 - [ ] Unit & contract tests prove:
   - Human session, OAuth 2.1 MCP token, scoped agent key, and delegated agent-on-behalf-of-human all resolve to accurate `Principal` objects with separate `apiSpendCapCents` and `commerceSpendCapCents`; revoked keys/tokens fail `401`/`403`.
   - Exact idempotent retry returns the stored receipt; same key with different input returns `409 IDEMPOTENCY_CONFLICT`.

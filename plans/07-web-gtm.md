@@ -64,7 +64,7 @@ Build the `gtm` domain (city launch zones, neighborhood waitlists, leads, metere
 
 ## Definition of Done
 
-- [ ] Schema pushes cleanly to Docker Postgres (`drizzle-kit push`).
+- [ ] Schema pushes cleanly to the dev-lane Neon database (`pnpm db:push:dev`).
 - [ ] Unit & contract tests prove:
   - Out-of-zone signups route to `waitlist_entries`; threshold crossing transitions zone to `THRESHOLD_MET` and awaits human approval before `ACTIVE`.
   - `seo-heatmaps.ts` returns aggregate counts only and never exposes individual PII fields.

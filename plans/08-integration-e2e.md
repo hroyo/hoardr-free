@@ -30,7 +30,7 @@ Unify all merged Wave 1 workstreams into a single verified production-ready buil
 ## Deliverables
 
 1. **Unified Database Migration (`packages/db/migrations/**`)**
-   - Run `drizzle-kit generate` once across all 7 domain schemas (`identity`, `ledger`, `supply`, `judge`, `demand`, `transactions`, `gtm`) and verify clean `drizzle-kit migrate` from an empty Docker Postgres database (including `pgvector` and `postgis` extensions).
+   - Run `drizzle-kit generate` once across all 7 domain schemas (`identity`, `ledger`, `supply`, `judge`, `demand`, `transactions`, `gtm`) and verify clean `drizzle-kit migrate` from an empty ephemeral dev-lane Neon branch (including `pgvector` and `postgis` extensions).
    - Verify expand-and-contract migration lint check in CI.
 2. **Master Cross-Domain Vercel Workflows (`apps/worker/src/workflows/**`)**
    - Wire the complete end-to-end durable sagas (`workflow` SDK: `'use workflow'`, `'use step'`, `sleep`, hooks, `auto-delete` on short runs) calling `apps/api` internal authenticated commands (never touching Postgres directly, and never spawning 1 Workflow per raw scraped listing — raw ingest stays batched):
@@ -56,7 +56,7 @@ Unify all merged Wave 1 workstreams into a single verified production-ready buil
 
 ## Definition of Done (Release Gate)
 
-- [ ] Empty Docker Postgres migrates cleanly from `packages/db/migrations/**` with zero manual SQL steps.
+- [ ] Empty ephemeral dev-lane Neon branch migrates cleanly from `packages/db/migrations/**` with zero manual SQL steps.
 - [ ] Full end-to-end physical fixture run (`batched scrape fixture → judge → match → revalidate → alert → approval hook → quantity CAS claim + lease → typed exchange → outcome`) succeeds with complete receipts and contiguous `traceId`.
 - [ ] Full end-to-end unattended multi-unit digital giveaway run succeeds and produces a verified campaign redemption report.
 - [ ] All 8 canonical agent tasks (including two-sided exchange and cross-agent prompt-injection defense) pass on both REST and Streamable HTTP MCP.

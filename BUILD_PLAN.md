@@ -17,7 +17,7 @@ Every external dependency lives behind a thin port in `packages/core/src/ports/`
 | **API & Agent surface** | Hono + `@hono/zod-openapi` + `mcp-handler@2` (`@modelcontextprotocol/server@2`) | Single Zod source in `packages/contracts` → REST, OpenAPI 3.1, typed client, Streamable HTTP MCP (OAuth 2.1 + **MCP Apps** `ui://`), HMAC webhooks |
 | **API & Web hosting** | Vercel Functions (Fluid Compute, `pdx1`/`iad1`) + Next.js (`apps/web`) | Standard Web `Request`/`Response` Hono app; zero SSH, preview deployments, instant rollback (ADR-1) |
 | **Mobile** | Expo (`apps/mobile`) | Native iOS/Android client (camera, Expo Push, widgets); TanStack Query + Expo Push + foreground refetch (no persistent mobile SSE; ADR-3) |
-| **Database** | Neon Postgres (`pgvector` + `PostGIS`, `pdx1`/`iad1`) + Drizzle ORM | Vercel Marketplace native; scale-to-zero disabled in prod; Docker Compose Postgres for local/CI (ADR-2) |
+| **Database** | Neon Postgres (`pgvector` + `PostGIS`, `pdx1`/`iad1`) + Drizzle ORM | **Lane architecture (ADR-2):** separate Neon dev vs. prod projects — dev lane covers local dev, CI (ephemeral branch-per-run), and previews. No Docker/local container harness anywhere. Lane selection explicit in scripts, never ambient env |
 | **Orchestration** | Vercel Workflows (`workflow` SDK) + Vercel Queues + Cron (`apps/worker`) | Durable workflows (`'use workflow'`, `sleep`, approval hooks, `auto-delete`) for claims/approvals/settlements; batched Cron/Queues for outbox + ingest. Portable via Postgres World |
 | **Bootstrap scraping & Evals sandbox** | Batched HTTP Cron/Function (`impit`) + **Vercel Sandbox** (bursty Patchright & CI agent evals) | Tier-1 index diffs every 10–15 min (~$0.10/mo); Sandbox Active CPU pricing for bursty browser runs & isolated evals; decoupled behind `supply.ingest` so scraping fades out as exclusive supply grows (ADR-5) |
 | **Judge** | Vercel AI SDK (`generateObject` + Zod) via AI Gateway | 0% token markup; deterministic pre-filter → typed intrinsic-value battery on small model → vision/frontier escalation on promise |
@@ -84,13 +84,13 @@ All implementation work is decomposed into **9 non-overlapping sub-plans** acros
 - **Nothing self-edits live.** Poll cadences, strictness, match weights, and judge thresholds read from `policy_versions` and promote only via held-out eval gates with `why_memory` records.
 - **Official stack skills installed before scaffolding.** Wave 0 (`plans/00-foundation-spine.md`) installs verified first-party skills (`expo/skills`, `vercel-labs/agent-skills`, `vercel-labs/openreview`, `vercel/turborepo`, `vercel/vercel`, `vercel/workflow`, `vercel/vercel-plugin`, `vercel/ai`, `vercel/sandbox`, `neondatabase/agent-skills`, `better-auth/skills`, `stripe/ai`, `yusukebe/hono-skill`, `resend/resend-skills`, `posthog`) into `skills-lock.json` before any code is scaffolded. Repo-specific operational skills are added incrementally in Wave 2.
 
-Every PR runs the same deterministic offline verification loop with **zero live third-party credentials**:
+Every PR runs the same deterministic verification loop with **zero production credentials** — unit-level proofs stay fully offline; database contract tests run against ephemeral dev-lane Neon branches per ADR-2 (dev lane credentials only, never prod). Lane selection is always explicit (`:dev`/`:prod` scripts); ambiguous commands refuse to run:
 
 | Command | Proves |
 |---|---|
 | `pnpm check:types` | TypeScript compilation across all packages and apps |
 | `pnpm check:boundaries` | Package DAG, zero cross-domain imports, zero direct vendor imports in domains |
 | `pnpm test:unit` | Domain state machines, quantity CAS concurrency, leases, pre-filters, worth math, capability isolation |
-| `pnpm test:contract` | Replayed feed fixtures, REST/MCP parity, OAuth/API-key sender gates, idempotency (`409`), typed exchange turns against Docker Postgres |
+| `pnpm test:contract` | Replayed feed fixtures, REST/MCP parity, OAuth/API-key sender gates, idempotency (`409`), typed exchange turns against the dev-lane database (ephemeral Neon branch per CI run) |
 | `pnpm eval:regression` | Golden regression fixtures + deterministic/rubric trajectory checks |
 | `pnpm verify:web` / `pnpm verify:mobile` | Playwright screenshots for `apps/web` PRs; simulator capture for `apps/mobile` PRs |
