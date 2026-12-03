@@ -20,7 +20,9 @@ If a review comment has to warn against the same mistake twice, turn it into a l
 
 ## 2. Runtime Roles & Data Flow
 
-Keep three runtime roles strictly separate, consolidated onto **one compute platform (Vercel, pinned to `pdx1` or `iad1`)** with Neon Postgres and Cloudflare R2:
+Keep three runtime roles strictly separate, consolidated onto **one compute platform (Vercel, pinned to `pdx1` or `iad1`)** with Neon Postgres and Cloudflare R2.
+
+**Every role below exists twice — once per lane (ADR-2).** Dev and prod are parallel deployment lanes of the same system: each lane is a complete duplicate deployment (separate Vercel project, Neon project, workflow runtime instance, R2 bucket/namespace, env files, secrets, data). Lane-agnostic code promotes unchanged; data never migrates between lanes. Nothing in the runtime roles may assume a singleton instance — all configuration arrives via the lane env, never hardcoded endpoints:
 
 1. **API & Boundary Host (`apps/api` on Vercel Functions / Fluid Compute)** — Single write authority and composition root. Hosts standard Hono (`Request`/`Response`) REST routes, Streamable HTTP MCP server (`mcp-handler@2` with OAuth 2.1 + MCP Apps), signed webhook emitters, and transactional outbox enqueueing.
 2. **Orchestrator (`apps/worker` on Vercel Workflows + Queues + Cron)** — Multi-domain durable workflows (`claim → approve → lease → settle → redeem`, GTM city launches, drift backchecks) via the open-source `workflow` SDK (`'use workflow'`, `'use step'`, `sleep`, hooks), plus **batched** Cron/Queue jobs for outbox draining, stale TTL sweeps, and Tier-1 HTTP index polling. Calls `apps/api` internal authenticated commands; **never writes domain tables directly**.
