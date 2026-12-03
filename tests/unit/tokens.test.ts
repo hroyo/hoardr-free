@@ -6,6 +6,7 @@
 // platform constant, transparency math), end it with: tokens:allow
 
 import { describe, expect, it } from "vitest";
+import { execFileSync } from "node:child_process";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 
@@ -60,12 +61,18 @@ function isSelfOrTest(path: string) {
 
 describe("design token discipline (DS-7)", () => {
   const findings: string[] = [];
+  const trackedFiles = new Set(
+    execFileSync("git", ["ls-files", ...scanRoots], { cwd: repoRoot, encoding: "utf8" })
+      .split("\n")
+      .filter(Boolean)
+  );
 
   for (const scanRoot of scanRoots) {
     const absRoot = join(repoRoot, scanRoot);
     for (const file of walk(absRoot)) {
       if (isSelfOrTest(file)) continue;
       const rel = relative(repoRoot, file);
+      if (!trackedFiles.has(rel)) continue;
       readFileSync(file, "utf8")
         .split("\n")
         .forEach((line, index) => {
