@@ -8,6 +8,28 @@ Scratchpad for external UI/UX research inputs. Each source gets a readout; each 
 
 ---
 
+## Where we are (updated 2026-12-03)
+
+| Phase | Scope | Status |
+|-------|-------|--------|
+| **Token system** | Two-layer, renderer-neutral, CSS vars, easing/fluid/grain tokens, Tailwind removed | ✅ **Shipped** (`1747749`, `b8479c3`) |
+| **Guidelines** | Confirmation beats, 60-30-10, grain, glass, Never list, primitives-first | ✅ **Shipped** (`be26cb9`, `5a73e37`) |
+| **DS-7 gate** | `tests/unit/tokens.test.ts` — hardcoded-value scanner in `pnpm test:unit` | ✅ **Shipped** (`1747749`) |
+| **A — Landing page** | `apps/web` per `docs/LANDING.md` | 🅿️ **Owned by plan 07** (Wave 1 agent) — our spec/tokens already support it |
+| **B — `packages/ui`** | 9 primitives: `Stack`, `Chip`, `Metric`, `ReceiptRow`, `KeeperCard`, `Text`, `Button`, `Sheet`, `KeeperListing` | ✅ **Substantively done** (`f75f340`, `2e9518a`) — adoption is on Wave 1 app owners |
+| **C — OpenUI** | Model-composed UI from the primitive set | ✅ **Proven off-DOM** — `packages/ui/test/genui-render.test.ts` renders a recorded Lang program through `<Renderer />` into our primitives via `react-test-renderer` (a non-DOM host). Package ships a dedicated `react-native` export condition. Runtime contract + `adapt()` reference adapter documented in `genui.ts`. Remaining: EAS compat check on SDK 58 |
+| **D — The sift** | Skia scene, sprite pipeline, HUD | 📋 **Spec'd** (`plans/09-scan-sift-scene.md` + `assets/mascot/sprites/README.md`) — Wave 2+ |
+
+**Working setup:** design-system work lives on branch `agent/design-ui` in worktree `../hoardr-ds` (this keeps it off Wave 1's shared checkout). All DS items DS-1…DS-15 are decided; the only open technical question left is whether a web variant of the sift exists.
+
+**Next actions available:** `createLibrary`/`spec.json` when a web agent surface exists · more primitives as Wave 1 needs them · sprite production once `character-sheet/` assets land · keep digesting links below.
+
+### ✅ Coordination: `origin/factory/openui-generative-ui` (unmerged, 2026-12-03) — verified correct
+
+A factory lane added OpenUI to the wave plans: vendored `openui-forge` skills, `/assistant` in plan 07, assistant screen in plan 06. **Earlier flag retracted:** plan 06's "official OpenUI Expo/RN pattern" claim is *supported* — `thesysdev/openui` ships an official Expo example using `@openuidev/react-lang` `<Renderer />` in-app. Lanes agree; the only real risk is version drift (example: SDK 54/RN 0.83 vs ours: SDK 58/RN 0.88 — EAS-verify before plan 06 commits). `packages/ui/src/genui.ts` is the component-spec contract both surfaces should use.
+
+---
+
 ## Sources
 
 | # | Source | Read | Core thesis |
@@ -216,7 +238,7 @@ The deciding factor is the brand constraint, not performance: **the canonical ra
 - **What:** One Skia `<Canvas>` scene (name: e.g. "the sift" — items enter left as listing sprites, pass through judge stages, exits as keeper or junk) + Reanimated chrome (HUD: scan counter, battery-of-checks indicator, tier paw display). Data arrives as events → translated to SharedValue state → the frame loop renders. Static fallback = the existing scan-summary banner.
 - **Why it fits:** It demos the actual product promise (`94 scanned · 3 worth your time`) as theater — the same instinct as receipts, but emotional. Game-feel is honest here: the user really is watching a deterministic filter run.
 - **Guardrails:** it's theater layered on real data — never fake throughput. If the pipeline isn't running, show the honest state (empty/waitlist), not a canned animation. Reduced-motion → static summary. Dark canvas, mono HUD numbers, one accent — the scene obeys §5/§8 like everything else.
-- **Lands in:** `apps/mobile` (new surface, likely a scan/activity route) + spritesheet assets under `packages/brand/assets/` (pose frames from the same character sheet as the marketing stickers).
+- **Lands in:** `apps/mobile` (new surface, likely a scan/activity route) + sprite assets under `packages/brand/assets/mascot/sprites/` — spec written (`README.md` there): paper-puppet pose set (8–12), packed sheet + `atlas.json` with anchors/sequences.
 - **Cost:** real — new dependency, scene code, ~8–12 sprite poses. This is a Wave-2+ item, not foundation work; needs its own plan file before code.
 - **Open:** whether the web version of this surface exists at all (see canvas-web caveat above).
 
@@ -235,18 +257,19 @@ User requirement (2026-12-03): the design system must serve **OpenUI** (Thesys g
 - **Why it fits:** Hoardr is agent-native — "the model composes the interface" is likely how agent-answer surfaces, approval cards, and maybe waitlist/admin tooling get built. Skia + RN + web all need the same primitives anyway; OpenUI just makes the payoff concrete.
 - **Where it lands:** `packages/ui` (new) or `packages/brand/components/`; spec JSON generated in CI.
 - **Effort:** Medium-high — this is the real "component layer" decision, deferred until a wave owns it.
-- **Open:** OpenUI's RN runtime maturity for native (React runtime is first-party; RN path listed as supported but thinner). Validate against SDK 58 before committing.
+- **Open:** ~~OpenUI's RN runtime maturity~~ — **resolved 2026-12-03 (docs read):** `@openuidev/react-lang` **is** the RN runtime — host-agnostic React binding (no react-dom dep) rendering under RN's React host. Official Expo example at `thesysdev/openui/examples/app-frameworks/react-native` renders streamed Lang natively via `<Renderer />` (RN 0.83 / SDK 54). Earlier registry-based spike ("no RN runtime") was wrong — corrected here. Off-DOM rendering proven in `packages/ui/test/genui-render.test.ts` (Lang program → `<Renderer />` → primitives via `react-test-renderer`; package ships a `react-native` export condition). Remaining open item: EAS compat check on SDK 58 / RN 0.88 (example targets 54 / 0.83; zod ^4 required, we have 4.6.7 ✓). Pattern: backend defines library with `defineComponent` renderers → `null` for prompt generation; app defines its own library with native renderers. Plan 07's `ui://` MCP App cards are a separate generative-UI surface — evaluate both against the same `packages/ui` primitive set.
 
 ---
 
 ## Consolidated plan (agreed 2026-12-03)
 
-All open questions resolved. Execution order, in dependency sequence:
+All open questions resolved — see "Where we are" above for live status. Execution order, in dependency sequence:
 
-- **Phase A — Landing page** (`apps/web`, `docs/LANDING.md`, `plans/07-web-gtm`): first real surface; CSS vars already injected, fluid type ready, craft-claim + cinemagraph hero specced. No component library needed — bespoke collage work. Next up.
-- **Phase B — Token-bound primitives** (DS-15, `packages/ui`): `KeeperCard`, `Chip`, `ReceiptRow`, `Metric`, `Stack`, `Sheet` as platform variants; token props only. Build alongside first real mobile surfaces (Wave 1 keeper feed) so primitives are designed against real screens.
-- **Phase C — Agent-composed UI** (OpenUI): `createLibrary` over Phase B primitives → `spec.json` → system prompt. Prereq spike: validate OpenUI's RN runtime against Expo SDK 58.
-- **Phase D — The sift** (DS-14, Wave 2+): `react-native-skia` + worklets bump, ~8–12 sprite poses, canvas scene + Reanimated HUD. Needs its own plan file; gated on the scan pipeline emitting real events.
+- **Phase A — Landing page** (`apps/web`, `docs/LANDING.md`, `plans/07-web-gtm`): owned by the plan 07 agent; our tokens/CSS vars/spec shipped ahead of it.
+- **Phase B — Token-bound primitives** (DS-15, `packages/ui`): shipped ahead of schedule — designed abstractly rather than against real screens; expect refinement as Wave 1 adopts.
+- **Phase C — Agent-composed UI** (OpenUI): spec layer + off-DOM render proof shipped (`genui.ts`, `genui-render.test.ts` — the `adapt()` wrapper is the app-side reference). What remains: `createLibrary` + `spec.json` in whichever app owns the first assistant surface (plans 06/07).
+- **Landing token port — SUPERSEDED:** PR #23 (`feature/marketing-landing`) ported `marketing.css` onto `--hoardr-*` vars itself (including `--hoardr-radius-chip` — that var exists ✓) and annotated machine-scene raws with `/* tokens:allow */` (66 sites — a token gate with an allow-pragma exists in their lane; convention worth adopting repo-wide). **PR #23 hard-depends on this branch:** its vars have no fallbacks, so the landing renders broken colors if it merges before #20.
+- **Phase D — The sift** (DS-14, Wave 2+): `plans/09-scan-sift-scene.md` spec'd; gated on the scan pipeline emitting real events.
 
 **Resolved:** Tailwind removed (CSS vars distribute). Component layer = yes, via DS-15/OpenUI shape. Doc PR + tokens PR already shipped (`be26cb9`, `1747749`, `b8479c3`).
 

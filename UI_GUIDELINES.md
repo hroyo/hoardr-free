@@ -257,6 +257,8 @@ Easing roles (paired with the duration tokens — easing values live in `easingT
 
 ## 10. Core component guidance
 
+**Primitives first.** Shared primitives live in `packages/ui` (`@hoardr/ui`): `Stack`, `Chip`, `Metric`, `ReceiptRow`, `KeeperCard`. Their props take token names (`tone="raised"`, `accent="keeper"`, `gap={4}`), never raw values. Prefer them over hand-rolled markup; when a needed primitive doesn't exist, add it to `packages/ui` with `.tsx`/`.native.tsx` variants rather than inlining a one-off. Raw token consumption (§5–§8) is still correct for page-level layout and bespoke marketing collage — primitives are for repeated product surfaces.
+
 ### Scan summary banner
 
 Canonical pattern: `94 scanned · 3 worth your time` (U+00B7 middot, one space each side).

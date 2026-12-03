@@ -17,7 +17,9 @@ export default defineConfig({
       "@hoardr/core": new URL("./packages/core/src/index.ts", import.meta.url).pathname,
       "@hoardr/db/client": new URL("./packages/db/src/client.ts", import.meta.url).pathname,
       "@hoardr/db/schema": new URL("./packages/db/src/schema/index.ts", import.meta.url).pathname,
-      "@hoardr/db": new URL("./packages/db/src/index.ts", import.meta.url).pathname
+      "@hoardr/db": new URL("./packages/db/src/index.ts", import.meta.url).pathname,
+      "@hoardr/brand": new URL("./packages/brand/src/index.ts", import.meta.url).pathname,
+      "@hoardr/ui": new URL("./packages/ui/src/index.ts", import.meta.url).pathname
     }
   },
   test: {
