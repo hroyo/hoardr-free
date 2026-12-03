@@ -1,14 +1,14 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { createMiddleware } from "hono/factory";
 import type { Principal } from "@hoardr/contracts";
-import { getApiServices } from "../realtime/composition";
+import { getApiServices } from "../realtime/composition.js";
 
 export type AuthVariables = {
   principal: Principal;
   credentialKind: "better_auth_session" | "oauth_bearer" | "api_key" | "internal_worker" | "webhook_hmac";
 };
 
-const publicPaths = new Set(["/health", "/openapi.json", "/mcp", "/.well-known/oauth-protected-resource"]);
+const publicPaths = new Set(["/health", "/openapi.json", "/mcp", "/.well-known/oauth-protected-resource", "/login", "/consent"]);
 
 function unauthorized(message: string): Response {
   return Response.json({ type: "untrusted_sender", message }, { status: 401 });
@@ -40,6 +40,20 @@ export const senderGateMiddleware = createMiddleware<{ Variables: AuthVariables 
   const webhookSignature = c.req.header("x-hoardr-signature");
   const cookieHeader = c.req.header("cookie");
   const sessionToken = cookieHeader?.match(/(?:^|;\s*)(?:__Secure-)?better-auth\.session_token=([^;]+)/)?.[1];
+
+  const bearerToken = authorization?.startsWith("Bearer ") ? authorization.slice("Bearer ".length) : undefined;
+  const cronOrInternalBearer = process.env.CRON_SECRET ?? process.env.INTERNAL_WORKER_TOKEN;
+  if (bearerToken && cronOrInternalBearer && bearerToken === cronOrInternalBearer) {
+    c.set("credentialKind", "internal_worker");
+    c.set("principal", {
+      actorId: "internal-worker",
+      actorType: "system",
+      scopes: ["*"],
+      trustTier: 5
+    });
+    await next();
+    return;
+  }
 
   if (internalToken) {
     const expected = process.env.INTERNAL_WORKER_TOKEN;

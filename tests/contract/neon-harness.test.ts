@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { execFileSync } from "node:child_process";
-import { createHmac } from "node:crypto";
+import { createHash, createHmac, randomBytes } from "node:crypto";
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import postgres from "postgres";
@@ -111,15 +111,49 @@ describe("live ephemeral Neon dev branch", () => {
       process.env.WEBHOOK_SIGNING_SECRET = "contract-webhook-secret";
       resetApiServicesForTests();
       const services = getApiServices();
+      const atomicInput = {
+        idempotencyKey: `contract-atomic-agent-${Date.now()}`,
+        ownerUserId: user.id,
+        name: "Atomic Contract Agent",
+        scopes: ["ledger:write"]
+      };
+      const atomic = await services.runDomainCommand({
+        callerScope: "contract-test",
+        commandName: "identity.agent.create",
+        idempotencyKey: atomicInput.idempotencyKey,
+        commandInput: atomicInput,
+        eventType: "identity.agent.registered",
+        eventPayload: (response) => ({ agentId: (response.agent as { id: string }).id }),
+        execute: async (tx) => ({ agent: await tx.identity.registerAgent(atomicInput) })
+      });
+      expect(atomic.replayed).toBe(false);
+      const atomicRows = await client.sql<Array<{ event_type: string; status: string }>>`
+        select event_type, status from outbox_events where id = ${atomic.event.id}
+      `;
+      expect(atomicRows).toEqual([{ event_type: "identity.agent.registered", status: "PENDING" }]);
+      const atomicReplay = await services.runDomainCommand({
+        callerScope: "contract-test",
+        commandName: "identity.agent.create",
+        idempotencyKey: atomicInput.idempotencyKey,
+        commandInput: atomicInput,
+        eventType: "identity.agent.registered",
+        eventPayload: (response) => ({ agentId: (response.agent as { id: string }).id }),
+        execute: async (tx) => ({ agent: await tx.identity.registerAgent(atomicInput) })
+      });
+      expect(atomicReplay.replayed).toBe(true);
+      expect(atomicReplay.event.id).toBe(atomic.event.id);
+
       const email = `better-auth-${Date.now()}@example.com`;
       await services.betterAuth.api.signUpEmail({
         body: { email, password: "contract-password-123", name: "Better Auth Contract" }
       });
       const app = createApp();
+      const httpEmail = `better-auth-http-${Date.now()}@example.com`;
+      const httpPassword = "contract-password-123";
       const httpSignup = await app.fetch(new Request("http://localhost:8787/v1/identity/auth/sign-up/email", {
         method: "POST",
         headers: { "content-type": "application/json", origin: "http://localhost:8787" },
-        body: JSON.stringify({ email: `better-auth-http-${Date.now()}@example.com`, password: "contract-password-123", name: "Better Auth HTTP" })
+        body: JSON.stringify({ email: httpEmail, password: httpPassword, name: "Better Auth HTTP" })
       }));
       expect(httpSignup.status).toBe(200);
       const sessionRows = await client.sql<Array<{ token: string }>>`
@@ -129,19 +163,42 @@ describe("live ephemeral Neon dev branch", () => {
       const sessionPrincipal = await identity.resolveSessionPrincipal(sessionRows[0]!.token);
       expect(sessionPrincipal).toMatchObject({ actorType: "human" });
 
-      const oauthClient = await identity.registerOAuthClient({
-        name: "Contract OAuth Client",
-        redirectUris: [],
-        scopes: ["ledger:write", "mcp:smoke"]
+      const signupCookie = httpSignup.headers.get("set-cookie")?.split(";")[0];
+      expect(signupCookie).toBeTruthy();
+      const oauthClient = await services.betterAuth.api.adminCreateOAuthClient({
+        headers: new Headers({ cookie: signupCookie! }),
+        body: {
+          client_name: "Contract OAuth Client",
+          token_endpoint_auth_method: "client_secret_basic",
+          grant_types: ["client_credentials"],
+          client_credentials_scopes: ["mcp:smoke"],
+          resources: ["http://localhost:8787/mcp"],
+          metadata: { hoardrAgentId: agent.id }
+        }
       });
-      const oauthToken = await identity.mintOAuthAccessToken({
-        clientId: oauthClient.id,
-        ...(oauthClient.secret ? { clientSecret: oauthClient.secret } : {}),
-        agentId: agent.id,
-        scopes: ["ledger:write", "mcp:smoke"]
-      });
-      const oauthPrincipal = await identity.resolveOAuthPrincipal(oauthToken.accessToken);
-      expect(oauthPrincipal).toMatchObject({ actorId: agent.id, actorType: "agent", scopes: ["ledger:write", "mcp:smoke"] });
+      expect(oauthClient.client_id).toBeTruthy();
+      expect(oauthClient.client_secret).toBeTruthy();
+
+      const tokenResponse = await app.fetch(new Request("http://localhost:8787/v1/identity/auth/oauth2/token", {
+        method: "POST",
+        headers: {
+          "content-type": "application/x-www-form-urlencoded",
+          authorization: `Basic ${Buffer.from(`${oauthClient.client_id}:${oauthClient.client_secret}`).toString("base64")}`
+        },
+        body: new URLSearchParams({
+          grant_type: "client_credentials",
+          scope: "mcp:smoke",
+          resource: "http://localhost:8787/mcp"
+        }).toString()
+      }));
+      expect(tokenResponse.status).toBe(200);
+      const tokenBody = await tokenResponse.json() as { access_token: string; token_type: string };
+      expect(tokenBody.token_type).toBe("Bearer");
+      const oauthToken = { accessToken: tokenBody.access_token };
+      const tokenPayload = JSON.parse(Buffer.from(tokenBody.access_token.split(".")[1]!, "base64url").toString("utf8")) as Record<string, unknown>;
+      expect(tokenPayload).toMatchObject({ aud: "http://localhost:8787/mcp", azp: oauthClient.client_id, "hoardr:agent_id": agent.id });
+      const oauthPrincipal = await identity.resolveOAuthClaimsPrincipal(tokenPayload);
+      expect(oauthPrincipal).toMatchObject({ actorId: agent.id, actorType: "agent", scopes: ["mcp:smoke"] });
 
       await identity.registerPushToken({ userId: user.id, token: `ExponentPushToken[contract-${Date.now()}]`, platform: "ios" });
       await expect(identity.activePushTokens(user.id)).resolves.toHaveLength(1);
@@ -180,8 +237,101 @@ describe("live ephemeral Neon dev branch", () => {
       }));
       expect(sessionResponse.status).toBe(200);
 
-      await identity.revokeOAuthAccessToken(oauthToken.id);
-      await expect(identity.resolveOAuthPrincipal(oauthToken.accessToken)).resolves.toBeUndefined();
+      const interactiveClient = await services.betterAuth.api.adminCreateOAuthClient({
+        headers: new Headers({ cookie: signupCookie! }),
+        body: {
+          client_name: "Contract Interactive Client",
+          redirect_uris: ["http://localhost:9999/callback"],
+          token_endpoint_auth_method: "client_secret_basic",
+          grant_types: ["authorization_code"],
+          application_type: "native",
+          scope: "openid profile mcp:smoke",
+          resources: ["http://localhost:8787/mcp"]
+        }
+      });
+      const codeVerifier = randomBytes(32).toString("base64url");
+      const codeChallenge = createHash("sha256").update(codeVerifier).digest("base64url");
+      const authorizeQuery = new URLSearchParams({
+        response_type: "code",
+        client_id: interactiveClient.client_id,
+        redirect_uri: "http://localhost:9999/callback",
+        scope: "openid profile mcp:smoke",
+        state: "contract-state",
+        code_challenge: codeChallenge,
+        code_challenge_method: "S256",
+        resource: "http://localhost:8787/mcp"
+      });
+      const authorizeResponse = await app.fetch(new Request(`http://localhost:8787/v1/identity/auth/oauth2/authorize?${authorizeQuery}`));
+      expect(authorizeResponse.status).toBe(302);
+      const loginLocation = authorizeResponse.headers.get("location");
+      expect(loginLocation).toBeTruthy();
+      const loginUrl = new URL(loginLocation!, "http://localhost:8787");
+      expect(loginUrl.pathname).toBe("/login");
+
+      const loginPageResponse = await app.fetch(new Request(loginUrl));
+      expect(loginPageResponse.status).toBe(200);
+      await expect(loginPageResponse.text()).resolves.toContain("Sign in to Hoardr");
+
+      const interactiveSignin = await app.fetch(new Request("http://localhost:8787/v1/identity/auth/sign-in/email", {
+        method: "POST",
+        headers: { "content-type": "application/json", accept: "application/json", origin: "http://localhost:8787" },
+        body: JSON.stringify({ email: httpEmail, password: httpPassword, oauth_query: loginUrl.search.slice(1) })
+      }));
+      expect(interactiveSignin.status).toBe(200);
+      const interactiveSigninBody = await interactiveSignin.json() as { redirect?: boolean; url?: string };
+      expect(interactiveSigninBody.redirect).toBe(true);
+      expect(interactiveSigninBody.url).toBeTruthy();
+      const interactiveCookie = interactiveSignin.headers.get("set-cookie")?.split(";")[0];
+      expect(interactiveCookie).toBeTruthy();
+      const consentUrl = new URL(interactiveSigninBody.url!, "http://localhost:8787");
+      expect(consentUrl.pathname).toBe("/consent");
+
+      const consentPageResponse = await app.fetch(new Request(consentUrl, { headers: { cookie: interactiveCookie! } }));
+      expect(consentPageResponse.status).toBe(200);
+      await expect(consentPageResponse.text()).resolves.toContain("Authorize access?");
+
+      const consentResponse = await app.fetch(new Request("http://localhost:8787/v1/identity/auth/oauth2/consent", {
+        method: "POST",
+        headers: { "content-type": "application/json", accept: "application/json", cookie: interactiveCookie!, origin: "http://localhost:8787" },
+        body: JSON.stringify({ accept: true, oauth_query: consentUrl.search.slice(1) })
+      }));
+      expect(consentResponse.status).toBe(200);
+      const consentBody = await consentResponse.json() as { redirect?: boolean; url?: string };
+      expect(consentBody.redirect).toBe(true);
+      const callbackUrl = new URL(consentBody.url!);
+      expect(callbackUrl.origin).toBe("http://localhost:9999");
+      expect(callbackUrl.searchParams.get("state")).toBe("contract-state");
+      const authorizationCode = callbackUrl.searchParams.get("code");
+      expect(authorizationCode).toBeTruthy();
+
+      const interactiveTokenResponse = await app.fetch(new Request("http://localhost:8787/v1/identity/auth/oauth2/token", {
+        method: "POST",
+        headers: {
+          "content-type": "application/x-www-form-urlencoded",
+          authorization: `Basic ${Buffer.from(`${interactiveClient.client_id}:${interactiveClient.client_secret}`).toString("base64")}`
+        },
+        body: new URLSearchParams({
+          grant_type: "authorization_code",
+          code: authorizationCode!,
+          redirect_uri: "http://localhost:9999/callback",
+          code_verifier: codeVerifier
+        }).toString()
+      }));
+      expect(interactiveTokenResponse.status).toBe(200);
+      const interactiveTokenBody = await interactiveTokenResponse.json() as { access_token: string };
+      const interactiveBearerResponse = await app.fetch(new Request("http://test/v1/identity/resolve-principal", {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: `Bearer ${interactiveTokenBody.access_token}` },
+        body: JSON.stringify({ authorizationHeader: `Bearer ${interactiveTokenBody.access_token}` })
+      }));
+      expect(interactiveBearerResponse.status).toBe(200);
+
+      const tamperedBearerResponse = await app.fetch(new Request("http://test/v1/identity/resolve-principal", {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: `Bearer ${oauthToken.accessToken}tampered` },
+        body: JSON.stringify({ authorizationHeader: `Bearer ${oauthToken.accessToken}tampered` })
+      }));
+      expect(tamperedBearerResponse.status).toBe(401);
 
       await identity.revokeApiKey(minted.id);
       const revokedResponse = await app.fetch(new Request("http://test/v1/identity/resolve-principal", {

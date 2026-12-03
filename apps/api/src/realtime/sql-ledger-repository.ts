@@ -74,7 +74,7 @@ function asWhy(row: WhyRow): WhyMemory {
 export class SqlLedgerRepository implements LedgerRepository {
   private readonly sql: HoardrDbClient["sql"];
 
-  constructor(client: HoardrDbClient) {
+  constructor(client: Pick<HoardrDbClient, "sql">) {
     this.sql = client.sql;
   }
 

@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { Agent, CreateAgentInput, Delegation, User } from "@hoardr/contracts";
 import type { HoardrDbClient } from "@hoardr/db/client";
-import type { ApiKeyRecord, IdentityRepository, OAuthClientRecord, OAuthTokenRecord } from "@hoardr/core/domains/identity/service";
+import type { ApiKeyRecord, IdentityRepository } from "@hoardr/core/domains/identity/service";
 
 type UserRow = {
   id: string; email: string; handle: string | null; display_name: string | null; trust_tier: number; created_at: Date; updated_at: Date;
@@ -16,9 +16,6 @@ type DelegationRow = {
 };
 type ApiKeyRow = {
   id: string; agent_id: string | null; user_id: string | null; scopes: string[] | string; expires_at: Date | null; status: ApiKeyRecord["status"];
-};
-type OAuthTokenRow = {
-  id: string; client_id: string; user_id: string | null; agent_id: string | null; scopes: string[] | string; expires_at: Date; status: OAuthTokenRecord["status"];
 };
 
 function iso(value: Date | string): string {
@@ -76,7 +73,7 @@ function asDelegation(row: DelegationRow): Delegation & { deliveryChannel?: "pus
 export class SqlIdentityRepository implements IdentityRepository {
   private readonly sql: HoardrDbClient["sql"];
 
-  constructor(client: HoardrDbClient) {
+  constructor(client: Pick<HoardrDbClient, "sql">) {
     this.sql = client.sql;
   }
 
@@ -211,58 +208,17 @@ export class SqlIdentityRepository implements IdentityRepository {
     await this.sql`update api_keys set status = 'REVOKED', revoked_at = now() where id = ${id}`;
   }
 
-  async insertOAuthClient(input: { id: string; name: string; redirectUris: string[]; scopes: string[]; clientSecretHash?: string }): Promise<void> {
-    await this.sql`
-      insert into oauth_clients (id, name, redirect_uris, scopes, client_secret_hash)
-      values (${input.id}, ${input.name}, ${JSON.stringify(input.redirectUris)}::jsonb, ${JSON.stringify(input.scopes)}::jsonb, ${input.clientSecretHash ?? null})
-    `;
-  }
-
-  async findOAuthClient(id: string): Promise<OAuthClientRecord | undefined> {
-    const rows = await this.sql<Array<{
-      id: string; name: string; redirect_uris: string[] | string; scopes: string[] | string; client_secret_hash: string | null; status: OAuthClientRecord["status"];
-    }>>`
-      select id, name, redirect_uris, scopes, client_secret_hash, status from oauth_clients where id = ${id} limit 1
+  async findOAuthClientRegistration(clientId: string): Promise<{ clientId: string; disabled: boolean; metadata?: Record<string, unknown> } | undefined> {
+    const rows = await this.sql<Array<{ client_id: string; disabled: boolean | null; metadata: Record<string, unknown> | null }>>`
+      select client_id, disabled, metadata from oauth_client where client_id = ${clientId} limit 1
     `;
     const row = rows[0];
     if (!row) return undefined;
     return {
-      id: row.id,
-      name: row.name,
-      redirectUris: jsonArray<string>(row.redirect_uris),
-      scopes: jsonArray<string>(row.scopes),
-      ...(row.client_secret_hash ? { clientSecretHash: row.client_secret_hash } : {}),
-      status: row.status
-    };
-  }
-
-  async insertOAuthAccessToken(input: { id: string; clientId: string; tokenHash: string; userId?: string; agentId?: string; scopes: string[]; expiresAt: Date }): Promise<void> {
-    await this.sql`
-      insert into oauth_access_tokens (id, client_id, user_id, agent_id, access_token_hash, scopes, expires_at)
-      values (${input.id}, ${input.clientId}, ${input.userId ?? null}, ${input.agentId ?? null}, ${input.tokenHash},
-        ${JSON.stringify(input.scopes)}::jsonb, ${input.expiresAt.toISOString()})
-    `;
-  }
-
-  async findOAuthTokenByHash(tokenHash: string): Promise<OAuthTokenRecord | undefined> {
-    const rows = await this.sql<OAuthTokenRow[]>`
-      select id, client_id, user_id, agent_id, scopes, expires_at, status from oauth_access_tokens where access_token_hash = ${tokenHash} limit 1
-    `;
-    const row = rows[0];
-    if (!row) return undefined;
-    return {
-      id: row.id,
       clientId: row.client_id,
-      ...(row.user_id ? { userId: row.user_id } : {}),
-      ...(row.agent_id ? { agentId: row.agent_id } : {}),
-      scopes: jsonArray<string>(row.scopes),
-      expiresAt: dateValue(row.expires_at),
-      status: row.status
+      disabled: row.disabled === true,
+      ...(row.metadata ? { metadata: row.metadata } : {})
     };
-  }
-
-  async revokeOAuthAccessToken(id: string): Promise<void> {
-    await this.sql`update oauth_access_tokens set status = 'REVOKED' where id = ${id}`;
   }
 
   async insertWebhookEndpoint(input: { id: string; url: string; secretHash: string; userId?: string; agentId?: string; scopes: string[] }): Promise<void> {

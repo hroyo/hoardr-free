@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { ClusterIdSchema, IdempotencyKeySchema, ListingIdSchema, UserIdSchema } from "../ids";
+import { ClusterIdSchema, IdempotencyKeySchema, ListingIdSchema, UserIdSchema } from "../ids.js";
 
 export const PricingModeSchema = z.enum(["free", "fixed", "auction"]);
 export type PricingMode = z.infer<typeof PricingModeSchema>;

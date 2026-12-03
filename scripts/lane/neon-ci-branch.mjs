@@ -39,7 +39,7 @@ if (action === "create") {
   const suffix = `${process.env.GITHUB_RUN_ID ?? "local"}-${Date.now()}`.replace(/[^a-zA-Z0-9-]/g, "-").toLowerCase();
   const name = `ci-${suffix}`.slice(0, 120);
   const expiresAt = new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString();
-  const createdRaw = neon(["branches", "create", "--project-id", projectId, "--name", name, "--parent", parent, "--expires-at", expiresAt, "--no-secrets", "-o", "json"]);
+  const createdRaw = neon(["branches", "create", "--project-id", projectId, "--name", name, "--parent", parent, "--schema-only", "--expires-at", expiresAt, "--no-secrets", "-o", "json"]);
   const created = JSON.parse(createdRaw);
   const branch = created.branch ?? created;
   const databaseUrl = neon(["connection-string", name, "--project-id", projectId, "--database-name", database, "--role-name", role]);

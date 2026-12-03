@@ -11,14 +11,15 @@
     "check:types": "tsc --noEmit",
     "dev": "node ../../scripts/lane/assert-child.js && tsx watch src/index.ts",
     "start": "node ../../scripts/lane/assert-child.js && node dist/index.js",
-    "build": "node ../../scripts/lane/assert-child.js && tsc -p tsconfig.json"
+    "build": "node ../../scripts/lane/assert-child.js && node scripts/build.mjs"
   },
   "dependencies": {
-    "@hono/node-server": "2.1.11",
-    "@hono/zod-openapi": "1.6.3",
+    "@better-auth/oauth-provider": "1.7.29",
     "@hoardr/contracts": "workspace:*",
     "@hoardr/core": "workspace:*",
     "@hoardr/db": "workspace:*",
+    "@hono/node-server": "2.1.11",
+    "@hono/zod-openapi": "1.6.3",
     "@modelcontextprotocol/ext-apps": "2.0.4",
     "@modelcontextprotocol/server": "2.4.0",
     "@vercel/functions": "3.12.1",
@@ -29,6 +30,7 @@
   },
   "devDependencies": {
     "@types/node": "24.19.4",
+    "esbuild": "0.28.2",
     "typescript": "5.9.3"
   }
 }

@@ -10,7 +10,8 @@ export type SenderResolution = {
 export class ServiceAuthPort implements AuthPort {
   constructor(
     private readonly identity: IdentityService,
-    private readonly internalWorkerToken?: string
+    private readonly internalWorkerToken?: string,
+    private readonly verifyBearerToken?: (token: string) => Promise<Record<string, unknown> | undefined>
   ) {}
 
   async resolvePrincipal(input: AuthResolutionInput): Promise<Principal> {
@@ -45,7 +46,10 @@ export class ServiceAuthPort implements AuthPort {
     if (input.authorizationHeader) {
       const token = /^Bearer\s+(.+)$/i.exec(input.authorizationHeader)?.[1];
       if (!token) return undefined;
-      const principal = await this.identity.resolveOAuthPrincipal(token);
+      if (!this.verifyBearerToken) return undefined;
+      const claims = await this.verifyBearerToken(token);
+      if (!claims) return undefined;
+      const principal = await this.identity.resolveOAuthClaimsPrincipal(claims);
       return principal ? { principal, credentialKind: "bearer" } : undefined;
     }
     if (input.sessionToken) {

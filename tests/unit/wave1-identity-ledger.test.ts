@@ -153,8 +153,7 @@ describe("Wave 1 identity principal resolution", () => {
       insertApiKey: async () => undefined,
       findApiKeyByHash: async () => ({ id: "key_1", agentId: "agent_1", scopes: ["supply:read", "identity:write"], status: "ACTIVE" }),
       revokeApiKey: async () => undefined,
-      findOAuthTokenByHash: async () => ({ id: "oauth_token_1", clientId: "client_1", agentId: "agent_1", scopes: ["supply:read", "identity:write"], expiresAt: new Date(Date.now() + 60_000), status: "ACTIVE" }),
-      revokeOAuthAccessToken: async () => undefined,
+      findOAuthClientRegistration: async () => ({ clientId: "client_1", disabled: false, metadata: { hoardrAgentId: "agent_1" } }),
       insertWebhookEndpoint: async () => undefined,
       listActiveWebhookEndpoints: async () => [],
       recordTrustTier: async () => undefined
@@ -169,7 +168,7 @@ describe("Wave 1 identity principal resolution", () => {
       commerceSpendCapCents: 300,
       onBehalfOfUserId: "user_1"
     });
-    await expect(identity.resolveOAuthPrincipal("oauth-token")).resolves.toMatchObject({
+    await expect(identity.resolveOAuthClaimsPrincipal({ azp: "client_1", scope: "supply:read identity:write", "hoardr:agent_id": "agent_1" })).resolves.toMatchObject({
       actorId: "agent_1",
       actorType: "agent",
       scopes: ["supply:read"],

@@ -1,8 +1,9 @@
 #!/usr/bin/env node
-const [lane, deploymentUrl] = process.argv.slice(2);
+import { spawnSync } from "node:child_process";
+const [lane, deploymentUrl, apiDeploymentUrl] = process.argv.slice(2);
 
-if (!["dev", "prod"].includes(lane ?? "") || !deploymentUrl) {
-  console.error("Usage: node scripts/lane/verify-deployment.js <dev|prod> <deployment-url>");
+if (!["dev", "prod"].includes(lane ?? "") || !deploymentUrl || !apiDeploymentUrl) {
+  console.error("Usage: node scripts/lane/verify-deployment.js <dev|prod> <web-deployment-url> <api-deployment-url>");
   process.exit(2);
 }
 
@@ -14,26 +15,40 @@ function healthUrl(base) {
   return url;
 }
 
-async function checkHealth(label, baseUrl, expectedRevision) {
-  const url = healthUrl(baseUrl);
-  let response;
-  try {
-    response = await fetch(url, {
-      cache: "no-store",
-      redirect: "manual",
-      signal: AbortSignal.timeout(10_000)
-    });
-  } catch (error) {
-    throw new Error(`${label} health check could not reach ${url.host}: ${error instanceof Error ? error.message : String(error)}`);
+function requestProtected(url, label) {
+  const args = ["curl", url.href];
+  if (process.env.VERCEL_SCOPE) {
+    args.push("--scope", process.env.VERCEL_SCOPE);
+  }
+  args.push("--", "--silent", "--show-error", "--max-time", "10", "--write-out", "\n%{http_code}");
+
+  const result = spawnSync("vercel", args, { encoding: "utf8", shell: false, maxBuffer: 1024 * 1024 });
+  if (result.error || result.status !== 0) {
+    throw new Error(`${label} health check could not reach ${url.host} through vercel curl: ${result.stderr?.trim() || result.error?.message || `exit ${result.status}`}`);
   }
 
-  if (!response.ok) {
+  const stdout = result.stdout ?? "";
+  const separator = stdout.lastIndexOf("\n");
+  if (separator === -1) {
+    throw new Error(`${label} health check at ${url.href} did not produce a parseable vercel curl response.`);
+  }
+  return {
+    status: Number(stdout.slice(separator + 1).trim()),
+    body: stdout.slice(0, separator)
+  };
+}
+
+async function checkHealth(label, baseUrl, expectedRevision) {
+  const url = healthUrl(baseUrl);
+  const response = requestProtected(url, label);
+
+  if (response.status !== 200) {
     throw new Error(`${label} health check at ${url.href} returned HTTP ${response.status}; expected a lane-proof 200 response.`);
   }
 
   let payload;
   try {
-    payload = await response.json();
+    payload = JSON.parse(response.body);
   } catch {
     throw new Error(`${label} health check at ${url.href} did not return JSON.`);
   }
@@ -52,15 +67,12 @@ async function checkHealth(label, baseUrl, expectedRevision) {
 }
 
 try {
-  if (!process.env.API_BASE_URL) {
-    throw new Error("API_BASE_URL is required for post-deploy lane verification.");
-  }
   const expectedRevision = process.env.HOARDR_REVISION;
   if (!expectedRevision || expectedRevision === "unknown") {
     throw new Error("HOARDR_REVISION is required for post-deploy verification. Refusing to prove only that something is up without proving which code revision is running.");
   }
   await checkHealth("web", deploymentUrl, expectedRevision);
-  await checkHealth("api", process.env.API_BASE_URL, expectedRevision);
+  await checkHealth("api", apiDeploymentUrl, expectedRevision);
   console.log(`post-deploy lane/revision verification passed lane=${lane} revision=${expectedRevision.slice(0, 12)}`);
 } catch (error) {
   console.error(error instanceof Error ? error.message : String(error));

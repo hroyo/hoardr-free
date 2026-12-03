@@ -3,6 +3,6 @@
   "compilerOptions": {
     "noEmit": true
   },
-  "include": ["src", "scripts", "test", "tests", "*.config.ts"],
+  "include": ["src", "api", "scripts", "test", "tests", "*.config.ts"],
   "exclude": ["node_modules", "dist"]
 }

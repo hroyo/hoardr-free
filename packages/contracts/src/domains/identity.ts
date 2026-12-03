@@ -1,6 +1,6 @@
 import { z } from "zod";
-import { AgentIdSchema, IdempotencyKeySchema, UserIdSchema } from "../ids";
-import { ActorTypeSchema } from "../principal";
+import { AgentIdSchema, IdempotencyKeySchema, UserIdSchema } from "../ids.js";
+import { ActorTypeSchema } from "../principal.js";
 
 export const TrustTierSchema = z.number().int().min(0).max(5);
 export type TrustTier = z.infer<typeof TrustTierSchema>;

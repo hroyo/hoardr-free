@@ -1,4 +1,6 @@
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
+import { verifyBearerToken } from "better-auth/oauth2";
+import { getLocalJwksSource } from "@better-auth/oauth-provider/internal";
 import { createDbClient, type HoardrDbClient } from "@hoardr/db/client";
 import { identityTables } from "@hoardr/db/schema";
 import { IdentityService } from "@hoardr/core/domains/identity/service";
@@ -8,8 +10,8 @@ import { createBetterAuth } from "@hoardr/core/ports/auth/better-auth";
 import { ServiceAuthPort } from "@hoardr/core/ports/auth/service-auth-port";
 import { VercelQueuePort } from "@hoardr/core/ports/queue/vercel-queue-port";
 import { CompositeRealtimePort, ExpoPushRealtimePort, WebhookRealtimePort } from "@hoardr/core/ports/realtime/expo-push";
-import { SqlIdentityRepository } from "./drizzle-identity-repository";
-import { SqlLedgerRepository } from "./sql-ledger-repository";
+import { SqlIdentityRepository } from "./drizzle-identity-repository.js";
+import { SqlLedgerRepository } from "./sql-ledger-repository.js";
 
 export type ApiServices = {
   client: HoardrDbClient;
@@ -18,6 +20,15 @@ export type ApiServices = {
   authPort: ServiceAuthPort;
   outboxDelivery: OutboxDeliveryService;
   betterAuth: ReturnType<typeof createBetterAuth>;
+  runDomainCommand: <T extends Record<string, unknown>>(input: {
+    callerScope: string;
+    commandName: string;
+    idempotencyKey: string;
+    commandInput: unknown;
+    eventType: string;
+    eventPayload: (response: T) => Record<string, unknown>;
+    execute: (services: { identity: IdentityService; ledger: LedgerService }) => Promise<T>;
+  }) => Promise<{ response: T; replayed: boolean; event: import("@hoardr/contracts").OutboxEvent }>;
 };
 
 let services: ApiServices | undefined;
@@ -35,7 +46,6 @@ export function getApiServices(): ApiServices {
   const client = createDbClient(required("DATABASE_URL"));
   const identity = new IdentityService(new SqlIdentityRepository(client), required("WEBHOOK_SIGNING_SECRET"));
   const ledger = new LedgerService(new SqlLedgerRepository(client));
-  const authPort = new ServiceAuthPort(identity, process.env.INTERNAL_WORKER_TOKEN);
   const queue = new VercelQueuePort({ region: process.env.VERCEL_QUEUE_REGION ?? "iad1" });
   const push = new ExpoPushRealtimePort(async (userId) => identity.activePushTokens(userId));
   const webhook = new WebhookRealtimePort(async (event) => identity.listActiveWebhookEndpoints(event.type));
@@ -51,9 +61,48 @@ export function getApiServices(): ApiServices {
       provider: "pg",
       schema: identityTables,
       usePlural: true
-    })
+    }),
+    mcpResource: `${apiBaseUrl}/mcp`
   });
-  services = { client, identity, ledger, authPort, outboxDelivery, betterAuth };
+  const verifyBearer = async (token: string): Promise<Record<string, unknown> | undefined> => {
+    try {
+      const context = await betterAuth.$context;
+      const localJwks = getLocalJwksSource(context as never);
+      const keySource = localJwks
+        ? {
+            jwksFetch: localJwks.jwksFetch,
+            ...(localJwks.jwksCacheKey ? { jwksCacheKey: localJwks.jwksCacheKey } : {})
+          }
+        : { jwksUrl: `${apiBaseUrl}/v1/identity/auth/jwks` };
+      const claims = await verifyBearerToken(token, {
+        ...keySource,
+        verifyOptions: {
+          issuer: context.baseURL,
+          audience: `${apiBaseUrl}/mcp`,
+          typ: "at+jwt",
+          requiredClaims: ["azp"]
+        }
+      });
+      return claims as Record<string, unknown>;
+    } catch {
+      return undefined;
+    }
+  };
+  const authPort = new ServiceAuthPort(identity, process.env.INTERNAL_WORKER_TOKEN, verifyBearer);
+  const runDomainCommand: ApiServices["runDomainCommand"] = async (input) => client.sql.begin(async (sql) => {
+    const txIdentity = new IdentityService(new SqlIdentityRepository({ sql: sql as never }), required("WEBHOOK_SIGNING_SECRET"));
+    const txLedger = new LedgerService(new SqlLedgerRepository({ sql: sql as never }));
+    return txLedger.executeIdempotentWithOutbox({
+      callerScope: input.callerScope,
+      commandName: input.commandName,
+      idempotencyKey: input.idempotencyKey,
+      commandInput: input.commandInput,
+      eventType: input.eventType,
+      eventPayload: input.eventPayload,
+      execute: () => input.execute({ identity: txIdentity, ledger: txLedger })
+    });
+  });
+  services = { client, identity, ledger, authPort, outboxDelivery, betterAuth, runDomainCommand };
   return services;
 }
 

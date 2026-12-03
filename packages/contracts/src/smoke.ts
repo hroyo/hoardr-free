@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { IdempotencyKeySchema } from "./ids";
+import { IdempotencyKeySchema } from "./ids.js";
 
 export const Wave0SmokeInputSchema = z.object({
   idempotencyKey: IdempotencyKeySchema,
