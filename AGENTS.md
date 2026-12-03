@@ -44,6 +44,18 @@ Three tiers: root = canonical contract (normative, enforced — win on conflict)
 
 All Expo and mobile builds run exclusively on **EAS Cloud**. Never run local Xcode builds, `simctl`, `adb`, local simulator verification, or local Expo dev builds. Mobile verification must use EAS Build/EAS Simulator artifacts.
 
+## Lane Architecture (Non-Negotiable)
+
+Dev and prod are **parallel deployment lanes of the same system** — complete duplicate infrastructure, not different architectures (ADR-2). Rules for every agent:
+
+- **Never run ambiguous commands.** `pnpm start`, `pnpm build`, `pnpm deploy`, bare `export` etc. deliberately refuse. Always use the explicit `:dev` or `:prod` variant (e.g. `pnpm start:dev`, `pnpm deploy:prod`).
+- **Default to the dev lane.** Dev work targets dev-lane infrastructure (`hoardr-dev` Vercel project, dev Neon project, dev workflow runtime, dev R2). Prod commands are for promotion only and should effectively never appear in a routine feature PR.
+- **Lane ≠ execution mode.** A local dev server pointed at prod infrastructure is a valid-but-dangerous mode; `--prod` deploys into the *dev* Vercel project are normal. Lane is chosen by which env/credentials are loaded, not by deploy flags.
+- **The environment is never ambient.** Lane scripts explicitly load the lane env file and disable implicit dotenv loading. Never rely on shell env state, `.env.local`, or "whatever the CLI was last linked to" — deploy CLIs must always be passed explicit project targets.
+- **Never hardcode lane-specific values.** Endpoints, project IDs, database URLs, and bucket names arrive exclusively via the lane env. Code must be lane-agnostic: the same build promotes unchanged to prod.
+- **Data never migrates between lanes.** Dev data stays in dev. There is no dev→prod data path.
+- **Every runtime role exists twice.** Separate Vercel projects, Neon projects, workflow runtime instances, and R2 namespaces per lane — workflows/queues/crons share zero state across lanes. Never assume a singleton instance.
+
 ## Verification Discipline
 
 - Ship deterministic, offline proof; do not fabricate test results.
