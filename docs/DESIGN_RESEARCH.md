@@ -211,7 +211,7 @@ The deciding factor is the brand constraint, not performance: **the canonical ra
 
 ### Worth stealing
 
-#### DS-14. Live-scan scene architecture — `proposed`
+#### DS-14. Live-scan scene architecture — `accepted`
 
 - **What:** One Skia `<Canvas>` scene (name: e.g. "the sift" — items enter left as listing sprites, pass through judge stages, exits as keeper or junk) + Reanimated chrome (HUD: scan counter, battery-of-checks indicator, tier paw display). Data arrives as events → translated to SharedValue state → the frame loop renders. Static fallback = the existing scan-summary banner.
 - **Why it fits:** It demos the actual product promise (`94 scanned · 3 worth your time`) as theater — the same instinct as receipts, but emotional. Game-feel is honest here: the user really is watching a deterministic filter run.
@@ -229,7 +229,7 @@ User requirement (2026-12-03): the design system must serve **OpenUI** (Thesys g
 - **Skia consumption is already free:** hex + rgba strings are valid Skia colors; spacing/radii numbers are canvas units; ms durations feed `withTiming` directly.
 - **OpenUI consequence (the big one):** OpenUI's model never writes styles — it composes *components*. That means the "component layer" open question below is effectively decided in one direction: we need a small typed primitive set (`KeeperCard`, `Chip`, `ReceiptRow`, `Metric`, `Stack`…) with **semantic prop enums** (`tone="surface"|"raised"`, `tier`, `state`), tokens baked inside. Enforcement then happens at generation level — the model literally cannot emit off-token UI because hex values aren't expressible in its vocabulary. This is stronger than DS-7's lint (which only catches human/agent-written code).
 
-#### DS-15. Token-bound component primitives, specced for OpenUI — `proposed`
+#### DS-15. Token-bound component primitives, specced for OpenUI — `accepted`
 
 - **What:** Define the minimal primitive set in `packages/brand` (or a new `packages/ui`) as platform-variant components (`.native.tsx` / `.tsx`) whose props expose token names, not values. Publish the library spec (OpenUI `createLibrary` + generated `*.spec.json`) so a future agent surface can compose screens on-token by construction.
 - **Why it fits:** Hoardr is agent-native — "the model composes the interface" is likely how agent-answer surfaces, approval cards, and maybe waitlist/admin tooling get built. Skia + RN + web all need the same primitives anyway; OpenUI just makes the payoff concrete.
@@ -239,12 +239,18 @@ User requirement (2026-12-03): the design system must serve **OpenUI** (Thesys g
 
 ---
 
-## Open questions (for the plan)
+## Consolidated plan (agreed 2026-12-03)
 
-1. **Tailwind on web: commit or remove?** Blocks DS-2's delivery mechanism.
-2. **Component layer:** no primitives enforce tokens yet — do we build a small component kit (`KeeperCard`, `Chip`, `Sheet`) in Wave 1, or keep raw token consumption + review checklist? DS-7 (lint gate) mitigates either way.
-3. **Where do accepted items land?** Likely `UI_GUIDELINES.md` edits + a `packages/brand` tokens PR. Confirm ownership globs per wave before writing.
-4. **Doc PR vs. code PR:** DS-9/DS-8 touch `packages/brand` (Wave 0 spine territory) while DS-10/DS-13 are pure `UI_GUIDELINES.md` edits — probably one doc PR + one tokens PR, kept separate.
+All open questions resolved. Execution order, in dependency sequence:
+
+- **Phase A — Landing page** (`apps/web`, `docs/LANDING.md`, `plans/07-web-gtm`): first real surface; CSS vars already injected, fluid type ready, craft-claim + cinemagraph hero specced. No component library needed — bespoke collage work. Next up.
+- **Phase B — Token-bound primitives** (DS-15, `packages/ui`): `KeeperCard`, `Chip`, `ReceiptRow`, `Metric`, `Stack`, `Sheet` as platform variants; token props only. Build alongside first real mobile surfaces (Wave 1 keeper feed) so primitives are designed against real screens.
+- **Phase C — Agent-composed UI** (OpenUI): `createLibrary` over Phase B primitives → `spec.json` → system prompt. Prereq spike: validate OpenUI's RN runtime against Expo SDK 58.
+- **Phase D — The sift** (DS-14, Wave 2+): `react-native-skia` + worklets bump, ~8–12 sprite poses, canvas scene + Reanimated HUD. Needs its own plan file; gated on the scan pipeline emitting real events.
+
+**Resolved:** Tailwind removed (CSS vars distribute). Component layer = yes, via DS-15/OpenUI shape. Doc PR + tokens PR already shipped (`be26cb9`, `1747749`, `b8479c3`).
+
+**Still open:** whether a web version of the sift exists (canvaskit-wasm cost vs. degrade-to-receipt); which wave file formally owns DS-15's `packages/ui`.
 
 ## Accumulated candidate list (all sources)
 
@@ -263,3 +269,5 @@ User requirement (2026-12-03): the design system must serve **OpenUI** (Thesys g
 | DS-11 | Cinemagraph landing hero | accepted | M — landing build |
 | DS-12 | Film grain on marketing canvas only | accepted | S — doc + CSS |
 | DS-13 | Consolidated "Never" off-limits list | accepted | S — doc |
+| DS-14 | Live-scan Skia scene ("the sift") | accepted | L — dep + scene + sprites |
+| DS-15 | Token-bound primitives, OpenUI-spec'd | accepted | M-H — packages/ui |
