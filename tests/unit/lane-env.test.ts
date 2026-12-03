@@ -2,7 +2,7 @@ import { describe, expect, it, afterEach } from "vitest";
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { assertNoImplicitDotenv, controlledInheritedEnv, loadLaneEnv, validateLaneValues } from "../../scripts/lane/env.js";
+import { assertNoImplicitDotenv, controlledInheritedEnv, loadLaneEnv, validateLaneDistinction, validateLaneValues } from "../../scripts/lane/env.js";
 
 const cleanup: string[] = [];
 
@@ -50,6 +50,16 @@ describe("lane env loading", () => {
       EXPO_PUBLIC_HOARDR_LANE: "dev",
       EXPO_PUBLIC_DATABASE_URL: "postgresql://u:p@example.neon.tech/hoardr"
     }, "dev")).toThrow(/must never be public mobile config/);
+  });
+
+
+  it("rejects identical real infrastructure values across dev and prod lane files", () => {
+    const root = fixtureRoot();
+    mkdirSync(join(root, "env"), { recursive: true });
+    writeFileSync(join(root, "env", "dev.env"), "HOARDR_LANE=dev\nNEON_PROJECT_ID=same-project\n");
+    writeFileSync(join(root, "env", "prod.env"), "HOARDR_LANE=prod\nNEON_PROJECT_ID=same-project\n");
+
+    expect(() => validateLaneDistinction(root, { HOARDR_LANE: "dev", NEON_PROJECT_ID: "same-project" }, "dev")).toThrow(/lanes cannot prove they are distinct/);
   });
 
   it("detects nested implicit dotenv files", () => {

@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { laneCommandMatrix, renderLaneMatrix } from "./matrix.js";
-import { assertNoImplicitDotenv, controlledInheritedEnv, loadLaneEnv, validateLaneValues, validateRequiredKeys } from "./env.js";
+import { assertNoImplicitDotenv, controlledInheritedEnv, loadLaneEnv, validateLaneDistinction, validateLaneValues, validateRequiredKeys } from "./env.js";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const mobileRoot = join(root, "apps", "mobile");
@@ -103,6 +103,7 @@ try {
   assertNoImplicitDotenv(root);
   const { values, files } = loadLaneEnv(root, lane);
   validateLaneValues(values, lane);
+  validateLaneDistinction(root, values, lane);
 
   const required = {
     start: ["DATABASE_URL", "NEON_DATABASE_HOST", "API_BASE_URL", "EXPO_PUBLIC_API_BASE_URL", "EXPO_PUBLIC_EXPECTED_API_HOST"],

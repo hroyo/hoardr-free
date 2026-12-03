@@ -83,6 +83,30 @@ export function validateLaneValues(values, lane) {
   }
 }
 
+const laneIdentityKeys = [
+  "NEON_PROJECT_ID",
+  "NEON_DATABASE_HOST",
+  "NEON_DATABASE_DIRECT_HOST",
+  "DATABASE_URL",
+  "DATABASE_URL_DIRECT",
+  "VERCEL_PROJECT_NAME",
+  "API_BASE_URL",
+  "EXPO_PUBLIC_API_BASE_URL",
+  "EXPO_PUBLIC_EXPECTED_API_HOST",
+  "R2_BUCKET"
+];
+
+export function validateLaneDistinction(root, values, lane) {
+  const otherLane = lane === "dev" ? "prod" : "dev";
+  const otherValues = parseEnvFile(join(root, "env", `${otherLane}.env`));
+  for (const key of laneIdentityKeys) {
+    const value = values[key];
+    const otherValue = otherValues[key];
+    if (isPlaceholder(value) || isPlaceholder(otherValue) || value !== otherValue) continue;
+    throw new Error(`${key} is identical in env/dev.env and env/prod.env. Refusing to run because the lanes cannot prove they are distinct infrastructure.`);
+  }
+}
+
 function isDotenvFile(name) {
   return name === ".env" || name.startsWith(".env.");
 }
