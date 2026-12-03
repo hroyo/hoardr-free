@@ -33,6 +33,16 @@ The two repos are aware of each other **asymmetrically** so specs never drift an
   - Optional GitHub Actions CI step posts `factory/*` PR check results to Board using the `--github hroyo/hoardr-free` OIDC grant (no factory secrets stored in `hoardr-free`).
   - `hoardr-free` builds, tests, and deploys 100% independently if `hoardr-factory` is paused or retired.
 
+### Lane Awareness: Factory Agents Are Dev-Lane Only
+
+`hoardr-free` runs a dev/prod lane architecture (ADR-2 in `ARCHITECTURE.md`): two complete duplicate deployments — separate Vercel projects, Neon projects, workflow runtime instances, R2 namespaces, env files, and data. The factory must respect and enforce this:
+
+1. **Factory workers receive dev-lane credentials only.** Worker task environments carry `hoardr-dev` Vercel project access, dev Neon branch URLs, and dev env files. **Prod-lane credentials never enter any worker environment** — not in task env vars, not in `eve` connections, not in CI secrets readable by `factory/*` branches.
+2. **Every factory task spec names its lane explicitly.** Engineering tasks default to `:dev`; a task that legitimately needs prod (e.g. a post-deploy verification) must declare it and pass the human merge gate — prod is never ambient.
+3. **Prod promotion is a human-gated action.** Workers build, test, and PR against the dev lane. Deploying the same lane-agnostic code to prod targets is a cofounder action (or a separately gated Board approval), never a routine worker step.
+4. **GTM/Ops agents connect to the lane matching their purpose.** GTM dogfooding and marketplace-health monitoring hit the deployment they're actually observing — the live MCP server URL comes from lane env, never hardcoded.
+5. **Data never migrates between lanes.** No factory workflow copies dev data to prod or vice versa; dev data stays in dev.
+
 ---
 
 ## 2. Optimal Hybrid Compute Split (Lowest Cost, Full Control)
