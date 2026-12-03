@@ -186,16 +186,22 @@ export default function RaccoonMachine() {
       return el;
     }
 
+    let nextSide: "L" | "R" = "L";
     function spawnItem() {
+      /* alternate sides, enforce minimum spacing so cards never overlap */
+      const side = nextSide;
+      nextSide = nextSide === "L" ? "R" : "L";
+      const EDGE = side === "L" ? -CARD_W - 30 : 1200 + 30;
+      const tooClose = items.some((it) => !it.dead && it.side === side &&
+        (side === "L" ? it.x < EDGE + CARD_W + 26 : it.x > EDGE - CARD_W - 26));
+      if (tooClose) return;
       const isGem = Math.random() < 0.18;
-      const side: "L" | "R" = Math.random() < 0.5 ? "L" : "R";
       const data = isGem
         ? { ...GEMS[gemIdx++ % GEMS.length], meta: "verified keeper" }
         : { ...JUNK[junkIdx++ % JUNK.length] };
       const el = makeCard(data, isGem);
       el.style.zIndex = "19"; // slides behind the phone edge when absorbed
-      const x = side === "L" ? -CARD_W - 30 : 1200 + 30;
-      items.push({ el, x, side, isGem, data, absorbT: 0, dead: false });
+      items.push({ el, x: EDGE, side, isGem, data, absorbT: 0, dead: false });
     }
 
     /* seed both belts so the river is flowing from the first frame */
