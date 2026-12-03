@@ -1,0 +1,34 @@
+{
+  "cli": {
+    "version": ">= 16.0.0",
+    "appVersionSource": "remote"
+  },
+  "build": {
+    "development": {
+      "developmentClient": true,
+      "distribution": "internal",
+      "environment": "development",
+      "channel": "development",
+      "env": {
+        "HOARDR_NATIVE_PROFILE": "development",
+        "EXPO_PUBLIC_HOARDR_LANE": "dev",
+        "EXPO_PUBLIC_API_BASE_URL": "http://localhost:8787",
+        "EXPO_PUBLIC_EXPECTED_API_HOST": "localhost:8787"
+      }
+    },
+    "production": {
+      "autoIncrement": true,
+      "environment": "production",
+      "channel": "production",
+      "env": {
+        "HOARDR_NATIVE_PROFILE": "production",
+        "EXPO_PUBLIC_HOARDR_LANE": "prod",
+        "EXPO_PUBLIC_API_BASE_URL": "https://replace-with-prod-api-host",
+        "EXPO_PUBLIC_EXPECTED_API_HOST": "replace-with-prod-api-host"
+      }
+    }
+  },
+  "submit": {
+    "production": {}
+  }
+}

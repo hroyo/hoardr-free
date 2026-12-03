@@ -1,0 +1,27 @@
+{
+  "name": "@hoardr/web",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "node ../../scripts/lane/assert-child.js && next dev",
+    "build": "node ../../scripts/lane/assert-child.js && next build",
+    "start": "node ../../scripts/lane/assert-child.js && next start",
+    "lint": "eslint",
+    "check:types": "next typegen && tsc --noEmit"
+  },
+  "dependencies": {
+    "@hoardr/brand": "workspace:*",
+    "@hoardr/contracts": "workspace:*",
+    "next": "16.5.0",
+    "react": "19.3.0",
+    "react-dom": "19.3.0"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.4",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "eslint": "9.39.5",
+    "eslint-config-next": "16.5.0",
+    "typescript": "5.9.3"
+  }
+}

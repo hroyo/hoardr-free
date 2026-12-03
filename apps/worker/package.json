@@ -1,0 +1,20 @@
+{
+  "name": "@hoardr/worker",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check:types": "tsc --noEmit",
+    "build": "node ../../scripts/lane/assert-child.js && tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@hoardr/contracts": "workspace:*",
+    "@vercel/queue": "0.11.1",
+    "workflow": "5.8.2",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.4",
+    "typescript": "5.9.3"
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "name": "@hoardr/actors",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check:types": "tsc --noEmit",
+    "build": "node ../../scripts/lane/assert-child.js && tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@aws-sdk/client-s3": "3.1184.0",
+    "@hoardr/contracts": "workspace:*",
+    "@vercel/sandbox": "5.1.0",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.4",
+    "typescript": "5.9.3"
+  }
+}
