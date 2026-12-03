@@ -32,7 +32,7 @@ Keep three runtime roles strictly separate, consolidated onto **one compute plat
 ```mermaid
 flowchart LR
     subgraph CLIENTS["Clients & External Harnesses"]
-        MOB["apps/mobile (Expo)"]
+        MOB["apps/mobile (Expo — product UI: native + web)"]
         WEB["apps/web (Next.js on Vercel)"]
         AG["External Agents (Claude / Grok / ChatGPT / Bots)<br/>REST · Streamable HTTP MCP · MCP Apps"]
     end
@@ -109,8 +109,11 @@ hoardr/
 │   ├── api/                     # Hono on Vercel Functions: REST + OpenAPI + mcp-handler@2 + MCP Apps + Queue consumers
 │   ├── worker/                  # Vercel Workflows (workflow SDK), Queues, Crons, durable hooks
 │   ├── actors/                  # Disposable HTTP (impit) + bursty Patchright (Vercel Sandbox) scrapers
-│   ├── mobile/                  # Expo app + widgets (consumes generated typed client only)
-│   └── web/                     # Thin Next.js on Vercel (SEO, receipt links, giver reply links, agent docs)
+│   ├── mobile/                  # THE product UI (ADR-7): one Expo Router codebase on iOS/Android/web
+│   │                            #   + widgets, platform divergence via .web/.native file variants,
+│   │                            #   consumes generated typed client only; client-only web export, no server functions
+│   └── web/                     # Thin Next.js content/marketing surface only (landing, SEO, receipt links,
+│                                #   giver reply links, agent docs) — no product UI, no signin (ADR-7)
 └── .devin/skills/               # Versioned operational runbooks (added as integrations land)
 ```
 
@@ -298,6 +301,7 @@ This is the **single source of truth** for architectural decisions across the re
 | **ADR-4** | v0 metering vs. commerce escrow | **Atomic Postgres ledger** (`SELECT ... FOR UPDATE` on `budget_pools`/`charges`) + **Stripe** behind `MeterPort`; `Principal` splits `apiSpendCapCents` vs. `commerceSpendCapCents` | Cleanly separates platform/ad metering from future peer-to-peer buyer→seller escrow (Stripe Connect manual-capture auth holds) when paid secondhand goods launch. |
 | **ADR-5** | Scraped-supply contact & bootstrap cadence | **Verified external deep-link + prefilled message + claim confirmation prompt**; Tier-1 HTTP index-diff every **10–15 min** (batched Cron/Function), slower/browser sources 2–4×/day | Avoids brittle Craigslist SMTP hacks and ToS-violating DM bots. Fast HTTP index polling (~$0.10/mo) prevents SF free gems from going stale before alerting, while keeping `apps/actors` disposable as exclusive first-party/agent listings replace scraping. |
 | **ADR-6** | Repo granularity | **4 workspace packages** (modular monolith) with lint-enforced domain folders | Prevents premature build/tooling friction while keeping single-writer boundaries enforceable from day one. |
+| **ADR-7** | Product app surface | **One Expo Router codebase is the entire product UI** on iOS, Android, AND web (`expo export --platform web`, hosted on EAS Hosting); platform divergence via `.web.tsx`/`.native.tsx` file variants. **Next.js `apps/web` is scoped to content/marketing only** — landing, SEO, receipt links, agent docs; it never hosts signin or product UI. Expo web export is client-only (`web.output: "single"`): API routes/server functions in `apps/mobile` are forbidden. | Cross-platform sync, state, realtime, and generated-API-client logic are written once in the shared tree instead of reimplemented per platform; React Native Web renders shared components, file variants isolate genuinely native capabilities (camera, push, widgets). Next.js remains the superior SEO/marketing surface but duplicating product UI there would double all product work forever. `apps/api` on Vercel stays the single write authority (ADR-1) — a `"server"` web output would invite a shadow backend in the mobile app, outside boundary enforcement and the lane inventory. |
 
 ### Open (validate with Phase 1–2 data)
 
