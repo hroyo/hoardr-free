@@ -32,6 +32,12 @@
       "@hoardr/brand/*": [
         "./packages/brand/src/*"
       ],
+      "@hoardr/ui": [
+        "./packages/ui/src/index.ts"
+      ],
+      "@hoardr/ui/*": [
+        "./packages/ui/src/*"
+      ],
       "@hoardr/db": [
         "./packages/db/src/index.ts"
       ],
