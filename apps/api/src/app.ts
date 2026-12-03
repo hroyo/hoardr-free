@@ -1,4 +1,5 @@
 import { OpenAPIHono } from "@hono/zod-openapi";
+import { cors } from "hono/cors";
 import { senderGateMiddleware, type AuthVariables } from "./middleware/auth.js";
 import { traceMiddleware, type TraceVariables } from "./middleware/trace.js";
 import { idempotencyMiddleware } from "./middleware/idempotency.js";
@@ -17,6 +18,15 @@ export function createApp(options: { mcpHandler?: (request: Request) => Response
 
   app.onError((error, c) => errorToHttp(error, c));
   app.use("*", traceMiddleware);
+  app.use("/v1/*", cors({
+    origin: (origin) => {
+      const allowed = (process.env.WEB_APP_ORIGINS ?? "").split(",").map((value) => value.trim()).filter(Boolean);
+      return allowed.includes(origin) ? origin : null;
+    },
+    allowMethods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allowHeaders: ["authorization", "content-type", "idempotency-key", "x-hoardr-session-token", "x-hoardr-api-key"],
+    maxAge: 600
+  }));
   app.use("*", idempotencyMiddleware);
   app.use("*", senderGateMiddleware);
 

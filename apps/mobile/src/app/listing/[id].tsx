@@ -1,0 +1,86 @@
+import { useCallback, useEffect, useState } from "react";
+import { ActivityIndicator, Pressable, ScrollView, Text, View } from "react-native";
+import { useLocalSearchParams, useRouter } from "expo-router";
+import type { Listing } from "@hoardr/contracts";
+import { colorTokens, radiusTokens } from "@hoardr/brand";
+import { claimListing, fetchListing, getSessionToken } from "../../lib/api";
+
+export default function ListingDetailScreen() {
+  const router = useRouter();
+  const params = useLocalSearchParams<{ id: string }>();
+  const id = typeof params.id === "string" ? params.id : "";
+  const [listing, setListing] = useState<(Listing & { version?: number })>();
+  const [loading, setLoading] = useState(true);
+  const [claiming, setClaiming] = useState(false);
+  const [claimed, setClaimed] = useState(false);
+  const [error, setError] = useState<string>();
+
+  const load = useCallback(async () => {
+    const token = getSessionToken();
+    if (!token || !id) {
+      setLoading(false);
+      return;
+    }
+    try {
+      setListing(await fetchListing(token, id));
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not load listing.");
+    } finally {
+      setLoading(false);
+    }
+  }, [id]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const claim = async () => {
+    const token = getSessionToken();
+    if (!token || !listing) return;
+    setClaiming(true);
+    setError(undefined);
+    try {
+      await claimListing(token, listing.id, listing.version);
+      setClaimed(true);
+      await load();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not claim listing.");
+    } finally {
+      setClaiming(false);
+    }
+  };
+
+  return (
+    <View style={{ flex: 1, backgroundColor: colorTokens.background }}>
+      <ScrollView contentContainerStyle={{ padding: 20, paddingTop: 56, maxWidth: 720, width: "100%", alignSelf: "center", gap: 16 }}>
+        <Pressable onPress={() => router.back()}><Text style={{ color: colorTokens.scanCyan }}>← Back</Text></Pressable>
+        {loading ? <ActivityIndicator color={colorTokens.freeGreen} /> : null}
+        {listing ? (
+          <View style={{ backgroundColor: colorTokens.surface, borderColor: colorTokens.borderSubtle, borderWidth: 1, borderRadius: radiusTokens.card, padding: 22, gap: 14 }}>
+            <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 12 }}>
+              <Text style={{ color: colorTokens.ink, fontSize: 28, lineHeight: 34, fontWeight: "800", flex: 1 }}>{listing.title}</Text>
+              <Text style={{ color: colorTokens.freeGreen, fontWeight: "800" }}>FREE</Text>
+            </View>
+            <Text style={{ color: colorTokens.scanCyan, fontSize: 13 }}>
+              {[listing.neighborhood, listing.category, `qty ${listing.quantityRemaining}`, listing.status].filter(Boolean).join(" · ")}
+            </Text>
+            {listing.description ? <Text style={{ color: colorTokens.inkMuted, fontSize: 16, lineHeight: 24 }}>{listing.description}</Text> : null}
+            <Text style={{ color: colorTokens.inkMuted, fontSize: 13 }}>Verified {new Date(listing.verifiedAt ?? listing.createdAt).toLocaleString()}</Text>
+            {error ? <Text style={{ color: colorTokens.dangerRed }}>{error}</Text> : null}
+            {claimed || listing.status === "CLAIMED" ? (
+              <View style={{ backgroundColor: colorTokens.surfaceRaised, borderRadius: radiusTokens.control, padding: 14 }}>
+                <Text style={{ color: colorTokens.freeGreen, fontWeight: "800" }}>Reserved</Text>
+                <Text style={{ color: colorTokens.inkMuted, marginTop: 4 }}>The claim is recorded. Pickup coordination arrives in the next transaction slice.</Text>
+              </View>
+            ) : (
+              <Pressable disabled={claiming} onPress={() => void claim()} style={{ backgroundColor: colorTokens.freeGreen, opacity: claiming ? 0.45 : 1, borderRadius: radiusTokens.control, paddingVertical: 14, alignItems: "center" }}>
+                {claiming ? <ActivityIndicator color={colorTokens.background} /> : <Text style={{ color: colorTokens.background, fontWeight: "800", fontSize: 16 }}>Claim this find</Text>}
+              </Pressable>
+            )}
+          </View>
+        ) : null}
+        {!loading && !listing ? <Text style={{ color: colorTokens.dangerRed }}>{error ?? "Listing not found."}</Text> : null}
+      </ScrollView>
+    </View>
+  );
+}

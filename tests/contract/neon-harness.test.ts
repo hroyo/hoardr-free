@@ -77,9 +77,9 @@ describe("live ephemeral Neon dev branch", () => {
     expect(sql).toBeDefined();
     const tables = await sql!<{ table_name: string }[]>`
       select table_name from information_schema.tables
-      where table_schema = 'public' and table_name in ('users', 'agents', 'delegations', 'api_keys', 'outbox_events', 'command_receipts', 'why_memory')
+      where table_schema = 'public' and table_name in ('users', 'agents', 'delegations', 'api_keys', 'outbox_events', 'command_receipts', 'why_memory', 'listings', 'claims')
     `;
-    expect(new Set(tables.map((row) => row.table_name))).toEqual(new Set(["users", "agents", "delegations", "api_keys", "outbox_events", "command_receipts", "why_memory"]));
+    expect(new Set(tables.map((row) => row.table_name))).toEqual(new Set(["users", "agents", "delegations", "api_keys", "outbox_events", "command_receipts", "why_memory", "listings", "claims"]));
 
     const state = JSON.parse(readFileSync(statePath, "utf8"));
     const client = createDbClient(state.databaseUrl);
@@ -326,6 +326,54 @@ describe("live ephemeral Neon dev branch", () => {
       }));
       expect(interactiveBearerResponse.status).toBe(200);
 
+      const posterRows = await client.sql<Array<{ token: string }>>`
+        select s.token from sessions s inner join users u on u.id = s.user_id where u.email = ${httpEmail}
+      `;
+      expect(posterRows.length).toBeGreaterThan(0);
+      const posterSessionToken = posterRows[0]!.token;
+      const createListingResponse = await app.fetch(new Request("http://test/v1/supply/commands/create-first-party-listing", {
+        method: "POST",
+        headers: { "content-type": "application/json", "idempotency-key": `contract-listing-${Date.now()}`, "x-hoardr-session-token": posterSessionToken },
+        body: JSON.stringify({ title: "Contract test crib", description: "Solid wood crib for contract validation", category: "baby", neighborhood: "Mission", quantity: 1 })
+      }));
+      expect(createListingResponse.status).toBe(200);
+      const createdListingBody = await createListingResponse.json() as { listing: { id: string; status: string; ownerUserId: string; version?: number } };
+      expect(createdListingBody.listing.status).toBe("ACTIVE");
+
+      const listResponse = await app.fetch(new Request("http://test/v1/supply/listings?query=crib", {
+        headers: { "x-hoardr-session-token": posterSessionToken }
+      }));
+      expect(listResponse.status).toBe(200);
+      const listBody = await listResponse.json() as { listings: Array<{ id: string; title: string }> };
+      expect(listBody.listings.some((listing) => listing.id === createdListingBody.listing.id)).toBe(true);
+
+      const claimIdempotencyKey = `contract-claim-${Date.now()}`;
+      const claimResponse = await app.fetch(new Request("http://test/v1/transactions/commands/claim-listing", {
+        method: "POST",
+        headers: { "content-type": "application/json", "idempotency-key": claimIdempotencyKey, "x-hoardr-session-token": sessionToken },
+        body: JSON.stringify({ listingId: createdListingBody.listing.id, quantity: 1 })
+      }));
+      expect(claimResponse.status).toBe(200);
+      const claimBody = await claimResponse.json() as { status: string; claim: { id: string; status: string; listingId: string } };
+      expect(claimBody.status).toBe("completed");
+      expect(claimBody.claim).toMatchObject({ status: "RESERVED", listingId: createdListingBody.listing.id });
+
+      const replayClaimResponse = await app.fetch(new Request("http://test/v1/transactions/commands/claim-listing", {
+        method: "POST",
+        headers: { "content-type": "application/json", "idempotency-key": claimIdempotencyKey, "x-hoardr-session-token": sessionToken },
+        body: JSON.stringify({ listingId: createdListingBody.listing.id, quantity: 1 })
+      }));
+      expect(replayClaimResponse.status).toBe(200);
+      const replayClaimBody = await replayClaimResponse.json() as { claim: { id: string } };
+      expect(replayClaimBody.claim.id).toBe(claimBody.claim.id);
+
+      const conflictingClaimResponse = await app.fetch(new Request("http://test/v1/transactions/commands/claim-listing", {
+        method: "POST",
+        headers: { "content-type": "application/json", "idempotency-key": `contract-claim-conflict-${Date.now()}`, "x-hoardr-session-token": sessionToken },
+        body: JSON.stringify({ listingId: createdListingBody.listing.id, quantity: 1 })
+      }));
+      expect(conflictingClaimResponse.status).toBe(409);
+
       const tamperedBearerResponse = await app.fetch(new Request("http://test/v1/identity/resolve-principal", {
         method: "POST",
         headers: { "content-type": "application/json", authorization: `Bearer ${oauthToken.accessToken}tampered` },
@@ -343,6 +391,6 @@ describe("live ephemeral Neon dev branch", () => {
     } finally {
       await client.sql.end({ timeout: 5 });
     }
-  }, 30_000);
+  }, 60_000);
 
 });

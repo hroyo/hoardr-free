@@ -40,6 +40,7 @@ export const senderGateMiddleware = createMiddleware<{ Variables: AuthVariables 
   const webhookSignature = c.req.header("x-hoardr-signature");
   const cookieHeader = c.req.header("cookie");
   const sessionToken = cookieHeader?.match(/(?:^|;\s*)(?:__Secure-)?better-auth\.session_token=([^;]+)/)?.[1];
+  const sessionTokenHeader = c.req.header("x-hoardr-session-token");
 
   const bearerToken = authorization?.startsWith("Bearer ") ? authorization.slice("Bearer ".length) : undefined;
   const cronOrInternalBearer = process.env.CRON_SECRET ?? process.env.INTERNAL_WORKER_TOKEN;
@@ -71,8 +72,8 @@ export const senderGateMiddleware = createMiddleware<{ Variables: AuthVariables 
     return unauthorized("Invalid internal worker token.");
   }
 
-  if (authorization?.startsWith("Bearer ") || apiKey || sessionToken) {
-    const unsignedSessionToken = unsignedBetterAuthSessionCookie(sessionToken, process.env.BETTER_AUTH_SECRET);
+  if (authorization?.startsWith("Bearer ") || apiKey || sessionToken || sessionTokenHeader) {
+    const unsignedSessionToken = unsignedBetterAuthSessionCookie(sessionToken, process.env.BETTER_AUTH_SECRET) ?? sessionTokenHeader;
     const resolution = await getApiServices().authPort.resolveSender({
       ...(authorization ? { authorizationHeader: authorization } : {}),
       ...(apiKey ? { apiKey } : {}),

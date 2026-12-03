@@ -1,7 +1,85 @@
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
+import { z, ZodError } from "zod";
+import type { AuthVariables } from "../middleware/auth.js";
+import type { TraceVariables } from "../middleware/trace.js";
+import { getApiServices } from "../realtime/composition.js";
 
-export const supplyRoutes = new Hono().get("/", (c) => c.json({
-  domain: "supply",
-  status: "wave0_stub",
-  message: "Typed shell only; domain implementation arrives in the owning Wave 1 track."
-}));
+type Variables = AuthVariables & TraceVariables;
+type ApiContext = Context<{ Variables: Variables }>;
+
+const createFirstPartyListingSchema = z.object({
+  title: z.string().min(1).max(160),
+  description: z.string().max(4_000).default(""),
+  category: z.string().min(1).max(80).optional(),
+  quantity: z.number().int().positive().max(100).default(1),
+  neighborhood: z.string().min(1).max(120).optional(),
+  latitude: z.number().min(-90).max(90).optional(),
+  longitude: z.number().min(-180).max(180).optional(),
+  imageKeys: z.array(z.string().min(1)).max(8).default([]),
+  attributesJson: z.record(z.string(), z.unknown()).default({}),
+  freshnessHours: z.number().positive().max(24 * 14).default(72)
+});
+
+function invalid(error: ZodError): Response {
+  return Response.json({ type: "invalid_arguments", message: "Request body failed validation.", issues: error.issues }, { status: 400 });
+}
+
+async function parseBody<T>(c: ApiContext, schema: z.ZodType<T>): Promise<T | Response> {
+  try {
+    return schema.parse(await c.req.json());
+  } catch (error) {
+    if (error instanceof ZodError) return invalid(error);
+    throw error;
+  }
+}
+
+function hasScope(c: ApiContext, scope: string): boolean {
+  const principal = c.get("principal");
+  return principal.scopes.includes("*") || principal.scopes.includes(scope);
+}
+
+function forbidden(c: ApiContext, scope: string) {
+  return c.json({ type: "untrusted_sender", message: `Missing required scope: ${scope}` }, 403);
+}
+
+function humanActorId(c: ApiContext): string | undefined {
+  const principal = c.get("principal");
+  return principal.actorType === "human" ? principal.actorId : undefined;
+}
+
+export const supplyRoutes = new Hono<{ Variables: Variables }>()
+  .get("/listings", async (c) => {
+    if (!hasScope(c, "supply:read")) return forbidden(c, "supply:read");
+    const query = c.req.query("query") ?? undefined;
+    const limit = Math.min(100, Math.max(1, Number(c.req.query("limit") ?? 20) || 20));
+    const listings = await getApiServices().supply.searchListings({ ...(query ? { query } : {}), limit });
+    return c.json({ listings, count: listings.length }, 200);
+  })
+  .get("/listings/:id", async (c) => {
+    if (!hasScope(c, "supply:read")) return forbidden(c, "supply:read");
+    const listing = await getApiServices().supply.getListing(c.req.param("id"));
+    if (!listing) return c.json({ type: "domain", code: "LISTING_GONE", message: "Listing not found." }, 404);
+    return c.json({ listing }, 200);
+  })
+  .post("/commands/create-first-party-listing", async (c) => {
+    if (!hasScope(c, "supply:write")) return forbidden(c, "supply:write");
+    const ownerUserId = humanActorId(c);
+    if (!ownerUserId) return c.json({ type: "untrusted_sender", message: "First-party listing creation requires a human session." }, 403);
+    const input = await parseBody(c, createFirstPartyListingSchema);
+    if (input instanceof Response) return input;
+    const idempotencyKey = c.req.header("idempotency-key")!;
+    const result = await getApiServices().runDomainCommand({
+      callerScope: ownerUserId,
+      commandName: "supply.createFirstPartyListing",
+      idempotencyKey,
+      commandInput: input,
+      eventType: "supply.listing_created",
+      eventPayload: (response) => ({
+        listingId: (response.listing as { id: string }).id,
+        ownerUserId,
+        occurredAt: new Date().toISOString()
+      }),
+      execute: async (tx) => ({ listing: await tx.supply.createFirstPartyListing(ownerUserId, input) })
+    });
+    return c.json({ status: "completed", ...(result.response as { listing: unknown }), verifiedAt: new Date().toISOString() }, 200);
+  });

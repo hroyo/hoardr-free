@@ -1,20 +1,127 @@
-import { useFonts } from "expo-font";
-import { Text, View } from "react-native";
-import { colorTokens, typeScaleTokens } from "@hoardr/brand";
+import { useCallback, useEffect, useState } from "react";
+import { ActivityIndicator, Pressable, RefreshControl, ScrollView, Text, TextInput, View } from "react-native";
+import { useRouter } from "expo-router";
+import type { Listing } from "@hoardr/contracts";
+import { colorTokens, radiusTokens, typeScaleTokens } from "@hoardr/brand";
+import { clearSession, fetchListings, getSessionToken, getSessionUser } from "../lib/api";
 
-export default function Wave0Home() {
-  const [fontsLoaded] = useFonts({
-    Onest: require("../../../../packages/brand/assets/fonts/Onest-Variable.ttf")
-  });
+export default function HomeFeed() {
+  const router = useRouter();
+  const [token, setToken] = useState<string>();
+  const [listings, setListings] = useState<Listing[]>([]);
+  const [query, setQuery] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string>();
+  const user = getSessionUser();
 
-  if (!fontsLoaded) return null;
+  const load = useCallback(async (sessionToken: string, search?: string) => {
+    setError(undefined);
+    try {
+      setListings(await fetchListings(sessionToken, search));
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not load listings.");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    const stored = getSessionToken();
+    setToken(stored);
+    if (!stored) {
+      setLoading(false);
+      return;
+    }
+    void load(stored);
+  }, [load]);
+
+  const refresh = () => {
+    if (!token) return;
+    setLoading(true);
+    void load(token, query || undefined);
+  };
 
   return (
-    <View style={{ flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: colorTokens.background, padding: 24 }}>
-      <Text style={{ color: colorTokens.freeGreen, fontFamily: "Onest", fontSize: typeScaleTokens.display.mobileSize, fontWeight: "700" }}>hoardr</Text>
-      <Text style={{ color: colorTokens.inkMuted, fontSize: typeScaleTokens.body.size, textAlign: "center" }}>
-        Wave 0 mobile shell. Product surfaces arrive in Wave 1.
-      </Text>
+    <View style={{ flex: 1, backgroundColor: colorTokens.background }}>
+      <ScrollView
+        contentContainerStyle={{ padding: 20, paddingTop: 56, gap: 16, maxWidth: 760, width: "100%", alignSelf: "center" }}
+        refreshControl={<RefreshControl refreshing={loading && !!token} onRefresh={refresh} tintColor={colorTokens.freeGreen} />}
+      >
+        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
+          <View>
+            <Text style={{ color: colorTokens.freeGreen, fontSize: 34, fontWeight: "800", letterSpacing: -1 }}>hoardr</Text>
+            <Text style={{ color: colorTokens.inkMuted, fontSize: typeScaleTokens.body.size }}>Free stuff, filtered before it wastes your time.</Text>
+          </View>
+          {token ? (
+            <Pressable
+              onPress={() => { clearSession(); setToken(undefined); setListings([]); }}
+              style={{ borderColor: colorTokens.borderSubtle, borderWidth: 1, borderRadius: radiusTokens.chip, paddingHorizontal: 14, paddingVertical: 9 }}
+            >
+              <Text style={{ color: colorTokens.inkMuted, fontWeight: "600" }}>Sign out</Text>
+            </Pressable>
+          ) : null}
+        </View>
+
+        {!token ? (
+          <View style={{ backgroundColor: colorTokens.surface, borderColor: colorTokens.borderSubtle, borderWidth: 1, borderRadius: radiusTokens.card, padding: 24, gap: 16 }}>
+            <Text style={{ color: colorTokens.ink, fontSize: 28, lineHeight: 34, fontWeight: "700", letterSpacing: -0.5 }}>
+              Sign in to post or claim free finds.
+            </Text>
+            <Text style={{ color: colorTokens.inkMuted, fontSize: 16, lineHeight: 24 }}>
+              This first web skeleton proves the core loop: sign in, post a listing, browse it, and claim it.
+            </Text>
+            <Pressable
+              onPress={() => router.push("/sign-in")}
+              style={{ backgroundColor: colorTokens.freeGreen, borderRadius: radiusTokens.control, paddingVertical: 14, alignItems: "center" }}
+            >
+              <Text style={{ color: colorTokens.background, fontSize: 16, fontWeight: "800" }}>Sign in</Text>
+            </Pressable>
+          </View>
+        ) : (
+          <>
+            <View style={{ flexDirection: "row", gap: 10 }}>
+              <TextInput
+                value={query}
+                onChangeText={setQuery}
+                onSubmitEditing={refresh}
+                placeholder="Search free finds"
+                placeholderTextColor={colorTokens.inkPlaceholder}
+                style={{ flex: 1, color: colorTokens.ink, backgroundColor: colorTokens.surface, borderColor: colorTokens.borderSubtle, borderWidth: 1, borderRadius: radiusTokens.control, paddingHorizontal: 14, paddingVertical: 12 }}
+              />
+              <Pressable onPress={() => router.push("/post")} style={{ backgroundColor: colorTokens.freeGreen, borderRadius: radiusTokens.control, paddingHorizontal: 16, justifyContent: "center" }}>
+                <Text style={{ color: colorTokens.background, fontWeight: "800" }}>Post</Text>
+              </Pressable>
+            </View>
+
+            {error ? <Text style={{ color: colorTokens.dangerRed }}>{error}</Text> : null}
+            {loading ? <ActivityIndicator color={colorTokens.freeGreen} /> : null}
+            {!loading && listings.length === 0 ? (
+              <View style={{ backgroundColor: colorTokens.surface, borderRadius: radiusTokens.card, padding: 22, borderWidth: 1, borderColor: colorTokens.borderSubtle }}>
+                <Text style={{ color: colorTokens.ink, fontSize: 20, fontWeight: "700" }}>No active finds yet.</Text>
+                <Text style={{ color: colorTokens.inkMuted, marginTop: 6 }}>Post the first one and make the feed real.</Text>
+              </View>
+            ) : null}
+
+            {listings.map((listing) => (
+              <Pressable
+                key={listing.id}
+                onPress={() => router.push({ pathname: "/listing/[id]", params: { id: listing.id } })}
+                style={{ backgroundColor: colorTokens.surface, borderRadius: radiusTokens.card, padding: 18, borderWidth: 1, borderColor: colorTokens.borderSubtle, gap: 8 }}
+              >
+                <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 12 }}>
+                  <Text style={{ color: colorTokens.ink, fontSize: 20, fontWeight: "700", flex: 1 }}>{listing.title}</Text>
+                  <Text style={{ color: colorTokens.freeGreen, fontWeight: "800" }}>FREE</Text>
+                </View>
+                {listing.description ? <Text numberOfLines={2} style={{ color: colorTokens.inkMuted, lineHeight: 21 }}>{listing.description}</Text> : null}
+                <Text style={{ color: colorTokens.scanCyan, fontSize: 13 }}>
+                  {[listing.neighborhood, listing.category, `qty ${listing.quantityRemaining}`].filter(Boolean).join(" · ")}
+                </Text>
+              </Pressable>
+            ))}
+            {user?.email ? <Text style={{ color: colorTokens.inkMuted, fontSize: 12 }}>Signed in as {user.email}</Text> : null}
+          </>
+        )}
+      </ScrollView>
     </View>
   );
 }

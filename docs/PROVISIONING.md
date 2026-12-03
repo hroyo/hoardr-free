@@ -4,15 +4,17 @@ This runbook records the Wave 0 lane state and the account-level steps that stil
 
 ## Current implementation snapshot (2026-12-04)
 
-- Wave 0 foundation is merged to `main`.
-- Wave 1 identity/ledger/outbox work is on draft PR #18 (`feature/01-oauth-outbox-completion`), including real Better Auth OAuth JWT issuance, interactive authorization-code/PKCE coverage, CIMD configuration, transactional outbox writes, private queue-consumer shape, and cron sweep configuration.
-- Local verification currently passing on that branch: unit tests, typecheck, boundary checks, and live ephemeral-Neon contract tests.
-- The Expo product web shell is live at `https://hoardr-free--dev.expo.app/`, but it is still only the Wave 0 branded shell — no product screens or API-backed flows yet.
-- The Next.js marketing shell is live at `https://hoardr-dev.vercel.app/`.
-- `hoardr-api-dev` is live at `https://hoardr-api-dev.vercel.app/health`. The first full `pnpm deploy:dev` proof passed at commit `299a331ed427`: immutable web deployment `https://hoardr-bkhivqi1o-hroyos-projects.vercel.app/health` and immutable API deployment `https://hoardr-api-p1uxk25u4-hroyos-projects.vercel.app/health` both reported lane `dev`, version `0.0.0`, and the exact deployed git revision.
+- Wave 0 foundation and Wave 1 identity/ledger/OAuth/outbox foundation are merged to `main` through PR #18.
+- The first product walking skeleton is on draft PR #22 (`feature/listing-claim-skeleton`): first-party listings, listing feed/detail reads, atomic claim reservation, Expo web sign-in/post/browse/detail/claim screens, and lane-configured API CORS/session-token transport.
+- The dev database now includes the additive `sources`, `raw_captures`, `listing_clusters`, `listings`, and `claims` tables. The push was additive; normal future schema evolution still needs the deliberate migration workflow rather than ad hoc force pushes.
+- The Expo product web client is live at `https://hoardr-free--dev.expo.app/` with real API-backed product screens. It is intentionally a skeleton, not the full marketplace: there is no external ingestion, judge pipeline, matching/notification inbox, pickup coordination, payment, or production polish yet.
+- The Next.js marketing shell is live at `https://hoardr-dev.vercel.app/`. Separately, local uncommitted marketing/landing-page experiments exist in `apps/web`; they are not part of PR #22 and currently interfere with root-local web typechecking until intentionally finished or reverted.
+- `hoardr-api-dev` is live at `https://hoardr-api-dev.vercel.app/health` and currently reports walking-skeleton commit `c8f8802e68a420609bca5079b92b743b4865a74a` in lane `dev`.
+- `WEB_APP_ORIGINS` is configured on `hoardr-api-dev` for `http://localhost:8081` and `https://hoardr-free--dev.expo.app`; browser CORS preflight passed with the session-token header.
+- Hosted API smoke passed: sign-up persisted, first-party listing creation succeeded, feed/detail reads succeeded, a second user claimed one unit, quantity/version changed atomically, and the same idempotency key replayed the same claim.
+- Headless Chromium browser proof passed with no browser errors: create account → post listing → detail visible → feed contains posted and seeded listings → open seeded listing → claim → Reserved state visible. The deployed Expo web proof used immutable deployment `https://hoardr-free--0w26d80fkw.expo.app` and alias `https://hoardr-free--dev.expo.app`.
 - The deployment packaging blocker is resolved for the current API shape: workspace TypeScript sources are bundled into `apps/api/dist`, the root `index.js` Hono entrypoint points at that bundle, and the lane wrapper performs serialized root-level `vercel pull/build/deploy --prebuilt` runs for `hoardr-dev` then `hoardr-api-dev`.
-- Hosted dev smoke proof passed after the initial schema push: signup persisted to dev Postgres, internal-worker agent creation wrote an atomic outbox event, OAuth client-credentials issuance returned a JWT, the deployed bearer-principal resolver identified the smoke agent, the cron-triggered outbox sweep changed the newest event from `PENDING` to `PUBLISHED`, and Vercel runtime logs showed the private `/api/queues/outbox` consumer invocation.
-- `env/dev.env` currently points public API config at `https://hoardr-api-dev.vercel.app` so hosted deployment validation can proceed. Local-start ergonomics still need a deliberate way to choose local API versus hosted dev API rather than depending on whichever happens to be in the single lane file.
+- `env/dev.env` currently points public API config at `https://hoardr-api-dev.vercel.app`. Local-start ergonomics still need a deliberate way to choose local API versus hosted dev API rather than depending on whichever happens to be in the single lane file.
 
 ## Provisioned dev lane (2026-12-03)
 
@@ -57,8 +59,8 @@ The PostgreSQL 17 project originally named `hoardr-dev` was created before disco
 - Framework preset: Hono
 - Git repository: connected to `hroyo/hoardr-free`; production branch `main`
 - Production-shaped lane alias intended for dev: `https://hoardr-api-dev.vercel.app`
-- Lane authority and runtime env/secrets are configured in Production/Preview/Development, including database, auth, worker, cron, webhook, and R2 values. Secret values were written directly to Vercel and never printed.
-- First deployment is **proven** for the current PR-branch implementation. The production-shaped dev alias is live; immutable deployment health proof passed with exact lane/version/revision as recorded in the snapshot above.
+- Lane authority and runtime env/secrets are configured in Production/Preview/Development, including database, auth, worker, cron, webhook, R2, and `WEB_APP_ORIGINS` values. Secret values were written directly to Vercel and never printed.
+- The production-shaped dev alias is live for the walking-skeleton implementation. Exact lane/version/revision proof and browser/API smoke evidence are recorded in the snapshot above.
 
 ### Expo/EAS
 
@@ -84,7 +86,7 @@ The PostgreSQL 17 project originally named `hoardr-dev` was created before disco
 - Extensions enabled: `postgis` 3.6.4 and `vector` 0.8.7
 - Connectivity proof: `pnpm db:push:prod` reached the prod database and reported `No changes detected` for the intentionally empty Wave 0 schema.
 
-Important limitation: the current Neon plan is Free. Neon documents scale-to-zero disablement as a paid-plan capability, so the prod lane cannot yet satisfy the ADR-2 “scale-to-zero disabled” requirement. Upgrading Neon or accepting cold starts is a human billing decision.
+Neon is on the Launch plan. Prod scale-to-zero is disabled (`suspend_timeout_seconds=-1`); dev intentionally keeps 5-minute autosuspend for cost. Operational caveat: always-on prod compute needs a roughly weekly manual restart to pick up Neon compute-image updates.
 
 ### Vercel
 
