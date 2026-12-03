@@ -10,7 +10,8 @@
     "check:types": "tsc --noEmit"
   },
   "dependencies": {
-    "@hoardr/brand": "workspace:*"
+    "@hoardr/brand": "workspace:*",
+    "zod": "4.6.7"
   },
   "peerDependencies": {
     "react": ">=19",

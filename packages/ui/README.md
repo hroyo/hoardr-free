@@ -40,7 +40,16 @@ Never `Platform.OS` branching — file variants only (repo rule). No `style`/`cl
 
 Add `"@hoardr/ui": "workspace:*"` to the app's `package.json` dependencies — the boundary DAG already permits `apps/web` and `apps/mobile` to import it. Root config (`tsconfig.base.json` paths, vitest aliases) is registered.
 
+## OpenUI (`src/genui.ts`)
+
+`genuiComponents` is the Hoardr-scoped spec vocabulary — one Zod schema per component (`.describe()` on every prop, flat shapes, ≤30 entries), each mapping to a primitive via `componentName`. Consumption paths:
+
+- **Web (`/assistant`, plan 07):** wrap entries in `defineComponent` (`@openuidev/react-lang`), component = the `.tsx` primitive → `createLibrary` → CLI spec generation.
+- **Native assistant:** map `componentName` → `.native.tsx` primitives over a `@openuidev/lang-core` parse — no official RN runtime exists; this spec is the shared contract either way.
+
+`Action` is deliberately semantic: generated UI deep-links (`route` prop) back into app screens — it never mutates directly.
+
 ## Roadmap
 
-- OpenUI: `createLibrary` over these primitives → generated `spec.json` → model-composed surfaces (DS-15, `docs/DESIGN_RESEARCH.md`).
+- `spec.json` generation when plan 07's `/assistant` lands (DS-15, `docs/DESIGN_RESEARCH.md`).
 - Skia scenes consume `tone.ts` mappings directly for canvas drawing (DS-14).
