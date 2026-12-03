@@ -50,6 +50,11 @@ Build the thin Expo (React Native) recipient & giver mobile client consuming exc
 4. **Widgets & Build Profiles**
    - Home-screen widget scaffold (`"N scanned · M gems nearby"`).
    - `eas.json` configured with a `simulator` build profile (iOS `.app` / Android APK) and `.env.eas-simulator` gitignored.
+5. **Generative UI Assistant (`apps/mobile/src/app/assistant/`)**
+   - "Ask Hoardr" copilot screen rendering streamed **OpenUI Lang** natively via `@openuidev/react-lang` `<Renderer />` — the official OpenUI Expo/RN pattern (invoke the locked `openui-forge` skill plus the Expo skills before coding; add packages via `pnpm expo install` only).
+   - Streams `POST /api/assistant` on the `apps/web` origin (the OpenUI Lang route handler owned by plan 07 — a read-only cross-app HTTP dependency; `apps/api` stays untouched and `packages/contracts` remains frozen this wave). Treat the endpoint as unavailable until plan 07 lands: the offline mock adapter ships recorded OpenUI Lang fixtures so the screen builds and tests fully deterministically without a live model or live web deploy.
+   - Component library limited to display + deep-link-action components (keeper card, receipt summary, "open claim/approve" actions that route back into native screens). Generated UI never performs mutations directly — claim/approve/pass still go through the typed contracts client with `idempotencyKey`.
+   - No LLM keys in the mobile bundle; auth reuses the `@better-auth/expo` session.
 
 ---
 
@@ -57,5 +62,5 @@ Build the thin Expo (React Native) recipient & giver mobile client consuming exc
 
 - [ ] `apps/mobile` imports **zero** code from `packages/core` or `packages/db` (`pnpm check:boundaries` passes).
 - [ ] All core user flows render cleanly against offline contract fixtures: keeper feed, receipt view, want + mandate creation, pass/claim, scraped deep-link flow, approval card, typed exchange thread, and giver draft composer.
-- [ ] `pnpm check:types` and mobile unit/component tests pass offline.
+- [ ] `pnpm check:types` and mobile unit/component tests pass offline, including the assistant screen rendering recorded OpenUI Lang fixtures.
 - [ ] EAS Cloud simulator verification flow (`pnpm verify:mobile` via **EAS Build (`simulator` profile) + EAS Simulators exclusively** — never local `simctl`/`adb` or local dev builds) captures screenshots/recording of the keeper → receipt → claim happy path.

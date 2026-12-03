@@ -53,6 +53,7 @@ Bootstrap the 4-package modular monolith, freeze all shared contracts (including
    - **Hono:** ~~`npx skills add yusukebe/hono-skill -s hono -y`~~ *(audited 2026-12: `yusukebe/hono-skill` is an empty placeholder repo — no skill content exists. Hono guidance must come from docs/inline expertise until upstream ships.)*
    - **Resend:** `npx skills add resend/resend-skills -s resend -y` and `npx skills add resend/email-best-practices -s email-best-practices -y`
    - **PostHog:** `npx skills add posthog/posthog-for-claude -s posthog-instrumentation -y`
+   - **OpenUI (generative UI):** `npx skills add OthmanAdi/openui-forge -s openui-forge openui-forge-vercel -y` *(audited 2026-12: OpenUI ships no official agent skill upstream — this is the community skill. `openui-forge` covers OpenUI Lang + `lang-core`/`react-lang`/`vue-lang`/`svelte-lang`; `openui-forge-vercel` covers the Vercel AI SDK `streamText`/`toUIMessageStreamResponse` path used by `apps/web`. OpenUI is client-side Lang + renderer only — inference stays on our own provider keys via Vercel AI Gateway per ADR-1; do NOT adopt OpenUI Cloud/Gateway hosted services or thesys.dev API keys. Consumed by plans 06 and 07)*
 
 1. **Monorepo, Official App Scaffolding & Local Postgres**
    - pnpm + Turborepo workspace (`packages/{contracts,db,core,evals,brand}`, `apps/{api,worker,actors,mobile,web}`).

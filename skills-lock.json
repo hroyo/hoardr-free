@@ -238,6 +238,20 @@
       "source": "vercel/vercel-plugin",
       "sourceType": "github"
     },
+    "openui-forge": {
+      "commit": "977180d4d3e94f75f4f255ba9d0bf91040318dc5",
+      "computedHash": "5e1ffdeef2d54dc7b05d9281b70ae44aec36c3e200cba83e8eaf71cfc9522f93",
+      "skillPath": "skills/openui-forge/SKILL.md",
+      "source": "OthmanAdi/openui-forge",
+      "sourceType": "github"
+    },
+    "openui-forge-vercel": {
+      "commit": "977180d4d3e94f75f4f255ba9d0bf91040318dc5",
+      "computedHash": "da3b5995aabfe227f1d6ff042ec70bc4751b57275a6ed88a9ec297c1a99e6c8b",
+      "skillPath": "skills/openui-forge-vercel/SKILL.md",
+      "source": "OthmanAdi/openui-forge",
+      "sourceType": "github"
+    },
     "posthog-instrumentation": {
       "commit": "4122119322584efc7a3e483b9c1cc2e4903ebeec",
       "computedHash": "b5cd0a9913c6cb0ddfe0a954fa1b1061dd81dd7d44fedb53db46ba8b14437368",
