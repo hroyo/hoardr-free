@@ -279,7 +279,7 @@ try {
       const rootOutput = join(root, ".vercel", "output");
       rmSync(rootOutput, { recursive: true, force: true });
       mkdirSync(join(root, ".vercel"), { recursive: true });
-      cpSync(join(project.cwd, ".vercel", "output"), rootOutput, { recursive: true });
+      cpSync(join(project.cwd, ".vercel", "output"), rootOutput, { recursive: true, dereference: true });
       const result = spawnSync("vercel", args, { cwd: root, env: selected.env, encoding: "utf8", shell: false, maxBuffer: 10 * 1024 * 1024 });
       if (result.stdout) process.stdout.write(result.stdout);
       if (result.stderr) process.stderr.write(result.stderr);
