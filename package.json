@@ -42,7 +42,10 @@
     "verify:mobile": "node scripts/lane/refuse.js verify:mobile",
     "ingest:craigslist": "node scripts/lane/refuse.js ingest:craigslist",
     "ingest:craigslist:dev": "node scripts/lane/run.js dev ingest:craigslist",
-    "ingest:craigslist:prod": "node scripts/lane/run.js prod ingest:craigslist"
+    "ingest:craigslist:prod": "node scripts/lane/run.js prod ingest:craigslist",
+    "deploy:api": "node scripts/lane/refuse.js deploy:api",
+    "deploy:api:dev": "node scripts/lane/run.js dev deploy:api",
+    "deploy:api:prod": "node scripts/lane/run.js prod deploy:api"
   },
   "devDependencies": {
     "@types/node": "24.19.4",

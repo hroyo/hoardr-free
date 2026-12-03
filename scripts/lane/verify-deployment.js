@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 const [lane, deploymentUrl, apiDeploymentUrl] = process.argv.slice(2);
 
 if (!["dev", "prod"].includes(lane ?? "") || !deploymentUrl || !apiDeploymentUrl) {
-  console.error("Usage: node scripts/lane/verify-deployment.js <dev|prod> <web-deployment-url> <api-deployment-url>");
+  console.error("Usage: node scripts/lane/verify-deployment.js <dev|prod> <web-deployment-url|-> <api-deployment-url>");
   process.exit(2);
 }
 
@@ -71,7 +71,7 @@ try {
   if (!expectedRevision || expectedRevision === "unknown") {
     throw new Error("HOARDR_REVISION is required for post-deploy verification. Refusing to prove only that something is up without proving which code revision is running.");
   }
-  await checkHealth("web", deploymentUrl, expectedRevision);
+  if (deploymentUrl !== "-") await checkHealth("web", deploymentUrl, expectedRevision);
   await checkHealth("api", apiDeploymentUrl, expectedRevision);
   console.log(`post-deploy lane/revision verification passed lane=${lane} revision=${expectedRevision.slice(0, 12)}`);
 } catch (error) {

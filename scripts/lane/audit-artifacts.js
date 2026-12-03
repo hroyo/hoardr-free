@@ -5,23 +5,34 @@ import { fileURLToPath } from "node:url";
 import { loadLaneEnv, parseEnvFile } from "./env.js";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
-const [lane] = process.argv.slice(2);
+const [lane, artifactScope = "all"] = process.argv.slice(2);
 
 if (!["dev", "prod"].includes(lane ?? "")) {
   console.error("Usage: node scripts/lane/audit-artifacts.js <dev|prod>");
   process.exit(2);
 }
 
-const artifactRoots = [
-  "apps/web/.next",
-  "apps/api/dist",
-  "apps/worker/dist",
-  "apps/actors/dist",
-  "apps/mobile/dist",
-  ".vercel/output",
-  "apps/web/.vercel/output",
-  "apps/api/.vercel/output"
-].map((path) => join(root, path)).filter(existsSync);
+const artifactRootSets = {
+  all: [
+    "apps/web/.next",
+    "apps/api/dist",
+    "apps/worker/dist",
+    "apps/actors/dist",
+    "apps/mobile/dist",
+    ".vercel/output",
+    "apps/web/.vercel/output",
+    "apps/api/.vercel/output"
+  ],
+  api: [
+    "apps/api/dist",
+    "apps/api/.vercel/output"
+  ]
+};
+if (!(artifactScope in artifactRootSets)) {
+  console.error(`Unknown artifact audit scope '${artifactScope}'. Expected one of: ${Object.keys(artifactRootSets).join(", ")}`);
+  process.exit(2);
+}
+const artifactRoots = artifactRootSets[artifactScope].map((path) => join(root, path)).filter(existsSync);
 
 if (artifactRoots.length === 0) {
   console.error("No build artifacts found to audit. Run the explicit lane build first.");
@@ -120,4 +131,4 @@ if (findings.length > 0) {
   process.exit(1);
 }
 
-console.log(`artifact lane audit passed lane=${lane} files=${files.length} roots=${artifactRoots.map((path) => relative(root, path)).join(",")}`);
+console.log(`artifact lane audit passed lane=${lane} scope=${artifactScope} files=${files.length} roots=${artifactRoots.map((path) => relative(root, path)).join(",")}`);

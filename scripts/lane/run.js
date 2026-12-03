@@ -177,6 +177,7 @@ try {
     start: ["DATABASE_URL", "NEON_DATABASE_HOST", "API_BASE_URL", "EXPO_PUBLIC_API_BASE_URL", "EXPO_PUBLIC_EXPECTED_API_HOST"],
     build: ["EXPO_PUBLIC_API_BASE_URL", "EXPO_PUBLIC_EXPECTED_API_HOST"],
     deploy: ["DATABASE_URL", "NEON_DATABASE_HOST", "VERCEL_PROJECT_NAME", "VERCEL_API_PROJECT_NAME", "VERCEL_SCOPE", "VERCEL_REGIONS", "API_BASE_URL", "EXPO_PUBLIC_API_BASE_URL", "EXPO_PUBLIC_EXPECTED_API_HOST"],
+    "deploy:api": ["DATABASE_URL", "NEON_DATABASE_HOST", "VERCEL_API_PROJECT_NAME", "VERCEL_SCOPE", "VERCEL_REGIONS", "API_BASE_URL", "EXPO_PUBLIC_API_BASE_URL", "EXPO_PUBLIC_EXPECTED_API_HOST"],
     "db:push": ["DATABASE_URL", "DATABASE_URL_DIRECT", "NEON_DATABASE_HOST", "NEON_DATABASE_DIRECT_HOST", "NEON_PROJECT_ID", "NEON_DATABASE", "NEON_ROLE"],
     "db:migrate": ["DATABASE_URL", "DATABASE_URL_DIRECT", "NEON_DATABASE_HOST", "NEON_DATABASE_DIRECT_HOST", "NEON_PROJECT_ID", "NEON_DATABASE", "NEON_ROLE"],
     "build:mobile": ["EAS_PROJECT_OWNER", "EAS_PROJECT_ID", "EXPO_PUBLIC_HOARDR_LANE", "EXPO_PUBLIC_API_BASE_URL", "EXPO_PUBLIC_EXPECTED_API_HOST"],
@@ -207,6 +208,12 @@ try {
     deploy: {
       bin: "vercel",
       args: ["deploy", "--yes", "--prebuilt", "--prod", "--project", values.VERCEL_PROJECT_NAME, "--scope", values.VERCEL_SCOPE, "--regions", values.VERCEL_REGIONS, ...runtimeIdentityDeployArgs, ...passthrough],
+      cwd: root,
+      env: baseChildEnv(values, lane, files, command)
+    },
+    "deploy:api": {
+      bin: "vercel",
+      args: ["deploy", "--yes", "--prebuilt", "--prod", "--project", values.VERCEL_API_PROJECT_NAME, "--scope", values.VERCEL_SCOPE, "--regions", values.VERCEL_REGIONS, ...runtimeIdentityDeployArgs],
       cwd: root,
       env: baseChildEnv(values, lane, files, command)
     },
@@ -253,7 +260,7 @@ try {
     const profile = assertMobileProfile(lane, passthrough);
     assertEasProfileMatchesLane(lane, profile, values);
   }
-  if (command === "deploy") {
+  if (command === "deploy" || command === "deploy:api") {
     assertHostedApiConfig(values);
   }
   if (command === "export:web" || command === "deploy:web") {
@@ -261,28 +268,30 @@ try {
   }
 
   console.log(`lane=${lane} command=${command} envFiles=${files.map((file) => file.replace(`${root}/`, "")).join(",") || "none"}`);
-  if (command === "build" || command === "deploy") {
-    const buildArgs = command === "build" ? selected.args : ["turbo", "run", "build"];
+  if (command === "build" || command === "deploy" || command === "deploy:api") {
+    const buildArgs = command === "build" ? selected.args : command === "deploy:api" ? ["turbo", "run", "build", "--filter=@hoardr/api"] : ["turbo", "run", "build"];
     const build = spawnSync("pnpm", buildArgs, { cwd: root, env: selected.env, stdio: "inherit", shell: false });
     if (build.status !== 0) process.exit(build.status ?? 1);
 
-    const audit = spawnSync(process.execPath, ["scripts/lane/audit-artifacts.js", lane], { cwd: root, env: selected.env, stdio: "inherit", shell: false });
+    const audit = spawnSync(process.execPath, ["scripts/lane/audit-artifacts.js", lane, command === "deploy:api" ? "api" : "all"], { cwd: root, env: selected.env, stdio: "inherit", shell: false });
     if (audit.status !== 0) process.exit(audit.status ?? 1);
     if (command === "build") process.exit(0);
 
-    const vercelProjects = [
-      { kind: "web", name: values.VERCEL_PROJECT_NAME, cwd: join(root, "apps", "web") },
-      { kind: "api", name: values.VERCEL_API_PROJECT_NAME, cwd: join(root, "apps", "api") }
-    ];
+    const vercelProjects = command === "deploy:api"
+      ? [{ kind: "api", name: values.VERCEL_API_PROJECT_NAME, cwd: join(root, "apps", "api") }]
+      : [
+        { kind: "web", name: values.VERCEL_PROJECT_NAME, cwd: join(root, "apps", "web") },
+        { kind: "api", name: values.VERCEL_API_PROJECT_NAME, cwd: join(root, "apps", "api") }
+      ];
     const deploymentUrls = {};
     for (const project of vercelProjects) {
       runOrExit("vercel", ["pull", "--yes", "--environment", "production", "--project", project.name, "--scope", values.VERCEL_SCOPE], { cwd: root, env: selected.env });
       runOrExit("vercel", ["build", "--yes", "--prod", "--project", project.name, "--scope", values.VERCEL_SCOPE], { cwd: root, env: selected.env });
 
-      const prebuiltAudit = spawnSync(process.execPath, ["scripts/lane/audit-artifacts.js", lane], { cwd: root, env: selected.env, stdio: "inherit", shell: false });
+      const prebuiltAudit = spawnSync(process.execPath, ["scripts/lane/audit-artifacts.js", lane, command === "deploy:api" ? "api" : "all"], { cwd: root, env: selected.env, stdio: "inherit", shell: false });
       if (prebuiltAudit.status !== 0) process.exit(prebuiltAudit.status ?? 1);
 
-      const args = ["deploy", "--yes", "--prebuilt", "--prod", "--project", project.name, "--scope", values.VERCEL_SCOPE, "--regions", values.VERCEL_REGIONS, ...runtimeIdentityDeployArgs, ...passthrough];
+      const args = ["deploy", "--yes", "--prebuilt", "--prod", "--project", project.name, "--scope", values.VERCEL_SCOPE, "--regions", values.VERCEL_REGIONS, ...runtimeIdentityDeployArgs, ...(command === "deploy" ? passthrough : [])];
       const result = spawnSync("vercel", args, { cwd: root, env: selected.env, encoding: "utf8", shell: false, maxBuffer: 10 * 1024 * 1024 });
       if (result.stdout) process.stdout.write(result.stdout);
       if (result.stderr) process.stderr.write(result.stderr);
@@ -296,7 +305,7 @@ try {
       deploymentUrls[project.kind] = deploymentUrl;
     }
 
-    const verify = spawnSync(process.execPath, ["scripts/lane/verify-deployment.js", lane, deploymentUrls.web, deploymentUrls.api], { cwd: root, env: selected.env, stdio: "inherit", shell: false });
+    const verify = spawnSync(process.execPath, ["scripts/lane/verify-deployment.js", lane, deploymentUrls.web ?? "-", deploymentUrls.api], { cwd: root, env: selected.env, stdio: "inherit", shell: false });
     process.exit(verify.status ?? 1);
   }
 

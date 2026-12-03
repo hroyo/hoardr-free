@@ -10,9 +10,14 @@ export const laneCommandMatrix = {
     prod: "pnpm build:prod"
   },
   deploy: {
-    description: "deploy the same build to the selected lane's explicit Vercel project",
+    description: "deploy the same build to the selected lane's explicit Vercel projects",
     dev: "pnpm deploy:dev",
     prod: "pnpm deploy:prod"
+  },
+  "deploy:api": {
+    description: "deploy only the API Vercel project when the marketing web lane must remain untouched",
+    dev: "pnpm deploy:api:dev",
+    prod: "pnpm deploy:api:prod"
   },
   "db:push": {
     description: "push the Drizzle schema to the selected lane database",
