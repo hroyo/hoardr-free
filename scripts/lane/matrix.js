@@ -28,6 +28,16 @@ export const laneCommandMatrix = {
     description: "build the native app through EAS with explicit lane/profile pairing",
     dev: "pnpm build:mobile:dev",
     prod: "pnpm build:mobile:prod"
+  },
+  "export:web": {
+    description: "export the Expo web build (client-only, ADR-7) with the selected lane env",
+    dev: "pnpm export:web:dev",
+    prod: "pnpm export:web:prod"
+  },
+  "deploy:web": {
+    description: "export then deploy the Expo web build to EAS Hosting for the selected lane",
+    dev: "pnpm deploy:web:dev",
+    prod: "pnpm deploy:web:prod"
   }
 };
 

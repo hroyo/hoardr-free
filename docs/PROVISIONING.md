@@ -83,7 +83,7 @@ Vercel Workflows, Queues, and Cron do not have separate manually provisioned pro
 ## Remaining human-only provisioning
 
 1. **Cloudflare R2**: create dev/prod buckets or strict namespaces, API tokens, and account-level access policy. Put values into the gitignored lane env files and later the appropriate secret stores. Do not commit tokens.
-2. **Neon paid-plan decision**: upgrade Neon or otherwise decide how to satisfy the prod scale-to-zero-disabled requirement.
+2. ~~Neon paid-plan decision~~ — **DONE** (2026-12-04): org upgraded to Launch; prod scale-to-zero disabled (`suspend_timeout_seconds=-1`), dev intentionally keeps 5-minute autosuspend. Weekly manual prod compute restart required for Neon image updates.
 3. **Prod Git connection/deployment policy**: decide whether `hoardr-prod` connects to GitHub, which branch/settings it uses, and how production secrets are protected.
 4. **Production secrets**: create protected production-lane secret storage before any prod deployment or CI use.
 
