@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { cpSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { laneCommandMatrix, renderLaneMatrix } from "./matrix.js";
@@ -276,7 +276,11 @@ try {
     const deploymentUrls = {};
     for (const project of vercelProjects) {
       const args = ["deploy", "--yes", "--prebuilt", "--prod", "--project", project.name, "--scope", values.VERCEL_SCOPE, "--regions", values.VERCEL_REGIONS, ...runtimeIdentityDeployArgs, ...passthrough];
-      const result = spawnSync("vercel", args, { cwd: project.cwd, env: selected.env, encoding: "utf8", shell: false, maxBuffer: 10 * 1024 * 1024 });
+      const rootOutput = join(root, ".vercel", "output");
+      rmSync(rootOutput, { recursive: true, force: true });
+      mkdirSync(join(root, ".vercel"), { recursive: true });
+      cpSync(join(project.cwd, ".vercel", "output"), rootOutput, { recursive: true });
+      const result = spawnSync("vercel", args, { cwd: root, env: selected.env, encoding: "utf8", shell: false, maxBuffer: 10 * 1024 * 1024 });
       if (result.stdout) process.stdout.write(result.stdout);
       if (result.stderr) process.stderr.write(result.stderr);
       if (result.status !== 0) process.exit(result.status ?? 1);
