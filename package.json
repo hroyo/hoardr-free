@@ -26,7 +26,7 @@
     "build:mobile:preview": "node scripts/lane/run.js dev build:mobile --profile preview",
     "build:mobile:prod": "node scripts/lane/run.js prod build:mobile --profile production",
     "check:types": "turbo run check:types",
-    "check:boundaries": "eslint \"apps/**/*.{ts,tsx}\" \"packages/**/*.{ts,tsx}\" && dependency-cruiser apps packages --config .dependency-cruiser.cjs && node scripts/lane/check-boundary-negative.mjs",
+    "check:boundaries": "eslint \"apps/**/*.{ts,tsx}\" \"packages/**/*.{ts,tsx}\" && dependency-cruiser apps packages --config .dependency-cruiser.cjs && node scripts/lane/check-boundary-negative.mjs && node scripts/lane/check-platform-variants.mjs",
     "test:unit": "vitest run --config vitest.config.ts",
     "test:contract": "vitest run --config vitest.contract.config.ts",
     "eval:regression": "vitest run --config vitest.config.ts packages/evals",

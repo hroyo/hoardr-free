@@ -53,6 +53,18 @@ function postgresHost(value, key) {
   }
 }
 
+function httpUrl(value, key) {
+  try {
+    const url = new URL(value);
+    if (!["http:", "https:"].includes(url.protocol) || !url.host) {
+      throw new Error("not an HTTP URL");
+    }
+    return url;
+  } catch {
+    throw new Error(`${key} must be a valid http/https URL so its host can be lane-validated.`);
+  }
+}
+
 export function validateLaneValues(values, lane) {
   if (values.HOARDR_LANE !== lane) {
     throw new Error(`Lane env mismatch: HOARDR_LANE=${values.HOARDR_LANE ?? "missing"} but command requested ${lane}.`);
@@ -65,6 +77,20 @@ export function validateLaneValues(values, lane) {
   for (const [key, value] of Object.entries(values)) {
     if (key.startsWith("EXPO_PUBLIC_") && /postgres(?:ql)?:\/\//i.test(value)) {
       throw new Error(`${key} appears to contain a Postgres connection string. Database credentials must never be public mobile config.`);
+    }
+  }
+
+  if (!isPlaceholder(values.API_BASE_URL) && !isPlaceholder(values.EXPO_PUBLIC_API_BASE_URL) && values.API_BASE_URL !== values.EXPO_PUBLIC_API_BASE_URL) {
+    throw new Error("API_BASE_URL and EXPO_PUBLIC_API_BASE_URL must match within a lane. Refusing to let server and mobile lane config drift.");
+  }
+
+  if (!isPlaceholder(values.EXPO_PUBLIC_API_BASE_URL) && !isPlaceholder(values.EXPO_PUBLIC_EXPECTED_API_HOST)) {
+    const apiUrl = httpUrl(values.EXPO_PUBLIC_API_BASE_URL, "EXPO_PUBLIC_API_BASE_URL");
+    if (apiUrl.host !== values.EXPO_PUBLIC_EXPECTED_API_HOST) {
+      throw new Error(`EXPO_PUBLIC_API_BASE_URL host '${apiUrl.host}' does not exactly match EXPO_PUBLIC_EXPECTED_API_HOST '${values.EXPO_PUBLIC_EXPECTED_API_HOST}'.`);
+    }
+    if (lane === "prod" && (apiUrl.protocol !== "https:" || ["localhost", "127.0.0.1", "10.0.2.2"].includes(apiUrl.hostname))) {
+      throw new Error("Prod lane config must use a non-local https API URL, even when the execution mode is a local dev server.");
     }
   }
 
