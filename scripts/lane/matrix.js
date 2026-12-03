@@ -28,7 +28,7 @@ export const laneCommandMatrix = {
 
 export function renderLaneMatrix(command) {
   const rows = Object.entries(laneCommandMatrix)
-    .map(([name, spec]) => `  ${spec.dev.padEnd(24)} ${spec.prod.padEnd(24)} ${spec.description}`)
+    .map(([, spec]) => `  ${spec.dev}  |  ${spec.prod} — ${spec.description}`)
     .join("\n");
   const prefix = command ? `Refusing ambiguous command '${command}'. Lane selection is mandatory (ADR-2).\n\n` : "Lane command matrix:\n\n";
   return `${prefix}Valid commands:\n${rows}\n\nLane is selected explicitly by the command suffix, never by ambient shell state.`;
