@@ -99,6 +99,11 @@ function deploymentUrlFromOutput(output) {
   return matches.at(-1);
 }
 
+function runOrExit(bin, args, options) {
+  const result = spawnSync(bin, args, { stdio: "inherit", shell: false, ...options });
+  if (result.status !== 0) process.exit(result.status ?? 1);
+}
+
 try {
   assertNoImplicitDotenv(root);
   const { values, files } = loadLaneEnv(root, lane);
@@ -129,7 +134,7 @@ try {
     },
     deploy: {
       bin: "vercel",
-      args: ["deploy", "--yes", "--prod", "--project", values.VERCEL_PROJECT_NAME, "--scope", values.VERCEL_SCOPE, "--regions", values.VERCEL_REGIONS, ...passthrough],
+      args: ["deploy", "--yes", "--prebuilt", "--prod", "--project", values.VERCEL_PROJECT_NAME, "--scope", values.VERCEL_SCOPE, "--regions", values.VERCEL_REGIONS, ...passthrough],
       cwd: root,
       env: baseChildEnv(values, lane, files, command)
     },
@@ -165,6 +170,12 @@ try {
     const audit = spawnSync(process.execPath, ["scripts/lane/audit-artifacts.js", lane], { cwd: root, env: selected.env, stdio: "inherit", shell: false });
     if (audit.status !== 0) process.exit(audit.status ?? 1);
     if (command === "build") process.exit(0);
+
+    runOrExit("vercel", ["pull", "--yes", "--environment", "production", "--project", values.VERCEL_PROJECT_NAME, "--scope", values.VERCEL_SCOPE], { cwd: root, env: selected.env });
+    runOrExit("vercel", ["build", "--yes", "--prod", "--project", values.VERCEL_PROJECT_NAME, "--scope", values.VERCEL_SCOPE], { cwd: root, env: selected.env });
+
+    const prebuiltAudit = spawnSync(process.execPath, ["scripts/lane/audit-artifacts.js", lane], { cwd: root, env: selected.env, stdio: "inherit", shell: false });
+    if (prebuiltAudit.status !== 0) process.exit(prebuiltAudit.status ?? 1);
   }
   if (command === "deploy") {
     const result = spawnSync(selected.bin, selected.args, { cwd: selected.cwd, env: selected.env, encoding: "utf8", shell: false, maxBuffer: 10 * 1024 * 1024 });

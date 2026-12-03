@@ -66,7 +66,7 @@ These apply to every task in every wave, independent of lane rules:
 
 - **One canonical authority per piece of state.** Every entity has exactly one writer (ARCHITECTURE.md §7). `apps/api` is the single write authority and composition root; never write to shared state from scrapers, workers, or UI bypassing it. If two components both need to mutate something, stop — the ownership model is wrong or you are in the wrong place.
 - **Fail closed at trust boundaries.** Webhooks, ingest endpoints, MCP tools, and authz checks must reject on any doubt: missing signature, unknown sender, unparseable payload, missing env config. Never default-to-allow, never swallow-and-continue across a trust boundary. A configuration error must be a loud crash at startup, not a silent open door at runtime.
-- **Deploy scripts always build first.** No deploy path may ship stale artifacts. `deploy:dev`/`deploy:prod` must build as part of the deploy flow — never deploy-then-build, never assume a prior build ran.
+- **Deploy scripts always build first.** No deploy path may ship stale artifacts. `deploy:dev`/`deploy:prod` must build as part of the deploy flow — never deploy-then-build, never assume a prior build ran. The Vercel lane pipeline is: local lane build → artifact lane audit → explicit-project `vercel pull`/`vercel build` → prebuilt artifact audit → `vercel deploy --prebuilt` → web/API `/health` lane proof.
 - **Platform variants instead of `Platform.OS` branching.** In `apps/mobile`, platform-specific behavior lives in `.ios.tsx` / `.android.tsx` / `.web.tsx` / `.native.tsx` file variants. `Platform.OS ===` conditionals in shared components are a lint failure, not a style choice.
 - **Expo dependencies installed through `npx @expo/agent-cli install`.** Never raw `pnpm add`/`npm install` inside `apps/mobile` — SDK-compatible version resolution is mandatory (see `apps/mobile/AGENTS.md`).
 - **Environment config is validated, not assumed.** Lane scripts and service entrypoints validate required env vars at startup and refuse with a clear message when they are missing or still placeholder values (`replace-with-*`). Never silently fall back to a default for infrastructure endpoints or secrets.
@@ -78,6 +78,7 @@ These apply to every task in every wave, independent of lane rules:
 - *`Platform.OS` branching crept in through scaffold template code.* Demo/boilerplate code is real code the moment it lands — apply the rules to scaffolding or delete the scaffolding.
 - *Turborepo does not automatically forward lane env into child tasks.* If a lane key is missing from `globalPassThroughEnv`, package scripts see a different environment than the lane wrapper validated. Keep the lane env key list in `turbo.json` complete when adding infrastructure config.
 - *Next 16 Cache Components reject legacy `dynamic = "force-dynamic"` route config.* Request-time health/lane proof must come from actual request-time input (for example the `Request` object or `connection()`), not removed pre-Cache-Components segment config.
+- *`.vercel` env files are generated CLI inputs, not lane config.* The deploy pipeline refreshes them through explicit-project `vercel pull` immediately before `vercel build`. Never hand-edit them, never copy them into `env/`, and never treat them as input to any command outside that same deploy pipeline.
 
 ## Verification Discipline
 
