@@ -1,26 +1,27 @@
 import { createMcpHandler, protectedResourceHandler, withMcpAuth } from "mcp-handler";
 import { registerAppResource, registerAppTool, RESOURCE_MIME_TYPE } from "@modelcontextprotocol/ext-apps/server";
 import { Wave0SmokeInputSchema, Wave0SmokeResultSchema } from "@hoardr/contracts";
+import { getApiServices } from "../realtime/composition";
 
 const smokeUiHtml = `<!doctype html><html><body style="background:#000;color:#fff;font-family:system-ui"><main><h1>hoardr wave 0 smoke</h1><p>REST and MCP are serving the same Zod contract.</p></main></body></html>`;
 
-function verifyWave0Token(_req: Request, bearerToken?: string) {
-  if (process.env.NODE_ENV !== "test" || !bearerToken) return undefined;
-  if (bearerToken === "test-internal-token") {
+async function verifyWave0Token(_req: Request, bearerToken?: string) {
+  if (!bearerToken) return undefined;
+  try {
+    const resolution = await getApiServices().authPort.resolveSender({ authorizationHeader: `Bearer ${bearerToken}` });
+    if (!resolution) return undefined;
     return {
       token: bearerToken,
-      clientId: "wave0-test-client",
-      scopes: ["mcp:smoke"],
-      extra: { principal: { actorId: "internal-worker", actorType: "system", scopes: ["*"], trustTier: 5 } }
+      clientId: resolution.principal.actorId,
+      scopes: [...resolution.principal.scopes],
+      extra: { principal: resolution.principal }
     };
+  } catch {
+    return undefined;
   }
-  if (bearerToken === "test-limited-token") {
-    return { token: bearerToken, clientId: "wave0-limited-client", scopes: [] };
-  }
-  return undefined;
 }
 
-export function createWave0McpHandler() {
+export function createWave0McpHandler(verifyToken: typeof verifyWave0Token = verifyWave0Token) {
   const handler = createMcpHandler((server) => {
     registerAppTool(
       server,
@@ -63,7 +64,7 @@ export function createWave0McpHandler() {
     telemetry: false
   });
 
-  return withMcpAuth(handler, verifyWave0Token, {
+  return withMcpAuth(handler, verifyToken, {
     required: true,
     requiredScopes: ["mcp:smoke"],
     resourceMetadataPath: "/.well-known/oauth-protected-resource"

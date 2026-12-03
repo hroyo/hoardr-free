@@ -1,8 +1,26 @@
 import { describe, expect, it } from "vitest";
 import { createApp } from "../../apps/api/src/app";
+import { createWave0McpHandler } from "../../apps/api/src/mcp/registry";
+
+async function verifyTestToken(_req: Request, bearerToken?: string) {
+  if (bearerToken === "test-internal-token") {
+    return {
+      token: bearerToken,
+      clientId: "wave0-test-client",
+      scopes: ["mcp:smoke"],
+      extra: { principal: { actorId: "internal-worker", actorType: "system", scopes: ["*"], trustTier: 5 } }
+    };
+  }
+  if (bearerToken === "test-limited-token") return { token: bearerToken, clientId: "wave0-limited-client", scopes: [] };
+  return undefined;
+}
+
+function createTestApp() {
+  return createApp({ mcpHandler: createWave0McpHandler(verifyTestToken) });
+}
 
 async function mcpRpc(body: Record<string, unknown>, token = "test-internal-token") {
-  const response = await createApp().fetch(new Request("http://test/mcp", {
+  const response = await createTestApp().fetch(new Request("http://test/mcp", {
     method: "POST",
     headers: {
       "content-type": "application/json",
@@ -18,7 +36,7 @@ async function mcpRpc(body: Record<string, unknown>, token = "test-internal-toke
 
 describe("Wave 0 MCP Streamable HTTP adapter", () => {
   it("requires OAuth bearer authentication and sufficient scope", async () => {
-    const unauthenticated = await createApp().fetch(new Request("http://test/mcp", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" }));
+    const unauthenticated = await createTestApp().fetch(new Request("http://test/mcp", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" }));
     expect(unauthenticated.status).toBe(401);
 
     const insufficient = await mcpRpc({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }, "test-limited-token");

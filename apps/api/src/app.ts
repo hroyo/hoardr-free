@@ -9,7 +9,7 @@ import { requireScope } from "./middleware/auth";
 import { createProtectedResourceMetadataHandler, createWave0McpHandler } from "./mcp/registry";
 import { assertApiLaneConfig, laneRuntimeIdentity } from "./config";
 
-export function createApp() {
+export function createApp(options: { mcpHandler?: (request: Request) => Response | Promise<Response> } = {}) {
   const lane = process.env.NODE_ENV === "test" ? process.env.HOARDR_LANE ?? "test" : assertApiLaneConfig().lane;
   const identity = laneRuntimeIdentity();
   const app = new OpenAPIHono<{ Variables: AuthVariables & TraceVariables }>();
@@ -20,7 +20,7 @@ export function createApp() {
   app.use("*", senderGateMiddleware);
 
   app.get("/health", (c) => c.json({ status: "ok", lane, ...identity }));
-  const mcpHandler = createWave0McpHandler();
+  const mcpHandler = options.mcpHandler ?? createWave0McpHandler();
   app.all("/mcp", (c) => mcpHandler(c.req.raw));
   const metadataHandler = createProtectedResourceMetadataHandler();
   app.get("/.well-known/oauth-protected-resource", (c) => metadataHandler(c.req.raw));
