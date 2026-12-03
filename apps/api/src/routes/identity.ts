@@ -1,9 +1,9 @@
 import { Hono, type Context } from "hono";
 import { z, ZodError } from "zod";
 import { CreateAgentInputSchema, DelegationSchema, ResolvePrincipalInputSchema } from "@hoardr/contracts";
-import type { AuthVariables } from "../middleware/auth";
-import type { TraceVariables } from "../middleware/trace";
-import { getApiServices } from "../realtime/composition";
+import type { AuthVariables } from "../middleware/auth.js";
+import type { TraceVariables } from "../middleware/trace.js";
+import { getApiServices } from "../realtime/composition.js";
 
 type Variables = AuthVariables & TraceVariables;
 const routes = new Hono<{ Variables: Variables }>();

@@ -1,7 +1,7 @@
 import { createMcpHandler, protectedResourceHandler, withMcpAuth } from "mcp-handler";
 import { registerAppResource, registerAppTool, RESOURCE_MIME_TYPE } from "@modelcontextprotocol/ext-apps/server";
 import { Wave0SmokeInputSchema, Wave0SmokeResultSchema } from "@hoardr/contracts";
-import { getApiServices } from "../realtime/composition";
+import { getApiServices } from "../realtime/composition.js";
 
 const smokeUiHtml = `<!doctype html><html><body style="background:#000;color:#fff;font-family:system-ui"><main><h1>hoardr wave 0 smoke</h1><p>REST and MCP are serving the same Zod contract.</p></main></body></html>`;
 

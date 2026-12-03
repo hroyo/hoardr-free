@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { UserIdSchema } from "./ids";
+import { UserIdSchema } from "./ids.js";
 
 export const ActorTypeSchema = z.enum(["human", "agent", "system"]);
 export type ActorType = z.infer<typeof ActorTypeSchema>;

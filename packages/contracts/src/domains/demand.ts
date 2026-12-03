@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { BundleIdSchema, IdempotencyKeySchema, ListingIdSchema, MatchIdSchema, UserIdSchema, WantIdSchema } from "../ids";
+import { BundleIdSchema, IdempotencyKeySchema, ListingIdSchema, MatchIdSchema, UserIdSchema, WantIdSchema } from "../ids.js";
 
 export const WantStatusSchema = z.enum(["ACTIVE", "PAUSED", "FILLED", "WITHDRAWN"]);
 export type WantStatus = z.infer<typeof WantStatusSchema>;

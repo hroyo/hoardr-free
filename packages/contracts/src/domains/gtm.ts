@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { IdempotencyKeySchema, UserIdSchema } from "../ids";
+import { IdempotencyKeySchema, UserIdSchema } from "../ids.js";
 
 export const CityZoneSchema = z.object({
   id: z.string().min(1),

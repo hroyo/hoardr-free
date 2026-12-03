@@ -1,11 +1,11 @@
 import { Hono } from "hono";
-import { identityRoutes } from "./identity";
-import { ledgerRoutes } from "./ledger";
-import { supplyRoutes } from "./supply";
-import { judgeRoutes } from "./judge";
-import { demandRoutes } from "./demand";
-import { transactionsRoutes } from "./transactions";
-import { gtmRoutes } from "./gtm";
+import { identityRoutes } from "./identity.js";
+import { ledgerRoutes } from "./ledger.js";
+import { supplyRoutes } from "./supply.js";
+import { judgeRoutes } from "./judge.js";
+import { demandRoutes } from "./demand.js";
+import { transactionsRoutes } from "./transactions.js";
+import { gtmRoutes } from "./gtm.js";
 
 export function createApiRoutes() {
   const routes = new Hono();

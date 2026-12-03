@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { CampaignIdSchema, ClaimIdSchema, IdempotencyKeySchema, ListingIdSchema, SettlementIdSchema, UserIdSchema, WantIdSchema } from "../ids";
+import { CampaignIdSchema, ClaimIdSchema, IdempotencyKeySchema, ListingIdSchema, SettlementIdSchema, UserIdSchema, WantIdSchema } from "../ids.js";
 
 export const ClaimStatusSchema = z.enum([
   "PROPOSED",

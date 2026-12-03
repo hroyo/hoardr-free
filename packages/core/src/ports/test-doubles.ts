@@ -14,7 +14,7 @@ import type {
   RealtimePort,
   StorageObjectInput,
   StoragePort
-} from "./interfaces";
+} from "./interfaces.js";
 
 export class DeterministicClock implements Clock {
   private current: Date;

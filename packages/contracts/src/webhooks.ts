@@ -1,8 +1,8 @@
 import { z } from "zod";
-import { ClaimSchema } from "./domains/transactions";
-import { ListingSchema } from "./domains/supply";
-import { MatchSchema } from "./domains/demand";
-import { JudgeReceiptSchema } from "./domains/judge";
+import { ClaimSchema } from "./domains/transactions.js";
+import { ListingSchema } from "./domains/supply.js";
+import { MatchSchema } from "./domains/demand.js";
+import { JudgeReceiptSchema } from "./domains/judge.js";
 
 const WebhookEnvelopeBase = z.object({
   id: z.string().min(1),

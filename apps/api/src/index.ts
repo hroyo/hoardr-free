@@ -1,6 +1,6 @@
 import { serve } from "@hono/node-server";
 import { Hono } from "hono";
-import { createApp } from "./app";
+import { createApp } from "./app.js";
 
 const port = Number(process.env.PORT ?? 8787);
 const app = createApp();

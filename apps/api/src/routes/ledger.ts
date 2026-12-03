@@ -1,9 +1,9 @@
 import { Hono, type Context } from "hono";
 import { z, ZodError } from "zod";
 import { AppendOutboxInputSchema } from "@hoardr/contracts";
-import type { AuthVariables } from "../middleware/auth";
-import type { TraceVariables } from "../middleware/trace";
-import { getApiServices } from "../realtime/composition";
+import type { AuthVariables } from "../middleware/auth.js";
+import type { TraceVariables } from "../middleware/trace.js";
+import { getApiServices } from "../realtime/composition.js";
 
 type Variables = AuthVariables & TraceVariables;
 type ApiContext = Context<{ Variables: Variables }>;

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { IdempotencyKeySchema, ListingIdSchema, PolicyVersionIdSchema } from "../ids";
+import { IdempotencyKeySchema, ListingIdSchema, PolicyVersionIdSchema } from "../ids.js";
 
 export const ConditionGradeSchema = z.enum(["new", "like_new", "good", "fair", "poor", "unknown"]);
 export type ConditionGrade = z.infer<typeof ConditionGradeSchema>;

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { IdempotencyKeySchema } from "../ids";
+import { IdempotencyKeySchema } from "../ids.js";
 
 export const CommandReceiptStatusSchema = z.enum(["accepted", "completed", "failed"]);
 export type CommandReceiptStatus = z.infer<typeof CommandReceiptStatusSchema>;

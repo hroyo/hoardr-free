@@ -1,7 +1,7 @@
 import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
 import { Wave0SmokeInputSchema, Wave0SmokeResultSchema } from "@hoardr/contracts";
-import { requireScope, type AuthVariables } from "../middleware/auth";
-import type { TraceVariables } from "../middleware/trace";
+import { requireScope, type AuthVariables } from "../middleware/auth.js";
+import type { TraceVariables } from "../middleware/trace.js";
 
 export const smokeRoute = createRoute({
   method: "post",

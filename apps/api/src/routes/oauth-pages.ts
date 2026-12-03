@@ -1,6 +1,6 @@
 import type { Context } from "hono";
 import { verifyOAuthQueryParams } from "@better-auth/oauth-provider";
-import { getApiServices } from "../realtime/composition";
+import { getApiServices } from "../realtime/composition.js";
 
 const AUTH_BASE_PATH = "/v1/identity/auth";
 

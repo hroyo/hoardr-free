@@ -10,8 +10,8 @@ import { createBetterAuth } from "@hoardr/core/ports/auth/better-auth";
 import { ServiceAuthPort } from "@hoardr/core/ports/auth/service-auth-port";
 import { VercelQueuePort } from "@hoardr/core/ports/queue/vercel-queue-port";
 import { CompositeRealtimePort, ExpoPushRealtimePort, WebhookRealtimePort } from "@hoardr/core/ports/realtime/expo-push";
-import { SqlIdentityRepository } from "./drizzle-identity-repository";
-import { SqlLedgerRepository } from "./sql-ledger-repository";
+import { SqlIdentityRepository } from "./drizzle-identity-repository.js";
+import { SqlLedgerRepository } from "./sql-ledger-repository.js";
 
 export type ApiServices = {
   client: HoardrDbClient;

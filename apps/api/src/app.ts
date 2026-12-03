@@ -1,14 +1,14 @@
 import { OpenAPIHono } from "@hono/zod-openapi";
-import { senderGateMiddleware, type AuthVariables } from "./middleware/auth";
-import { traceMiddleware, type TraceVariables } from "./middleware/trace";
-import { idempotencyMiddleware } from "./middleware/idempotency";
-import { errorToHttp } from "./middleware/errors";
-import { createApiRoutes } from "./routes";
-import { smokeRoute } from "./routes/smoke";
-import { requireScope } from "./middleware/auth";
-import { createProtectedResourceMetadataHandler, createWave0McpHandler } from "./mcp/registry";
-import { assertApiLaneConfig, laneRuntimeIdentity } from "./config";
-import { consentPage, loginPage } from "./routes/oauth-pages";
+import { senderGateMiddleware, type AuthVariables } from "./middleware/auth.js";
+import { traceMiddleware, type TraceVariables } from "./middleware/trace.js";
+import { idempotencyMiddleware } from "./middleware/idempotency.js";
+import { errorToHttp } from "./middleware/errors.js";
+import { createApiRoutes } from "./routes/index.js";
+import { smokeRoute } from "./routes/smoke.js";
+import { requireScope } from "./middleware/auth.js";
+import { createProtectedResourceMetadataHandler, createWave0McpHandler } from "./mcp/registry.js";
+import { assertApiLaneConfig, laneRuntimeIdentity } from "./config.js";
+import { consentPage, loginPage } from "./routes/oauth-pages.js";
 
 export function createApp(options: { mcpHandler?: (request: Request) => Response | Promise<Response> } = {}) {
   const lane = process.env.NODE_ENV === "test" ? process.env.HOARDR_LANE ?? "test" : assertApiLaneConfig().lane;

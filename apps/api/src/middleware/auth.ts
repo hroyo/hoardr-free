@@ -1,7 +1,7 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { createMiddleware } from "hono/factory";
 import type { Principal } from "@hoardr/contracts";
-import { getApiServices } from "../realtime/composition";
+import { getApiServices } from "../realtime/composition.js";
 
 export type AuthVariables = {
   principal: Principal;

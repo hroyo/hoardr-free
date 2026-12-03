@@ -1,3 +1,3 @@
-export * from "./ports/interfaces";
-export * from "./ports/test-doubles";
-export * from "./tx";
+export * from "./ports/interfaces.js";
+export * from "./ports/test-doubles.js";
+export * from "./tx.js";
