@@ -9,9 +9,10 @@ This runbook records the Wave 0 lane state and the account-level steps that stil
 - Local verification currently passing on that branch: unit tests, typecheck, boundary checks, and live ephemeral-Neon contract tests.
 - The Expo product web shell is live at `https://hoardr-free--dev.expo.app/`, but it is still only the Wave 0 branded shell — no product screens or API-backed flows yet.
 - The Next.js marketing shell is live at `https://hoardr-dev.vercel.app/`.
-- `hoardr-api-dev` exists and is configured, but the API is **not live yet**; `https://hoardr-api-dev.vercel.app/health` currently returns 404 because the first deployment proof has not succeeded.
-- Current deploy blocker: the monorepo prebuilt deploy path is still being corrected. Dependency installation and TypeScript/Next builds are working; the failures are in Vercel root-directory/prebuilt-output packaging, most recently symlinked Next.js serverless output copied into the wrong shape. Do not treat the API as deployed until immutable deployment `/health` proof passes with the expected lane/version/revision.
-- `env/dev.env` currently points public API config at `https://hoardr-api-dev.vercel.app` so hosted deployment validation can proceed. Once the API is live, revisit local-start ergonomics so developers can deliberately choose local API versus hosted dev API rather than depending on whichever happens to be in the single lane file.
+- `hoardr-api-dev` is live at `https://hoardr-api-dev.vercel.app/health`. The first full `pnpm deploy:dev` proof passed at commit `299a331ed427`: immutable web deployment `https://hoardr-bkhivqi1o-hroyos-projects.vercel.app/health` and immutable API deployment `https://hoardr-api-p1uxk25u4-hroyos-projects.vercel.app/health` both reported lane `dev`, version `0.0.0`, and the exact deployed git revision.
+- The deployment packaging blocker is resolved for the current API shape: workspace TypeScript sources are bundled into `apps/api/dist`, the root `index.js` Hono entrypoint points at that bundle, and the lane wrapper performs serialized root-level `vercel pull/build/deploy --prebuilt` runs for `hoardr-dev` then `hoardr-api-dev`.
+- Hosted dev smoke proof passed after the initial schema push: signup persisted to dev Postgres, internal-worker agent creation wrote an atomic outbox event, OAuth client-credentials issuance returned a JWT, the deployed bearer-principal resolver identified the smoke agent, the cron-triggered outbox sweep changed the newest event from `PENDING` to `PUBLISHED`, and Vercel runtime logs showed the private `/api/queues/outbox` consumer invocation.
+- `env/dev.env` currently points public API config at `https://hoardr-api-dev.vercel.app` so hosted deployment validation can proceed. Local-start ergonomics still need a deliberate way to choose local API versus hosted dev API rather than depending on whichever happens to be in the single lane file.
 
 ## Provisioned dev lane (2026-12-03)
 
@@ -48,6 +49,8 @@ The PostgreSQL 17 project originally named `hoardr-dev` was created before disco
 
 ### Vercel API project
 
+- Initial dev schema state: the dev database was verified empty except PostGIS catalog tables, then the Wave 1 schema was applied with `pnpm db:push:dev --force`. The force flag was safe only because this was the first schema creation in an empty dev lane; future schema evolution needs the normal migration workflow, not ad hoc force pushes.
+
 - Project: `hoardr-api-dev`
 - Project ID: `prj_JVODLKsfZ1yCh5xqcVLp42KVl787`
 - Root directory: `apps/api`
@@ -55,7 +58,7 @@ The PostgreSQL 17 project originally named `hoardr-dev` was created before disco
 - Git repository: connected to `hroyo/hoardr-free`; production branch `main`
 - Production-shaped lane alias intended for dev: `https://hoardr-api-dev.vercel.app`
 - Lane authority and runtime env/secrets are configured in Production/Preview/Development, including database, auth, worker, cron, webhook, and R2 values. Secret values were written directly to Vercel and never printed.
-- First deployment is **not proven**. The project exists, but the API alias still returns 404 until a successful immutable deployment health proof.
+- First deployment is **proven** for the current PR-branch implementation. The production-shaped dev alias is live; immutable deployment health proof passed with exact lane/version/revision as recorded in the snapshot above.
 
 ### Expo/EAS
 
@@ -92,7 +95,7 @@ Important limitation: the current Neon plan is Free. Neon documents scale-to-zer
 - Git repository: intentionally not connected yet; prod deployment linkage should be reviewed separately.
 - No production deployment has been performed.
 
-Vercel Workflows, Queues, and Cron do not have separate manually provisioned projects in Wave 0; their lane isolation boundary is the separate Vercel project plus lane-specific env/secrets. No workflow or queue runtime state has been created in either lane yet.
+Vercel Workflows, Queues, and Cron do not have separate manually provisioned projects; their lane isolation boundary is the separate Vercel project plus lane-specific env/secrets. In the dev lane, the outbox queue topic, private queue-triggered consumer, and legacy cron job have now been invoked once as part of the Wave 1 smoke proof. Vercel Workflows have not been introduced yet.
 
 ## Env and secrets
 
@@ -105,9 +108,9 @@ Vercel Workflows, Queues, and Cron do not have separate manually provisioned pro
 ## Remaining human-only provisioning
 
 1. ~~Neon paid-plan decision~~ — **DONE** (2026-12-04): org upgraded to Launch; prod scale-to-zero disabled (`suspend_timeout_seconds=-1`), dev intentionally keeps 5-minute autosuspend. Weekly manual prod compute restart required for Neon image updates.
-2. **API deployment proof**: `hoardr-api-dev` now exists with root directory `apps/api`, but the first deployment has not succeeded. Finish the monorepo prebuilt deploy wrapper, prove immutable `/health` lane/version/revision for both web and API, then create `hoardr-api-prod` only after the dev proof is understood. Until then `pnpm deploy:dev` must not be treated as a successful full-lane deploy.
+2. ~~API deployment proof~~ — **DONE** (2026-12-04): `pnpm deploy:dev` completed the serialized web+API prebuilt deploys and immutable `/health` lane/version/revision proofs. Create `hoardr-api-prod` only after the prod Git/deployment policy is decided.
 3. **Prod Git connection/deployment policy**: decide whether `hoardr-prod` connects to GitHub, which branch/settings it uses, and how production secrets are protected.
-4. **Production secrets**: create protected production-lane secret storage before any prod deployment or CI use. `CRON_SECRET` is now required for the API outbox cron in addition to the existing auth/worker/webhook secrets.
+4. **Production secrets**: create protected production-lane secret storage before any prod deployment or CI use. `CRON_SECRET` is required for the API outbox cron in addition to the existing auth/worker/webhook secrets.
 
 ## Command discipline
 
