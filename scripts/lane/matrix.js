@@ -19,6 +19,11 @@ export const laneCommandMatrix = {
     dev: "pnpm db:push:dev",
     prod: "pnpm db:push:prod"
   },
+  "db:migrate": {
+    description: "run checked-in migrations against the selected lane database",
+    dev: "pnpm db:migrate:dev",
+    prod: "pnpm db:migrate:prod"
+  },
   "build:mobile": {
     description: "build the native app through EAS with explicit lane/profile pairing",
     dev: "pnpm build:mobile:dev (or pnpm build:mobile:preview for a release-shaped dev-lane build)",

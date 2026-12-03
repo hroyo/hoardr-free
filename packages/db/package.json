@@ -10,7 +10,8 @@
   },
   "scripts": {
     "check:types": "tsc --noEmit",
-    "db:push": "node ../../scripts/lane/assert-child.js && drizzle-kit push"
+    "db:push": "node ../../scripts/lane/assert-child.js && drizzle-kit push",
+    "db:migrate": "node ../../scripts/lane/assert-child.js && drizzle-kit migrate"
   },
   "dependencies": {
     "@hoardr/contracts": "workspace:*",

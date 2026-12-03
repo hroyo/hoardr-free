@@ -41,7 +41,14 @@ describe("Wave 0 API shell", () => {
 
   it("exposes health and OpenAPI without sender credentials", async () => {
     const app = createApp();
-    expect((await app.fetch(new Request("http://test/health"))).status).toBe(200);
+    const health = await app.fetch(new Request("http://test/health"));
+    expect(health.status).toBe(200);
+    await expect(health.json()).resolves.toMatchObject({
+      status: "ok",
+      lane: "test",
+      version: expect.any(String),
+      revision: expect.any(String)
+    });
     const openapi = await app.fetch(new Request("http://test/openapi.json"));
     expect(openapi.status).toBe(200);
     expect((await openapi.json()).paths["/v1/smoke"]).toBeTruthy();

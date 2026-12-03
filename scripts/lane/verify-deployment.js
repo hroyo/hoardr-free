@@ -14,7 +14,7 @@ function healthUrl(base) {
   return url;
 }
 
-async function checkHealth(label, baseUrl) {
+async function checkHealth(label, baseUrl, expectedRevision) {
   const url = healthUrl(baseUrl);
   let response;
   try {
@@ -41,17 +41,27 @@ async function checkHealth(label, baseUrl) {
   if (payload.status !== "ok" || payload.lane !== lane) {
     throw new Error(`${label} health check at ${url.href} returned lane '${payload.lane ?? "missing"}' with status '${payload.status ?? "missing"}'; expected lane '${lane}' and status 'ok'.`);
   }
+  if (typeof payload.version !== "string" || payload.version.length === 0) {
+    throw new Error(`${label} health check at ${url.href} did not report a version.`);
+  }
+  if (payload.revision !== expectedRevision) {
+    throw new Error(`${label} health check at ${url.href} reported revision '${payload.revision ?? "missing"}'; expected freshly deployed revision '${expectedRevision}'. Refusing to accept a stale alias, stale deployment, or wrong target.`);
+  }
 
-  console.log(`${label} health lane proof passed url=${url.href} lane=${payload.lane}`);
+  console.log(`${label} health proof passed url=${url.href} lane=${payload.lane} version=${payload.version} revision=${payload.revision.slice(0, 12)}`);
 }
 
 try {
   if (!process.env.API_BASE_URL) {
     throw new Error("API_BASE_URL is required for post-deploy lane verification.");
   }
-  await checkHealth("web", deploymentUrl);
-  await checkHealth("api", process.env.API_BASE_URL);
-  console.log(`post-deploy lane verification passed lane=${lane}`);
+  const expectedRevision = process.env.HOARDR_REVISION;
+  if (!expectedRevision || expectedRevision === "unknown") {
+    throw new Error("HOARDR_REVISION is required for post-deploy verification. Refusing to prove only that something is up without proving which code revision is running.");
+  }
+  await checkHealth("web", deploymentUrl, expectedRevision);
+  await checkHealth("api", process.env.API_BASE_URL, expectedRevision);
+  console.log(`post-deploy lane/revision verification passed lane=${lane} revision=${expectedRevision.slice(0, 12)}`);
 } catch (error) {
   console.error(error instanceof Error ? error.message : String(error));
   process.exit(1);

@@ -16,6 +16,13 @@ function postgresHost(value: string) {
   }
 }
 
+export function laneRuntimeIdentity(env: NodeJS.ProcessEnv = process.env): { version: string; revision: string } {
+  return {
+    version: env.HOARDR_VERSION ?? "0.0.0",
+    revision: env.HOARDR_REVISION ?? env.VERCEL_GIT_COMMIT_SHA ?? env.GITHUB_SHA ?? "unknown"
+  };
+}
+
 export function assertApiLaneConfig(env: NodeJS.ProcessEnv = process.env): { lane: ApiLane } {
   const lane = env.HOARDR_LANE;
   if (lane !== "dev" && lane !== "prod") {

@@ -31,6 +31,8 @@ The PostgreSQL 17 project originally named `hoardr-dev` was created before disco
 - Project ID: `prj_MfMfMJk1RXrb6EynRY0LoKQDOvo9`
 - Region policy: `iad1` in committed `vercel.json`
 - Git repository: connected to `hroyo/hoardr-free` after explicit human approval; production branch is `main`
+- Monorepo project settings: root directory `apps/web`, framework `nextjs`, build command `cd ../.. && pnpm turbo run build --filter=@hoardr/web`
+- Hosted lane authority: `HOARDR_LANE=dev` and `HOARDR_LANE_AUTHORITY=vercel-project` are explicit project config in Production/Preview/Development; package scripts also require `VERCEL_PROJECT_NAME=hoardr-dev` before accepting a Vercel build as lane-proven.
 - Deployment commands still pass explicit project/scope targets.
 
 ### Expo/EAS
@@ -38,6 +40,7 @@ The PostgreSQL 17 project originally named `hoardr-dev` was created before disco
 - EAS project: `@hroyo/hoardr`
 - EAS project ID: `11b99478-6c81-4ad1-87c6-4e6ab51ef16a`
 - Committed app config injects the ID from `EAS_PROJECT_ID` rather than hardcoding the lane-specific value.
+- Expo monorepo shape follows the official EAS monorepo rule: `eas.json` lives in `apps/mobile`, and lane wrappers invoke `eas build` with `apps/mobile` as the working directory rather than from the repository root.
 - CI robot: `hoardr-ci` (`d9060d94-015f-4f31-aaf4-e667e545ed01`) with `VIEW`, `PUBLISH`, and `RUN` permissions on `hroyo`.
 - GitHub secret `EXPO_TOKEN` is configured. The token material was written directly to GitHub and never printed or committed.
 

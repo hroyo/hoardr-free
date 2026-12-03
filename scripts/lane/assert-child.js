@@ -7,12 +7,18 @@ if (!["dev", "prod"].includes(lane ?? "")) {
   process.exit(2);
 }
 
-if (!laneFiles.split(":").some((file) => file.endsWith(`env/${lane}.env`))) {
-  console.error(`Refusing to run: env/${lane}.env was not explicitly loaded by the root lane command.`);
-  process.exit(2);
-}
+const vercelProjectLane = process.env.VERCEL === "1"
+  && process.env.HOARDR_LANE_AUTHORITY === "vercel-project"
+  && process.env.VERCEL_PROJECT_NAME === `hoardr-${lane}`;
 
-if (process.env.EXPO_NO_DOTENV !== "1") {
-  console.error("Refusing to run because implicit dotenv loading is not disabled. Use the root lane command.");
-  process.exit(2);
+if (!vercelProjectLane) {
+  if (!laneFiles.split(":").some((file) => file.endsWith(`env/${lane}.env`))) {
+    console.error(`Refusing to run: env/${lane}.env was not explicitly loaded by the root lane command.`);
+    process.exit(2);
+  }
+
+  if (process.env.EXPO_NO_DOTENV !== "1") {
+    console.error("Refusing to run because implicit dotenv loading is not disabled. Use the root lane command.");
+    process.exit(2);
+  }
 }

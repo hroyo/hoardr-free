@@ -119,7 +119,13 @@ const laneIdentityKeys = [
   "API_BASE_URL",
   "EXPO_PUBLIC_API_BASE_URL",
   "EXPO_PUBLIC_EXPECTED_API_HOST",
-  "R2_BUCKET"
+  "R2_BUCKET",
+  "R2_ACCESS_KEY_ID",
+  "R2_SECRET_ACCESS_KEY",
+  "BETTER_AUTH_SECRET",
+  "BETTER_AUTH_URL",
+  "INTERNAL_WORKER_TOKEN",
+  "WEBHOOK_SIGNING_SECRET"
 ];
 
 export function validateLaneDistinction(root, values, lane) {
@@ -189,6 +195,7 @@ const inheritedExactKeys = new Set([
   "CI",
   "PWD",
   "VERCEL_TOKEN",
+  "VERCEL_GIT_COMMIT_SHA",
   "EXPO_TOKEN",
   "SystemRoot",
   "COMSPEC",

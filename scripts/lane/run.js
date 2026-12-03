@@ -19,10 +19,31 @@ function commandNodeEnv(selectedCommand) {
   return selectedCommand === "start" ? "development" : "production";
 }
 
+let cachedRuntimeIdentity;
+function runtimeIdentity() {
+  if (cachedRuntimeIdentity) return cachedRuntimeIdentity;
+  const packageJson = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
+  const inheritedRevision = process.env.HOARDR_REVISION ?? process.env.GITHUB_SHA ?? process.env.VERCEL_GIT_COMMIT_SHA;
+  let revision = inheritedRevision;
+  if (!revision) {
+    const git = spawnSync("git", ["rev-parse", "HEAD"], { cwd: root, encoding: "utf8", shell: false });
+    if (git.status === 0) revision = git.stdout.trim();
+  }
+  if (!revision) {
+    throw new Error("Could not prove the git revision for lane runtime identity. Run lane commands from a git checkout or provide GITHUB_SHA/VERCEL_GIT_COMMIT_SHA.");
+  }
+  cachedRuntimeIdentity = {
+    HOARDR_VERSION: process.env.HOARDR_VERSION ?? packageJson.version,
+    HOARDR_REVISION: revision
+  };
+  return cachedRuntimeIdentity;
+}
+
 function baseChildEnv(values, selectedLane, files, selectedCommand) {
   return {
     ...controlledInheritedEnv(),
     ...values,
+    ...runtimeIdentity(),
     HOARDR_LANE: selectedLane,
     HOARDR_LANE_ENV_FILES: files.join(":"),
     HOARDR_ALLOW_LOCAL_LANE_CROSSING: selectedCommand === "start" ? "1" : "0",
@@ -115,10 +136,16 @@ try {
     build: ["EXPO_PUBLIC_API_BASE_URL", "EXPO_PUBLIC_EXPECTED_API_HOST"],
     deploy: ["DATABASE_URL", "NEON_DATABASE_HOST", "VERCEL_PROJECT_NAME", "VERCEL_SCOPE", "VERCEL_REGIONS", "API_BASE_URL", "EXPO_PUBLIC_API_BASE_URL", "EXPO_PUBLIC_EXPECTED_API_HOST"],
     "db:push": ["DATABASE_URL", "DATABASE_URL_DIRECT", "NEON_DATABASE_HOST", "NEON_DATABASE_DIRECT_HOST", "NEON_PROJECT_ID", "NEON_DATABASE", "NEON_ROLE"],
+    "db:migrate": ["DATABASE_URL", "DATABASE_URL_DIRECT", "NEON_DATABASE_HOST", "NEON_DATABASE_DIRECT_HOST", "NEON_PROJECT_ID", "NEON_DATABASE", "NEON_ROLE"],
     "build:mobile": ["EAS_PROJECT_OWNER", "EAS_PROJECT_ID", "EXPO_PUBLIC_HOARDR_LANE", "EXPO_PUBLIC_API_BASE_URL", "EXPO_PUBLIC_EXPECTED_API_HOST"]
   }[command] ?? [];
   validateRequiredKeys(values, required, lane);
 
+  const identity = runtimeIdentity();
+  const runtimeIdentityDeployArgs = [
+    "--env", `HOARDR_VERSION=${identity.HOARDR_VERSION}`,
+    "--env", `HOARDR_REVISION=${identity.HOARDR_REVISION}`
+  ];
   const commands = {
     start: {
       bin: "pnpm",
@@ -134,13 +161,19 @@ try {
     },
     deploy: {
       bin: "vercel",
-      args: ["deploy", "--yes", "--prebuilt", "--prod", "--project", values.VERCEL_PROJECT_NAME, "--scope", values.VERCEL_SCOPE, "--regions", values.VERCEL_REGIONS, ...passthrough],
+      args: ["deploy", "--yes", "--prebuilt", "--prod", "--project", values.VERCEL_PROJECT_NAME, "--scope", values.VERCEL_SCOPE, "--regions", values.VERCEL_REGIONS, ...runtimeIdentityDeployArgs, ...passthrough],
       cwd: root,
       env: baseChildEnv(values, lane, files, command)
     },
     "db:push": {
       bin: "pnpm",
       args: ["--filter", "@hoardr/db", "db:push", ...passthrough],
+      cwd: root,
+      env: baseChildEnv(values, lane, files, command)
+    },
+    "db:migrate": {
+      bin: "pnpm",
+      args: ["--filter", "@hoardr/db", "db:migrate", ...passthrough],
       cwd: root,
       env: baseChildEnv(values, lane, files, command)
     },
