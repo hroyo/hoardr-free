@@ -3,7 +3,7 @@ import { ActivityIndicator, Linking, Pressable, ScrollView, Text, View } from "r
 import { useLocalSearchParams, useRouter } from "expo-router";
 import type { Listing } from "@hoardr/contracts";
 import { colorTokens, radiusTokens } from "@hoardr/brand";
-import { claimListing, fetchListing, getSessionToken } from "../../lib/api";
+import { claimListing, fetchClaims, fetchListing, getSessionToken } from "../../lib/api";
 import { externalListingMetadata } from "../../lib/listing-source";
 
 export default function ListingDetailScreen() {
@@ -14,6 +14,7 @@ export default function ListingDetailScreen() {
   const [loading, setLoading] = useState(true);
   const [claiming, setClaiming] = useState(false);
   const [claimed, setClaimed] = useState(false);
+  const [claimId, setClaimId] = useState<string>();
   const [error, setError] = useState<string>();
 
   const load = useCallback(async () => {
@@ -24,6 +25,12 @@ export default function ListingDetailScreen() {
     }
     try {
       setListing(await fetchListing(token, id));
+      try {
+        const claims = await fetchClaims(token);
+        setClaimId(claims.find((entry) => entry.claim.listingId === id)?.claim.id);
+      } catch {
+        // Pickup lookup is additive; listing details should still render if it fails.
+      }
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not load listing.");
     } finally {
@@ -41,7 +48,8 @@ export default function ListingDetailScreen() {
     setClaiming(true);
     setError(undefined);
     try {
-      await claimListing(token, listing.id, listing.version);
+      const result = await claimListing(token, listing.id, listing.version);
+      setClaimId(result.claim.id);
       setClaimed(true);
       await load();
     } catch (cause) {
@@ -87,9 +95,14 @@ export default function ListingDetailScreen() {
                 </View>
               )
             ) : claimed || listing.status === "CLAIMED" ? (
-              <View style={{ backgroundColor: colorTokens.surfaceRaised, borderRadius: radiusTokens.control, padding: 14 }}>
+              <View style={{ backgroundColor: colorTokens.surfaceRaised, borderRadius: radiusTokens.control, padding: 14, gap: 10 }}>
                 <Text style={{ color: colorTokens.freeGreen, fontWeight: "800" }}>Reserved</Text>
-                <Text style={{ color: colorTokens.inkMuted, marginTop: 4 }}>The claim is recorded. Pickup coordination arrives in the next transaction slice.</Text>
+                <Text style={{ color: colorTokens.inkMuted }}>The claim is recorded. Coordinate the pickup window and confirm handoff in the pickup room.</Text>
+                {claimId ? (
+                  <Pressable onPress={() => router.push({ pathname: "/exchange/[claimId]", params: { claimId } })} style={{ backgroundColor: colorTokens.scanCyan, borderRadius: radiusTokens.control, paddingVertical: 12, alignItems: "center" }}>
+                    <Text style={{ color: colorTokens.background, fontWeight: "800" }}>Open pickup coordination</Text>
+                  </Pressable>
+                ) : null}
               </View>
             ) : (
               <Pressable disabled={claiming} onPress={() => void claim()} style={{ backgroundColor: colorTokens.freeGreen, opacity: claiming ? 0.45 : 1, borderRadius: radiusTokens.control, paddingVertical: 14, alignItems: "center" }}>

@@ -1,4 +1,4 @@
-import type { Claim, Listing, Match, Want } from "@hoardr/contracts";
+import type { Claim, ExchangeTurn, ExchangeTurnPayload, Listing, Match, Want } from "@hoardr/contracts";
 import { getStoredValue, removeStoredValue, setStoredValue } from "./session-storage";
 
 const sessionKey = "hoardr.sessionToken";
@@ -146,6 +146,54 @@ export async function createWant(token: string, input: { query: string; category
     token,
     idempotencyKey: `web-want-${Date.now()}-${Math.random().toString(36).slice(2)}`,
     body: input
+  });
+}
+
+
+export type ContactThreadView = {
+  id: string;
+  claimId: string;
+  listingId: string;
+  claimantUserId: string;
+  ownerUserId?: string;
+  status: "OPEN" | "HANDOFF_CONFIRMED" | "CLOSED";
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type ParticipantClaimView = {
+  claim: Claim;
+  listing: Listing;
+  threadId?: string;
+  role: "claimant" | "giver";
+};
+
+export type ExchangeView = {
+  claim: Claim;
+  listing: Listing;
+  thread: ContactThreadView;
+  turns: ExchangeTurn[];
+  role: "claimant" | "giver";
+  handoffComplete: boolean;
+  waitingForOtherHandoffConfirmation: boolean;
+};
+
+export async function fetchClaims(token: string): Promise<ParticipantClaimView[]> {
+  const data = await request<{ claims: ParticipantClaimView[] }>("/v1/transactions/claims", { token });
+  return data.claims;
+}
+
+export async function fetchExchange(token: string, claimId: string): Promise<ExchangeView> {
+  const data = await request<{ exchange: ExchangeView }>(`/v1/transactions/claims/${encodeURIComponent(claimId)}/exchange`, { token });
+  return data.exchange;
+}
+
+export async function postExchangeTurn(token: string, claimId: string, payload: ExchangeTurnPayload): Promise<{ exchange: ExchangeView; turn: ExchangeTurn }> {
+  return request<{ exchange: ExchangeView; turn: ExchangeTurn }>("/v1/transactions/commands/post-exchange-turn", {
+    method: "POST",
+    token,
+    idempotencyKey: `web-exchange-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+    body: { claimId, payload }
   });
 }
 

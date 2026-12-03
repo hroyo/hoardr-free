@@ -93,9 +93,14 @@ export default function HomeFeed() {
                 <Text style={{ color: colorTokens.background, fontWeight: "800" }}>Post</Text>
               </Pressable>
             </View>
-            <Pressable onPress={() => router.push("/wants")} style={{ alignSelf: "flex-start", borderColor: colorTokens.borderSubtle, borderWidth: 1, borderRadius: radiusTokens.chip, paddingHorizontal: 14, paddingVertical: 9 }}>
-              <Text style={{ color: colorTokens.scanCyan, fontWeight: "700" }}>Wants & matches</Text>
-            </Pressable>
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+              <Pressable onPress={() => router.push("/wants")} style={{ borderColor: colorTokens.borderSubtle, borderWidth: 1, borderRadius: radiusTokens.chip, paddingHorizontal: 14, paddingVertical: 9 }}>
+                <Text style={{ color: colorTokens.scanCyan, fontWeight: "700" }}>Wants & matches</Text>
+              </Pressable>
+              <Pressable onPress={() => router.push("/pickups")} style={{ borderColor: colorTokens.borderSubtle, borderWidth: 1, borderRadius: radiusTokens.chip, paddingHorizontal: 14, paddingVertical: 9 }}>
+                <Text style={{ color: colorTokens.scanCyan, fontWeight: "700" }}>Pickups</Text>
+              </Pressable>
+            </View>
 
             {error ? <Text style={{ color: colorTokens.dangerRed }}>{error}</Text> : null}
             {loading ? <ActivityIndicator color={colorTokens.freeGreen} /> : null}

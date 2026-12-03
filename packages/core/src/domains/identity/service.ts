@@ -35,7 +35,7 @@ export type IdentityRepository = {
   recordTrustTier(input: { subjectType: "user" | "agent"; subjectId: string; tier: number; reason: string; actorId: string }): Promise<void>;
 };
 
-const HUMAN_SESSION_SCOPES = ["identity:write", "user:default", "supply:read", "supply:write", "transactions:write", "demand:read", "demand:write"];
+const HUMAN_SESSION_SCOPES = ["identity:write", "user:default", "supply:read", "supply:write", "transactions:read", "transactions:write", "demand:read", "demand:write"];
 
 export function sha256(value: string): string {
   return createHash("sha256").update(value).digest("hex");

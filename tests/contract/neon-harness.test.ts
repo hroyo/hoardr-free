@@ -77,9 +77,9 @@ describe("live ephemeral Neon dev branch", () => {
     expect(sql).toBeDefined();
     const tables = await sql!<{ table_name: string }[]>`
       select table_name from information_schema.tables
-      where table_schema = 'public' and table_name in ('users', 'agents', 'delegations', 'api_keys', 'outbox_events', 'command_receipts', 'why_memory', 'listings', 'claims', 'wants', 'matches')
+      where table_schema = 'public' and table_name in ('users', 'agents', 'delegations', 'api_keys', 'outbox_events', 'command_receipts', 'why_memory', 'listings', 'claims', 'contact_threads', 'contact_messages', 'wants', 'matches')
     `;
-    expect(new Set(tables.map((row) => row.table_name))).toEqual(new Set(["users", "agents", "delegations", "api_keys", "outbox_events", "command_receipts", "why_memory", "listings", "claims", "wants", "matches"]));
+    expect(new Set(tables.map((row) => row.table_name))).toEqual(new Set(["users", "agents", "delegations", "api_keys", "outbox_events", "command_receipts", "why_memory", "listings", "claims", "contact_threads", "contact_messages", "wants", "matches"]));
 
     const state = JSON.parse(readFileSync(statePath, "utf8"));
     const client = createDbClient(state.databaseUrl);
@@ -466,6 +466,81 @@ describe("live ephemeral Neon dev branch", () => {
         body: JSON.stringify({ listingId: createdListingBody.listing.id, quantity: 1 })
       }));
       expect(conflictingClaimResponse.status).toBe(409);
+
+
+      const claimantClaimsResponse = await app.fetch(new Request("http://test/v1/transactions/claims", {
+        headers: { "x-hoardr-session-token": sessionToken }
+      }));
+      expect(claimantClaimsResponse.status).toBe(200);
+      const claimantClaimsBody = await claimantClaimsResponse.json() as { claims: Array<{ claim: { id: string }; role: string }> };
+      expect(claimantClaimsBody.claims.find((entry) => entry.claim.id === claimBody.claim.id)?.role).toBe("claimant");
+
+      const giverClaimsResponse = await app.fetch(new Request("http://test/v1/transactions/claims", {
+        headers: { "x-hoardr-session-token": posterSessionToken }
+      }));
+      expect(giverClaimsResponse.status).toBe(200);
+      const giverClaimsBody = await giverClaimsResponse.json() as { claims: Array<{ claim: { id: string }; role: string }> };
+      expect(giverClaimsBody.claims.find((entry) => entry.claim.id === claimBody.claim.id)?.role).toBe("giver");
+
+      const exchangeResponse = await app.fetch(new Request(`http://test/v1/transactions/claims/${claimBody.claim.id}/exchange`, {
+        headers: { "x-hoardr-session-token": sessionToken }
+      }));
+      expect(exchangeResponse.status).toBe(200);
+      const exchangeBody = await exchangeResponse.json() as { exchange: { thread: { id: string }; turns: unknown[] } };
+      expect(exchangeBody.exchange.thread.id).toBeTruthy();
+
+      const proposalPayload = {
+        type: "proposal",
+        priceCents: 0,
+        quantity: 1,
+        pickupWindow: {
+          startsAt: new Date(Date.now() + 3600000).toISOString(),
+          endsAt: new Date(Date.now() + 7200000).toISOString()
+        },
+        note: "Contract pickup proposal"
+      };
+      const proposalResponse = await app.fetch(new Request("http://test/v1/transactions/commands/post-exchange-turn", {
+        method: "POST",
+        headers: { "content-type": "application/json", "idempotency-key": `contract-proposal-${Date.now()}`, "x-hoardr-session-token": sessionToken },
+        body: JSON.stringify({ claimId: claimBody.claim.id, payload: proposalPayload })
+      }));
+      expect(proposalResponse.status).toBe(200);
+      const proposalBody = await proposalResponse.json() as { exchange: { claim: { status: string }; turns: Array<{ payload: { type: string } }> } };
+      expect(proposalBody.exchange.claim.status).toBe("CONTACTING");
+      expect(proposalBody.exchange.turns.some((turn) => turn.payload.type === "proposal")).toBe(true);
+
+      const acceptResponse = await app.fetch(new Request("http://test/v1/transactions/commands/post-exchange-turn", {
+        method: "POST",
+        headers: { "content-type": "application/json", "idempotency-key": `contract-accept-${Date.now()}`, "x-hoardr-session-token": posterSessionToken },
+        body: JSON.stringify({ claimId: claimBody.claim.id, payload: { type: "accept", acceptedPriceCents: 0, quantity: 1 } })
+      }));
+      expect(acceptResponse.status).toBe(200);
+
+      const claimantHandoffResponse = await app.fetch(new Request("http://test/v1/transactions/commands/post-exchange-turn", {
+        method: "POST",
+        headers: { "content-type": "application/json", "idempotency-key": `contract-handoff-claimant-${Date.now()}`, "x-hoardr-session-token": sessionToken },
+        body: JSON.stringify({ claimId: claimBody.claim.id, payload: { type: "handoff_confirm", confirmedAt: new Date().toISOString() } })
+      }));
+      expect(claimantHandoffResponse.status).toBe(200);
+      const claimantHandoffBody = await claimantHandoffResponse.json() as { exchange: { claim: { status: string }; waitingForOtherHandoffConfirmation: boolean } };
+      expect(claimantHandoffBody.exchange.claim.status).not.toBe("FULFILLED");
+      expect(claimantHandoffBody.exchange.waitingForOtherHandoffConfirmation).toBe(true);
+
+      const giverHandoffResponse = await app.fetch(new Request("http://test/v1/transactions/commands/post-exchange-turn", {
+        method: "POST",
+        headers: { "content-type": "application/json", "idempotency-key": `contract-handoff-giver-${Date.now()}`, "x-hoardr-session-token": posterSessionToken },
+        body: JSON.stringify({ claimId: claimBody.claim.id, payload: { type: "handoff_confirm", confirmedAt: new Date().toISOString() } })
+      }));
+      expect(giverHandoffResponse.status).toBe(200);
+      const giverHandoffBody = await giverHandoffResponse.json() as { exchange: { claim: { status: string }; thread: { status: string }; handoffComplete: boolean } };
+      expect(giverHandoffBody.exchange.claim.status).toBe("FULFILLED");
+      expect(giverHandoffBody.exchange.thread.status).toBe("HANDOFF_CONFIRMED");
+      expect(giverHandoffBody.exchange.handoffComplete).toBe(true);
+
+      const messageRows = await client.sql<Array<{ count: number }>>`
+        select count(*)::int as count from contact_messages where claim_id = ${claimBody.claim.id}
+      `;
+      expect(messageRows[0]?.count).toBeGreaterThanOrEqual(4);
 
       const tamperedBearerResponse = await app.fetch(new Request("http://test/v1/identity/resolve-principal", {
         method: "POST",
