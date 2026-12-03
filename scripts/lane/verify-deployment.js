@@ -1,8 +1,8 @@
 #!/usr/bin/env node
-const [lane, deploymentUrl] = process.argv.slice(2);
+const [lane, deploymentUrl, apiDeploymentUrl] = process.argv.slice(2);
 
-if (!["dev", "prod"].includes(lane ?? "") || !deploymentUrl) {
-  console.error("Usage: node scripts/lane/verify-deployment.js <dev|prod> <deployment-url>");
+if (!["dev", "prod"].includes(lane ?? "") || !deploymentUrl || !apiDeploymentUrl) {
+  console.error("Usage: node scripts/lane/verify-deployment.js <dev|prod> <web-deployment-url> <api-deployment-url>");
   process.exit(2);
 }
 
@@ -52,15 +52,12 @@ async function checkHealth(label, baseUrl, expectedRevision) {
 }
 
 try {
-  if (!process.env.API_BASE_URL) {
-    throw new Error("API_BASE_URL is required for post-deploy lane verification.");
-  }
   const expectedRevision = process.env.HOARDR_REVISION;
   if (!expectedRevision || expectedRevision === "unknown") {
     throw new Error("HOARDR_REVISION is required for post-deploy verification. Refusing to prove only that something is up without proving which code revision is running.");
   }
   await checkHealth("web", deploymentUrl, expectedRevision);
-  await checkHealth("api", process.env.API_BASE_URL, expectedRevision);
+  await checkHealth("api", apiDeploymentUrl, expectedRevision);
   console.log(`post-deploy lane/revision verification passed lane=${lane} revision=${expectedRevision.slice(0, 12)}`);
 } catch (error) {
   console.error(error instanceof Error ? error.message : String(error));

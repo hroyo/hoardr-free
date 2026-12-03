@@ -9,7 +9,7 @@ if (!["dev", "prod"].includes(lane ?? "")) {
 
 const vercelProjectLane = process.env.VERCEL === "1"
   && process.env.HOARDR_LANE_AUTHORITY === "vercel-project"
-  && process.env.VERCEL_PROJECT_NAME === `hoardr-${lane}`;
+  && ["hoardr-", "hoardr-api-"].some((prefix) => process.env.VERCEL_PROJECT_NAME === `${prefix}${lane}`);
 
 if (!vercelProjectLane) {
   if (!laneFiles.split(":").some((file) => file.endsWith(`env/${lane}.env`))) {

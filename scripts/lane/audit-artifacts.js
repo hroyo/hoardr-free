@@ -18,7 +18,9 @@ const artifactRoots = [
   "apps/worker/dist",
   "apps/actors/dist",
   "apps/mobile/dist",
-  ".vercel/output"
+  ".vercel/output",
+  "apps/web/.vercel/output",
+  "apps/api/.vercel/output"
 ].map((path) => join(root, path)).filter(existsSync);
 
 if (artifactRoots.length === 0) {
