@@ -3,9 +3,9 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "next dev",
-    "build": "next build",
-    "start": "next start",
+    "dev": "node ../../scripts/lane/assert-child.js && next dev",
+    "build": "node ../../scripts/lane/assert-child.js && next build",
+    "start": "node ../../scripts/lane/assert-child.js && next start",
     "lint": "eslint",
     "check:types": "next typegen && tsc --noEmit"
   },

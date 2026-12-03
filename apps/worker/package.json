@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "check:types": "tsc --noEmit",
-    "build": "tsc -p tsconfig.json"
+    "build": "node ../../scripts/lane/assert-child.js && tsc -p tsconfig.json"
   },
   "dependencies": {
     "@hoardr/contracts": "workspace:*",

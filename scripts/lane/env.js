@@ -20,46 +20,146 @@ export function parseEnvFile(path) {
 }
 
 export function loadLaneEnv(root, lane) {
-  const basePath = join(root, "env", `${lane}.env`);
-  const localPath = join(root, "env", `${lane}.local.env`);
-  const ciPath = join(root, "env", `${lane}.ci.env`);
-  const values = {
-    ...parseEnvFile(basePath),
-    ...parseEnvFile(localPath),
-    ...parseEnvFile(ciPath)
-  };
-  return { values, files: [basePath, localPath, ciPath].filter(existsSync) };
+  if (!["dev", "prod"].includes(lane)) {
+    throw new Error(`Unknown lane '${lane}'. Expected dev or prod.`);
+  }
+  const path = join(root, "env", `${lane}.env`);
+  if (!existsSync(path)) {
+    throw new Error(`Missing env/${lane}.env. Copy env/${lane}.example.env to env/${lane}.env, fill real values, and keep the real file out of Git.`);
+  }
+  return { values: parseEnvFile(path), files: [path], path };
 }
 
 function isPlaceholder(value) {
-  return !value || value.includes("replace-") || value.includes("user:password@host") || value.includes("host/hoardr");
+  return !value || value.includes("replace-") || value.includes("user:password@host");
 }
 
-export function validateRequiredKeys(values, keys) {
+export function validateRequiredKeys(values, keys, lane) {
   const missing = keys.filter((key) => isPlaceholder(values[key]));
   if (missing.length > 0) {
-    throw new Error(`Missing or placeholder lane keys: ${missing.join(", ")}. Fill env/<lane>.local.env or inject env/<lane>.ci.env explicitly.`);
+    throw new Error(`Missing or placeholder lane keys in env/${lane}.env: ${missing.join(", ")}. Copy env/${lane}.example.env if needed and fill real values.`);
   }
+}
+
+function postgresHost(value, key) {
+  try {
+    const url = new URL(value);
+    if (!["postgres:", "postgresql:"].includes(url.protocol) || !url.host) {
+      throw new Error("not a postgres URL");
+    }
+    return url.host;
+  } catch {
+    throw new Error(`${key} must be a valid postgres/postgresql URL so its host can be lane-validated.`);
+  }
+}
+
+export function validateLaneValues(values, lane) {
+  if (values.HOARDR_LANE !== lane) {
+    throw new Error(`Lane env mismatch: HOARDR_LANE=${values.HOARDR_LANE ?? "missing"} but command requested ${lane}.`);
+  }
+
+  if (values.EXPO_PUBLIC_HOARDR_LANE && values.EXPO_PUBLIC_HOARDR_LANE !== lane) {
+    throw new Error(`Public mobile lane mismatch: EXPO_PUBLIC_HOARDR_LANE=${values.EXPO_PUBLIC_HOARDR_LANE} but command requested ${lane}.`);
+  }
+
+  for (const [key, value] of Object.entries(values)) {
+    if (key.startsWith("EXPO_PUBLIC_") && /postgres(?:ql)?:\/\//i.test(value)) {
+      throw new Error(`${key} appears to contain a Postgres connection string. Database credentials must never be public mobile config.`);
+    }
+  }
+
+  if (values.DATABASE_URL && values.NEON_DATABASE_HOST && !isPlaceholder(values.DATABASE_URL) && !isPlaceholder(values.NEON_DATABASE_HOST)) {
+    const actualHost = postgresHost(values.DATABASE_URL, "DATABASE_URL");
+    if (actualHost !== values.NEON_DATABASE_HOST) {
+      throw new Error(`DATABASE_URL host '${actualHost}' does not match NEON_DATABASE_HOST '${values.NEON_DATABASE_HOST}' for lane ${lane}. Refusing to guess the database lane.`);
+    }
+  }
+
+  if (values.DATABASE_URL_DIRECT && values.NEON_DATABASE_DIRECT_HOST && !isPlaceholder(values.DATABASE_URL_DIRECT) && !isPlaceholder(values.NEON_DATABASE_DIRECT_HOST)) {
+    const actualHost = postgresHost(values.DATABASE_URL_DIRECT, "DATABASE_URL_DIRECT");
+    if (actualHost !== values.NEON_DATABASE_DIRECT_HOST) {
+      throw new Error(`DATABASE_URL_DIRECT host '${actualHost}' does not match NEON_DATABASE_DIRECT_HOST '${values.NEON_DATABASE_DIRECT_HOST}' for lane ${lane}. Refusing to guess the database lane.`);
+    }
+  }
+}
+
+function isDotenvFile(name) {
+  return name === ".env" || name.startsWith(".env.");
 }
 
 export function assertNoImplicitDotenv(root) {
   const offenders = [];
-  const scanRoots = [root, join(root, "apps"), join(root, "packages")];
-  for (const scanRoot of scanRoots) {
-    if (!existsSync(scanRoot)) continue;
-    const entries = scanRoot === root ? readdirSync(scanRoot, { withFileTypes: true }) : readdirSync(scanRoot, { withFileTypes: true }).flatMap((entry) => {
-      if (!entry.isDirectory()) return [];
-      const child = join(scanRoot, entry.name);
-      return readdirSync(child, { withFileTypes: true }).map((nested) => ({
-        name: `${entry.name}/${nested.name}`,
-        isFile: () => nested.isFile()
-      }));
-    });
-    for (const entry of entries) {
-      if (entry.isFile() && /^\.env(\.|$)/.test(entry.name)) offenders.push(join(scanRoot, entry.name));
+  const skippedDirectories = new Set([
+    ".git",
+    "node_modules",
+    ".turbo",
+    ".next",
+    ".expo",
+    ".vercel",
+    "dist",
+    "build",
+    "coverage",
+    "test-results",
+    ".playwright"
+  ]);
+
+  function visit(directory) {
+    if (!existsSync(directory)) return;
+    for (const entry of readdirSync(directory, { withFileTypes: true })) {
+      const path = join(directory, entry.name);
+      if (entry.isDirectory()) {
+        if (!skippedDirectories.has(entry.name)) visit(path);
+        continue;
+      }
+      if (entry.isFile() && isDotenvFile(entry.name)) offenders.push(path);
     }
   }
+
+  visit(root);
   if (offenders.length > 0) {
-    throw new Error(`Implicit dotenv files are forbidden in this repo (ADR-2): ${offenders.join(", ")}. Move values into env/<lane>.local.env and invoke explicit :dev/:prod commands.`);
+    throw new Error(`Implicit dotenv files are forbidden in this repo (ADR-2): ${offenders.join(", ")}. Move values into env/<lane>.env and invoke explicit :dev/:prod commands.`);
   }
+}
+
+const inheritedExactKeys = new Set([
+  "PATH",
+  "Path",
+  "path",
+  "HOME",
+  "USER",
+  "LOGNAME",
+  "SHELL",
+  "TMPDIR",
+  "TMP",
+  "TEMP",
+  "LANG",
+  "TERM",
+  "COLORTERM",
+  "FORCE_COLOR",
+  "CI",
+  "PWD",
+  "VERCEL_TOKEN",
+  "EXPO_TOKEN",
+  "SystemRoot",
+  "COMSPEC",
+  "PATHEXT"
+]);
+
+const inheritedPrefixes = [
+  "LC_",
+  "GITHUB_",
+  "RUNNER_",
+  "ACTIONS_",
+  "npm_config_",
+  "COREPACK_",
+  "PNPM_",
+  "XDG_"
+];
+
+function isInheritedKeyAllowed(key) {
+  return inheritedExactKeys.has(key) || inheritedPrefixes.some((prefix) => key.startsWith(prefix));
+}
+
+export function controlledInheritedEnv() {
+  return Object.fromEntries(Object.entries(process.env).filter(([key, value]) => value !== undefined && isInheritedKeyAllowed(key)));
 }

@@ -3,23 +3,11 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import postgres from "postgres";
-
-function parseEnv(path: string): Record<string, string> {
-  if (!existsSync(path)) return {};
-  return Object.fromEntries(readFileSync(path, "utf8").split(/\r?\n/).flatMap((line) => {
-    const trimmed = line.trim();
-    if (!trimmed || trimmed.startsWith("#")) return [];
-    const index = trimmed.indexOf("=");
-    return index > 0 ? [[trimmed.slice(0, index), trimmed.slice(index + 1)]] : [];
-  }));
-}
+import { controlledInheritedEnv, loadLaneEnv } from "../../scripts/lane/env.js";
 
 const root = process.cwd();
-const env = {
-  ...parseEnv(join(root, "env/dev.env")),
-  ...parseEnv(join(root, "env/dev.local.env")),
-  ...process.env
-};
+const { values: laneEnv } = loadLaneEnv(root, "dev");
+const env = { ...controlledInheritedEnv(), ...laneEnv };
 
 const statePath = join(root, ".neon-ci-contract-state.json");
 let createdBranch = false;

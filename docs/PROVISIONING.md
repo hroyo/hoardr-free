@@ -71,7 +71,8 @@ Vercel Workflows, Queues, and Cron do not have separate manually provisioned pro
 
 ## Env and secrets
 
-- Committed lane env templates/examples live under `env/`; secret-bearing lane env files are gitignored and loaded only through explicit `scripts/lane` commands.
+- Committed templates are `env/dev.example.env` and `env/prod.example.env`; real secret-bearing lane files are exactly `env/dev.env` and `env/prod.env`, both gitignored. Lane commands load exactly one real lane file — there is no `.local.env`/`.ci.env` precedence chain.
+- Mobile public config is limited to `EXPO_PUBLIC_*` values. Database URLs and server secrets must never appear in mobile/EAS public config.
 - GitHub secrets currently configured: `DATABASE_URL`, `DATABASE_URL_DIRECT`, `NEON_API_KEY`, `NEON_DEV_PROJECT_ID`, `EXPO_TOKEN`
 - Prod Neon credentials currently exist only in the gitignored local prod lane file on this machine. They were not added to GitHub Actions because production secret protection/environments should be reviewed before prod CI or deployment use.
 - Cloudflare R2 credentials do not exist yet; R2 keys remain placeholders.

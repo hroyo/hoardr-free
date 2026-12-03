@@ -34,11 +34,12 @@
     "typescript": "~6.0.3"
   },
   "scripts": {
-    "start": "expo start",
+    "start": "node ../../scripts/lane/refuse.js start",
+    "dev": "node ../../scripts/lane/assert-child.js && expo start",
     "reset-project": "node ./scripts/reset-project.js",
-    "android": "expo start --android",
-    "ios": "expo start --ios",
-    "web": "expo start --web",
+    "android": "node ../../scripts/lane/refuse.js android",
+    "ios": "node ../../scripts/lane/refuse.js ios",
+    "web": "node ../../scripts/lane/refuse.js web",
     "lint": "expo lint",
     "check:types": "tsc --noEmit"
   },

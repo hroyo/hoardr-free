@@ -18,6 +18,11 @@ export const laneCommandMatrix = {
     description: "push the Drizzle schema to the selected lane database",
     dev: "pnpm db:push:dev",
     prod: "pnpm db:push:prod"
+  },
+  "build:mobile": {
+    description: "build the native app through EAS with explicit lane/profile pairing",
+    dev: "pnpm build:mobile:dev (or pnpm build:mobile:preview for a release-shaped dev-lane build)",
+    prod: "pnpm build:mobile:prod"
   }
 };
 

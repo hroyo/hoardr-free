@@ -42,6 +42,27 @@ jobs:
       - name: Install frozen dependencies
         run: pnpm install --frozen-lockfile --ignore-scripts
 
+      - name: Write explicit dev-lane env for CI
+        run: |
+          mkdir -p env
+          cat > env/dev.env <<EOF
+          HOARDR_LANE=dev
+          NEON_PROJECT_ID=${{ secrets.NEON_DEV_PROJECT_ID }}
+          NEON_BRANCH=main
+          NEON_DATABASE=hoardr
+          NEON_ROLE=hoardr_owner
+          NEON_DATABASE_HOST=ci-ephemeral-branch.invalid
+          NEON_DATABASE_DIRECT_HOST=ci-ephemeral-branch.invalid
+          DATABASE_URL=postgresql://ci-ephemeral-branch.invalid/hoardr
+          DATABASE_URL_DIRECT=postgresql://ci-ephemeral-branch.invalid/hoardr
+          NEON_API_KEY=${{ secrets.NEON_API_KEY }}
+          API_BASE_URL=http://localhost:8787
+          EXPO_PUBLIC_HOARDR_LANE=dev
+          EXPO_PUBLIC_API_BASE_URL=http://localhost:8787
+          EXPO_PUBLIC_EXPECTED_API_HOST=localhost:8787
+          EOF
+          chmod 600 env/dev.env
+
       - name: Typecheck
         run: pnpm check:types
 

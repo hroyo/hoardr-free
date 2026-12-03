@@ -9,9 +9,9 @@
   },
   "scripts": {
     "check:types": "tsc --noEmit",
-    "dev": "tsx watch src/index.ts",
-    "start": "node dist/index.js",
-    "build": "tsc -p tsconfig.json"
+    "dev": "node ../../scripts/lane/assert-child.js && tsx watch src/index.ts",
+    "start": "node ../../scripts/lane/assert-child.js && node dist/index.js",
+    "build": "node ../../scripts/lane/assert-child.js && tsc -p tsconfig.json"
   },
   "dependencies": {
     "@hono/node-server": "2.1.11",

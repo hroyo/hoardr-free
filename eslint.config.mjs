@@ -77,7 +77,7 @@ export default tseslint.config(
           allowLocal("mobile", ["contracts", "brand"]),
           allowLocal("web", ["contracts", "brand"])
         ]
-      }]      ,
+      }],
       "boundaries/external": ["error", {
         default: "allow",
         policies: [
@@ -89,6 +89,16 @@ export default tseslint.config(
         ]
       }]
 
+    }
+  },
+  {
+    files: ["apps/mobile/**/*.{ts,tsx}"],
+    rules: {
+      "no-restricted-properties": ["error", {
+        object: "Platform",
+        property: "OS",
+        message: "Use platform file variants (.ios.tsx/.android.tsx/.web.tsx/.native.tsx) instead of runtime Platform.OS branching."
+      }]
     }
   }
 );

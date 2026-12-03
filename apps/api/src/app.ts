@@ -7,8 +7,10 @@ import { createApiRoutes } from "./routes";
 import { smokeRoute } from "./routes/smoke";
 import { requireScope } from "./middleware/auth";
 import { createProtectedResourceMetadataHandler, createWave0McpHandler } from "./mcp/registry";
+import { assertApiLaneConfig } from "./config";
 
 export function createApp() {
+  const lane = process.env.NODE_ENV === "test" ? process.env.HOARDR_LANE ?? "test" : assertApiLaneConfig().lane;
   const app = new OpenAPIHono<{ Variables: AuthVariables & TraceVariables }>();
 
   app.onError((error, c) => errorToHttp(error, c));
@@ -16,7 +18,7 @@ export function createApp() {
   app.use("*", idempotencyMiddleware);
   app.use("*", senderGateMiddleware);
 
-  app.get("/health", (c) => c.json({ status: "ok", lane: process.env.HOARDR_LANE ?? "unknown" }));
+  app.get("/health", (c) => c.json({ status: "ok", lane }));
   const mcpHandler = createWave0McpHandler();
   app.all("/mcp", (c) => mcpHandler(c.req.raw));
   const metadataHandler = createProtectedResourceMetadataHandler();

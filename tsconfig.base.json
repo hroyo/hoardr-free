@@ -19,46 +19,45 @@
     "types": [
       "node"
     ],
-    "baseUrl": ".",
     "paths": {
       "@hoardr/contracts": [
-        "packages/contracts/src/index.ts"
+        "./packages/contracts/src/index.ts"
       ],
       "@hoardr/contracts/*": [
-        "packages/contracts/src/*"
+        "./packages/contracts/src/*"
       ],
       "@hoardr/brand": [
-        "packages/brand/src/index.ts"
+        "./packages/brand/src/index.ts"
       ],
       "@hoardr/brand/*": [
-        "packages/brand/src/*"
+        "./packages/brand/src/*"
       ],
       "@hoardr/db": [
-        "packages/db/src/index.ts"
+        "./packages/db/src/index.ts"
       ],
       "@hoardr/db/*": [
-        "packages/db/src/*"
+        "./packages/db/src/*"
       ],
       "@hoardr/core": [
-        "packages/core/src/index.ts"
+        "./packages/core/src/index.ts"
       ],
       "@hoardr/core/*": [
-        "packages/core/src/*"
+        "./packages/core/src/*"
       ],
       "@hoardr/evals": [
-        "packages/evals/src/index.ts"
+        "./packages/evals/src/index.ts"
       ],
       "@hoardr/evals/*": [
-        "packages/evals/src/*"
+        "./packages/evals/src/*"
       ],
       "@hoardr/api": [
-        "apps/api/src/index.ts"
+        "./apps/api/src/index.ts"
       ],
       "@hoardr/worker": [
-        "apps/worker/src/index.ts"
+        "./apps/worker/src/index.ts"
       ],
       "@hoardr/actors": [
-        "apps/actors/src/index.ts"
+        "./apps/actors/src/index.ts"
       ]
     }
   }

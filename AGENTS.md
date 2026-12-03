@@ -55,6 +55,29 @@ Dev and prod are **parallel deployment lanes of the same system** — complete d
 - **Never hardcode lane-specific values.** Endpoints, project IDs, database URLs, and bucket names arrive exclusively via the lane env. Code must be lane-agnostic: the same build promotes unchanged to prod.
 - **Data never migrates between lanes.** Dev data stays in dev. There is no dev→prod data path.
 - **Every runtime role exists twice.** Separate Vercel projects, Neon projects, workflow runtime instances, and R2 namespaces per lane — workflows/queues/crons share zero state across lanes. Never assume a singleton instance.
+- **Exactly one active env file per lane.** `env/dev.env` and `env/prod.env` are the real gitignored lane files. `env/dev.example.env` and `env/prod.example.env` are committed templates only. Lane commands load exactly one real file; no `.local.env` or `.ci.env` merging. Because there is no mode-specific override file, localhost API values are valid for `start`/`build` development mode but make `deploy` refuse; a deployable lane file must point at that lane's hosted HTTPS API.
+- **Mobile lane config is public config; server lane secrets are server-only.** The app may know `EXPO_PUBLIC_API_BASE_URL` and related public values, but `DATABASE_URL` and every other database/server credential must never appear in `apps/mobile`, EAS app variables, `EXPO_PUBLIC_*`, or client bundles.
+- **Preview is not a lane.** Native `preview` builds are production-shaped binaries against **dev** infrastructure; they never touch prod data. `development` = dev lane + inner-loop dev client, `preview` = dev lane + release-shaped artifact, `production` = prod lane + release artifact. Lane ≠ mode still applies locally: an explicit `start:prod` may run the development native shell against prod infrastructure, but EAS `development`/`preview` build profiles remain dev-lane-only.
+- **Lane labels are cross-checks, not authority.** Use actual configured endpoint/credential values for behavior. Labels such as `HOARDR_LANE` are for display, telemetry, and build-time consistency checks; mismatches must fail closed.
+
+## Non-Negotiable Engineering Principles
+
+These apply to every task in every wave, independent of lane rules:
+
+- **One canonical authority per piece of state.** Every entity has exactly one writer (ARCHITECTURE.md §7). `apps/api` is the single write authority and composition root; never write to shared state from scrapers, workers, or UI bypassing it. If two components both need to mutate something, stop — the ownership model is wrong or you are in the wrong place.
+- **Fail closed at trust boundaries.** Webhooks, ingest endpoints, MCP tools, and authz checks must reject on any doubt: missing signature, unknown sender, unparseable payload, missing env config. Never default-to-allow, never swallow-and-continue across a trust boundary. A configuration error must be a loud crash at startup, not a silent open door at runtime.
+- **Deploy scripts always build first.** No deploy path may ship stale artifacts. `deploy:dev`/`deploy:prod` must build as part of the deploy flow — never deploy-then-build, never assume a prior build ran.
+- **Platform variants instead of `Platform.OS` branching.** In `apps/mobile`, platform-specific behavior lives in `.ios.tsx` / `.android.tsx` / `.web.tsx` / `.native.tsx` file variants. `Platform.OS ===` conditionals in shared components are a lint failure, not a style choice.
+- **Expo dependencies installed through `npx @expo/agent-cli install`.** Never raw `pnpm add`/`npm install` inside `apps/mobile` — SDK-compatible version resolution is mandatory (see `apps/mobile/AGENTS.md`).
+- **Environment config is validated, not assumed.** Lane scripts and service entrypoints validate required env vars at startup and refuse with a clear message when they are missing or still placeholder values (`replace-with-*`). Never silently fall back to a default for infrastructure endpoints or secrets.
+
+## Scars (Hard-Won Lessons — append, never rewrite)
+
+- *Rules without enforcement machinery are worse than no rules.* The lane scripts (`scripts/lane/*`) were declared in `package.json` before they existed — every command failed with confusing module-not-found errors instead of refusing cleanly. When you add a rule, add the mechanism that enforces it in the same change.
+- *Verification gates that error teach agents to skip gates.* `check:types`/`check:boundaries`/`test:unit` were declared while `turbo.json`, `.dependency-cruiser.cjs`, and `vitest.config.ts` were missing. A gate must either pass/fail meaningfully or not exist yet — never exist broken.
+- *`Platform.OS` branching crept in through scaffold template code.* Demo/boilerplate code is real code the moment it lands — apply the rules to scaffolding or delete the scaffolding.
+- *Turborepo does not automatically forward lane env into child tasks.* If a lane key is missing from `globalPassThroughEnv`, package scripts see a different environment than the lane wrapper validated. Keep the lane env key list in `turbo.json` complete when adding infrastructure config.
+- *Next 16 Cache Components reject legacy `dynamic = "force-dynamic"` route config.* Request-time health/lane proof must come from actual request-time input (for example the `Request` object or `connection()`), not removed pre-Cache-Components segment config.
 
 ## Verification Discipline
 
