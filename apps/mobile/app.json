@@ -38,6 +38,13 @@
       "typedRoutes": true,
       "reactCompiler": true
     },
-    "owner": "hroyo"
+    "owner": "hroyo",
+    "extra": {
+      "router": {
+        "asyncRoutes": {
+          "web": true
+        }
+      }
+    }
   }
 }

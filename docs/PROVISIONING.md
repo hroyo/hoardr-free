@@ -42,7 +42,7 @@ A PostgreSQL 17 project originally named `hoardr-dev` was created before discove
 ## Human-only remaining provisioning
 
 1. **Cloudflare R2**: create dev/prod buckets or strict namespaces, API tokens, and account-level access policy. Put values into `env/dev.local.env` and later the prod secret store. Do not commit tokens.
-2. **Expo/EAS owner gate**: run `npx --yes eas-cli@latest init` in `apps/mobile`, confirm or create the EAS project, and generate `EXPO_TOKEN` for CI if mobile builds are needed.
+2. **Expo/EAS token**: the EAS project `@hroyo/hoardr` has now been created (`11b99478-6c81-4ad1-87c6-4e6ab51ef16a`) and is injected through `EAS_PROJECT_ID`; a human still needs to create an Expo access token in the Expo dashboard and store it as `EXPO_TOKEN` for CI if mobile builds are needed.
 3. **Production lane**: create the parallel prod Neon project, prod Vercel project, prod workflow/queue runtime, and prod R2 namespace after Wave 0 review. Do not reuse dev resources.
 4. **Retained PG17 Neon project**: inspect/delete `soft-rice-75450475` (`hoardr-dev-pg17-retained-empty`).
 5. **Vercel Git connection**: decide whether `hoardr-dev` should connect to GitHub after reviewing the draft PR. Keep explicit CLI targets regardless.
