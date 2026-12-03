@@ -120,6 +120,14 @@ function deploymentUrlFromOutput(output) {
   return matches.at(-1);
 }
 
+function assertDeploymentSpecificUrl(deploymentUrl, projectName, scope) {
+  const host = new URL(deploymentUrl).host;
+  const obviousAliases = new Set([`${projectName}.vercel.app`, `${projectName}-${scope}.vercel.app`]);
+  if (obviousAliases.has(host)) {
+    throw new Error(`Vercel output pointed at project alias ${host}, not an immutable deployment-specific URL. Refusing to verify a potentially stale alias.`);
+  }
+}
+
 function runOrExit(bin, args, options) {
   const result = spawnSync(bin, args, { stdio: "inherit", shell: false, ...options });
   if (result.status !== 0) process.exit(result.status ?? 1);
@@ -220,6 +228,7 @@ try {
     if (!deploymentUrl) {
       throw new Error("Vercel deploy completed but no deployment URL could be proven from CLI output. Refusing to treat the deploy as verified.");
     }
+    assertDeploymentSpecificUrl(deploymentUrl, values.VERCEL_PROJECT_NAME, values.VERCEL_SCOPE);
 
     const verify = spawnSync(process.execPath, ["scripts/lane/verify-deployment.js", lane, deploymentUrl], { cwd: root, env: selected.env, stdio: "inherit", shell: false });
     process.exit(verify.status ?? 1);
