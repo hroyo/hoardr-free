@@ -85,6 +85,7 @@ Update this table whenever a new resource class is introduced. "Verified" means 
 | Analytics | dev project/key | prod project/key | **Not introduced** — no shared default project may be assumed |
 | Error tracking | dev project/key | prod project/key | **Not introduced** — no shared default project may be assumed |
 | Third-party APIs | lane-specific test/sandbox credentials | lane-specific prod credentials | **Not introduced** — each integration must extend this table before first use |
+| External supply sources | dev: manual lane-guarded Craigslist SF free ingestion into dev API/R2 | prod: not introduced | **Thin dev slice verified** — public unauthenticated source, no cron yet; actors write raw captures only to R2 and normalized candidates only through `apps/api` |
 
 ## Non-Negotiable Engineering Principles
 
