@@ -1,6 +1,6 @@
 # Hoardr lane provisioning runbook
 
-This runbook records the Wave 0 dev-lane state and the account-level steps that still require a human owner. It is operational documentation, not a second architecture source; `AGENTS.md`, `ARCHITECTURE.md`, and `plans/00-foundation-spine.md` remain canonical.
+This runbook records the Wave 0 lane state and the account-level steps that still require a human owner. It is operational documentation, not a second architecture source; `AGENTS.md`, `ARCHITECTURE.md`, and `plans/00-foundation-spine.md` remain canonical.
 
 ## Provisioned dev lane (2026-12-03)
 
@@ -22,7 +22,7 @@ Branch workflow:
 2. CI uses `scripts/lane/neon-ci-branch.mjs` to create an ephemeral branch per test run, executes `tests/contract/neon-harness.test.ts`, and deletes the branch in `afterAll` teardown.
 3. Ephemeral branches receive a two-hour expiry as a second-line cleanup control.
 
-A PostgreSQL 17 project originally named `hoardr-dev` was created before discovering Neon Realtime requires PostgreSQL 18. It was empty and was renamed `hoardr-dev-pg17-retained-empty` (`soft-rice-75450475`) rather than deleted unattended. A human should inspect and delete it if no longer needed.
+The PostgreSQL 17 project originally named `hoardr-dev` was created before discovering Neon Realtime requires PostgreSQL 18. After explicit human approval, it was verified empty (`logical_size: 0`, zero user tables/materialized views) and deleted. The deleted project was `soft-rice-75450475` / `hoardr-dev-pg17-retained-empty`.
 
 ### Vercel
 
@@ -30,22 +30,58 @@ A PostgreSQL 17 project originally named `hoardr-dev` was created before discove
 - Project: `hoardr-dev`
 - Project ID: `prj_MfMfMJk1RXrb6EynRY0LoKQDOvo9`
 - Region policy: `iad1` in committed `vercel.json`
-- Git repository: intentionally not connected during Wave 0; deployment commands pass explicit project/scope targets.
+- Git repository: connected to `hroyo/hoardr-free` after explicit human approval; production branch is `main`
+- Deployment commands still pass explicit project/scope targets.
 
-### Env and secrets
+### Expo/EAS
 
-- Committed template: `env/dev.env` (placeholders only for secrets)
-- Local secret-bearing file: `env/dev.local.env` (gitignored)
-- CI-only file pattern: `env/*.ci.env` (gitignored; normally injected as CI environment rather than written)
-- GitHub secrets currently configured: `DATABASE_URL`, `DATABASE_URL_DIRECT`, `NEON_API_KEY`, `NEON_DEV_PROJECT_ID`
+- EAS project: `@hroyo/hoardr`
+- EAS project ID: `11b99478-6c81-4ad1-87c6-4e6ab51ef16a`
+- Committed app config injects the ID from `EAS_PROJECT_ID` rather than hardcoding the lane-specific value.
+- CI robot: `hoardr-ci` (`d9060d94-015f-4f31-aaf4-e667e545ed01`) with `VIEW`, `PUBLISH`, and `RUN` permissions on `hroyo`.
+- GitHub secret `EXPO_TOKEN` is configured. The token material was written directly to GitHub and never printed or committed.
 
-## Human-only remaining provisioning
+## Provisioned prod lane (2026-12-03)
 
-1. **Cloudflare R2**: create dev/prod buckets or strict namespaces, API tokens, and account-level access policy. Put values into `env/dev.local.env` and later the prod secret store. Do not commit tokens.
-2. **Expo/EAS token**: the EAS project `@hroyo/hoardr` has now been created (`11b99478-6c81-4ad1-87c6-4e6ab51ef16a`) and is injected through `EAS_PROJECT_ID`; a human still needs to create an Expo access token in the Expo dashboard and store it as `EXPO_TOKEN` for CI if mobile builds are needed.
-3. **Production lane**: create the parallel prod Neon project, prod Vercel project, prod workflow/queue runtime, and prod R2 namespace after Wave 0 review. Do not reuse dev resources.
-4. **Retained PG17 Neon project**: inspect/delete `soft-rice-75450475` (`hoardr-dev-pg17-retained-empty`).
-5. **Vercel Git connection**: decide whether `hoardr-dev` should connect to GitHub after reviewing the draft PR. Keep explicit CLI targets regardless.
+### Neon
+
+- Project: `hoardr-prod`
+- Project ID: `restless-breeze-47832201`
+- Region: `aws-us-east-2`
+- PostgreSQL: 18
+- Default branch: `main` (`br-delicate-fog-bem0xlig`)
+- Database: `hoardr`
+- Role: `hoardr_owner`
+- Neon Realtime: enabled
+- Extensions enabled: `postgis` 3.6.4 and `vector` 0.8.7
+- Connectivity proof: `pnpm db:push:prod` reached the prod database and reported `No changes detected` for the intentionally empty Wave 0 schema.
+
+Important limitation: the current Neon plan is Free. Neon documents scale-to-zero disablement as a paid-plan capability, so the prod lane cannot yet satisfy the ADR-2 “scale-to-zero disabled” requirement. Upgrading Neon or accepting cold starts is a human billing decision.
+
+### Vercel
+
+- Team scope: `hroyos-projects`
+- Project: `hoardr-prod`
+- Project ID: `prj_B19F0IYg7o1EDLCKFVVWLUxwmA1V`
+- Region policy: `iad1` in committed `vercel.json`
+- Git repository: intentionally not connected yet; prod deployment linkage should be reviewed separately.
+- No production deployment has been performed.
+
+Vercel Workflows, Queues, and Cron do not have separate manually provisioned projects in Wave 0; their lane isolation boundary is the separate Vercel project plus lane-specific env/secrets. No workflow or queue runtime state has been created in either lane yet.
+
+## Env and secrets
+
+- Committed lane env templates/examples live under `env/`; secret-bearing lane env files are gitignored and loaded only through explicit `scripts/lane` commands.
+- GitHub secrets currently configured: `DATABASE_URL`, `DATABASE_URL_DIRECT`, `NEON_API_KEY`, `NEON_DEV_PROJECT_ID`, `EXPO_TOKEN`
+- Prod Neon credentials currently exist only in the gitignored local prod lane file on this machine. They were not added to GitHub Actions because production secret protection/environments should be reviewed before prod CI or deployment use.
+- Cloudflare R2 credentials do not exist yet; R2 keys remain placeholders.
+
+## Remaining human-only provisioning
+
+1. **Cloudflare R2**: create dev/prod buckets or strict namespaces, API tokens, and account-level access policy. Put values into the gitignored lane env files and later the appropriate secret stores. Do not commit tokens.
+2. **Neon paid-plan decision**: upgrade Neon or otherwise decide how to satisfy the prod scale-to-zero-disabled requirement.
+3. **Prod Git connection/deployment policy**: decide whether `hoardr-prod` connects to GitHub, which branch/settings it uses, and how production secrets are protected.
+4. **Production secrets**: create protected production-lane secret storage before any prod deployment or CI use.
 
 ## Command discipline
 
@@ -58,4 +94,4 @@ pnpm deploy:dev
 pnpm db:push:dev
 ```
 
-Bare `pnpm start`, `pnpm build`, and `pnpm db:push` refuse with the lane matrix. `pnpm deploy` is not defined as a script, so pnpm itself refuses it as an unknown deploy target; use only `pnpm deploy:dev` or `pnpm deploy:prod`. Deploy wrappers build before deploying.
+Bare `pnpm start`, `pnpm build`, and `pnpm db:push` refuse with the lane matrix. `pnpm deploy` is intercepted by pnpm's built-in experimental deploy command before repo scripts run; use only `pnpm deploy:dev` or `pnpm deploy:prod`. Deploy wrappers build before deploying.
