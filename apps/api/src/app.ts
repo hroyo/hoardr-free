@@ -8,6 +8,7 @@ import { smokeRoute } from "./routes/smoke";
 import { requireScope } from "./middleware/auth";
 import { createProtectedResourceMetadataHandler, createWave0McpHandler } from "./mcp/registry";
 import { assertApiLaneConfig, laneRuntimeIdentity } from "./config";
+import { consentPage, loginPage } from "./routes/oauth-pages";
 
 export function createApp(options: { mcpHandler?: (request: Request) => Response | Promise<Response> } = {}) {
   const lane = process.env.NODE_ENV === "test" ? process.env.HOARDR_LANE ?? "test" : assertApiLaneConfig().lane;
@@ -20,6 +21,8 @@ export function createApp(options: { mcpHandler?: (request: Request) => Response
   app.use("*", senderGateMiddleware);
 
   app.get("/health", (c) => c.json({ status: "ok", lane, ...identity }));
+  app.get("/login", loginPage);
+  app.get("/consent", consentPage);
   const mcpHandler = options.mcpHandler ?? createWave0McpHandler();
   app.all("/mcp", (c) => mcpHandler(c.req.raw));
   const metadataHandler = createProtectedResourceMetadataHandler();

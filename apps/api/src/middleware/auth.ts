@@ -8,7 +8,7 @@ export type AuthVariables = {
   credentialKind: "better_auth_session" | "oauth_bearer" | "api_key" | "internal_worker" | "webhook_hmac";
 };
 
-const publicPaths = new Set(["/health", "/openapi.json", "/mcp", "/.well-known/oauth-protected-resource"]);
+const publicPaths = new Set(["/health", "/openapi.json", "/mcp", "/.well-known/oauth-protected-resource", "/login", "/consent"]);
 
 function unauthorized(message: string): Response {
   return Response.json({ type: "untrusted_sender", message }, { status: 401 });
