@@ -113,6 +113,69 @@ export class LedgerService {
     }
   }
 
+  async executeIdempotentWithOutbox<T extends Record<string, unknown>>(input: {
+    callerScope: string;
+    commandName: string;
+    idempotencyKey: string;
+    commandInput: unknown;
+    eventType: string;
+    eventPayload: (response: T) => Record<string, unknown>;
+    execute: () => Promise<T>;
+  }): Promise<{ response: T; replayed: boolean; receipt: CommandReceipt; event: OutboxEvent }> {
+    const inputHash = stableHash(input.commandInput);
+    const existing = await this.repository.findCommandReceipt(input.callerScope, input.commandName, input.idempotencyKey);
+    if (existing) {
+      if (existing.inputHash !== inputHash) throw new IdempotencyConflictError();
+      const event = existing.responseJson?.event as OutboxEvent | undefined;
+      const response = existing.responseJson?.response as T | undefined;
+      if (!event || !response) throw new Error("Idempotent domain receipt exists without a stored response or event.");
+      return { response, replayed: true, receipt: existing, event };
+    }
+
+    const traceId = randomUUID();
+    const receipt: CommandReceipt = {
+      callerScope: input.callerScope,
+      commandName: input.commandName,
+      idempotencyKey: input.idempotencyKey,
+      inputHash,
+      status: "accepted",
+      traceId,
+      createdAt: new Date().toISOString()
+    } as CommandReceipt;
+    const inserted = await this.repository.insertCommandReceipt(receipt);
+    if (inserted === "conflict") {
+      const raced = await this.repository.findCommandReceipt(input.callerScope, input.commandName, input.idempotencyKey);
+      if (!raced || raced.inputHash !== inputHash) throw new IdempotencyConflictError();
+      const event = raced.responseJson?.event as OutboxEvent | undefined;
+      const response = raced.responseJson?.response as T | undefined;
+      if (!event || !response) throw new Error("Idempotent domain receipt exists without a stored response or event.");
+      return { response, replayed: true, receipt: raced, event };
+    }
+
+    const response = await input.execute();
+    const event: OutboxEvent = {
+      id: `evt_${randomUUID()}`,
+      eventType: input.eventType,
+      status: "PENDING",
+      traceId,
+      payload: input.eventPayload(response),
+      createdAt: new Date().toISOString(),
+      attempts: 0
+    };
+    await this.repository.insertOutboxEvent(event);
+    const responseJson = {
+      response,
+      event: event as unknown as Record<string, unknown>
+    };
+    await this.repository.completeCommandReceipt(input.callerScope, input.commandName, input.idempotencyKey, "completed", responseJson);
+    return {
+      response,
+      replayed: false,
+      receipt: { ...receipt, status: "completed", responseJson, completedAt: new Date().toISOString() },
+      event
+    };
+  }
+
   async appendOutbox(callerScope: string, input: AppendOutboxInput): Promise<OutboxEvent> {
     const inputHash = stableHash(input);
     const existing = await this.repository.findCommandReceipt(callerScope, "ledger.outbox.append", input.idempotencyKey);

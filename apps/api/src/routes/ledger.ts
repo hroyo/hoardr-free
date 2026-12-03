@@ -3,7 +3,6 @@ import { z, ZodError } from "zod";
 import { AppendOutboxInputSchema } from "@hoardr/contracts";
 import type { AuthVariables } from "../middleware/auth";
 import type { TraceVariables } from "../middleware/trace";
-import { createOutboxQueueCallback } from "@hoardr/core/ports/queue/outbox-callback";
 import { getApiServices } from "../realtime/composition";
 
 type Variables = AuthVariables & TraceVariables;
@@ -65,23 +64,23 @@ routes.get("/outbox/pending", async (c) => {
 });
 
 
-const outboxQueueHandler = createOutboxQueueCallback(async (message) => {
-  await getApiServices().outboxDelivery.deliverMessage(message);
-});
-
-routes.post("/outbox/consume", async (c) => {
+async function sweepOutbox(c: ApiContext, limit = 25) {
+  if (!requireScope(c, "ledger:write")) return forbidden(c, "ledger:write");
   if (!isInternalWorker(c)) return internalOnly(c);
-  return outboxQueueHandler(c.req.raw);
+  const count = await getApiServices().outboxDelivery.enqueuePending(limit);
+  return c.json({ status: "completed", scanned: count }, 200);
+}
+
+routes.get("/outbox/sweep", async (c) => {
+  const limit = Math.min(100, Math.max(1, Number(c.req.query("limit") ?? 25)));
+  return sweepOutbox(c, limit);
 });
 
 routes.post("/outbox/sweep", async (c) => {
-  if (!requireScope(c, "ledger:write")) return forbidden(c, "ledger:write");
-  if (!isInternalWorker(c)) return internalOnly(c);
   const schema = z.object({ limit: z.number().int().min(1).max(100).optional() });
   const input = await parseBody(c, schema);
   if (input instanceof Response) return input;
-  const count = await getApiServices().outboxDelivery.enqueuePending(input.limit ?? 25);
-  return c.json({ status: "completed", scanned: count }, 200);
+  return sweepOutbox(c, input.limit ?? 25);
 });
 
 const whyInput = z.object({

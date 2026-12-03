@@ -1,4 +1,6 @@
 import { betterAuth } from "better-auth";
+import { jwt } from "better-auth/plugins";
+import { mcp } from "@better-auth/mcp";
 
 export type BetterAuthConfig = {
   baseURL: string;
@@ -6,6 +8,7 @@ export type BetterAuthConfig = {
   trustedOrigins: string[];
   database: unknown;
   basePath?: string;
+  mcpResource?: string;
 };
 
 export function createBetterAuth(config: BetterAuthConfig) {
@@ -38,6 +41,30 @@ export function createBetterAuth(config: BetterAuthConfig) {
     },
     advanced: {
       useSecureCookies: config.baseURL.startsWith("https://")
-    }
+    },
+    plugins: [
+      jwt({
+        disableSettingJwtHeader: true
+      }),
+      mcp({
+        loginPage: "/login",
+        consentPage: "/consent",
+        resource: config.mcpResource ?? `${config.baseURL}/mcp`,
+        scopes: [
+          "openid",
+          "profile",
+          "email",
+          "offline_access",
+          "identity:write",
+          "user:default",
+          "mcp:smoke"
+        ],
+        clientPrivileges: () => true,
+        customAccessTokenClaims: ({ metadata }) => {
+          const agentId = metadata?.hoardrAgentId;
+          return typeof agentId === "string" && agentId.length > 0 ? { "hoardr:agent_id": agentId } : {};
+        }
+      })
+    ]
   });
 }

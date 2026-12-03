@@ -111,6 +111,38 @@ describe("live ephemeral Neon dev branch", () => {
       process.env.WEBHOOK_SIGNING_SECRET = "contract-webhook-secret";
       resetApiServicesForTests();
       const services = getApiServices();
+      const atomicInput = {
+        idempotencyKey: `contract-atomic-agent-${Date.now()}`,
+        ownerUserId: user.id,
+        name: "Atomic Contract Agent",
+        scopes: ["ledger:write"]
+      };
+      const atomic = await services.runDomainCommand({
+        callerScope: "contract-test",
+        commandName: "identity.agent.create",
+        idempotencyKey: atomicInput.idempotencyKey,
+        commandInput: atomicInput,
+        eventType: "identity.agent.registered",
+        eventPayload: (response) => ({ agentId: (response.agent as { id: string }).id }),
+        execute: async (tx) => ({ agent: await tx.identity.registerAgent(atomicInput) })
+      });
+      expect(atomic.replayed).toBe(false);
+      const atomicRows = await client.sql<Array<{ event_type: string; status: string }>>`
+        select event_type, status from outbox_events where id = ${atomic.event.id}
+      `;
+      expect(atomicRows).toEqual([{ event_type: "identity.agent.registered", status: "PENDING" }]);
+      const atomicReplay = await services.runDomainCommand({
+        callerScope: "contract-test",
+        commandName: "identity.agent.create",
+        idempotencyKey: atomicInput.idempotencyKey,
+        commandInput: atomicInput,
+        eventType: "identity.agent.registered",
+        eventPayload: (response) => ({ agentId: (response.agent as { id: string }).id }),
+        execute: async (tx) => ({ agent: await tx.identity.registerAgent(atomicInput) })
+      });
+      expect(atomicReplay.replayed).toBe(true);
+      expect(atomicReplay.event.id).toBe(atomic.event.id);
+
       const email = `better-auth-${Date.now()}@example.com`;
       await services.betterAuth.api.signUpEmail({
         body: { email, password: "contract-password-123", name: "Better Auth Contract" }
@@ -129,19 +161,42 @@ describe("live ephemeral Neon dev branch", () => {
       const sessionPrincipal = await identity.resolveSessionPrincipal(sessionRows[0]!.token);
       expect(sessionPrincipal).toMatchObject({ actorType: "human" });
 
-      const oauthClient = await identity.registerOAuthClient({
-        name: "Contract OAuth Client",
-        redirectUris: [],
-        scopes: ["ledger:write", "mcp:smoke"]
+      const signupCookie = httpSignup.headers.get("set-cookie")?.split(";")[0];
+      expect(signupCookie).toBeTruthy();
+      const oauthClient = await services.betterAuth.api.adminCreateOAuthClient({
+        headers: new Headers({ cookie: signupCookie! }),
+        body: {
+          client_name: "Contract OAuth Client",
+          token_endpoint_auth_method: "client_secret_basic",
+          grant_types: ["client_credentials"],
+          client_credentials_scopes: ["mcp:smoke"],
+          resources: ["http://localhost:8787/mcp"],
+          metadata: { hoardrAgentId: agent.id }
+        }
       });
-      const oauthToken = await identity.mintOAuthAccessToken({
-        clientId: oauthClient.id,
-        ...(oauthClient.secret ? { clientSecret: oauthClient.secret } : {}),
-        agentId: agent.id,
-        scopes: ["ledger:write", "mcp:smoke"]
-      });
-      const oauthPrincipal = await identity.resolveOAuthPrincipal(oauthToken.accessToken);
-      expect(oauthPrincipal).toMatchObject({ actorId: agent.id, actorType: "agent", scopes: ["ledger:write", "mcp:smoke"] });
+      expect(oauthClient.client_id).toBeTruthy();
+      expect(oauthClient.client_secret).toBeTruthy();
+
+      const tokenResponse = await app.fetch(new Request("http://localhost:8787/v1/identity/auth/oauth2/token", {
+        method: "POST",
+        headers: {
+          "content-type": "application/x-www-form-urlencoded",
+          authorization: `Basic ${Buffer.from(`${oauthClient.client_id}:${oauthClient.client_secret}`).toString("base64")}`
+        },
+        body: new URLSearchParams({
+          grant_type: "client_credentials",
+          scope: "mcp:smoke",
+          resource: "http://localhost:8787/mcp"
+        }).toString()
+      }));
+      expect(tokenResponse.status).toBe(200);
+      const tokenBody = await tokenResponse.json() as { access_token: string; token_type: string };
+      expect(tokenBody.token_type).toBe("Bearer");
+      const oauthToken = { accessToken: tokenBody.access_token };
+      const tokenPayload = JSON.parse(Buffer.from(tokenBody.access_token.split(".")[1]!, "base64url").toString("utf8")) as Record<string, unknown>;
+      expect(tokenPayload).toMatchObject({ aud: "http://localhost:8787/mcp", azp: oauthClient.client_id, "hoardr:agent_id": agent.id });
+      const oauthPrincipal = await identity.resolveOAuthClaimsPrincipal(tokenPayload);
+      expect(oauthPrincipal).toMatchObject({ actorId: agent.id, actorType: "agent", scopes: ["mcp:smoke"] });
 
       await identity.registerPushToken({ userId: user.id, token: `ExponentPushToken[contract-${Date.now()}]`, platform: "ios" });
       await expect(identity.activePushTokens(user.id)).resolves.toHaveLength(1);
@@ -180,8 +235,12 @@ describe("live ephemeral Neon dev branch", () => {
       }));
       expect(sessionResponse.status).toBe(200);
 
-      await identity.revokeOAuthAccessToken(oauthToken.id);
-      await expect(identity.resolveOAuthPrincipal(oauthToken.accessToken)).resolves.toBeUndefined();
+      const tamperedBearerResponse = await app.fetch(new Request("http://test/v1/identity/resolve-principal", {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: `Bearer ${oauthToken.accessToken}tampered` },
+        body: JSON.stringify({ authorizationHeader: `Bearer ${oauthToken.accessToken}tampered` })
+      }));
+      expect(tamperedBearerResponse.status).toBe(401);
 
       await identity.revokeApiKey(minted.id);
       const revokedResponse = await app.fetch(new Request("http://test/v1/identity/resolve-principal", {

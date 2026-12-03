@@ -96,12 +96,18 @@ routes.post("/agents", async (c) => {
     if (principal.actorType !== "human" || input.ownerUserId !== principal.actorId) return targetForbidden(c);
   }
   const services = getApiServices();
-  const result = await services.ledger.executeIdempotent({
+  const result = await services.runDomainCommand({
     callerScope: c.get("principal").actorId,
     commandName: "identity.agent.create",
     idempotencyKey: input.idempotencyKey,
     commandInput: input,
-    execute: async () => ({ agent: await services.identity.registerAgent(input) }) as unknown as Record<string, unknown>
+    eventType: "identity.agent.registered",
+    eventPayload: (response) => ({
+      agentId: (response.agent as { id?: string }).id,
+      ownerUserId: input.ownerUserId,
+      occurredAt: new Date().toISOString()
+    }),
+    execute: async (tx) => ({ agent: await tx.identity.registerAgent(input) })
   });
   return c.json({ status: "completed", ...(result.response as { agent?: unknown }), verifiedAt: new Date().toISOString() }, 200);
 });
@@ -112,13 +118,15 @@ routes.post("/agents/revoke", async (c) => {
   const input = await parseBody(c, schema);
   if (input instanceof Response) return input;
   const services = getApiServices();
-  await services.ledger.executeIdempotent({
+  await services.runDomainCommand({
     callerScope: c.get("principal").actorId,
     commandName: "identity.agent.revoke",
     idempotencyKey: input.idempotencyKey,
     commandInput: input,
-    execute: async () => {
-      await services.identity.revokeAgent(input.agentId);
+    eventType: "identity.agent.revoked",
+    eventPayload: () => ({ agentId: input.agentId, occurredAt: new Date().toISOString() }),
+    execute: async (tx) => {
+      await tx.identity.revokeAgent(input.agentId);
       return { revoked: true };
     }
   });
@@ -140,13 +148,15 @@ routes.post("/delegations", async (c) => {
     if (principal.actorType !== "human" || input.userId !== principal.actorId) return targetForbidden(c);
   }
   const services = getApiServices();
-  await services.ledger.executeIdempotent({
+  await services.runDomainCommand({
     callerScope: c.get("principal").actorId,
     commandName: "identity.delegation.create",
     idempotencyKey: input.idempotencyKey,
     commandInput: input,
-    execute: async () => {
-      await services.identity.delegate({
+    eventType: "identity.delegation.granted",
+    eventPayload: () => ({ agentId: input.agentId, userId: input.userId, occurredAt: new Date().toISOString() }),
+    execute: async (tx) => {
+      await tx.identity.delegate({
         agentId: input.agentId,
         userId: input.userId,
         scopes: input.scopes,
@@ -172,13 +182,15 @@ routes.post("/delegations/revoke", async (c) => {
     if (principal.actorType !== "human" || input.userId !== principal.actorId) return targetForbidden(c);
   }
   const services = getApiServices();
-  await services.ledger.executeIdempotent({
+  await services.runDomainCommand({
     callerScope: c.get("principal").actorId,
     commandName: "identity.delegation.revoke",
     idempotencyKey: input.idempotencyKey,
     commandInput: input,
-    execute: async () => {
-      await services.identity.revokeDelegation(input.agentId, input.userId);
+    eventType: "identity.delegation.revoked",
+    eventPayload: () => ({ agentId: input.agentId, userId: input.userId, occurredAt: new Date().toISOString() }),
+    execute: async (tx) => {
+      await tx.identity.revokeDelegation(input.agentId, input.userId);
       return { revoked: true };
     }
   });
@@ -292,69 +304,6 @@ routes.post("/push-tokens/revoke", async (c) => {
   return c.json({ status: "completed", revoked: true }, 200);
 });
 
-
-const oauthClientInput = z.object({
-  idempotencyKey: z.string().min(8),
-  name: z.string().min(1),
-  redirectUris: z.array(z.url()).default([]),
-  scopes: z.array(z.string().min(1)).min(1),
-  confidential: z.boolean().optional()
-});
-
-routes.post("/oauth-clients", async (c) => {
-  if (!requireScope(c, "identity:write")) return forbidden(c, "identity:write");
-  if (!isInternalWorker(c)) return internalOnly(c);
-  const input = await parseBody(c, oauthClientInput);
-  if (input instanceof Response) return input;
-  const services = getApiServices();
-  const result = await services.ledger.executeIdempotent({
-    callerScope: c.get("principal").actorId,
-    commandName: "identity.oauth_client.register",
-    idempotencyKey: input.idempotencyKey,
-    commandInput: input,
-    execute: async () => services.identity.registerOAuthClient({
-      name: input.name,
-      redirectUris: input.redirectUris,
-      scopes: input.scopes,
-      ...(input.confidential !== undefined ? { confidential: input.confidential } : {})
-    }) as unknown as Record<string, unknown>
-  });
-  return c.json({ status: "completed", ...(result.response as { id: string; secret?: string }), secretDisplayedOnce: true }, 200);
-});
-
-const oauthTokenInput = z.object({
-  clientId: z.string().min(1),
-  clientSecret: z.string().min(1).optional(),
-  userId: z.string().min(1).optional(),
-  agentId: z.string().min(1).optional(),
-  scopes: z.array(z.string().min(1)).min(1),
-  expiresInSeconds: z.number().int().min(60).max(86400).optional()
-});
-
-routes.post("/oauth-token", async (c) => {
-  if (!requireScope(c, "identity:write")) return forbidden(c, "identity:write");
-  if (!isInternalWorker(c)) return internalOnly(c);
-  const input = await parseBody(c, oauthTokenInput);
-  if (input instanceof Response) return input;
-  const result = await getApiServices().identity.mintOAuthAccessToken({
-    clientId: input.clientId,
-    ...(input.clientSecret ? { clientSecret: input.clientSecret } : {}),
-    ...(input.userId ? { userId: input.userId } : {}),
-    ...(input.agentId ? { agentId: input.agentId } : {}),
-    scopes: input.scopes,
-    ...(input.expiresInSeconds ? { expiresInSeconds: input.expiresInSeconds } : {})
-  });
-  return c.json({ status: "completed", tokenType: "Bearer", ...result }, 200);
-});
-
-routes.post("/oauth-token/revoke", async (c) => {
-  if (!requireScope(c, "identity:write")) return forbidden(c, "identity:write");
-  if (!isInternalWorker(c)) return internalOnly(c);
-  const input = await parseBody(c, z.object({ id: z.string().min(1) }));
-  if (input instanceof Response) return input;
-  await getApiServices().identity.revokeOAuthAccessToken(input.id);
-  return c.json({ status: "completed", revoked: true }, 200);
-});
 
 const trustTierInput = z.object({
   idempotencyKey: z.string().min(8),

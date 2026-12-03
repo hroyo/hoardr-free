@@ -41,6 +41,20 @@ export const senderGateMiddleware = createMiddleware<{ Variables: AuthVariables 
   const cookieHeader = c.req.header("cookie");
   const sessionToken = cookieHeader?.match(/(?:^|;\s*)(?:__Secure-)?better-auth\.session_token=([^;]+)/)?.[1];
 
+  const bearerToken = authorization?.startsWith("Bearer ") ? authorization.slice("Bearer ".length) : undefined;
+  const cronOrInternalBearer = process.env.CRON_SECRET ?? process.env.INTERNAL_WORKER_TOKEN;
+  if (bearerToken && cronOrInternalBearer && bearerToken === cronOrInternalBearer) {
+    c.set("credentialKind", "internal_worker");
+    c.set("principal", {
+      actorId: "internal-worker",
+      actorType: "system",
+      scopes: ["*"],
+      trustTier: 5
+    });
+    await next();
+    return;
+  }
+
   if (internalToken) {
     const expected = process.env.INTERNAL_WORKER_TOKEN;
     if (expected && internalToken === expected) {
