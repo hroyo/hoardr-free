@@ -8,7 +8,9 @@ Scratchpad for external UI/UX research inputs. Each source gets a readout; each 
 
 ---
 
-## Where we are (updated 2026-12-03)
+## Where we are (updated 2026-12-03, post-#20 merge)
+
+> **All design-system work below is merged to `main` via PR #20** (`fd34a10`). PR #23 (landing) depends on it — its `--hoardr-*` vars resolve only after this merge.
 
 | Phase | Scope | Status |
 |-------|-------|--------|
