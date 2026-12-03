@@ -8,10 +8,17 @@ import { z } from "zod";
 // - apps/web (plan 07 /assistant): wrap each entry in defineComponent
 //   from @openuidev/react-lang, component = the matching .tsx primitive,
 //   then createLibrary + CLI spec generation.
-// - apps/mobile assistant: same pattern — @openuidev/react-lang is
-//   host-agnostic (no react-dom dep) and renders under RN's React host;
-//   the official Expo example uses <Renderer /> in-app with native
-//   component renderers. Map `componentName` to the .native.tsx primitives.
+// - apps/mobile assistant: same pattern — @openuidev/react-lang ships a
+//   dedicated "react-native" export condition (dist/index.native.*) and
+//   the official Expo example uses <Renderer /> in-app. Map
+//   `componentName` to the .native.tsx primitives.
+//
+// Runtime contract (verified off-DOM in test/genui-render.test.ts):
+// the renderer calls component({props, renderNode, statementId}) — it
+// does NOT spread props. `props` is the Zod-evaluated object; children
+// arrive inside props as ElementNodes and materialize via renderNode().
+// Lang args are POSITIONAL with children first: `Stack([kids], "row")`.
+// Copy the adapt() wrapper from the test as the app-side adapter.
 //
 // Rules (from the locked openui-forge skill): .describe() on every prop,
 // flat schemas, keep the library small — every entry costs prompt tokens.
@@ -51,12 +58,20 @@ const typeFamily = z
   .enum(["sans", "mono", "pixel"])
   .describe("Typeface role: sans=Onest body, mono=Geist Mono for facts/numbers, pixel=VT323 for marketing theater only");
 
+// Lang args are POSITIONAL and the children array is always the first
+// arg (`Stack([children], "row")`), so containers declare it first.
+const childrenProp = z
+  .array(z.any())
+  .optional()
+  .describe("Nested components — references to other statements");
+
 export const genuiComponents = [
   {
     name: "Stack",
     componentName: "Stack",
     description: "Flex layout container. Nest all other components inside it.",
     props: z.object({
+      children: childrenProp,
       direction: z.enum(["column", "row"]).optional().describe("Layout direction, default column"),
       gap: spacingKey.optional().describe("Gap between children, default 3"),
       padding: spacingKey.optional().describe("Inner padding"),
@@ -109,6 +124,7 @@ export const genuiComponents = [
     componentName: "KeeperCard",
     description: "Solid surface container for grouped content. Dark card on black canvas.",
     props: z.object({
+      children: childrenProp,
       tone: surfaceTone.optional().describe("Elevation, default surface"),
       accent: accentTone.optional().describe("Left accent strip color"),
       padding: spacingKey.optional().describe("Inner padding, default 4")
@@ -144,6 +160,7 @@ export const genuiComponents = [
     componentName: "Sheet",
     description: "Bottom-anchored surface with handle — receipts and approval drawers.",
     props: z.object({
+      children: childrenProp,
       tone: surfaceTone.optional().describe("Elevation, default surface"),
       handle: z.boolean().optional().describe("Show grab handle, default true"),
       padding: spacingKey.optional().describe("Inner padding, default 4")

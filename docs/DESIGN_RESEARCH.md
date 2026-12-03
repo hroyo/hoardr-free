@@ -17,7 +17,7 @@ Scratchpad for external UI/UX research inputs. Each source gets a readout; each 
 | **DS-7 gate** | `tests/unit/tokens.test.ts` — hardcoded-value scanner in `pnpm test:unit` | ✅ **Shipped** (`1747749`) |
 | **A — Landing page** | `apps/web` per `docs/LANDING.md` | 🅿️ **Owned by plan 07** (Wave 1 agent) — our spec/tokens already support it |
 | **B — `packages/ui`** | 9 primitives: `Stack`, `Chip`, `Metric`, `ReceiptRow`, `KeeperCard`, `Text`, `Button`, `Sheet`, `KeeperListing` | ✅ **Substantively done** (`f75f340`, `2e9518a`) — adoption is on Wave 1 app owners |
-| **C — OpenUI** | Model-composed UI from the primitive set | ✅ **Verified viable** — `react-lang` is host-agnostic; official Expo example renders `<Renderer />` in-app. Spec layer `genui.ts` shipped (`a5e6a28`) |
+| **C — OpenUI** | Model-composed UI from the primitive set | ✅ **Proven off-DOM** — `packages/ui/test/genui-render.test.ts` renders a recorded Lang program through `<Renderer />` into our primitives via `react-test-renderer` (a non-DOM host). Package ships a dedicated `react-native` export condition. Runtime contract + `adapt()` reference adapter documented in `genui.ts`. Remaining: EAS compat check on SDK 58 |
 | **D — The sift** | Skia scene, sprite pipeline, HUD | 📋 **Spec'd** (`plans/09-scan-sift-scene.md` + `assets/mascot/sprites/README.md`) — Wave 2+ |
 
 **Working setup:** design-system work lives on branch `agent/design-ui` in worktree `../hoardr-ds` (this keeps it off Wave 1's shared checkout). All DS items DS-1…DS-15 are decided; the only open technical question left is whether a web variant of the sift exists.
@@ -257,7 +257,7 @@ User requirement (2026-12-03): the design system must serve **OpenUI** (Thesys g
 - **Why it fits:** Hoardr is agent-native — "the model composes the interface" is likely how agent-answer surfaces, approval cards, and maybe waitlist/admin tooling get built. Skia + RN + web all need the same primitives anyway; OpenUI just makes the payoff concrete.
 - **Where it lands:** `packages/ui` (new) or `packages/brand/components/`; spec JSON generated in CI.
 - **Effort:** Medium-high — this is the real "component layer" decision, deferred until a wave owns it.
-- **Open:** ~~OpenUI's RN runtime maturity~~ — **resolved 2026-12-03 (docs read):** `@openuidev/react-lang` **is** the RN runtime — host-agnostic React binding (no react-dom dep) rendering under RN's React host. Official Expo example at `thesysdev/openui/examples/app-frameworks/react-native` renders streamed Lang natively via `<Renderer />` (RN 0.83 / SDK 54). Earlier registry-based spike ("no RN runtime") was wrong — corrected here. Remaining open item: version compat vs our SDK 58 / RN 0.88 (example targets 54 / 0.83; zod ^4 required, we have 4.6.7 ✓). Pattern: backend defines library with `defineComponent` renderers → `null` for prompt generation; app defines its own library with native renderers. Plan 07's `ui://` MCP App cards are a separate generative-UI surface — evaluate both against the same `packages/ui` primitive set.
+- **Open:** ~~OpenUI's RN runtime maturity~~ — **resolved 2026-12-03 (docs read):** `@openuidev/react-lang` **is** the RN runtime — host-agnostic React binding (no react-dom dep) rendering under RN's React host. Official Expo example at `thesysdev/openui/examples/app-frameworks/react-native` renders streamed Lang natively via `<Renderer />` (RN 0.83 / SDK 54). Earlier registry-based spike ("no RN runtime") was wrong — corrected here. Off-DOM rendering proven in `packages/ui/test/genui-render.test.ts` (Lang program → `<Renderer />` → primitives via `react-test-renderer`; package ships a `react-native` export condition). Remaining open item: EAS compat check on SDK 58 / RN 0.88 (example targets 54 / 0.83; zod ^4 required, we have 4.6.7 ✓). Pattern: backend defines library with `defineComponent` renderers → `null` for prompt generation; app defines its own library with native renderers. Plan 07's `ui://` MCP App cards are a separate generative-UI surface — evaluate both against the same `packages/ui` primitive set.
 
 ---
 
@@ -267,7 +267,7 @@ All open questions resolved — see "Where we are" above for live status. Execut
 
 - **Phase A — Landing page** (`apps/web`, `docs/LANDING.md`, `plans/07-web-gtm`): owned by the plan 07 agent; our tokens/CSS vars/spec shipped ahead of it.
 - **Phase B — Token-bound primitives** (DS-15, `packages/ui`): shipped ahead of schedule — designed abstractly rather than against real screens; expect refinement as Wave 1 adopts.
-- **Phase C — Agent-composed UI** (OpenUI): `createLibrary` over Phase B primitives → `spec.json` → system prompt. Spike resolved: web-first; native needs a custom renderer over `lang-core`.
+- **Phase C — Agent-composed UI** (OpenUI): spec layer + off-DOM render proof shipped (`genui.ts`, `genui-render.test.ts` — the `adapt()` wrapper is the app-side reference). What remains: `createLibrary` + `spec.json` in whichever app owns the first assistant surface (plans 06/07).
 - **Phase D — The sift** (DS-14, Wave 2+): `plans/09-scan-sift-scene.md` spec'd; gated on the scan pipeline emitting real events.
 
 **Resolved:** Tailwind removed (CSS vars distribute). Component layer = yes, via DS-15/OpenUI shape. Doc PR + tokens PR already shipped (`be26cb9`, `1747749`, `b8479c3`).
