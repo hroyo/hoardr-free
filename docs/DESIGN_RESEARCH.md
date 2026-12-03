@@ -216,7 +216,7 @@ The deciding factor is the brand constraint, not performance: **the canonical ra
 - **What:** One Skia `<Canvas>` scene (name: e.g. "the sift" — items enter left as listing sprites, pass through judge stages, exits as keeper or junk) + Reanimated chrome (HUD: scan counter, battery-of-checks indicator, tier paw display). Data arrives as events → translated to SharedValue state → the frame loop renders. Static fallback = the existing scan-summary banner.
 - **Why it fits:** It demos the actual product promise (`94 scanned · 3 worth your time`) as theater — the same instinct as receipts, but emotional. Game-feel is honest here: the user really is watching a deterministic filter run.
 - **Guardrails:** it's theater layered on real data — never fake throughput. If the pipeline isn't running, show the honest state (empty/waitlist), not a canned animation. Reduced-motion → static summary. Dark canvas, mono HUD numbers, one accent — the scene obeys §5/§8 like everything else.
-- **Lands in:** `apps/mobile` (new surface, likely a scan/activity route) + spritesheet assets under `packages/brand/assets/` (pose frames from the same character sheet as the marketing stickers).
+- **Lands in:** `apps/mobile` (new surface, likely a scan/activity route) + sprite assets under `packages/brand/assets/mascot/sprites/` — spec written (`README.md` there): paper-puppet pose set (8–12), packed sheet + `atlas.json` with anchors/sequences.
 - **Cost:** real — new dependency, scene code, ~8–12 sprite poses. This is a Wave-2+ item, not foundation work; needs its own plan file before code.
 - **Open:** whether the web version of this surface exists at all (see canvas-web caveat above).
 

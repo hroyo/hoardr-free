@@ -1,0 +1,42 @@
+# @hoardr/ui — Token-bound primitives
+
+Shared product primitives for `apps/web`, `apps/mobile`, and the Expo web export. Every component ships as platform variants: `Component.tsx` (DOM) + `Component.native.tsx` (React Native). Metro resolves `.native.tsx`; Next.js resolves `.tsx`.
+
+## The contract
+
+Props expose **token names, never values**. There is no `color`, `size`, `padding={17}` — only vocabulary:
+
+- `tone` — `"surface" | "raised"` (surfaces) or accent tones
+- `accent` — `"keeper" | "free" | "scan" | "danger" | "brand"` → `colorTokens`
+- `gap` / `padding` — keys of `spacingTokens` (`1`=4px … `18`=72px)
+
+This is deliberate: a caller — human, agent, or an OpenUI model composing screens — cannot express off-token UI through these components. Enforcement happens at the prop boundary, not at review time.
+
+## Components
+
+| Component | Purpose |
+|---|---|
+| `Stack` | Flex layout: `direction`, `gap`, `padding`, `align` |
+| `Chip` | Pill label: `tone` (`AccentTone` or `"muted"`) |
+| `Metric` | Mono fact pair: `label` (muted caps) + `value` (tabular-nums, optional `accent`) — the `94 scanned` pattern |
+| `ReceiptRow` | Mono key/value row: `label`, `value`, optional `accent` + `divider` |
+| `KeeperCard` | Surface container: `tone`, optional `accent` left strip, `padding` |
+
+## Adding a primitive
+
+1. Define props in `src/props.ts` — token-keyed unions only, no raw color/spacing types.
+2. If it resolves tones, extend `src/tone.ts` — keep all tone→token mapping there (it's unit-tested).
+3. Write `Component.tsx` + `Component.native.tsx` — identical prop signatures.
+4. Export from `src/index.ts`.
+5. Extend `tests/unit/ui-primitives.test.ts` for any new tone mapping.
+
+Never `Platform.OS` branching — file variants only (repo rule). No `style`/`className` escape hatches; if a consumer needs layout freedom, wrap the primitive in a `Stack`, don't pry it open.
+
+## Adopting in an app
+
+Add `"@hoardr/ui": "workspace:*"` to the app's `package.json` dependencies — the boundary DAG already permits `apps/web` and `apps/mobile` to import it. Root config (`tsconfig.base.json` paths, vitest aliases) is registered.
+
+## Roadmap
+
+- OpenUI: `createLibrary` over these primitives → generated `spec.json` → model-composed surfaces (DS-15, `docs/DESIGN_RESEARCH.md`).
+- Skia scenes consume `tone.ts` mappings directly for canvas drawing (DS-14).
