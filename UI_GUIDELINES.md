@@ -148,6 +148,7 @@ Rules:
 - Use one dominant accent per screen. Do not combine pink, green, and cyan at full strength in the same card cluster.
 - White text on `brand-blue` `#0B35F1` passes AA at all sizes (~7.5:1). Long-form reading zones may still flip to white with off-black ink for comfort, but it's a design choice, not a contrast requirement.
 - Never encode meaning by color alone; pair status color with an icon or label (`Verified`, `Stale`, `Vetoed`).
+- **60-30-10 canvas budget.** Product screens: ~60% `background`, ~30% `surface`-family neutrals, ~10% single accent. Marketing: ~60% `brand-blue`, ~30% collage/white space, ~10% accent. If a screen reads as more than ~10% accent color, the accent is doing layout work — pull it back.
 
 ---
 
@@ -229,10 +230,18 @@ Motion tokens (exact values):
 | `motion-slow` | 250 ms | Sheets, larger product state changes |
 | `motion-marketing` | 450–700 ms | Marketing reveals only, low-amplitude fade/rise |
 
+Easing roles (paired with the duration tokens — easing values live in `easingTokens`):
+
+- **Ease-out for entrances** — elements arriving on screen start fast and settle.
+- **Ease-in for exits** — elements leaving accelerate away; never ease-out an exit.
+- **Spring only for physical gestures** — sheets, drags, direct manipulation. Never spring a programmatic transition.
+- **Linear is for tickers and spins only** — a linear move anywhere else reads as robotic.
+
 - Modal/sheet entrances may use a gentle spring; no bounce in trust-critical flows.
 - `prefers-reduced-motion` / platform reduced-motion: remove transforms and nonessential animation entirely. Marketing pages must render complete and legible with zero animation.
 - Haptics on mobile reserved for meaningful state changes: claim approved, want saved, verification complete.
 - Loading states name the work being done: `Checking availability…`, `Judging photos…`, `Scanning new listings…`
+- **Confirmation beats on critical actions.** Claim approvals, pickup confirmations, and other infrequent high-stakes actions show a labeled intermediate state (≥ `motion-base`) before resolving — never an instant silent flip. Perceived reliability beats raw speed here; an approval that resolves in 0 ms reads as if nothing happened. High-frequency flows (feed, filters, browsing) are exempt — speed still wins there.
 
 ---
 
@@ -242,6 +251,7 @@ Motion tokens (exact values):
 - **Custom glyphs** are limited to brand marks: paw print (1/2/3 filled states for strictness tiers), scan-counter motif. Draw once as SVG master, export per platform.
 - **Listing photography** is user-shot and ugly by nature. Treatment rules: uniform aspect ratio (4:3) with center crop in feeds; full aspect preserved in detail view; no duotone, filters, or heavy treatment on item photos (authenticity is evidence); blur-pad rather than crop when the full object shape matters for judgment.
 - **Raccoon cutouts never overlay listing photography** — they sit on flat color or brand surfaces only.
+- **Film grain is a marketing-only texture.** A subtle grain overlay (`grainOpacity` token, ~4–8%) may sit on `brand-blue` collage zones to sell the analog cut-and-paste feel. Never on product UI, listing photos, or receipts — there it would fake evidence, not sell personality.
 
 ---
 
@@ -326,6 +336,7 @@ Receipts are the trust centerpiece.
 - Virtualized feeds for keeper/history lists.
 - Expo/system primitives before custom visual clones.
 - Simulator verification runs exclusively through EAS Cloud; never local Xcode, `simctl`, `adb`, or local dev builds.
+- **System glass stays on chrome, never on content.** Whatever translucency the platform applies to nav/tab bars is fine, but keeper feeds, receipts, approval cards, and any dense data surface render on solid fills. Blur under dense content kills legibility, and iOS Reduce Transparency strips it anyway — a surface that only reads well through glass reads badly for someone.
 
 ### Web (Next.js)
 
@@ -341,6 +352,31 @@ Receipts are the trust centerpiece.
 - One keeper, one receipt summary, one action cluster.
 - Compact type, obvious buttons, stateful confirmations.
 - External agents must be able to complete canonical tasks without hidden browser-only assumptions.
+
+---
+
+## 12. Never list (quick reference)
+
+Consolidated off-limits — the per-section rules above remain canonical, this list exists so an agent (human or otherwise) can scan the boundaries in one place. If a rule would need a follow-up question to apply, it isn't specific enough yet.
+
+- No glassmorphism, backdrop blur, or translucency on content surfaces — tonal elevation + borders only. (§7, §11)
+- No shadows on the dark product canvas; `shadowFloat` is for elements floating over imagery/collage only. (§7)
+- No second sans serif — Onest is the only sans. No Inter, Geist Sans, or other grotesques. (§6)
+- No VT323 below 18px, and never for facts — facts are Geist Mono. (§6)
+- No duotone, filters, or heavy treatment on listing photography. (§9)
+- No raccoon cutouts over listing photography. (§9)
+- No `brand-blue` inside product UI except small brand marks. (§5)
+- No unapproved foreground/background pairings — use the pre-verified contrast table. (§5)
+- No more than one dominant accent per screen; never combine pink+green+cyan at full strength in one cluster. (§5)
+- No all-caps for long explanatory text; tiny metadata labels only. (§6)
+- No meaning encoded by color alone — pair with icon or label. (§5)
+- No instant silent resolution of critical actions — confirmation beats required. (§8)
+- No decorative motion in product UI; no bounce in trust-critical flows. (§8)
+- No film grain outside marketing collage zones. (§9)
+- No hardcoded colors/radii/durations in app code — values come from `@hoardr/brand` tokens. (enforced by `check:tokens`)
+- No `Platform.OS` branching in shared mobile components — platform file variants only. (§11, AGENTS.md)
+- No raw scraped PII in public UI, receipts, SEO pages, or marketing. (§4, §11)
+- No parallel vocabulary for strictness tiers — Chill / Picky / Full Raccoon only. (§4)
 
 ---
 

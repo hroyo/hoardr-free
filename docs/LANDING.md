@@ -89,6 +89,7 @@ Edge discipline is what separates intentional crude from accidental crude: fur c
 - CTA is a real button ≥48px touch target, focus-visible ring, `aria-label="Download Hoardr"`.
 - Above-fold content must render without JS; phone mockup as optimized WebP with explicit width/height (no CLS).
 - LCP budget: hero image prioritized (`fetchpriority="high"`), target LCP < 2.5s on 4G.
+- **Cinemagraph mechanic (preferred live element):** the hero is a still collage with exactly one looping detail — the `94 scanned` counter ticking upward in VT323, or a raccoon blink/tail-flick on the cutout. One moving element in a static frame is the attention mechanic; it must be low-amplitude, sit inside `motion-marketing` ranges, and resolve to the static frame under `prefers-reduced-motion`. If it can't be built tastefully, ship the fully static hero — a bad loop is worse than none.
 
 ### 2. The Problem
 
@@ -173,6 +174,7 @@ Avoid fake testimonials. If quoting users post-launch, real attribution only.
 
 - Full-width closing: big raccoon hoarding-pile sticker (#4), line: `The raccoon digs. You keep the gems.` + same `Get the app` pill (identical style — one CTA system page-wide, lesson from unclerudy).
 - Footer: giant lowercase Onest `hoardr` wordmark (their oversized-footer trick — worth stealing), then a clean row: `Give` · `Brands` · `Agents` · `Privacy` · `Terms` · socials. Legal links must be legible — minimum 14px, AA contrast (unclerudy gets this wrong).
+- **Colophon line (craft claim):** visitors will assume the mascot is AI-generated — head it off with a small footer/colophon line stating authorship plainly, e.g. `Mascot: one real raccoon, photographed and hand-cut. Type set by hand. No generative art on this page.` — publish only once the asset pipeline makes that literally true; adjust the wording to match what is actually hand-made.
 
 ---
 

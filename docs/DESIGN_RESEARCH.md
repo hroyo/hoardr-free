@@ -1,0 +1,206 @@
+# DESIGN_RESEARCH — External Reference Digest
+
+Scratchpad for external UI/UX research inputs. Each source gets a readout; each candidate change to Hoardr's UI system gets tracked here until it is promoted into [`UI_GUIDELINES.md`](../UI_GUIDELINES.md), [`plans/`](../plans/), or rejected.
+
+**Status legend:** `proposed` → candidate worth considering · `accepted` → promote to canonical docs · `rejected` → considered and ruled out (keep the reason).
+
+**Not canonical.** This file informs; it does not govern. `UI_GUIDELINES.md` wins until an item here is accepted and merged into it.
+
+---
+
+## Sources
+
+| # | Source | Read | Core thesis |
+|---|--------|------|-------------|
+| 1 | [Tubik — 7 UI Design Trends of 2026](https://tubikstudio.com/blog/ui-design-trends-2026/) | 2026-12-03 | Deliberate over decorative: AI as copilot, purposeful motion, raw/honest layouts, user-controlled motion, fluid type, authored craft, anti-liquid-glass. |
+| 2 | Design tokens adoption piece (excerpt, source TBD) | 2026-12-03 | Token adoption went 56%→84% in 12 months via Figma Variables + W3C DTCG spec; payoff is build speed, not just consistency. |
+| 3 | [Figma Resource Library — Design basics](https://www.figma.com/resource-library/design-basics/) (19 listed articles, all read) | 2026-12-03 | Collection; per-article verdicts below. Two standouts: design-token workflow + token architecture. |
+
+---
+
+## Source 1 — Tubik, 7 UI Design Trends of 2026
+
+### Full trend list vs. current state
+
+| Trend | Hoardr status |
+|-------|---------------|
+| AI as copilot, not autopilot (sidebars/overlays, reactive, dismissible) | **Aligned** — approval model is the product (`Your agent found it. You approve the pickup`) |
+| Purposeful motion / deliberate delay for critical actions | **Partial** — named loading states exist; no explicit "confirmation beat" rule |
+| Raw aesthetics (mono type, visible grids, wireframe honesty) | **Aligned** — Geist Mono facts, receipts, crude-decoration thesis |
+| Inclusive visuals (user motion control, reduced-motion) | **Aligned** — §8 requires `prefers-reduced-motion` + zero-animation legibility |
+| Fluid typography (`clamp()`, no breakpoint stacks) | **Gap** — `typeScaleTokens` are fixed steps with a single `mobileSize` fallback |
+| Crafted-not-prompted (provable authorship as brand signal) | **Opportunity** — real raccoon + hand-drawn glyphs exist; not yet claimed in copy |
+| Anti-liquid-glass (legibility over spectacle) | **Aligned** — tonal elevation, no blur; watch iOS 26 system glass on nav surfaces |
+
+### Worth stealing
+
+#### DS-1. Confirmation beats for critical actions — `accepted`
+
+- **What:** Deliberately visible "Processing…" / confirmation beat on critical, infrequent actions (claim approval, pickup confirmation, want saved). Kowalski's finding: instant confirmation on rare high-stakes actions feels *less* trustworthy than a visible beat of work.
+- **Why it fits:** §8 already names the work (`Checking availability…`, `Judging photos…`). Extending that rule from loading states to *confirmation* states is a one-paragraph change.
+- **Lands in:** `UI_GUIDELINES.md` §8 — add rule: critical infrequent actions get a confirmation beat (labeled intermediate state, `motion-base` minimum), never an instant silent flip. Exempt high-frequency flows (feed interactions, filters).
+- **Token impact:** none — uses existing `motionTokens`.
+
+#### DS-2. Fluid type for web display styles — `accepted`
+
+- **What:** Emit `clamp(min, vw-formula, max)` strings alongside fixed `size` in `typeScaleTokens` for display/title on web. e.g. display: `clamp(2.125rem, 1.5rem + 2vw, 2.5rem)` covering 34→40px without a breakpoint.
+- **Why it fits:** Multi-device reality (foldables, resized windows, Chromebooks) — one formula replaces the mobile/desktop pair. Per-style growth curves stay explicit in the token, so `packages/brand` remains authoritative.
+- **Lands in:** `packages/brand/src/tokens.ts` (`typeScaleTokens`), optionally surfaced via `tailwindThemeTokens`/`@theme` if Tailwind is kept.
+- **Token impact:** additive field (e.g. `fluidSize`); mobile keeps fixed RN values.
+- **Resolved by DS-5 decision:** emit via CSS custom properties, no Tailwind dependency.
+
+#### DS-3. Claim the craft in landing copy — `accepted`
+
+- **What:** State authorship explicitly on marketing surfaces — photographed real raccoon, hand-drawn paw glyphs, hand-set type. The "no AI used" disclosure is now a brand asset, not a disclaimer.
+- **Why it fits:** Audience will assume the mascot is AI-generated. Provable authorship reinforces auditability ("we show our work") — same instinct as receipts.
+- **Lands in:** `docs/LANDING.md` copy — footer/colophon line or a dedicated craft beat. Verify claims are literally true before publishing (mascot pipeline is hand-guided).
+
+#### DS-4. Keep iOS system glass out of dense product surfaces — `accepted`
+
+- **What:** When iOS 26 system glass appears on native nav/tab bars in the Expo app, don't extend it to keeper feeds, receipts, or approval cards. Blur over dense data kills legibility (the article's core warning).
+- **Why it fits:** Depth model is already tonal-elevation-only; this just fences off the platform default creeping in via `expo-router`/native navigators.
+- **Lands in:** `UI_GUIDELINES.md` §11 mobile guidance — one line: system glass on chrome is fine, never on content surfaces.
+
+### Explicitly rejected / not applicable
+
+- **Raw-aesthetic "wireframe as final UI" for marketing**: partially covered already — brand is collage/brutalist, not literal blueprint. No change needed.
+- **Neumorphism/glassmorphism revival elements**: contradicts dark-only, no-shadow depth model. `rejected`.
+
+---
+
+## Source 2 — Design tokens adoption (excerpt)
+
+### Readout
+
+Token systems crossed mass adoption (84% of teams, per Design Systems Report 2025) because the tooling caught up: Figma Variables for designers, W3C DTCG spec for interchange. Measured payoff: ~47% faster form development (Sparkbox), 20–30% routine-task savings (Headspace).
+
+### Worth stealing
+
+#### DS-5. Keep `@hoardr/brand` as the single token authority; decide the distribution format — `accepted`
+
+- **What:** We already have the substance of a token system (see repo audit: `packages/brand/src/tokens.ts` consumed by both apps). What's missing is the *distribution* decision: Tailwind `@theme`, raw CSS vars via `brandCssCustomProperties`, or both.
+- **Why it fits:** The article's point is that tokens pay off in *build speed* — which only materializes when the token path is the path of least resistance. Half-wired adapters (`tailwindThemeTokens` exists, unused) are the failure mode.
+- **Lands in:** decision → `apps/web/src/app/globals.css` (`@theme` block) or delete Tailwind; record outcome in `DECISIONS.md`.
+- **Decided 2026-12-03:** Tailwind removed from `apps/web`; tokens distribute as TS constants + CSS custom properties (`brandCssCustomProperties`).
+
+#### DS-6. W3C DTCG format — deferred
+
+- **What:** Export `tokens.json` in DTCG format for design-tool interchange.
+- **Assessment:** No designer-in-Figma workflow exists yet; TS constants serve a 2-person team fine. Revisit if/when design tooling enters the pipeline. `rejected for now`. **Update after Source 3:** Figma natively imports/exports DTCG JSON per mode — so if a Figma file ever appears, the format already exists. Low cost to add a `tokens.json` generator later; keep deferred, not dead.
+
+---
+
+## Source 3 — Figma Resource Library, "Design basics" (19 articles)
+
+### Per-article verdicts
+
+| Article | Verdict | One-liner |
+|---------|---------|-----------|
+| How to use design tokens in Figma | **High value** | Semantic-over-primitive habit, hidden primitives, per-platform code syntax, DTCG JSON export, "Check designs" hardcoded-value scanner, token names written for human + agent readers. |
+| Design token architecture | **High value** | 2-layer systems suffice for most; 3rd (component) layer only when semantics outgrow spec. Tokens belong in version control, not the design file — validates `packages/brand` exactly. Tip: a "Claude Skill for your design system" encodes taxonomy for agents — that's our AGENTS.md + UI_GUIDELINES pattern. |
+| UI design best practices (7 principles) | **Medium** | Hierarchy, progressive disclosure, consistency, contrast, accessibility, proximity, alignment — all covered by UI_GUIDELINES. New nugget: design-system users finished tasks **34% faster** (Figma data). 60-30-10 color ratio. |
+| Typography fundamentals | **Medium** | Validates our scale: 45–75 char line length (ours: ~70 ✓), WCAG 4.5:1 / 3:1-large (18pt/24px or 14pt bold), body 16px baseline (ours: 17 ✓), line height 120–145%, layouts must hold at 200% text resize. |
+| Glassmorphism | **Medium** | Corroborates anti-glass: glass only on secondary surfaces (nav, modals), always keep a solid variant, test contrast on the *busiest* part of the backdrop, iOS Reduce Transparency cuts blur entirely → fallback required. |
+| What is motion design | **Medium** | Easing roles: ease-out = entering, ease-in = exiting, spring = physical taps/drags. Choreography (staggered entrances) guides the eye. We have duration tokens but **no easing tokens** — gap. |
+| AI brand guidelines | **Medium** | Write rules for tool consumption: hex+tokens not adjectives, before/after voice pairs, explicit off-limits list, owner + review cadence. UI_GUIDELINES already does most of this — the off-limits visual list could be more explicit. |
+| 100 color combinations | Low | Palette is locked; only takeaway is the 60-30-10 ratio rule. |
+| 24 best fonts / 37 minimalist fonts | Low | Lists; single-voice Onest decision stands. (Geist appears in the minimalist list — mono pick corroborated.) |
+| UI vs UX | Low | 101-level; nothing new. |
+| How to create an app | Low | Generic MVP flow; nothing. |
+| Still life photography | Low-Med | Technique reference for the mascot pipeline: composing a photoreal subject on flat color IS still-life craft (light first, DoF control, background serves the story). |
+| Film grain | Low-Med | Grain restores texture to AI-smooth images — a candidate *marketing-only* texture that sells the analog-collage feel. Never on listing photos (authenticity = evidence). |
+| Cinemagraph | Low-Med | One looping detail in a still frame = high attention, low cost. Landing-hero candidate: static collage + one live element (scan ticker, raccoon blink). Fits `motion-marketing`. |
+| Lower third | Low | Video-only, but "protect legibility over busy backdrops" reinforces the glass rule. |
+| Color grading | Low | Video/photo treatment; §9 already bans treatment on listing photos. |
+| Storyboarding | Low | UX storyboards = frames+notes for flows; useful technique when designing the claim/approval sequence. |
+| Post-production workflow | Low | Video pipeline; irrelevant to v0. |
+
+### Worth stealing
+
+#### DS-7. Token lint gate — the "Check designs" analog — `accepted`
+
+- **What:** Figma's Check designs scans for hard-coded values that should be tokens. Our equivalent: a script (or ESLint rule) that flags raw hex colors, px radii, and ms durations in `apps/web`/`apps/mobile` component code that don't come from `@hoardr/brand`. Severity: warn in PRs.
+- **Why it fits:** This closes the exact enforcement gap found in the repo audit — today a hardcoded `#FF6B87` passes typecheck. This is the single highest-leverage item in the whole digest: it turns the token system from convention into mechanism (Scars principle: *rules without enforcement machinery are worse than no rules*).
+- **Lands in:** new `scripts/` check + package script (e.g. `check:tokens`), maybe wired into `check` pipeline.
+- **Caveat:** must allowlist legitimate non-token values (test fixtures, `transparent`, platform constants) or it teaches agents to skip the gate — same Scar as before.
+
+#### DS-8. Formalize the two-layer token model — `accepted`
+
+- **What:** The architecture article's rule: primitives hold raw values, semantics name intent, and **two layers are enough** until a component library outgrows them. Our `colorTokens` are already semantic-flavored (`ink`, `surface`, `keeperPink`) but flat — formalize: `primitives` (raw hexes, private-by-convention) → `semantic` (what consumers import). Only three consumers would notice: web, mobile, css.ts.
+- **Why it fits:** Keeps the published surface small ("if they only see `color.background.primary` instead of 12 shades of blue, there's only one reasonable choice"). Sets up modes later if light mode ever ships.
+- **Lands in:** `packages/brand/src/tokens.ts` — restructure, keep existing export names as aliases to avoid breaking the two Wave 0 consumers.
+- **Effort:** small; mechanical.
+
+#### DS-9. Easing tokens — the missing motion half — `accepted`
+
+- **What:** We have duration tokens (150/200/250/450–700ms) but no easing curves. Add `easingTokens`: `enter: ease-out`, `exit: ease-in`, `spring: gentle` (for sheets), `linear: never-in-product`. Emit as CSS `cubic-bezier()`/spring values for web and map to RN `Easing` equivalents for mobile.
+- **Why it fits:** The motion article's core point — timing is only half the spec; a 200ms linear move feels robotic vs. eased. Cheap to add; prevents per-component easing improvisation.
+- **Lands in:** `packages/brand/src/tokens.ts` (`motionTokens` extension) + `UI_GUIDELINES.md` §8 note: ease-out for entrances, ease-in for exits, spring only for sheets/physical drags, never in trust-critical flows.
+
+#### DS-10. Document the 60-30-10 split for both canvases — `accepted`
+
+- **What:** Codify canvas ratios: product ≈ 60 `background` / 30 `surface`-family / 10 single accent; marketing ≈ 60 `brand-blue` / 30 collage+white / 10 accent. Our "one dominant accent per screen" rule is the 10% — this names the whole ratio.
+- **Why it fits:** Gives agents a checkable rule ("does this screen exceed ~10% accent?") instead of a vibe.
+- **Lands in:** `UI_GUIDELINES.md` §5, one line + one row in the rules list.
+
+#### DS-11. Cinemagraph-style landing hero — `accepted`
+
+- **What:** Static collage hero + exactly one looping live element — e.g., the `94 scanned` counter ticking in VT323, or the raccoon cutout blinking. One moving detail in a still frame is the attention mechanic.
+- **Why it fits:** Cheap, on-brand (hit-counter motif already specced), respects `motion-marketing` amplitude and reduced-motion (loop simply doesn't run → static collage, which is already the requirement).
+- **Lands in:** `docs/LANDING.md` hero spec. No product-UI implications.
+- **Depends on:** landing build; asset availability (raccoon frame or CSS-driven blink).
+
+#### DS-12. Film grain on the marketing canvas only — `accepted`
+
+- **What:** Subtle grain/noise overlay on `brand-blue` collage zones to sell the analog cut-and-paste feel. Explicitly never on listing photography or product surfaces.
+- **Why it fits:** "Crude decoration, precise engineering" — grain is the cheapest possible crudeness signal, and it counteracts AI-smoothness (corroborates DS-3's craft claim).
+- **Lands in:** `UI_GUIDELINES.md` §9 (texture rule) + implementation detail when landing ships.
+- **Risk:** easy to overdo — cap at a named token (e.g. `grainOpacity: 0.04–0.08`) so it's tunable in one place.
+
+#### DS-13. Strengthen the explicit off-limits list — `accepted`
+
+- **What:** The AI-guidelines article's sharpest point: *a model has no way to recognize an implied restriction.* UI_GUIDELINES has do-not rules scattered per-section; consolidate a scannable "Never" list: no glass/blur, no shadows on dark canvas, no second sans, no VT323 under 18px, no filters on listing photos, no brand-blue inside product UI (except small marks), no unapproved color pairings.
+- **Why it fits:** Our guidelines are consumed by agents — the article confirms negative constraints are what agents actually need. Cheap doc edit, immediate payoff.
+- **Lands in:** `UI_GUIDELINES.md` — new short section or appendix.
+
+### Validated (no change needed)
+
+- **Git-first tokens:** "tokens live in a git repository, not a design file; the design tool becomes the interface for proposing changes" — this is exactly `packages/brand` + `UI_GUIDELINES.md`.
+- **Agent-readable guidelines:** Figma's MCP pushes token *names* to coding agents; names are "written for two readers." Our semantic naming + AGENTS.md rules file = same pattern.
+- **Two-layer sufficiency:** article says skip the component-token layer until the library outgrows it — matches current flat structure; revisit when a component kit exists.
+- **Reduced-transparency immunity:** iOS Reduce Transparency kills blur; our zero-blur depth model is immune by construction.
+- **Line length:** §6's ~70-char cap sits inside the 45–75 / 80-max guidance.
+- **Contrast pairs:** our pre-verified pairings already meet/exceed the WCAG table cited (4.5:1 / 3:1).
+
+### Rejected / not applicable from Source 3
+
+- **Figma-variable-mode mirroring in code:** no Figma file exists; modes map to "lanes/themes" we deliberately don't have yet (dark-only v0). Revisit post-v0.
+- **Glassmorphism adoption:** rejected twice now (Tubik anti-glass + Figma's own caveats). Fermé.
+- **Post-production/lower-third/cinemagraph-as-video:** video pipeline is out of scope; DS-11 keeps only the attention mechanic.
+
+---
+
+## Open questions (for the plan)
+
+1. **Tailwind on web: commit or remove?** Blocks DS-2's delivery mechanism.
+2. **Component layer:** no primitives enforce tokens yet — do we build a small component kit (`KeeperCard`, `Chip`, `Sheet`) in Wave 1, or keep raw token consumption + review checklist? DS-7 (lint gate) mitigates either way.
+3. **Where do accepted items land?** Likely `UI_GUIDELINES.md` edits + a `packages/brand` tokens PR. Confirm ownership globs per wave before writing.
+4. **Doc PR vs. code PR:** DS-9/DS-8 touch `packages/brand` (Wave 0 spine territory) while DS-10/DS-13 are pure `UI_GUIDELINES.md` edits — probably one doc PR + one tokens PR, kept separate.
+
+## Accumulated candidate list (all sources)
+
+| ID | Item | Status | Effort |
+|----|------|--------|--------|
+| DS-1 | Confirmation beats for critical actions (§8) | accepted | S — doc |
+| DS-2 | Fluid `clamp()` type tokens for web | accepted | S — tokens |
+| DS-3 | Claim the craft in landing copy | accepted | S — copy |
+| DS-4 | Keep iOS glass off dense surfaces (§11) | accepted | S — doc |
+| DS-5 | Decide token distribution format (Tailwind `@theme` vs CSS vars) | accepted | S — config |
+| DS-6 | W3C DTCG `tokens.json` export | rejected for now | — |
+| DS-7 | Token lint gate (`check:tokens`) | accepted ★ | M — new script |
+| DS-8 | Two-layer primitive→semantic restructure | accepted | S — tokens |
+| DS-9 | Easing tokens (ease-out/enter, ease-in/exit, spring) | accepted | S — tokens |
+| DS-10 | 60-30-10 canvas ratios documented (§5) | accepted | S — doc |
+| DS-11 | Cinemagraph landing hero | accepted | M — landing build |
+| DS-12 | Film grain on marketing canvas only | accepted | S — doc + CSS |
+| DS-13 | Consolidated "Never" off-limits list | accepted | S — doc |
