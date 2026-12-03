@@ -17,16 +17,16 @@ Scratchpad for external UI/UX research inputs. Each source gets a readout; each 
 | **DS-7 gate** | `tests/unit/tokens.test.ts` — hardcoded-value scanner in `pnpm test:unit` | ✅ **Shipped** (`1747749`) |
 | **A — Landing page** | `apps/web` per `docs/LANDING.md` | 🅿️ **Owned by plan 07** (Wave 1 agent) — our spec/tokens already support it |
 | **B — `packages/ui`** | 9 primitives: `Stack`, `Chip`, `Metric`, `ReceiptRow`, `KeeperCard`, `Text`, `Button`, `Sheet`, `KeeperListing` | ✅ **Substantively done** (`f75f340`, `2e9518a`) — adoption is on Wave 1 app owners |
-| **C — OpenUI** | Model-composed UI from the primitive set | 🔬 **Spike done** (`f34cd21`): web-first only — no RN runtime exists; native = thin custom renderer later |
+| **C — OpenUI** | Model-composed UI from the primitive set | ✅ **Verified viable** — `react-lang` is host-agnostic; official Expo example renders `<Renderer />` in-app. Spec layer `genui.ts` shipped (`a5e6a28`) |
 | **D — The sift** | Skia scene, sprite pipeline, HUD | 📋 **Spec'd** (`plans/09-scan-sift-scene.md` + `assets/mascot/sprites/README.md`) — Wave 2+ |
 
 **Working setup:** design-system work lives on branch `agent/design-ui` in worktree `../hoardr-ds` (this keeps it off Wave 1's shared checkout). All DS items DS-1…DS-15 are decided; the only open technical question left is whether a web variant of the sift exists.
 
 **Next actions available:** `createLibrary`/`spec.json` when a web agent surface exists · more primitives as Wave 1 needs them · sprite production once `character-sheet/` assets land · keep digesting links below.
 
-### ⚠ Coordination: `origin/factory/openui-generative-ui` (unmerged, 2026-12-03)
+### ✅ Coordination: `origin/factory/openui-generative-ui` (unmerged, 2026-12-03) — verified correct
 
-A factory lane added OpenUI to the wave plans: vendored `openui-forge` skills (`.agents/skills/`), a `/assistant` surface in plan 07 (`@openuidev/react-lang` + Vercel AI SDK `streamText` via AI Gateway — **correct and viable**), and a matching assistant screen in plan 06. One defect: plan 06's text calls `<Renderer />` "the official OpenUI Expo/RN pattern" — **no RN runtime exists** (this file's spike, same day). An agent executing that line will stall or fake it. Options: (a) thin renderer over `@openuidev/lang-core` mapping component names to our `.native.tsx` primitives — bounded, recommended; (b) webview the web assistant; (c) defer native assistant to Wave 2. The offline-Lang-fixtures deliverable is sound either way. Its other guardrails (display-only generated UI, deep-link actions back to native screens, no mutation bypass, no keys in bundle) match DS-15's model — the lanes agree on architecture; only the RN-runtime sentence is wrong.
+A factory lane added OpenUI to the wave plans: vendored `openui-forge` skills, `/assistant` in plan 07, assistant screen in plan 06. **Earlier flag retracted:** plan 06's "official OpenUI Expo/RN pattern" claim is *supported* — `thesysdev/openui` ships an official Expo example using `@openuidev/react-lang` `<Renderer />` in-app. Lanes agree; the only real risk is version drift (example: SDK 54/RN 0.83 vs ours: SDK 58/RN 0.88 — EAS-verify before plan 06 commits). `packages/ui/src/genui.ts` is the component-spec contract both surfaces should use.
 
 ---
 
@@ -257,7 +257,7 @@ User requirement (2026-12-03): the design system must serve **OpenUI** (Thesys g
 - **Why it fits:** Hoardr is agent-native — "the model composes the interface" is likely how agent-answer surfaces, approval cards, and maybe waitlist/admin tooling get built. Skia + RN + web all need the same primitives anyway; OpenUI just makes the payoff concrete.
 - **Where it lands:** `packages/ui` (new) or `packages/brand/components/`; spec JSON generated in CI.
 - **Effort:** Medium-high — this is the real "component layer" decision, deferred until a wave owns it.
-- **Open:** ~~OpenUI's RN runtime maturity~~ — **resolved 2026-12-03 (spike):** no `@openuidev/react-native` package exists; shipped runtimes are React (`react-lang` v1.2.0), Vue, Svelte over framework-agnostic `@openuidev/lang-core` (parser + prompt generation). RN support on the site means "render it yourself against lang-core" — bounded DIY (~thin renderer mapping component names to our `.native.tsx` primitives), not a shipped runtime. Consequence: OpenUI is **web-first** (`apps/web` agent surfaces, MCP-adjacent tooling) now; native model-composed UI waits for a custom renderer. Plan 07's `ui://` MCP App cards are a separate generative-UI surface — evaluate both against the same `packages/ui` primitive set rather than picking one blindly.
+- **Open:** ~~OpenUI's RN runtime maturity~~ — **resolved 2026-12-03 (docs read):** `@openuidev/react-lang` **is** the RN runtime — host-agnostic React binding (no react-dom dep) rendering under RN's React host. Official Expo example at `thesysdev/openui/examples/app-frameworks/react-native` renders streamed Lang natively via `<Renderer />` (RN 0.83 / SDK 54). Earlier registry-based spike ("no RN runtime") was wrong — corrected here. Remaining open item: version compat vs our SDK 58 / RN 0.88 (example targets 54 / 0.83; zod ^4 required, we have 4.6.7 ✓). Pattern: backend defines library with `defineComponent` renderers → `null` for prompt generation; app defines its own library with native renderers. Plan 07's `ui://` MCP App cards are a separate generative-UI surface — evaluate both against the same `packages/ui` primitive set.
 
 ---
 

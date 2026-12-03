@@ -8,8 +8,10 @@ import { z } from "zod";
 // - apps/web (plan 07 /assistant): wrap each entry in defineComponent
 //   from @openuidev/react-lang, component = the matching .tsx primitive,
 //   then createLibrary + CLI spec generation.
-// - apps/mobile assistant: map `componentName` to the matching
-//   .native.tsx primitive over a lang-core parse — no RN runtime exists.
+// - apps/mobile assistant: same pattern — @openuidev/react-lang is
+//   host-agnostic (no react-dom dep) and renders under RN's React host;
+//   the official Expo example uses <Renderer /> in-app with native
+//   component renderers. Map `componentName` to the .native.tsx primitives.
 //
 // Rules (from the locked openui-forge skill): .describe() on every prop,
 // flat schemas, keep the library small — every entry costs prompt tokens.
