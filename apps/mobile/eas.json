@@ -16,17 +16,6 @@
         "EXPO_PUBLIC_EXPECTED_API_HOST": "localhost:8787"
       }
     },
-    "preview": {
-      "distribution": "internal",
-      "environment": "preview",
-      "channel": "preview",
-      "env": {
-        "HOARDR_NATIVE_PROFILE": "preview",
-        "EXPO_PUBLIC_HOARDR_LANE": "dev",
-        "EXPO_PUBLIC_API_BASE_URL": "http://localhost:8787",
-        "EXPO_PUBLIC_EXPECTED_API_HOST": "localhost:8787"
-      }
-    },
     "production": {
       "autoIncrement": true,
       "environment": "production",

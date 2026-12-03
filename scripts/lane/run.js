@@ -70,13 +70,13 @@ function assertMobileProfile(selectedLane, args) {
   const profileIndex = args.indexOf("--profile");
   const profile = profileIndex >= 0 ? args[profileIndex + 1] : undefined;
   if (!profile) {
-    throw new Error("build:mobile requires an explicit --profile. Use pnpm build:mobile:dev, pnpm build:mobile:preview, or pnpm build:mobile:prod.");
+    throw new Error("build:mobile requires an explicit --profile. Use pnpm build:mobile:dev or pnpm build:mobile:prod.");
   }
   if (selectedLane === "prod" && profile !== "production") {
     throw new Error(`Prod lane mobile builds must use the production profile, not '${profile}'.`);
   }
-  if (selectedLane === "dev" && !["development", "preview"].includes(profile)) {
-    throw new Error(`Dev lane mobile builds must use the development or preview profile, not '${profile}'.`);
+  if (selectedLane === "dev" && profile !== "development") {
+    throw new Error(`Dev lane mobile builds must use the development profile, not '${profile}'.`);
   }
   return profile;
 }

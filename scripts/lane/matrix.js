@@ -26,7 +26,7 @@ export const laneCommandMatrix = {
   },
   "build:mobile": {
     description: "build the native app through EAS with explicit lane/profile pairing",
-    dev: "pnpm build:mobile:dev (or pnpm build:mobile:preview for a release-shaped dev-lane build)",
+    dev: "pnpm build:mobile:dev",
     prod: "pnpm build:mobile:prod"
   }
 };

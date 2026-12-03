@@ -1,7 +1,7 @@
 import type { ConfigContext, ExpoConfig } from "expo/config";
 
 type Lane = "dev" | "prod";
-type NativeProfile = "development" | "preview" | "production";
+type NativeProfile = "development" | "production";
 
 const nativeVariants: Record<NativeProfile, { appName: string; bundleIdentifier: string; androidPackage: string; scheme: string }> = {
   development: {
@@ -9,12 +9,6 @@ const nativeVariants: Record<NativeProfile, { appName: string; bundleIdentifier:
     bundleIdentifier: "com.hoardr.app.dev",
     androidPackage: "com.hoardr.app.dev",
     scheme: "hoardr-dev"
-  },
-  preview: {
-    appName: "Hoardr Preview",
-    bundleIdentifier: "com.hoardr.app.preview",
-    androidPackage: "com.hoardr.app.preview",
-    scheme: "hoardr-preview"
   },
   production: {
     appName: "Hoardr",
@@ -53,8 +47,8 @@ function parseLane(value: string): Lane {
 }
 
 function parseNativeProfile(value: string): NativeProfile {
-  if (value !== "development" && value !== "preview" && value !== "production") {
-    throw new Error(`HOARDR_NATIVE_PROFILE must be development, preview, or production, received '${value}'.`);
+  if (value !== "development" && value !== "production") {
+    throw new Error(`HOARDR_NATIVE_PROFILE must be development or production, received '${value}'.`);
   }
   return value;
 }
