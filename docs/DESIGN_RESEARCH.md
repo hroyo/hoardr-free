@@ -235,7 +235,7 @@ User requirement (2026-12-03): the design system must serve **OpenUI** (Thesys g
 - **Why it fits:** Hoardr is agent-native — "the model composes the interface" is likely how agent-answer surfaces, approval cards, and maybe waitlist/admin tooling get built. Skia + RN + web all need the same primitives anyway; OpenUI just makes the payoff concrete.
 - **Where it lands:** `packages/ui` (new) or `packages/brand/components/`; spec JSON generated in CI.
 - **Effort:** Medium-high — this is the real "component layer" decision, deferred until a wave owns it.
-- **Open:** OpenUI's RN runtime maturity for native (React runtime is first-party; RN path listed as supported but thinner). Validate against SDK 58 before committing.
+- **Open:** ~~OpenUI's RN runtime maturity~~ — **resolved 2026-12-03 (spike):** no `@openuidev/react-native` package exists; shipped runtimes are React (`react-lang` v1.2.0), Vue, Svelte over framework-agnostic `@openuidev/lang-core` (parser + prompt generation). RN support on the site means "render it yourself against lang-core" — bounded DIY (~thin renderer mapping component names to our `.native.tsx` primitives), not a shipped runtime. Consequence: OpenUI is **web-first** (`apps/web` agent surfaces, MCP-adjacent tooling) now; native model-composed UI waits for a custom renderer. Plan 07's `ui://` MCP App cards are a separate generative-UI surface — evaluate both against the same `packages/ui` primitive set rather than picking one blindly.
 
 ---
 
