@@ -66,10 +66,6 @@ const takedownSchema = z.object({
   reason: z.string().max(1_000).optional()
 });
 
-const sweepSchema = z.object({
-  limit: z.number().int().positive().max(500).optional()
-}).optional();
-
 type IngestExternalListingsBody = z.infer<typeof ingestExternalListingsSchema>;
 
 function invalid(error: ZodError): Response {
@@ -199,7 +195,7 @@ async function guardIngestCircuit(c: ApiContext, input: IngestExternalListingsBo
   await getApiServices().runDomainCommand({
     callerScope: c.get("principal").actorId,
     commandName: "supply.ingestCircuitOpen",
-    idempotencyKey: `supply-ingest-circuit-open-${input.source.id}`,
+    idempotencyKey: `supply-ingest-circuit-open-${input.source.id}-${decision.state.windowStartedAt}`,
     commandInput: { sourceId: input.source.id, sourceKind: input.source.kind, batchSize: input.listings.length, maxPerHour, reason },
     eventType: "ops.ingest_circuit_opened",
     eventPayload: (response) => ({ ...response, occurredAt: new Date().toISOString() }),
@@ -491,6 +487,7 @@ async function craigslistIngestPollHandler(c: ApiContext): Promise<Response> {
       ? existingRow.attributes.externalImageUrls.filter((url): url is string => typeof url === "string")
       : [];
     const imageUrls = detail.imageUrls.length > 0 ? detail.imageUrls : existingImageUrls;
+    const detailWasRefetched = fetchKeys.has(summary.externalKey);
     candidates.push({
       idempotencyKey: `craigslist-poll-${externalKey}`.slice(0, 240) as CraigslistPollCandidate["idempotencyKey"],
       sourceId: CRAIGSLIST_SFBAY_FREE_SOURCE_ID,
@@ -513,13 +510,15 @@ async function craigslistIngestPollHandler(c: ApiContext): Promise<Response> {
         searchSummaryHash: summaryHash,
         ...(detail.postId ? { craigslistPostId: detail.postId } : {}),
         ...(detail.mapAddress ? { mapAddress: detail.mapAddress } : {}),
-        ...(imageUrls.length > 0 ? { externalImageUrls: imageUrls } : {}),
+        ...(imageUrls.length > 0 && detailWasRefetched ? { externalImageUrls: imageUrls } : {}),
+        ...(typeof existingRow?.attributes.imagePhash === "string" ? { imagePhash: existingRow.attributes.imagePhash } : {}),
+        ...(typeof existingRow?.attributes.imageDhash === "string" ? { imageDhash: existingRow.attributes.imageDhash } : {}),
         searchCaptureObjectKey: searchObjectKey,
         searchCapturePayloadHash: searchHash,
-        rawCaptureObjectKey: detailObjectKey ?? searchObjectKey,
-        rawCapturePayloadHash: detailHash ?? searchHash,
-        rawCaptureCapturedAt: nowIso,
-        pollDiff: fetchKeys.has(summary.externalKey) ? "detail_refetched" : "summary_unchanged"
+        rawCaptureObjectKey: detailObjectKey ?? (typeof existingRow?.attributes.rawCaptureObjectKey === "string" ? existingRow.attributes.rawCaptureObjectKey : searchObjectKey),
+        rawCapturePayloadHash: detailHash ?? (typeof existingRow?.attributes.rawCapturePayloadHash === "string" ? existingRow.attributes.rawCapturePayloadHash : searchHash),
+        rawCaptureCapturedAt: detailObjectKey ? nowIso : (typeof existingRow?.attributes.rawCaptureCapturedAt === "string" ? existingRow.attributes.rawCaptureCapturedAt : nowIso),
+        pollDiff: detailWasRefetched ? "detail_refetched" : "summary_unchanged"
       },
       observedAt: nowIso
     });

@@ -232,9 +232,10 @@ describe("ingest circuit breaker", () => {
 
 describe("PII hygiene", () => {
   it("redacts standard and common obfuscated contact details without mutating the original object", () => {
-    const text = "Call (415) 555-0199 or email seller [at] example dot com. Backup: person@example.org";
+    const text = "Call (415) 555-0199 or +44 20 7946 0958 or email seller [at] example dot com. Backup: person@example.org";
     const redacted = redactPii(text);
     expect(redacted).not.toContain("415");
+    expect(redacted).not.toContain("+44 20 7946 0958");
     expect(redacted).not.toContain("person@example.org");
     expect(redacted).not.toContain("seller [at] example dot com");
     expect(redacted).toContain("[redacted phone]");
