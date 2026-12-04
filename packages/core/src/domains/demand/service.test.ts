@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Listing, Match, Want } from "@hoardr/contracts";
 import { createDeterministicEmbeddingPort, createGatewayEmbeddingPort } from "../../read-models/demand-embeddings.js";
+import { listingContentHash } from "../../read-models/match-search.js";
 import { DemandService, type DemandRepository, type MatchWithContext } from "./service.js";
 import { assessWorth, geoEligible, haversineMeters } from "./worth.js";
 
@@ -85,6 +86,15 @@ function memoryRepository(seedListings: Listing[] = []) {
   };
   return { repository, wants, matches, contexts };
 }
+
+
+describe("listing embedding content hashes", () => {
+  it("is stable across attribute key ordering so unchanged listings are not re-embedded", () => {
+    const left = listingContentHash({ title: "Oak bookshelf", description: "Solid", category: "furniture", attributesJson: { width: 30, color: "oak" } });
+    const right = listingContentHash({ title: "Oak bookshelf", description: "Solid", category: "furniture", attributesJson: { color: "oak", width: 30 } });
+    expect(left).toBe(right);
+  });
+});
 
 describe("demand worth explanations", () => {
   it("emits fit, distance, value, deal margin, and a one-sentence explanation", () => {

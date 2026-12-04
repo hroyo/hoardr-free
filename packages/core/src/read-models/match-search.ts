@@ -263,6 +263,16 @@ export async function searchMatchCandidates(
   return rows.map(asCandidate);
 }
 
+function canonicalJsonValue(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(canonicalJsonValue);
+  if (value && typeof value === "object") {
+    return Object.fromEntries(Object.entries(value as Record<string, unknown>)
+      .sort(([left], [right]) => left.localeCompare(right))
+      .map(([key, entry]) => [key, canonicalJsonValue(entry)]));
+  }
+  return value;
+}
+
 export function listingContentHash(input: {
   title: string;
   description?: string | undefined;
@@ -275,7 +285,7 @@ export function listingContentHash(input: {
     description: input.description ?? "",
     category: input.category ?? null,
     neighborhood: input.neighborhood ?? null,
-    attributes: input.attributesJson ?? {}
+    attributes: canonicalJsonValue(input.attributesJson ?? {})
   });
   return createHash("sha256").update(canonical).digest("hex");
 }
