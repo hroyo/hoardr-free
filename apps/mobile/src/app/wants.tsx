@@ -166,7 +166,8 @@ export default function WantsScreen() {
           <Text style={{ color: colorTokens.ink, fontSize: 20, fontWeight: "800" }}>Matches</Text>
           {!loading && matches.length === 0 ? (
             <View style={{ backgroundColor: colorTokens.surface, borderRadius: radiusTokens.card, padding: 20, borderWidth: 1, borderColor: colorTokens.borderSubtle }}>
-              <Text style={{ color: colorTokens.inkMuted }}>No matches yet. Save a want, then post or wait for a listing that fits it.</Text>
+              <Text style={{ color: colorTokens.ink, fontSize: 20, fontWeight: "700" }}>No matches yet.</Text>
+              <Text style={{ color: colorTokens.inkMuted, marginTop: 6 }}>Save a want, then post or wait for a listing that fits it.</Text>
             </View>
           ) : null}
           {matches.map(({ match, want, listing }) => (
