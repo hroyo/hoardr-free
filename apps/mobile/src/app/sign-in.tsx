@@ -3,7 +3,7 @@ import { ActivityIndicator, Pressable, Text, TextInput, View } from "react-nativ
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { colorTokens, radiusTokens } from "@hoardr/brand";
 import { signInWithEmail } from "../lib/api";
-import { consumeSocialCallbackToken, startGoogleSignIn } from "../lib/google-sign-in";
+import { adoptCookieSession, consumeSocialCallbackToken, startGoogleSignIn } from "../lib/google-sign-in";
 
 function first(value: string | string[] | undefined): string | undefined {
   return Array.isArray(value) ? value[0] : value;
@@ -21,7 +21,13 @@ export default function SignInScreen() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   useEffect(() => {
-    if (consumeSocialCallbackToken()) router.replace("/");
+    if (consumeSocialCallbackToken()) {
+      router.replace("/");
+      return;
+    }
+    adoptCookieSession().then((adopted) => {
+      if (adopted) router.replace("/");
+    });
   }, [router]);
 
   const submit = async () => {

@@ -33,3 +33,15 @@ export function consumeSocialCallbackToken(): boolean {
   window.history.replaceState({}, "", window.location.pathname);
   return true;
 }
+
+/** If the browser already holds API session cookies (post-social-callback), adopt the session token. */
+export async function adoptCookieSession(): Promise<boolean> {
+  if (typeof window === "undefined") return false;
+  const response = await fetch(`${apiBaseUrl()}/v1/identity/auth/get-session`, { credentials: "include" });
+  if (!response.ok) return false;
+  const data = (await response.json()) as { session?: { token?: string } } | null;
+  const token = data?.session?.token;
+  if (!token) return false;
+  setStoredValue(sessionKey, token);
+  return true;
+}
