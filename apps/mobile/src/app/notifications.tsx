@@ -100,7 +100,7 @@ export default function NotificationsScreen() {
               style={{ backgroundColor: unread ? colorTokens.surfaceRaised : colorTokens.surface, borderRadius: radiusTokens.card, padding: 16, borderWidth: 1, borderColor: unread ? colorTokens.borderStrong : colorTokens.borderSubtle, gap: 4 }}
             >
               <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-                {unread ? <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: colorTokens.scanCyan }} /> : null}
+                {unread ? <View style={{ width: 8, height: 8, borderRadius: radiusTokens.chip, backgroundColor: colorTokens.scanCyan }} /> : null}
                 <Text style={{ color: colorTokens.ink, fontWeight: unread ? "800" : "600", flex: 1 }}>{notification.title}</Text>
                 <Text style={{ color: colorTokens.inkMuted, fontSize: 12 }}>{formatTime(notification.createdAt)}</Text>
               </View>
