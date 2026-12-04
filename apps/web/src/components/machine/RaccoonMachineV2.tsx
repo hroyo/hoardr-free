@@ -338,14 +338,7 @@ export default function RaccoonMachineV2() {
     gantry.className = "m2-gantry";
     machine.appendChild(gantry);
 
-    /* ----- belts & stanchions ----- */
-    for (const sx of [92, 340, 850, 1098]) {
-      const leg = document.createElement("div");
-      leg.className = "m2-stanchion";
-      leg.style.left = `${sx}px`;
-      machine.appendChild(leg);
-    }
-
+    /* ----- belts ----- */
     const rollers: { el: HTMLDivElement; r: number; speed: number }[] = [];
     const beltConfs = [
       { cls: "m2-bt", h: 16, speed: TOP_SPEED, ends: [] as number[] },
@@ -641,11 +634,18 @@ export default function RaccoonMachineV2() {
       const rootStyle = document.documentElement.style;
       rootStyle.setProperty("--crane-x", `${docX}px`);
       rootStyle.setProperty("--crane-wire-h", `${Math.max(0, machineTop - 6)}px`);
+      rootStyle.setProperty("--crane-sway", `${raccoon.sway}deg`);
     };
 
     const setRigTransform = () => {
       publishCrane();
       rig.style.transform = `translate3d(${raccoon.x}px, 0px, 0)`;
+      const rect = machine.getBoundingClientRect();
+      const scale = rect.width / W;
+      /* trolley pivot: the car hangs ~12px below the top rail in document
+         space — express it in machine units above the machine's top edge */
+      const pivotY = (12 - (rect.top + window.scrollY)) / scale;
+      pendulum.style.transformOrigin = `0px ${pivotY}px`;
       pendulum.style.transform = `rotate(${raccoon.sway}deg)`;
       wire.style.height = `${Math.max(0, raccoon.len + 4)}px`;
       rac.style.transform = `translate3d(${-RACCOON_W / 2}px, ${raccoon.len}px, 0) rotate(${raccoon.bodyRot + raccoon.recoil}deg)`;
@@ -1054,9 +1054,6 @@ export default function RaccoonMachineV2() {
             </div>
           </div>
           <div className="m2-gantry" />
-          {[92, 340, 850, 1098].map((sx) => (
-            <div key={sx} className="m2-stanchion" style={{ left: sx }} />
-          ))}
           <div className="m2-belt m2-bt"><div className="m2-belt-tread" /></div>
           <div className="m2-belt m2-bb1"><div className="m2-belt-tread" /></div>
           <div className="m2-belt m2-bb2"><div className="m2-belt-tread" /></div>

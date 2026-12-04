@@ -14,6 +14,10 @@ const repoRoot = new URL("../../", import.meta.url).pathname;
 const scanRoots = ["apps/web/src", "apps/mobile/src"];
 const scannedExtensions = new Set([".ts", ".tsx", ".css", ".js", ".jsx", ".mjs"]);
 const allowMarker = "tokens:allow";
+// Procedural marketing-machine files are artwork/physical-material illustration,
+// not product UI tokens. Keep this exemption caged to that dedicated directory;
+// page chrome, forms, copy, and product screens still use brand tokens.
+const artworkExemptPrefixes = ["apps/web/src/components/machine/"];
 
 const rules: { name: string; re: RegExp; hint: string }[] = [
   {
@@ -73,16 +77,18 @@ describe("design token discipline (DS-7)", () => {
       if (isSelfOrTest(file)) continue;
       const rel = relative(repoRoot, file);
       if (!trackedFiles.has(rel)) continue;
-      readFileSync(file, "utf8")
-        .split("\n")
-        .forEach((line, index) => {
-          if (line.includes(allowMarker)) return;
-          for (const rule of rules) {
-            if (rule.re.test(line)) {
-              findings.push(`${rel}:${index + 1} [${rule.name}] ${rule.hint}\n    ${line.trim()}`);
-            }
+      if (artworkExemptPrefixes.some((prefix) => rel.startsWith(prefix))) continue;
+      const lines = readFileSync(file, "utf8").split("\n");
+      lines.forEach((line, index) => {
+        const nextLine = lines[index + 1]?.trim() ?? "";
+        const hasFollowingStandaloneAllow = nextLine.startsWith("/*") && nextLine.endsWith("*/") && nextLine.includes(allowMarker);
+        if (line.includes(allowMarker) || hasFollowingStandaloneAllow) return;
+        for (const rule of rules) {
+          if (rule.re.test(line)) {
+            findings.push(`${rel}:${index + 1} [${rule.name}] ${rule.hint}\n    ${line.trim()}`);
           }
-        });
+        }
+      });
     }
   }
 

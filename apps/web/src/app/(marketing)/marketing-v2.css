@@ -11,8 +11,10 @@
   flex-direction: column;
   /* Layered warm risograph paper: saturated brand blue + soft center lift */
   background:
-    radial-gradient(ellipse 85% 60% at 50% 58%, rgba(255, 255, 255, 0.075) 0%, rgba(255, 255, 255, 0) 68%), /* tokens:allow */
-    linear-gradient(180deg, #1136ef 0%, var(--hoardr-color-brand-blue) 48%, #0827c4 100%); /* tokens:allow */
+    radial-gradient(ellipse 85% 60% at 50% 58%, rgba(255, 255, 255, 0.075) 0%, rgba(255, 255, 255, 0) 68%),
+    /* tokens:allow */
+    linear-gradient(180deg, #1136ef 0%, var(--hoardr-color-brand-blue) 48%, #0827c4 100%);
+  /* tokens:allow */
   overflow-x: hidden;
 }
 
@@ -54,9 +56,12 @@
   font-size: 11.5px;
   font-weight: 500;
   letter-spacing: 0.02em;
-  color: rgba(255, 255, 255, 0.82); /* tokens:allow */
-  background: rgba(4, 14, 72, 0.28); /* tokens:allow */
-  border: 1px solid rgba(255, 255, 255, 0.18); /* tokens:allow */
+  color: rgba(255, 255, 255, 0.82);
+  /* tokens:allow */
+  background: rgba(4, 14, 72, 0.28);
+  /* tokens:allow */
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  /* tokens:allow */
   padding: 7px 13px;
   border-radius: var(--hoardr-radius-chip);
   text-decoration: none;
@@ -74,15 +79,18 @@
   font-size: 11.5px;
   font-weight: 500;
   letter-spacing: 0.02em;
-  color: rgba(255, 255, 255, 0.72); /* tokens:allow */
+  color: rgba(255, 255, 255, 0.72);
+  /* tokens:allow */
   text-decoration: none;
   border-bottom: 1px solid transparent;
   transition: color 0.15s ease;
 }
 
 .mkt2-signin:hover {
-  color: #ffffff; /* tokens:allow */
-  border-bottom-color: rgba(255, 255, 255, 0.5); /* tokens:allow */
+  color: #ffffff;
+  /* tokens:allow */
+  border-bottom-color: rgba(255, 255, 255, 0.5);
+  /* tokens:allow */
 }
 
 .mkt2-status i {
@@ -109,7 +117,8 @@
   font-weight: 800;
   letter-spacing: -0.04em;
   line-height: 1.11;
-  color: #ffffff; /* tokens:allow */
+  color: #ffffff;
+  /* tokens:allow */
   text-wrap: balance;
 }
 
@@ -117,13 +126,17 @@
   font-style: normal;
   display: inline-block;
   position: relative;
-  background: #f5f0e4; /* tokens:allow — warm off-white collage paper */
-  color: #14110b; /* tokens:allow */
+  background: #f5f0e4;
+  /* tokens:allow — warm off-white collage paper */
+  color: #14110b;
+  /* tokens:allow */
   padding: 0.04em 0.24em 0.07em;
   transform: rotate(-1.6deg);
   margin-top: 0.1em;
   border-radius: 5px 9px 5px 9px;
-  box-shadow: 0 5px 0 rgba(3, 10, 62, 0.28); /* tokens:allow */
+  /* tokens:allow — intentionally uneven collage paper edge */
+  box-shadow: 0 5px 0 rgba(3, 10, 62, 0.28);
+  /* tokens:allow */
 }
 
 .mkt2-headline em::before,
@@ -132,9 +145,11 @@
   position: absolute;
   width: 0.62em;
   height: 0.2em;
-  background: rgba(255, 248, 220, 0.55); /* tokens:allow — translucent masking tape */
+  background: rgba(255, 248, 220, 0.55);
+  /* tokens:allow — translucent masking tape */
   top: -0.08em;
-  box-shadow: 0 1px 2px rgba(3, 10, 62, 0.18); /* tokens:allow */
+  box-shadow: 0 1px 2px rgba(3, 10, 62, 0.18);
+  /* tokens:allow */
 }
 
 .mkt2-headline em::before {
@@ -153,13 +168,15 @@
   font-size: clamp(15px, 1.6vw, 17px);
   line-height: 1.55;
   font-weight: 400;
-  color: rgba(255, 255, 255, 0.82); /* tokens:allow */
+  color: rgba(255, 255, 255, 0.82);
+  /* tokens:allow */
   text-wrap: balance;
 }
 
 .mkt2-sub strong {
   font-weight: 700;
-  color: #ffffff; /* tokens:allow */
+  color: #ffffff;
+  /* tokens:allow */
 }
 
 /* ---------- unified waitlist pill ---------- */
@@ -173,17 +190,22 @@
   display: flex;
   align-items: center;
   width: min(440px, 92vw);
-  background: rgba(4, 14, 72, 0.34); /* tokens:allow */
-  border: 1px solid rgba(255, 255, 255, 0.24); /* tokens:allow */
+  background: rgba(4, 14, 72, 0.34);
+  /* tokens:allow */
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  /* tokens:allow */
   border-radius: var(--hoardr-radius-chip);
   padding: 5px;
-  box-shadow: 0 16px 36px rgba(3, 10, 62, 0.35); /* tokens:allow */
-  transition: border-color 150ms ease, box-shadow 150ms ease;
+  box-shadow: 0 16px 36px rgba(3, 10, 62, 0.35);
+  /* tokens:allow */
+  transition: border-color var(--hoardr-motion-fast) ease, box-shadow var(--hoardr-motion-fast) ease;
 }
 
 .mkt2-waitlist-shell:focus-within {
-  border-color: rgba(255, 255, 255, 0.85); /* tokens:allow */
-  box-shadow: 0 16px 36px rgba(3, 10, 62, 0.35), 0 0 0 3px rgba(84, 238, 122, 0.32); /* tokens:allow */
+  border-color: rgba(255, 255, 255, 0.85);
+  /* tokens:allow */
+  box-shadow: 0 16px 36px rgba(3, 10, 62, 0.35), 0 0 0 3px rgba(84, 238, 122, 0.32);
+  /* tokens:allow */
 }
 
 .mkt2-input {
@@ -192,14 +214,16 @@
   background: transparent;
   border: none;
   outline: none;
-  color: #ffffff; /* tokens:allow */
+  color: #ffffff;
+  /* tokens:allow */
   font-family: var(--font-hoardr-sans), system-ui, sans-serif;
   font-size: 15px;
   padding: 10px 14px 10px 16px;
 }
 
 .mkt2-input::placeholder {
-  color: rgba(255, 255, 255, 0.55); /* tokens:allow */
+  color: rgba(255, 255, 255, 0.55);
+  /* tokens:allow */
 }
 
 .mkt2-btn {
@@ -208,13 +232,14 @@
   cursor: pointer;
   border-radius: var(--hoardr-radius-chip);
   background: var(--hoardr-color-free-green);
-  color: #000000; /* tokens:allow */
+  color: #000000;
+  /* tokens:allow */
   font-family: var(--font-hoardr-sans), system-ui, sans-serif;
   font-weight: 800;
   font-size: 14.5px;
   letter-spacing: -0.01em;
   padding: 11px 20px;
-  transition: transform 150ms ease, filter 150ms ease;
+  transition: transform var(--hoardr-motion-fast) ease, filter var(--hoardr-motion-fast) ease;
   white-space: nowrap;
 }
 
@@ -232,14 +257,17 @@
   text-align: center;
   font-family: var(--font-hoardr-mono), monospace;
   font-size: 11px;
-  color: rgba(255, 255, 255, 0.56); /* tokens:allow */
+  color: rgba(255, 255, 255, 0.56);
+  /* tokens:allow */
 }
 
 .mkt2-reassure a {
-  color: rgba(255, 255, 255, 0.78); /* tokens:allow */
+  color: rgba(255, 255, 255, 0.78);
+  /* tokens:allow */
   text-decoration: underline;
   text-underline-offset: 3px;
-  text-decoration-color: rgba(255, 255, 255, 0.4); /* tokens:allow */
+  text-decoration-color: rgba(255, 255, 255, 0.4);
+  /* tokens:allow */
 }
 
 /* ---------- machine stage ---------- */
@@ -255,21 +283,24 @@
   position: relative;
   z-index: 20;
   height: 10px;
-  background: #0d1017; /* tokens:allow */
-  border-bottom: 1.5px solid rgba(255, 255, 255, 0.22); /* tokens:allow */
-  background-image: repeating-linear-gradient(
-    90deg,
-    transparent 0 34px,
-    rgba(255, 255, 255, 0.14) 34px 36px
-  ); /* tokens:allow */
-  box-shadow: 0 4px 14px rgba(3, 10, 62, 0.4); /* tokens:allow */
+  background: #0d1017;
+  /* tokens:allow */
+  border-bottom: 1.5px solid rgba(255, 255, 255, 0.22);
+  /* tokens:allow */
+  background-image: repeating-linear-gradient(90deg,
+      transparent 0 34px,
+      rgba(255, 255, 255, 0.14) 34px 36px);
+  /* tokens:allow */
+  box-shadow: 0 4px 14px rgba(3, 10, 62, 0.4);
+  /* tokens:allow */
 }
 
 .mkt2-crane {
   position: absolute;
   top: 0;
   left: 0;
-  z-index: 8; /* behind hero copy (z-10) and nav (z-20), above the blue sky */
+  z-index: 8;
+  /* behind hero copy (z-10) and nav (z-20), above the blue sky */
   pointer-events: none;
 }
 
@@ -279,11 +310,14 @@
   left: calc(var(--crane-x, -100px) - 18px);
   width: 36px;
   height: 14px;
-  background: #141822; /* tokens:allow */
+  background: #141822;
+  /* tokens:allow */
   border-radius: 0 0 4px 4px;
-  border: 1.5px solid rgba(255, 255, 255, 0.32); /* tokens:allow */
+  border: 1.5px solid rgba(255, 255, 255, 0.32);
+  /* tokens:allow */
   border-top: none;
-  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.45); /* tokens:allow */
+  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.45);
+  /* tokens:allow */
 }
 
 .mkt2-crane-car::before,
@@ -294,10 +328,17 @@
   width: 5px;
   height: 5px;
   border-radius: 50%;
-  background: rgba(255, 255, 255, 0.55); /* tokens:allow */
+  background: rgba(255, 255, 255, 0.55);
+  /* tokens:allow */
 }
-.mkt2-crane-car::before { left: 6px; }
-.mkt2-crane-car::after { right: 6px; }
+
+.mkt2-crane-car::before {
+  left: 6px;
+}
+
+.mkt2-crane-car::after {
+  right: 6px;
+}
 
 .mkt2-crane-wire {
   position: absolute;
@@ -305,6 +346,9 @@
   left: calc(var(--crane-x, -100px) - 1.5px);
   width: 3px;
   height: var(--crane-wire-h, 0px);
-  background: repeating-linear-gradient(180deg, #0d1017 0 5px, #495062 5px 8px); /* tokens:allow */
+  background: repeating-linear-gradient(180deg, #0d1017 0 5px, #495062 5px 8px);
+  /* tokens:allow */
   opacity: 0.92;
+  transform: rotate(var(--crane-sway, 0deg));
+  transform-origin: 50% 0;
 }

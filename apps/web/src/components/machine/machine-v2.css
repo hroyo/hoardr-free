@@ -169,7 +169,7 @@
   height: 156px;
   overflow: hidden;
   pointer-events: none;
-  z-index: 16;
+  z-index: 25; /* in front of the card stream — the raccoon is the main character */
 }
 
 .m2-rig {

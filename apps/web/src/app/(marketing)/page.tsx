@@ -63,7 +63,7 @@ export default function LandingPage() {
         <form className="mkt2-waitlist" id="waitlist" onSubmit={onJoin}>
           {leaving ? (
             <div className="mkt2-waitlist-shell" style={{ justifyContent: "center", padding: "12px 18px" }}>
-              <span style={{ color: "#ffffff", fontWeight: 600, fontSize: 14.5 }}>
+              <span style={{ color: "var(--hoardr-color-ink)", fontWeight: 600, fontSize: 14.5 }}>
                 opening the app to claim your spot…
               </span>
             </div>
