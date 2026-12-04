@@ -1,3 +1,6 @@
+> **STATUS: CLOSED — absorbed into Wave 3 (`10-agent-harness-wave.md`), 2026-12-06.**
+> This wave never ran as written. Its remaining open items were dispositioned in the absorption ledger at the top of plan 10: durable workflow orchestration is introduced there reshaped (agent/session layer, not pipeline migration); canonical suite tasks 1–3 became the MCP verification gate; tasks 4–5 defer with the postponed billing substrate (free-MVP decision); the unified-migration artifact is obsolete (drizzle push held); the Sandbox harness is dropped in favor of live-lane MCP-client verification. This file remains as historical spec.
+
 # Plan 08 — Integration, Unified Migration & E2E Proof (Wave 2)
 
 - **Wave:** 2 (Integration Gate — **runs after all Wave 1 PRs merge to `main`**)

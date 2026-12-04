@@ -21,9 +21,11 @@ flowchart TB
         P7["07-web-gtm"]
     end
 
-    W2["Wave 2 (Integration Gate)<br/>08-integration-e2e.md"]
+    W2["Wave 2 — CLOSED/absorbed<br/>08-integration-e2e.md"]
 
-    W0 --> P1 & P2 & P3 & P4 & P5 & P6 & P7 --> W2
+    W3["Wave 3 — Agent Harness (active)<br/>10-agent-harness-wave.md"]
+
+    W0 --> P1 & P2 & P3 & P4 & P5 & P6 & P7 --> W2 --> W3
 ```
 
 1. **Wave 0 (`00-foundation-spine.md`)** runs first with **1 agent** and merges to `main`. It freezes all shared interfaces (`packages/contracts/*`), installs pinned dependencies, and creates stubbed barrel exports so parallel agents never touch shared root or index files.
