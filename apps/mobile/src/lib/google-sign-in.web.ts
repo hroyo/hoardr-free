@@ -14,6 +14,7 @@ export async function startGoogleSignIn(): Promise<void> {
   const response = await fetch(`${apiBaseUrl()}/v1/identity/auth/sign-in/social`, {
     method: "POST",
     headers: { "content-type": "application/json" },
+    credentials: "include",
     body: JSON.stringify({ provider: "google", callbackURL })
   });
   if (!response.ok) throw new Error(`Google sign-in could not start (HTTP ${response.status}).`);
