@@ -164,8 +164,8 @@ describe("DemandService deterministic fallback and dedupe", () => {
 
   it("creates at most one fallback match per want per cluster and prefers first_party on a tie", async () => {
     const clusterId = "clu_duplicate";
-    const scraped = listing({ id: "lst_scraped", clusterId, sourceId: "src_craigslist" });
-    const firstParty = listing({ id: "lst_first_party", clusterId, sourceId: "src_first_party" });
+    const scraped = listing({ id: "lst_scraped" as Listing["id"], clusterId: clusterId as Listing["clusterId"], sourceId: "src_craigslist" });
+    const firstParty = listing({ id: "lst_first_party" as Listing["id"], clusterId: clusterId as Listing["clusterId"], sourceId: "src_first_party" });
     const { repository, matches } = memoryRepository([scraped, firstParty]);
     const service = new DemandService(repository, { embeddingPort: null });
     const declared = await service.declareWant("usr_test", { query: "bookshelf", category: "furniture" });
@@ -176,8 +176,8 @@ describe("DemandService deterministic fallback and dedupe", () => {
   });
 
   it("ranks first_party ahead of scraped when fit is tied across clusters", async () => {
-    const scraped = listing({ id: "lst_scraped", sourceId: "src_craigslist" });
-    const firstParty = listing({ id: "lst_first_party", sourceId: "src_first_party" });
+    const scraped = listing({ id: "lst_scraped" as Listing["id"], sourceId: "src_craigslist" });
+    const firstParty = listing({ id: "lst_first_party" as Listing["id"], sourceId: "src_first_party" });
     const { repository } = memoryRepository([scraped, firstParty]);
     const service = new DemandService(repository, { embeddingPort: null });
     const results = await service.searchJudgedSupply("usr_test", { query: "bookshelf", category: "furniture", limit: 2 });
