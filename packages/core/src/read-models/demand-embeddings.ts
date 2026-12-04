@@ -19,12 +19,15 @@ export type EmbeddingEnv = {
  * enhancement, so absence or gateway failure degrades to keyword matching.
  */
 export function createGatewayEmbeddingPort(env: EmbeddingEnv = process.env): EmbeddingPort {
-  const model = env.DEMAND_EMBEDDING_MODEL?.trim() || DEFAULT_DEMAND_EMBEDDING_MODEL;
+  const configuredModel = env.DEMAND_EMBEDDING_MODEL?.trim();
+  const invalidConfiguredModel = Boolean(configuredModel?.includes("replace-"));
+  const model = configuredModel && !invalidConfiguredModel ? configuredModel : DEFAULT_DEMAND_EMBEDDING_MODEL;
   return {
     model,
     dimensions: DEMAND_EMBEDDING_DIMENSIONS,
     async embedText(text: string): Promise<number[] | undefined> {
       if (!text.trim()) return undefined;
+      if (invalidConfiguredModel) return undefined;
       if (!env.AI_GATEWAY_API_KEY && !env.VERCEL_OIDC_TOKEN) return undefined;
       try {
         const result = await embed({
