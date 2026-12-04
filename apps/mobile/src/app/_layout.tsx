@@ -7,7 +7,10 @@ export default function RootLayout() {
       <Stack.Screen name="sign-in" />
       <Stack.Screen name="post" />
       <Stack.Screen name="wants" />
+      <Stack.Screen name="notifications" />
+      <Stack.Screen name="pickups" />
       <Stack.Screen name="listing/[id]" />
+      <Stack.Screen name="exchange/[claimId]" />
     </Stack>
   );
 }
