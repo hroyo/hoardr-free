@@ -56,7 +56,13 @@ Build the price- and quantity-ready `supply` domain (normalized listings, 3-tier
    - PII hygiene helper: strips raw phone numbers/emails from scraped descriptions before exposing listings on public/MCP read responses.
 4. **Storage Port (`ports/storage`)**
    - Cloudflare R2 S3-compatible adapter (`put`, `get`, `presign`) — kept over Vercel Blob for **$0 egress** — plus local filesystem fallback for offline dev.
-5. **Transitional Disposable Scrapers (`apps/actors/**`, `apps/worker/src/tasks/supply/**`)**
+   - Public/private split: processed listing-photo variants live under a public-read prefix/bucket served behind a Cloudflare custom domain (free edge caching; no per-request transformation service — no ImageKit-class vendor). Raw scrape originals stay private, presigned-URL only.
+5. **Image Processing Pipeline (`domains/supply/images`)**
+   - One decode pass per photo at ingest (scraped or first-party): strip EXIF (GPS/privacy), then emit in the same pass — WebP variants `thumb` (~400w) / `card` (~800w) / `full` (~1600w, q≈80) written to R2, `pHash/dHash` for Tier-2 dedupe (never decode twice), plus width/height, dominant color, and a **thumbhash** placeholder string.
+   - Postgres stores only compact metadata per photo: variant key template, width/height, thumbhash (~30 bytes), dominant hex, pHash — consistent with ARCHITECTURE.md §285 (no blobs).
+   - API feed/detail responses embed variant URLs + thumbhash + aspect ratio inline so clients (Expo `expo-image`, web) never construct URLs, never need a second round trip for placeholders, and render with zero layout shift. Client-side contract: `expo-image` placeholders + FlashList recycling + prefetch of next-page card variants.
+   - Giver upload path: client-side compression (`expo-image-manipulator` at capture) → presigned R2 upload → same ingest pipeline — never ship multi-MP originals upstream on cellular.
+6. **Transitional Disposable Scrapers (`apps/actors/**`, `apps/worker/src/tasks/supply/**`)**
    - Strictly isolated from Postgres and `packages/core` — writes raw payloads to R2 and submits normalized items exclusively via `apps/api`'s `supply.ingest` command so scraping can be throttled or retired as exclusive supply grows.
    - **Tier-1 HTTP (`impit`) adapters:** **Craigslist SF free** + **Trash Nothing / Freecycle** + **r/SFlist** (with recorded HTML/JSON fixture snapshots for deterministic offline tests). Run as **batched Vercel Cron/Function jobs** (every 10–15 min for fast SF feeds, 4×/day for slower feeds — **never** 1 Workflow per raw scraped listing).
    - **Bursty browser runner scaffold (Patchright in Vercel Sandbox):** Isolated microVM runner with snapshot support, Active CPU billing, and proxy bandwidth breaker for future JS-walled sources (portable to a raw container if ever needed 24/7).
@@ -74,4 +80,5 @@ Build the price- and quantity-ready `supply` domain (normalized listings, 3-tier
   - `supply.revalidateListing` stamps `verifiedAt` on live items and transitions missing items to `GONE`.
   - `supply.createFirstPartyListing` works for both human Expo uploads and delegated external agents via MCP.
   - `supply.requestTakedown` removes listing from active queries immediately; raw scraped phone/email PII is redacted from public outputs.
+  - The image pipeline produces `thumb`/`card`/`full` WebP variants + thumbhash + EXIF-stripped metadata from one fixture photo in a single decode pass, and feed responses carry variant URLs/thumbhash/aspect ratio inline.
 - [ ] `pnpm check:types && pnpm check:boundaries` pass offline.
