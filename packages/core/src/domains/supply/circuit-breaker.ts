@@ -22,11 +22,11 @@ export function evaluateIngestCircuit(input: {
 
   const hourMs = 60 * 60 * 1000;
   let state = input.state;
+  if (state?.open) {
+    return { action: "reject_open", state, reason: "ingest circuit is already open for this source" };
+  }
   if (!state || now - new Date(state.windowStartedAt).getTime() >= hourMs) {
     state = { windowStartedAt: input.nowIso, ingestCount: 0, open: false };
-  }
-  if (state.open) {
-    return { action: "reject_open", state, reason: "ingest circuit is already open for this source" };
   }
   if (state.ingestCount + input.batchSize > input.maxIngestsPerHour) {
     const tripped = { ...state, open: true };
