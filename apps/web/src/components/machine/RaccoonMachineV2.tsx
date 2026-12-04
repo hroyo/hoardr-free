@@ -19,15 +19,24 @@ const W = 1200;
 const H = 540;
 const CARD_W = 132;
 const CARD_H = 94;
-const RACCOON_W = 162;
+const RACCOON_W = 140;
 const RACCOON_SCALE = 1.6;
-const RACCOON_IMG_RATIO = 445 / 495;
+const RACCOON_IMG_RATIO = 888 / 520;
 const RACCOON_RENDER_W = RACCOON_W * RACCOON_SCALE;
-const RACCOON_LIFT = RACCOON_W * RACCOON_IMG_RATIO * (RACCOON_SCALE - 1);
+/* horizontal/vertical grip point: fraction of sprite width/height where the
+   crane wire meets the raised high paw, so the raccoon reads as dangling by
+   one paw rather than floating next to the wire */
+const RACCOON_GRIP_X = 0.46;
+const RACCOON_GRIP_Y = 0.06;
+/* vertical anchor: how far above the wire end the grip hangs, in machine
+   units — constant across sprite sizes, so scaling the raccoon up extends
+   him downward without moving his head */
+const RACCOON_HANG = 80;
+const RACCOON_LIFT = RACCOON_RENDER_W * RACCOON_IMG_RATIO * RACCOON_GRIP_Y + RACCOON_HANG;
 /* how deep the crane wire dives into the sprite, as a fraction of its rendered
-   height — deep enough that the tip stays buried behind the torso, so the wire
-   reads as harnessed to his back rather than clipped to the top of his head */
-const RACCOON_WIRE_BURIAL = 0.52;
+   height — deep enough that the tip stays buried inside the raised forearm,
+   so the wire reads as gripped in the paw even mid-sway */
+const RACCOON_WIRE_BURIAL = 0.3;
 
 const TOP_BELT_Y = 148;
 const TOP_SPEED = 128;
@@ -120,28 +129,47 @@ const GEMS: Spec[] = [
 /* ---------- visual quality meter ---------- */
 
 function qualityTier(score: number): { label: string; level: number } {
-  if (score >= 90) return { label: "shiny", level: 5 };
-  if (score >= 82) return { label: "hoardr it", level: 4 };
-  if (score >= 74) return { label: "worth a sniff", level: 3 };
-  if (score >= 60) return { label: "sus", level: 2 };
-  return { label: "trash", level: 1 };
+  if (score >= 90) return { label: "shiny", level: 2 };
+  return { label: "hoardr it", level: 1 };
+}
+
+function qualityGauge(score: number): { offset: number; x: number; y: number } {
+  const bounded = Math.max(0, Math.min(100, score));
+  const angle = Math.PI - (bounded / 100) * Math.PI;
+  return {
+    offset: 100 - bounded,
+    x: 12 + 6.5 * Math.cos(angle),
+    y: 12 - 6.5 * Math.sin(angle),
+  };
+}
+
+function qualityGaugeHTML(score: number): string {
+  const gauge = qualityGauge(score);
+  return `<svg class="m2-kc-quality-gauge" viewBox="0 0 24 14" aria-hidden="true"><path class="m2-kc-quality-track" d="M4 12 A8 8 0 0 1 20 12"/><path class="m2-kc-quality-fill" d="M4 12 A8 8 0 0 1 20 12" pathLength="100" stroke-dasharray="100" stroke-dashoffset="${gauge.offset}"/><line class="m2-kc-quality-needle" x1="12" y1="12" x2="${gauge.x.toFixed(2)}" y2="${gauge.y.toFixed(2)}"/><circle class="m2-kc-quality-hub" cx="12" cy="12" r="1.5"/></svg>`;
 }
 
 function qualityMeterHTML(score: number): string {
   const quality = qualityTier(score);
-  const bars = Array.from({ length: 5 }, (_, i) => `<i class="${i < quality.level ? "is-on" : ""}"></i>`).join("");
-  return `<span class="m2-kc-quality" data-level="${quality.level}" aria-label="${quality.label} quality, score ${score} out of 100"><span class="m2-kc-quality-bars" aria-hidden="true">${bars}</span></span>`;
+  return `<span class="m2-kc-quality" data-level="${quality.level}" aria-label="${quality.label} quality, score ${score} out of 100">${qualityGaugeHTML(score)}</span>`;
 }
 
 function QualityMeter({ score }: { score: number }) {
   const quality = qualityTier(score);
+  const gauge = qualityGauge(score);
   return (
     <span className="m2-kc-quality" data-level={quality.level} aria-label={`${quality.label} quality, score ${score} out of 100`}>
-      <span className="m2-kc-quality-bars" aria-hidden="true">
-        {[0, 1, 2, 3, 4].map((bar) => (
-          <i key={bar} className={bar < quality.level ? "is-on" : undefined} />
-        ))}
-      </span>
+      <svg className="m2-kc-quality-gauge" viewBox="0 0 24 14" aria-hidden="true">
+        <path className="m2-kc-quality-track" d="M4 12 A8 8 0 0 1 20 12" />
+        <path
+          className="m2-kc-quality-fill"
+          d="M4 12 A8 8 0 0 1 20 12"
+          pathLength={100}
+          strokeDasharray="100"
+          strokeDashoffset={gauge.offset}
+        />
+        <line className="m2-kc-quality-needle" x1="12" y1="12" x2={gauge.x} y2={gauge.y} />
+        <circle className="m2-kc-quality-hub" cx="12" cy="12" r="1.5" />
+      </svg>
     </span>
   );
 }
@@ -339,7 +367,7 @@ export default function RaccoonMachineV2() {
     const rac = document.createElement("div");
     rac.className = "m2-raccoon";
     rac.style.width = `${RACCOON_RENDER_W}px`;
-    rac.innerHTML = `<img src="/mascot/raccoon-dangle-640.webp" alt="Raccoon reaching up with both paws to inspect free listings" draggable="false" />`;
+    rac.innerHTML = `<img src="/mascot/raccoon-pawsup-520.webp" alt="Raccoon reaching up with both paws to inspect free listings" draggable="false" />`;
     pendulum.appendChild(wire);
     pendulum.appendChild(rac);
     rig.appendChild(pendulum);
@@ -371,19 +399,27 @@ export default function RaccoonMachineV2() {
         <div class="m2-phone-island"></div>
         <div class="m2-phone-header">
           <span class="m2-phone-brand">hoardr</span>
-          <span class="m2-phone-ratio"><i></i><span class="m2-pr-text">3 / 94</span></span>
+          <span class="m2-phone-ratio"><i></i><span class="m2-pr-text">94 scanned · 3 worth your time</span></span>
         </div>
         <div class="m2-keeper-card" role="button" tabindex="0" aria-label="Inspect keeper in bullet time">
           <div class="m2-kc-thumb">
             <span class="m2-kc-free">FREE</span>
             ${qualityMeterHTML(GEMS[1].score)}
           </div>
-          <div class="m2-kc-title"></div>
-          <div class="m2-kc-meta"><i></i><span class="m2-kc-meta-text"></span></div>
-          <div class="m2-kc-verdict"></div>
+          <div class="m2-kc-body">
+            <div class="m2-kc-heading">
+              <div class="m2-kc-title"></div>
+              <span class="m2-kc-value"><em>est</em><span class="m2-kc-value-text"></span></span>
+            </div>
+            <div class="m2-kc-meta"><i></i><span class="m2-kc-meta-text"></span></div>
+            <div class="m2-kc-receipt">
+              <span class="m2-kc-receipt-label">worth it because</span>
+              <div class="m2-kc-verdict"></div>
+            </div>
+          </div>
           <div class="m2-kc-actions">
-            <button type="button" class="m2-kc-btn m2-kc-btn-claim">Claim it</button>
-            <button type="button" class="m2-kc-btn m2-kc-btn-pass">Pass</button>
+            <span class="m2-kc-btn m2-kc-btn-claim">Claim it</span>
+            <span class="m2-kc-btn m2-kc-btn-receipt">Receipt</span>
           </div>
         </div>
       </div>`;
@@ -393,8 +429,10 @@ export default function RaccoonMachineV2() {
     const keeperCardEl = phone.querySelector<HTMLDivElement>(".m2-keeper-card")!;
     const kcThumb = phone.querySelector<HTMLDivElement>(".m2-kc-thumb")!;
     const kcQuality = phone.querySelector<HTMLSpanElement>(".m2-kc-quality")!;
-    const kcQualityBars = Array.from(phone.querySelectorAll<HTMLElement>(".m2-kc-quality-bars i"));
+    const kcQualityFill = phone.querySelector<SVGPathElement>(".m2-kc-quality-fill")!;
+    const kcQualityNeedle = phone.querySelector<SVGLineElement>(".m2-kc-quality-needle")!;
     const kcTitle = phone.querySelector<HTMLDivElement>(".m2-kc-title")!;
+    const kcValue = phone.querySelector<HTMLSpanElement>(".m2-kc-value-text")!;
     const kcMeta = phone.querySelector<HTMLSpanElement>(".m2-kc-meta-text")!;
     const kcVerdict = phone.querySelector<HTMLDivElement>(".m2-kc-verdict")!;
 
@@ -449,14 +487,20 @@ export default function RaccoonMachineV2() {
 
     let activeSpec: Spec = GEMS[1];
 
+    const scanSummary = () => `${scanned} scanned · ${gems} worth your time`;
+
     const renderPhone = (justVerified: boolean) => {
-      prText.textContent = `${gems} / ${scanned}`;
+      prText.textContent = scanSummary();
       kcThumb.style.backgroundImage = `url("${activeSpec.img}")`;
       const quality = qualityTier(activeSpec.score);
       kcQuality.setAttribute("aria-label", `${quality.label} quality, score ${activeSpec.score} out of 100`);
       kcQuality.dataset.level = String(quality.level);
-      kcQualityBars.forEach((bar, index) => bar.classList.toggle("is-on", index < quality.level));
+      const gauge = qualityGauge(activeSpec.score);
+      kcQualityFill.style.strokeDashoffset = String(gauge.offset);
+      kcQualityNeedle.setAttribute("x2", gauge.x.toFixed(2));
+      kcQualityNeedle.setAttribute("y2", gauge.y.toFixed(2));
       kcTitle.textContent = activeSpec.title;
+      kcValue.textContent = activeSpec.estValue;
       kcMeta.textContent = `${activeSpec.distance} · ${justVerified ? "verified just now" : "verified 40s ago"}`;
       kcVerdict.textContent = activeSpec.verdict;
     };
@@ -464,7 +508,7 @@ export default function RaccoonMachineV2() {
     const syncCounters = () => {
       scanEl.textContent = String(scanned).padStart(3, "0");
       gemEl.textContent = String(gems).padStart(2, "0");
-      prText.textContent = `${gems} / ${scanned}`;
+      prText.textContent = scanSummary();
     };
 
     syncCounters();
@@ -679,7 +723,7 @@ export default function RaccoonMachineV2() {
       pendulum.style.transformOrigin = `0px ${pivotY}px`;
       pendulum.style.transform = `rotate(${raccoon.sway}deg)`;
       wire.style.height = `${Math.max(0, raccoon.len - RACCOON_LIFT + 4)}px`;
-      rac.style.transform = `translate3d(${-RACCOON_RENDER_W / 2}px, ${raccoon.len - RACCOON_LIFT}px, 0) rotate(${raccoon.bodyRot + raccoon.recoil}deg)`;
+      rac.style.transform = `translate3d(${-RACCOON_RENDER_W * RACCOON_GRIP_X}px, ${raccoon.len - RACCOON_LIFT}px, 0) rotate(${raccoon.bodyRot + raccoon.recoil}deg)`;
       if (heldSpec) {
         const holdY = raccoon.len + 74;
         held.style.transform = `translate3d(${raccoon.x - CARD_W / 2}px, ${holdY}px, 0) rotate(${raccoon.sway * 1.4}deg) scale(0.76)`;
@@ -1126,10 +1170,10 @@ export default function RaccoonMachineV2() {
                 <div className="m2-wire" style={{ height: 18 }} />
                 <div
                   className="m2-raccoon"
-                  style={{ width: RACCOON_RENDER_W, transform: `translate3d(${-RACCOON_RENDER_W / 2}px, ${12 - RACCOON_LIFT}px, 0)` }}
+                  style={{ width: RACCOON_RENDER_W, transform: `translate3d(${-RACCOON_RENDER_W * RACCOON_GRIP_X}px, ${12 - RACCOON_LIFT}px, 0)` }}
                 >
                   {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src="/mascot/raccoon-dangle-640.webp" alt="Raccoon reaching up with both paws to inspect free listings" />
+                  <img src="/mascot/raccoon-pawsup-520.webp" alt="Raccoon reaching up with both paws to inspect free listings" />
                 </div>
               </div>
             </div>
@@ -1161,19 +1205,27 @@ export default function RaccoonMachineV2() {
               <div className="m2-phone-island" />
               <div className="m2-phone-header">
                 <span className="m2-phone-brand">hoardr</span>
-                <span className="m2-phone-ratio"><i /><span>3 / 94</span></span>
+                <span className="m2-phone-ratio"><i /><span>94 scanned · 3 worth your time</span></span>
               </div>
               <div className="m2-keeper-card">
                 <div className="m2-kc-thumb" style={{ backgroundImage: `url("${GEMS[1].img}")` }}>
                   <span className="m2-kc-free">FREE</span>
                   <QualityMeter score={GEMS[1].score} />
                 </div>
-                <div className="m2-kc-title">{GEMS[1].title}</div>
-                <div className="m2-kc-meta"><i /><span>{GEMS[1].distance} · verified 40s ago</span></div>
-                <div className="m2-kc-verdict">{GEMS[1].verdict}</div>
+                <div className="m2-kc-body">
+                  <div className="m2-kc-heading">
+                    <div className="m2-kc-title">{GEMS[1].title}</div>
+                    <span className="m2-kc-value"><em>est</em><span>{GEMS[1].estValue}</span></span>
+                  </div>
+                  <div className="m2-kc-meta"><i /><span>{GEMS[1].distance} · verified 40s ago</span></div>
+                  <div className="m2-kc-receipt">
+                    <span className="m2-kc-receipt-label">worth it because</span>
+                    <div className="m2-kc-verdict">{GEMS[1].verdict}</div>
+                  </div>
+                </div>
                 <div className="m2-kc-actions">
-                  <span className="m2-kc-btn m2-kc-btn-claim" style={{ textAlign: "center" }}>Claim it</span>
-                  <span className="m2-kc-btn m2-kc-btn-pass">Pass</span>
+                  <span className="m2-kc-btn m2-kc-btn-claim">Claim it</span>
+                  <span className="m2-kc-btn m2-kc-btn-receipt">Receipt</span>
                 </div>
               </div>
             </div>
