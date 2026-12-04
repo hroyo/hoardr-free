@@ -206,6 +206,12 @@ export async function agentChatWorkflow(input: AgentChatWorkflowInput): Promise<
         model: input.model
       });
     } catch (error) {
+      console.error(JSON.stringify({
+        type: "agent_chat_turn_error",
+        turnId: turn.attemptId,
+        message: errorMessage(error),
+        stack: error instanceof Error ? error.stack?.slice(0, 1_200) : undefined
+      }));
       await markAgentChatThreadActive(input.threadId);
       await writeAgentChatControl({
         kind: "turn-error",
