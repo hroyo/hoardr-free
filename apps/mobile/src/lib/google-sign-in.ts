@@ -5,3 +5,6 @@ export async function startGoogleSignIn(): Promise<void> {
 export function consumeSocialCallbackToken(): boolean {
   return false;
 }
+export async function adoptCookieSession(): Promise<boolean> {
+  return false;
+}

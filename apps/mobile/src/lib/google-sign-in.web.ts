@@ -14,6 +14,7 @@ export async function startGoogleSignIn(): Promise<void> {
   const response = await fetch(`${apiBaseUrl()}/v1/identity/auth/sign-in/social`, {
     method: "POST",
     headers: { "content-type": "application/json" },
+    credentials: "include",
     body: JSON.stringify({ provider: "google", callbackURL })
   });
   if (!response.ok) throw new Error(`Google sign-in could not start (HTTP ${response.status}).`);
@@ -30,5 +31,17 @@ export function consumeSocialCallbackToken(): boolean {
   if (!token) return false;
   setStoredValue(sessionKey, token);
   window.history.replaceState({}, "", window.location.pathname);
+  return true;
+}
+
+/** If the browser already holds API session cookies (post-social-callback), adopt the session token. */
+export async function adoptCookieSession(): Promise<boolean> {
+  if (typeof window === "undefined") return false;
+  const response = await fetch(`${apiBaseUrl()}/v1/identity/auth/get-session`, { credentials: "include" });
+  if (!response.ok) return false;
+  const data = (await response.json()) as { session?: { token?: string } } | null;
+  const token = data?.session?.token;
+  if (!token) return false;
+  setStoredValue(sessionKey, token);
   return true;
 }

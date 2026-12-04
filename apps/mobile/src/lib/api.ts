@@ -115,6 +115,16 @@ export function clearSession(): void {
   removeStoredValue(userKey);
 }
 
+/** Signs out everywhere: the server-side session/cookies plus local state. */
+export async function endSession(): Promise<void> {
+  try {
+    await fetch(`${apiBaseUrl()}/v1/identity/auth/sign-out`, { method: "POST", credentials: "include" });
+  } catch {
+    // Local sign-out must succeed even when the network or server session is already gone.
+  }
+  clearSession();
+}
+
 export async function signInWithEmail(input: { email: string; password: string; name?: string; mode: "sign-in" | "sign-up" }): Promise<{ token: string; user?: SessionUser }> {
   const authPath = input.mode === "sign-up" ? "/v1/identity/auth/sign-up/email" : "/v1/identity/auth/sign-in/email";
   const first = await request<Record<string, unknown>>(authPath, {
