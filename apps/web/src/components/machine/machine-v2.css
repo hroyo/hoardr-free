@@ -506,18 +506,19 @@
 .m2-phone {
   position: absolute;
   left: 423px;
-  top: 158px;
+  top: 96px;
   width: 244px;
-  height: 344px;
+  height: 408px;
   transform: scale(1.42);
   transform-origin: top left;
-  /* duo-style generic phone: thin black bezel, soft corners, metal rim
-     peeking at the upper-left and lower-right edges */
-  background: linear-gradient(155deg, #4a4e58 0%, #17181d 16%, #17181d 84%, #41454f 100%);
-  /* tokens:allow — metal rim over black bezel */
-  padding: 5px;
+  /* duo-style generic phone: thin black bezel, soft corners, hairline metal rim */
+  background: #141519;
+  /* tokens:allow — flat black bezel */
+  padding: 3px;
   z-index: 30;
   border-radius: 30px;
+  border: 1px solid rgba(255, 255, 255, 0.34);
+  /* tokens:allow — hairline metal rim */
   filter: drop-shadow(0 22px 40px rgba(3, 10, 62, 0.55));
   /* tokens:allow */
 }
@@ -696,15 +697,6 @@
   --quality-color: #ff9f43;
   --quality-glow: rgba(255, 159, 67, 0.22);
   /* tokens:allow */
-}
-
-.m2-kc-quality-label {
-  font-family: var(--font-hoardr-mono), monospace;
-  font-size: 7.5px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  line-height: 1;
-  color: var(--quality-color);
 }
 
 .m2-kc-quality-bars {

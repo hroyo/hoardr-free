@@ -121,7 +121,7 @@ const GEMS: Spec[] = [
 
 function qualityTier(score: number): { label: string; level: number } {
   if (score >= 90) return { label: "shiny", level: 5 };
-  if (score >= 82) return { label: "good trash", level: 4 };
+  if (score >= 82) return { label: "hoardr it", level: 4 };
   if (score >= 74) return { label: "worth a sniff", level: 3 };
   if (score >= 60) return { label: "sus", level: 2 };
   return { label: "trash", level: 1 };
@@ -130,14 +130,13 @@ function qualityTier(score: number): { label: string; level: number } {
 function qualityMeterHTML(score: number): string {
   const quality = qualityTier(score);
   const bars = Array.from({ length: 5 }, (_, i) => `<i class="${i < quality.level ? "is-on" : ""}"></i>`).join("");
-  return `<span class="m2-kc-quality" data-level="${quality.level}" aria-label="${quality.label} quality, score ${score} out of 100"><span class="m2-kc-quality-label">${quality.label}</span><span class="m2-kc-quality-bars" aria-hidden="true">${bars}</span></span>`;
+  return `<span class="m2-kc-quality" data-level="${quality.level}" aria-label="${quality.label} quality, score ${score} out of 100"><span class="m2-kc-quality-bars" aria-hidden="true">${bars}</span></span>`;
 }
 
 function QualityMeter({ score }: { score: number }) {
   const quality = qualityTier(score);
   return (
     <span className="m2-kc-quality" data-level={quality.level} aria-label={`${quality.label} quality, score ${score} out of 100`}>
-      <span className="m2-kc-quality-label">{quality.label}</span>
       <span className="m2-kc-quality-bars" aria-hidden="true">
         {[0, 1, 2, 3, 4].map((bar) => (
           <i key={bar} className={bar < quality.level ? "is-on" : undefined} />
@@ -394,7 +393,6 @@ export default function RaccoonMachineV2() {
     const keeperCardEl = phone.querySelector<HTMLDivElement>(".m2-keeper-card")!;
     const kcThumb = phone.querySelector<HTMLDivElement>(".m2-kc-thumb")!;
     const kcQuality = phone.querySelector<HTMLSpanElement>(".m2-kc-quality")!;
-    const kcQualityLabel = phone.querySelector<HTMLSpanElement>(".m2-kc-quality-label")!;
     const kcQualityBars = Array.from(phone.querySelectorAll<HTMLElement>(".m2-kc-quality-bars i"));
     const kcTitle = phone.querySelector<HTMLDivElement>(".m2-kc-title")!;
     const kcMeta = phone.querySelector<HTMLSpanElement>(".m2-kc-meta-text")!;
@@ -457,7 +455,6 @@ export default function RaccoonMachineV2() {
       const quality = qualityTier(activeSpec.score);
       kcQuality.setAttribute("aria-label", `${quality.label} quality, score ${activeSpec.score} out of 100`);
       kcQuality.dataset.level = String(quality.level);
-      kcQualityLabel.textContent = quality.label;
       kcQualityBars.forEach((bar, index) => bar.classList.toggle("is-on", index < quality.level));
       kcTitle.textContent = activeSpec.title;
       kcMeta.textContent = `${activeSpec.distance} · ${justVerified ? "verified just now" : "verified 40s ago"}`;
