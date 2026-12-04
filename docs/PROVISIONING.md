@@ -2,7 +2,7 @@
 
 This runbook records the Wave 0 lane state and the account-level steps that still require a human owner. It is operational documentation, not a second architecture source; `AGENTS.md`, `ARCHITECTURE.md`, and `plans/00-foundation-spine.md` remain canonical.
 
-## Current implementation snapshot (2026-12-05 — post "Real Loop" wave)
+## Current implementation snapshot (2026-12-05 — post "Real Loop" wave, domains+auth updated)
 
 The "Real Loop" wave (merged to `main` at `80a5718`, deployed and live-proven) completed the four remaining Wave 1 tracks plus mobile UX. State of the system now:
 
@@ -28,6 +28,23 @@ The "Real Loop" wave (merged to `main` at `80a5718`, deployed and live-proven) c
 ### Product client
 - Expo web at `https://hoardr-free--dev.expo.app/`: notification center with unread badges + deep links, full exchange room (pickup disclosure card/locked placeholder, giver details editor, lease countdown, report flow, handoff states), wants geo inputs (manual lat/lng/radius — no device location this wave), match explanation chips, consistent empty/error/loading states. Real Craigslist inventory is flowing in and browsable.
 - `deploy:api:dev` remains the marketing-independent API-only deploy path; `deploy:web:dev` deploys the Expo static client.
+
+### Domain topology — live (2026-12-05)
+
+All dev-lane surfaces run on first-party subdomains of `hoardr.free`, so browsers treat app+API as same-site (the precondition for sane cookie auth):
+
+- **dev**: `dev.hoardr.free` marketing, `dev.app.hoardr.free` product, `api.dev.hoardr.free` API — all live/verified
+- **prod shape reserved**: `hoardr.free`+`www` marketing, `app.hoardr.free` product, `api.hoardr.free` API — attach when the prod lane ships
+- DNS is manually managed in Namecheap by the maintainer (no automation access); records are CNAMEs to `cname.vercel-dns.com` (Vercel) and `origin.expo.app` (EAS, including `dev.app` for alias-matched subdomain routing)
+- EAS Hosting constraint: exactly one custom domain per project, pinned to a production deployment. A dev-lane artifact was promoted to EAS "production" purely as domain machinery; `app.hoardr.free` is an inert placeholder nothing links to until the real prod lane replaces it (documented lane-purity exception)
+- The generated aliases (`*.vercel.app`, `*.expo.app`) remain attached and working but nothing links to them; social sign-in architecturally cannot work on the cross-site `*.expo.app` alias (third-party cookie blocking)
+
+### Auth surface — full cycle live (2026-12-05)
+
+- Email/password sign-up/sign-in and Google social sign-in both verified end-to-end in a headless browser against the live dev lane, including sign-out. Sign-in screen offers "Continue with Google" with email as fallback.
+- Better Auth: Google social provider + bearer plugin. Non-obvious requirements discovered the hard way (see DECISIONS.md 2026-12-05): credentialed social-initiation POST + `Access-Control-Allow-Credentials` for the OAuth state cookie; a one-time cookie→bearer token adoption exchange after the callback redirect; sign-out must end the server session first or adoption silently re-signs the user.
+- GCP lane projects: `hoardr-dev` (id `39532364919`, OAuth brand "Hoardr Dev", testing-mode consent screen — flip to External + test users before real beta users) and `hoardr-prod-9x2` (reserved). The working OAuth Web client was console-created manually; a locked IAP-created client also exists in the project — do not use it.
+- Deferred: Apple sign-in (native pass + paid Apple Developer account), session hardening (rotation, secure-store native transport), consent-screen verification for production use.
 
 ### Verification state at merge
 - `pnpm check:types` 11/11, `pnpm test:unit` 116 passed / 1 skipped, contract tests 5/5 + demand matcher contract 1/1 against ephemeral Neon, `pnpm eval:regression` 35/35, boundaries pass.
