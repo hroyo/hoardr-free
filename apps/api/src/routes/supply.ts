@@ -150,6 +150,10 @@ function minuteIdempotency(prefix: string): string {
   return `${prefix}-${new Date().toISOString().slice(0, 16)}`;
 }
 
+function timestampIso(value: Date | string): string {
+  return value instanceof Date ? value.toISOString() : new Date(value).toISOString();
+}
+
 async function guardIngestCircuit(c: ApiContext, input: IngestExternalListingsBody, config: SupplyAutomationConfig): Promise<Response | undefined> {
   const nowIso = new Date().toISOString();
   const maxPerHour = ingestMaxPerHourForSource(config, input.source.kind);
@@ -161,7 +165,7 @@ async function guardIngestCircuit(c: ApiContext, input: IngestExternalListingsBo
       on conflict (id) do nothing
     `;
     const rows = await sql<Array<{
-      ingest_window_started_at: Date | null;
+      ingest_window_started_at: Date | string | null;
       ingest_count_in_window: number;
       ingest_circuit_opened_at: Date | null;
     }>>`
@@ -171,10 +175,10 @@ async function guardIngestCircuit(c: ApiContext, input: IngestExternalListingsBo
     const row = rows[0];
     const state = row
       ? {
-          windowStartedAt: (row.ingest_window_started_at ?? new Date(nowIso)).toISOString(),
-          ingestCount: row.ingest_count_in_window,
-          open: row.ingest_circuit_opened_at !== null
-        }
+        windowStartedAt: timestampIso(row.ingest_window_started_at ?? nowIso),
+        ingestCount: row.ingest_count_in_window,
+        open: row.ingest_circuit_opened_at !== null
+      }
       : undefined;
     const next = evaluateIngestCircuit({ state, nowIso, batchSize: input.listings.length, maxIngestsPerHour: maxPerHour });
     if (next.action !== "reject_open") {

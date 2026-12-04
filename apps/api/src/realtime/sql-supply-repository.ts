@@ -268,6 +268,38 @@ export class SqlSupplyRepository implements SupplyRepository {
     });
   }
 
+  async insertListingInExistingCluster(input: { listing: Listing; clusterId: string; sourceId: string; version: number }): Promise<void> {
+    const listing = input.listing;
+    await this.sql.begin(async (sql) => {
+      // Lock the cluster row so concurrent Tier-2 attachments to the same canonical
+      // cluster serialize with each other. The canonical listing and dedupe keys stay
+      // owned by the original cluster creation path; this path only attaches the copy.
+      const clusters = await sql<Array<{ id: string }>>`
+        select id from listing_clusters where id = ${input.clusterId} for update
+      `;
+      if (!clusters[0]) {
+        throw new HoardrDomainError("LISTING_GONE", "The dedupe cluster disappeared before the listing could be attached.");
+      }
+      await sql`
+        insert into listings (
+          id, cluster_id, source_id, external_key, owner_user_id, title, description, category, pricing_mode, ask_price_cents,
+          quantity_total, quantity_remaining, status, neighborhood, latitude, longitude, image_keys, attributes_json,
+          version, last_seen_at, fresh_until, verified_at, created_at, updated_at
+        ) values (
+          ${listing.id}, ${input.clusterId}, ${input.sourceId}, ${typeof listing.attributesJson.externalKey === "string" ? listing.attributesJson.externalKey : null}, ${listing.ownerUserId ?? null}, ${listing.title}, ${listing.description}, ${listing.category ?? null},
+          ${listing.pricingMode}, ${listing.askPriceCents}, ${listing.quantityTotal}, ${listing.quantityRemaining}, ${listing.status}, ${listing.neighborhood ?? null},
+          ${listing.latitude ?? null}, ${listing.longitude ?? null}, ${JSON.stringify(listing.imageKeys)}::jsonb, ${JSON.stringify(listing.attributesJson)}::jsonb,
+          ${input.version}, ${listing.lastSeenAt}, ${listing.freshUntil}, ${listing.verifiedAt ?? null}, ${listing.createdAt}, ${listing.updatedAt}
+        )
+      `;
+      await sql`
+        update listing_clusters
+        set updated_at = now()
+        where id = ${input.clusterId}
+      `;
+    });
+  }
+
   async findListing(id: string): Promise<(Listing & { version: number }) | undefined> {
     const rows = await this.sql<ListingRow[]>`
       select id, cluster_id, source_id, external_key, owner_user_id, title, description, category, pricing_mode, ask_price_cents,

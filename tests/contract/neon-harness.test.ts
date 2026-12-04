@@ -331,6 +331,73 @@ describe("live ephemeral Neon dev branch", () => {
       `;
       expect(posterRows.length).toBeGreaterThan(0);
       const posterSessionToken = posterRows[0]!.token;
+      const createListingResponse = await app.fetch(new Request("http://test/v1/supply/commands/create-first-party-listing", {
+        method: "POST",
+        headers: { "content-type": "application/json", "idempotency-key": `contract-listing-${Date.now()}`, "x-hoardr-session-token": posterSessionToken },
+        body: JSON.stringify({
+          title: "Contract test crib",
+          description: "Solid wood crib in good clean condition, fully assembled for contract validation pickup.",
+          category: "baby",
+          neighborhood: "Mission",
+          quantity: 1,
+          imageKeys: ["contract-test/crib/photo-full.webp"]
+        })
+      }));
+      expect(createListingResponse.status).toBe(200);
+      const createdListingBody = await createListingResponse.json() as { listing: { id: string; status: string; ownerUserId: string; version?: number } };
+      expect(createdListingBody.listing.status).toBe("ACTIVE");
+
+      // This evidence is sufficient for Tier-1 to be attempted, but this hermetic
+      // contract has no AI Gateway auth. The real port therefore degrades and the
+      // unchanged judge policy correctly refuses to mint a keeper deterministically.
+      const degradedCribVerdictRows = await client.sql<Array<{ policy_version_id: string; verdict: string; structured_attributes_json: Record<string, unknown> }>>`
+        select policy_version_id, verdict, structured_attributes_json
+        from verdicts
+        where listing_id = ${createdListingBody.listing.id}
+        order by created_at desc
+        limit 1
+      `;
+      expect(degradedCribVerdictRows[0]).toMatchObject({
+        verdict: "needs_review",
+        structured_attributes_json: { hasPhotoEvidence: true }
+      });
+
+      // Explicit judged-state fixture: the strict matcher is a consumer of judge
+      // output, so seed a complete keeper verdict (and receipt) rather than weakening
+      // requireTier1ForKeeper or pretending that a live model call happened here.
+      const fixtureVerdictId = `ver_contract_keeper_${Date.now()}`;
+      const fixturePolicyVersionId = `pol_contract_keeper_${Date.now()}`;
+      await client.sql.begin(async (sql) => {
+        await sql`
+          insert into policy_versions (id, domain, version, status, config_json, promoted_at)
+          values (
+            ${fixturePolicyVersionId}, 'judge', 999, 'PROMOTED',
+            ${JSON.stringify({ fixture: "explicit_keeper_judged_state", note: "Contract-test row representing already-judged supply; not a live judge policy." })}::jsonb,
+            clock_timestamp()
+          )
+        `;
+        await sql`
+          insert into verdicts (
+            id, listing_id, policy_version_id, verdict, confidence,
+            fair_value_low_cents, fair_value_high_cents, condition_grade, scam_risk,
+            structured_attributes_json, worth_explanation, model_cost_micros, created_at
+          ) values (
+            ${fixtureVerdictId}, ${createdListingBody.listing.id}, ${fixturePolicyVersionId}, 'keeper', 0.91,
+            8000, 15000, 'good', 0.02,
+            ${JSON.stringify({ fixture: "explicit_keeper_judged_state", hasPhotoEvidence: true, evidenceScore: 3.5 })}::jsonb,
+            'Contract fixture: explicitly seeded keeper state for strict-matcher integration.', 0, clock_timestamp()
+          )
+        `;
+        await sql`
+          insert into judge_receipts (id, verdict_id, typed_answers_json, deterministic_checks_json, veto_reasons, evidence_refs)
+          values (
+            ${`jrc_contract_keeper_${Date.now()}`}, ${fixtureVerdictId},
+            ${JSON.stringify({ fixture: "explicit_keeper_judged_state", note: "No Tier-1 execution is claimed by this contract fixture." })}::jsonb,
+            '[]'::jsonb, '[]'::jsonb, ${JSON.stringify(["contract-test/crib/photo-full.webp"])}::jsonb
+          )
+        `;
+      });
+
       const declareWantResponse = await app.fetch(new Request("http://test/v1/demand/commands/declare-want", {
         method: "POST",
         headers: { "content-type": "application/json", "idempotency-key": `contract-want-${Date.now()}`, "x-hoardr-session-token": sessionToken },
@@ -340,20 +407,11 @@ describe("live ephemeral Neon dev branch", () => {
       const declareWantBody = await declareWantResponse.json() as { want: { id: string; query: string }; matches: unknown[] };
       expect(declareWantBody.want).toMatchObject({ query: "crib" });
 
-      const createListingResponse = await app.fetch(new Request("http://test/v1/supply/commands/create-first-party-listing", {
-        method: "POST",
-        headers: { "content-type": "application/json", "idempotency-key": `contract-listing-${Date.now()}`, "x-hoardr-session-token": posterSessionToken },
-        body: JSON.stringify({ title: "Contract test crib", description: "Solid wood crib for contract validation", category: "baby", neighborhood: "Mission", quantity: 1 })
-      }));
-      expect(createListingResponse.status).toBe(200);
-      const createdListingBody = await createListingResponse.json() as { listing: { id: string; status: string; ownerUserId: string; version?: number } };
-      expect(createdListingBody.listing.status).toBe("ACTIVE");
-
       const matchesResponse = await app.fetch(new Request("http://test/v1/demand/matches", {
         headers: { "x-hoardr-session-token": sessionToken }
       }));
       expect(matchesResponse.status).toBe(200);
-      const matchesBody = await matchesResponse.json() as { matches: Array<{ match: { wantId: string; listingId: string; score: number; worthExplanation: string }; listing: { id: string; title: string } }> };
+      const matchesBody = await matchesResponse.json() as { matches: Array<{ match: { id: string; wantId: string; listingId: string; score: number; worthExplanation: string }; listing: { id: string; title: string } }> };
       const cribMatch = matchesBody.matches.find((row) => row.match.listingId === createdListingBody.listing.id);
       expect(cribMatch).toBeTruthy();
       expect(cribMatch?.match.wantId).toBe(declareWantBody.want.id);
@@ -386,7 +444,7 @@ describe("live ephemeral Neon dev branch", () => {
         askPriceCents: 0,
         quantity: 1,
         neighborhood: "Mission",
-        imageKeys: [],
+        imageKeys: ["contract-test/external-crib/photo-full.webp"],
         attributesJson: {
           sourceName: "Craigslist SF Bay free",
           rawCaptureObjectKey: "raw/contract/external-search.html",
@@ -410,10 +468,17 @@ describe("live ephemeral Neon dev branch", () => {
         body: JSON.stringify(ingestBody)
       }));
       expect(ingestResponse.status).toBe(200);
-      const ingestResult = await ingestResponse.json() as { ingestion: { insertedCount: number; updatedCount: number; newListings: Array<{ id: string; attributesJson: Record<string, unknown> }> }; matchCount: number };
+      const ingestResult = await ingestResponse.json() as {
+        ingestion: { insertedCount: number; updatedCount: number; newListings: Array<{ id: string; attributesJson: Record<string, unknown> }> };
+        matchCount: number;
+        judgeResults: Array<{ listingId: string; verdict: string }>;
+      };
       expect(ingestResult.ingestion.insertedCount).toBe(1);
-      expect(ingestResult.matchCount).toBeGreaterThanOrEqual(1);
+      // Even with photo metadata, no live Tier-1 confirmation exists in this hermetic
+      // contract; the ingest correctly stops at needs_review and the strict matcher emits no match.
+      expect(ingestResult.matchCount).toBe(0);
       const externalListingId = ingestResult.ingestion.newListings[0]!.id;
+      expect(ingestResult.judgeResults.find((entry) => entry.listingId === externalListingId)?.verdict).toBe("needs_review");
       expect(ingestResult.ingestion.newListings[0]!.attributesJson).toMatchObject({
         sourceKind: "craigslist",
         verification: "unverified_external"
@@ -542,6 +607,28 @@ describe("live ephemeral Neon dev branch", () => {
       `;
       expect(messageRows[0]?.count).toBeGreaterThanOrEqual(4);
 
+      // The listing is now CLAIMED. A merely candidate/alerted match must not keep
+      // surfacing dead inventory while the asynchronous stale-match sweep is pending.
+      const deadInventoryMatchesResponse = await app.fetch(new Request("http://test/v1/demand/matches", {
+        headers: { "x-hoardr-session-token": sessionToken }
+      }));
+      expect(deadInventoryMatchesResponse.status).toBe(200);
+      const deadInventoryMatchesBody = await deadInventoryMatchesResponse.json() as { matches: Array<{ match: { id: string; status: string } }> };
+      expect(deadInventoryMatchesBody.matches.some((entry) => entry.match.id === cribMatch!.match.id)).toBe(false);
+
+      // CLAIM_PENDING is user-actioned claim history, not fresh inventory. Mirror the
+      // state the claim command writes when it is given a matchId and prove it remains visible.
+      await client.sql`
+        update matches set status = 'CLAIM_PENDING', updated_at = now()
+        where id = ${cribMatch!.match.id}
+      `;
+      const historicalMatchesResponse = await app.fetch(new Request("http://test/v1/demand/matches", {
+        headers: { "x-hoardr-session-token": sessionToken }
+      }));
+      expect(historicalMatchesResponse.status).toBe(200);
+      const historicalMatchesBody = await historicalMatchesResponse.json() as { matches: Array<{ match: { id: string; status: string } }> };
+      expect(historicalMatchesBody.matches.find((entry) => entry.match.id === cribMatch!.match.id)?.match.status).toBe("CLAIM_PENDING");
+
       const tamperedBearerResponse = await app.fetch(new Request("http://test/v1/identity/resolve-principal", {
         method: "POST",
         headers: { "content-type": "application/json", authorization: `Bearer ${oauthToken.accessToken}tampered` },
@@ -559,6 +646,6 @@ describe("live ephemeral Neon dev branch", () => {
     } finally {
       await client.sql.end({ timeout: 5 });
     }
-  }, 60_000);
+  }, 120_000);
 
 });

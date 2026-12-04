@@ -210,9 +210,28 @@ export class SqlDemandRepository implements DemandRepository {
         select id, want_id, listing_id, status, score, worth_explanation, distance_meters, created_at, updated_at from matches where want_id = ${want.id} order by score desc, created_at desc limit ${limit}
       `;
       for (const row of rows) {
-        const listingRows = await this.sql<ListingRow[]>`select id, cluster_id, source_id, owner_user_id, title, description, category, pricing_mode, ask_price_cents,
-          quantity_total, quantity_remaining, status, neighborhood, latitude, longitude, image_keys, attributes_json,
-          last_seen_at, fresh_until, verified_at, created_at, updated_at from listings where id = ${row.listing_id} limit 1`;
+        // Dead inventory must never be presented as an actionable match. The sweep
+        // lifecycle runs asynchronously, so filter at read time rather than relying on
+        // DROPPED_STALE/EXPIRED already having been written. PASSED and CLAIM_PENDING
+        // are user-actioned history: they remain visible even after the underlying
+        // listing dies because they explain a decision or an in-progress claim.
+        // System-terminal EXPIRED/DROPPED_STALE rows are not inbox items and are excluded.
+        const preserveAsHistory = row.status === "PASSED" || row.status === "CLAIM_PENDING";
+        const actionableStatus = row.status === "CANDIDATE" || row.status === "REVALIDATING" || row.status === "ALERTED";
+        if (!preserveAsHistory && !actionableStatus) continue;
+        const listingRows = preserveAsHistory
+          ? await this.sql<ListingRow[]>`select id, cluster_id, source_id, owner_user_id, title, description, category, pricing_mode, ask_price_cents,
+              quantity_total, quantity_remaining, status, neighborhood, latitude, longitude, image_keys, attributes_json,
+              last_seen_at, fresh_until, verified_at, created_at, updated_at from listings where id = ${row.listing_id} limit 1`
+          : await this.sql<ListingRow[]>`select id, cluster_id, source_id, owner_user_id, title, description, category, pricing_mode, ask_price_cents,
+              quantity_total, quantity_remaining, status, neighborhood, latitude, longitude, image_keys, attributes_json,
+              last_seen_at, fresh_until, verified_at, created_at, updated_at from listings
+            where id = ${row.listing_id}
+              and status = 'ACTIVE'
+              and quantity_remaining > 0
+              and (fresh_until is null or fresh_until > now())
+              and takedown_requested_at is null
+            limit 1`;
         if (listingRows[0]) output.push({ match: asMatch(row), want, listing: asListing(listingRows[0]) });
       }
     }

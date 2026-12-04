@@ -104,6 +104,27 @@ describe("supply automation schema and repository contract", () => {
       expect(inserted.verifiedAt).toBeUndefined();
       expect((new Date(inserted.freshUntil).getTime() - new Date(inserted.lastSeenAt).getTime()) / 3_600_000).toBeCloseTo(48, 1);
 
+      const nearDuplicate = await service.ingestExternalListings({
+        ...input,
+        listings: [{
+          ...candidate("contract-live-near-duplicate", new Date().toISOString()),
+          attributesJson: { externalImageUrls: [], imagePhash: "fffffffffffffffe", imageDhash: "fffffffffffffffe" }
+        }]
+      });
+      expect(nearDuplicate.insertedCount).toBe(1);
+      const attachedCopy = nearDuplicate.newListings[0]!;
+      expect(attachedCopy.clusterId).toBe(inserted.clusterId);
+      expect(attachedCopy.attributesJson.dedupe).toMatchObject({
+        tier: 2,
+        duplicateOfListingId: inserted.id,
+        canonicalClusterId: inserted.clusterId,
+        clusterAttachDeferred: false
+      });
+      const clusterRows = await client.sql<Array<{ count: number }>>`
+        select count(*)::int as count from listings where cluster_id = ${inserted.clusterId}
+      `;
+      expect(clusterRows[0]?.count).toBe(2);
+
       const second = await service.ingestExternalListings(input);
       expect(second.insertedCount).toBe(0);
       expect(second.updatedCount).toBe(1);
