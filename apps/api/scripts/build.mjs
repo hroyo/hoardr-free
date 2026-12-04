@@ -2,6 +2,12 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import * as esbuild from "esbuild";
+import {
+  assertWorkflowVercelConfig,
+  buildWorkflowRuntime,
+  createWorkflowApplicationTransformPlugin,
+  loadWorkflowBuilders
+} from "./workflow-build.mjs";
 
 const apiRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const repoRoot = path.resolve(apiRoot, "../..");
@@ -34,6 +40,13 @@ function resolveWorkspaceImport(specifier) {
   return null;
 }
 
+const workflowBuilders = await loadWorkflowBuilders(apiRoot);
+const workflowApplicationTransformPlugin = createWorkflowApplicationTransformPlugin({
+  applySwcTransform: workflowBuilders.applySwcTransform,
+  apiRoot,
+  repoRoot
+});
+
 const workspaceSourcePlugin = {
   name: "hoardr-workspace-source",
   setup(build) {
@@ -58,7 +71,7 @@ const sharedOptions = {
     js: "import { createRequire as __hoardrCreateRequire } from \"node:module\"; const require = __hoardrCreateRequire(import.meta.url);"
   },
   logLevel: "info",
-  plugins: [workspaceSourcePlugin],
+  plugins: [workspaceSourcePlugin, workflowApplicationTransformPlugin],
   external: ["sharp"]
 };
 
@@ -73,3 +86,10 @@ await esbuild.build({
   entryPoints: [path.join(apiRoot, "src/queue-outbox.ts")],
   outfile: path.join(apiRoot, "dist/queue-outbox.js")
 });
+
+const workflowBuild = await buildWorkflowRuntime({ apiRoot, repoRoot });
+await assertWorkflowVercelConfig({
+  apiRoot,
+  getWorkflowQueueTrigger: workflowBuilders.getWorkflowQueueTrigger
+});
+console.log(`workflow runtime artifacts: ${workflowBuild.inputFiles.length} input file(s), combined flow + webhook emitted under ${path.relative(apiRoot, workflowBuild.outputDir)}`);
