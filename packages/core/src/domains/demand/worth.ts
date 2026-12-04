@@ -139,7 +139,7 @@ export function assessWorth(input: WorthInput): WorthAssessment | undefined {
   const semantic = typeof input.semanticSimilarity === "number" && Number.isFinite(input.semanticSimilarity)
     ? clamp01(input.semanticSimilarity)
     : null;
-  const fitScore = roundScore(clamp01(semantic === null ? keyword.score : semantic * 0.75 + keyword.score * 0.25));
+  const fitScore = roundScore(clamp01(semantic === null ? keyword.score : semantic));
   const digital = listingIsDigital(input.listing);
   const distanceMeters = input.distanceMeters ?? null;
   let distanceScore = 0.9;
