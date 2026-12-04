@@ -107,14 +107,13 @@ async function sweepExpiredClaims(c: ApiContext) {
   const limit = Math.min(500, Math.max(1, Number(c.req.query("limit") ?? 100) || 100));
   const scannedAt = new Date().toISOString();
   const candidates = await listExpiredClaimCandidates(limit);
-  const candidateClaimIds = candidates.map((candidate) => candidate.id);
-  const scanFingerprint = createHash("sha256").update(candidateClaimIds.join(",")).digest("hex").slice(0, 16);
+  const scanFingerprint = createHash("sha256").update(candidates.map((candidate) => candidate.id).join(",")).digest("hex").slice(0, 16);
   const idempotencyKey = c.req.header("idempotency-key") ?? `lease-sweep-${scannedAt.slice(0, 16)}-${scanFingerprint}`;
   const result = await getApiServices().runDomainCommand({
     callerScope: "internal_worker",
     commandName: "transactions.sweepExpiredClaims",
     idempotencyKey,
-    commandInput: { limit, scannedAt, candidateClaimIds },
+    commandInput: { limit },
     eventType: "transactions.expired_claims_released",
     eventPayload: (response) => ({
       releasedCount: response.releasedCount,
