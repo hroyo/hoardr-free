@@ -83,14 +83,10 @@ export default function LandingPage() {
       </nav>
 
       <header className="mkt2-hero">
-        <h1 className="mkt2-headline">
-          free stuff you didn&rsquo;t know you <em>absolutely needed.</em>
-        </h1>
-        <p className="mkt2-sub">
-          a picky agent watches craigslist, freecycle &amp; curb alerts around the clock —
-          and pings you <strong>only for the gems</strong>, with the verdict and the receipts.
+        <h1 className="mkt2-headline">trade everything for <em>anything</em></h1>
+        <p className="mkt2-tagline">
+          free stuff you didn&rsquo;t know you absolutely needed.
         </p>
-
         <WaitlistForm id="waitlist" label="email for the waitlist" />
         <p className="mkt2-reassure">
           beta scans san francisco · <a href="#agents">running your own agent? we speak mcp</a>

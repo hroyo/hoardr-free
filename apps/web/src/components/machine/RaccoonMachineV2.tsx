@@ -24,7 +24,7 @@ const CARD_H = 94;
 const RACCOON_W = 162;
 
 const TOP_BELT_Y = 148;
-const TOP_SPEED = 92;
+const TOP_SPEED = 128;
 const TOP_SCALE = 0.64;
 /* edge-to-edge stream spacing: visual card width minus 1 unit overlap */
 const STREAM_SPACING = CARD_W * TOP_SCALE - 1;
@@ -141,6 +141,11 @@ interface Item {
   grabbed: boolean;
   dir?: number;
   landedAt?: number;
+  w?: number; // top-stream cards vary in shape — messy collage river
+  h?: number;
+  rot?: number;
+  sink?: number; // vertical jitter: some cards sink slightly into the belt
+  sc?: number; // per-card scale jitter — varied sizes break legibility
 }
 
 interface Falling {
@@ -407,7 +412,7 @@ export default function RaccoonMachineV2() {
     const absorbing: Absorbing[] = [];
     let scanned = 94;
     let gems = 3;
-    let paused = false;
+    let receiptOpen = false;
 
     let activeSpec: Spec = GEMS[1];
     const earlierSpecs: Spec[] = [GEMS[0], GEMS[2]];
@@ -443,11 +448,13 @@ export default function RaccoonMachineV2() {
       if (!receiptEl) return;
       receiptEl.remove();
       receiptEl = null;
-      paused = false;
+      receiptOpen = false;
+      machine.classList.remove("m2-bullet-time");
     };
     const openReceiptFor = (s: Spec, cardLeft: number, cardRight: number, cardTop: number, cardBottom: number) => {
       dismissReceipt();
-      paused = true;
+      receiptOpen = true;
+      machine.classList.add("m2-bullet-time");
       receiptEl = document.createElement("div");
       receiptEl.className = "m2-receipt";
       receiptEl.innerHTML = `
@@ -572,6 +579,32 @@ export default function RaccoonMachineV2() {
     window.addEventListener("keydown", onKey);
 
     /* ----- card factory ----- */
+    /* top-stream shape variants: landscape / portrait / square, plus rotation.
+       The river is meant to be beyond human-readable — a jumbled feed, not a shelf */
+    const streamVariant = (): { w: number; h: number; rot: number; sink: number; sc: number } => {
+      const kind = Math.random();
+      let w: number, h: number;
+      if (kind < 0.4) { w = CARD_W; h = CARD_H; }              // landscape
+      else if (kind < 0.75) { w = 96; h = 128; }             // portrait — most real listing photos
+      else { w = 106; h = 106; }                             // square
+      const r = Math.random();
+      let rot: number;
+      if (r < 0.42) rot = Math.random() * 10 - 5;            // upright-ish, casual tilt
+      else if (r < 0.66) rot = (Math.random() < 0.5 ? -1 : 1) * (8 + Math.random() * 20); // tipped hard
+      else if (r < 0.8) rot = (Math.random() < 0.5 ? -1 : 1) * (70 + Math.random() * 30); // sideways
+      else rot = 168 + Math.random() * 24;                   // upside down — pure junk energy
+      /* sink negative = riding on top of the pile, positive = pressed low —
+         cards overlap in 2D, not just side by side */
+      return { w, h, rot, sink: Math.random() * 14 - 4, sc: 0.52 + Math.random() * 0.24 };
+    };
+    const applyVariant = (el: HTMLDivElement, v: { w: number; h: number; rot: number }) => {
+      el.style.width = `${v.w}px`;
+      el.style.height = `${v.h}px`;
+      /* upside-down cards must spin around their center — rotating 180° about
+         the bottom edge would swing the whole card beneath the belt */
+      el.style.transformOrigin = Math.abs(v.rot) > 40 ? "50% 50%" : "50% 100%";
+    };
+
     const makeCard = (s: Spec, judgedGem: boolean, interactive: boolean): HTMLDivElement => {
       const el = document.createElement("div");
       el.className = judgedGem ? "m2-card m2-gem" : "m2-card";
@@ -700,14 +733,18 @@ export default function RaccoonMachineV2() {
     };
 
     /* ----- choreographed opening frame ----- */
-    const seedXs: number[] = [];
-    for (let sx = 42; sx < W + CARD_W; sx += STREAM_SPACING) seedXs.push(sx);
-    for (const sx of seedXs) {
-      const sp = drawSpec();
-      const el = makeCard(sp, false, true);
-      el.style.transformOrigin = "50% 100%";
-      machine.appendChild(el);
-      itemsTop.push({ el, spec: sp, x: sx, grabbed: false });
+    {
+      let sx = 42;
+      while (sx < W + CARD_W) {
+        const sp = drawSpec();
+        const el = makeCard(sp, false, true);
+        const v = streamVariant();
+        applyVariant(el, v);
+        machine.appendChild(el);
+        itemsTop.push({ el, spec: sp, x: sx, grabbed: false, w: v.w, h: v.h, rot: v.rot, sink: v.sink, sc: v.sc });
+        /* spacing tighter than the card width — cards overlap like a jumbled pile */
+        sx += v.w * TOP_SCALE * (0.3 + Math.random() * 0.18);
+      }
     }
     /* One gem actively riding in on left bottom belt */
     {
@@ -729,6 +766,7 @@ export default function RaccoonMachineV2() {
     /* ----- main animation loop ----- */
     let last = performance.now();
     let time = 0;
+    let timeScale = 1;
     let raf = 0;
 
     const tick = (now: number) => {
@@ -736,21 +774,34 @@ export default function RaccoonMachineV2() {
       let dt = (now - last) / 1000;
       last = now;
       if (dt > 0.05) dt = 0.05;
-      if (paused) return;
+      const targetTimeScale = receiptOpen ? 0.14 : 1;
+      timeScale += (targetTimeScale - timeScale) * Math.min(1, dt * 7);
+      dt *= timeScale;
       time += dt;
 
       /* Spawn continuous stream on top belt — each card exactly adjacent to the last */
-      const newestX = itemsTop.length ? Math.min(...itemsTop.map((i) => i.x)) : 9999;
-      if (newestX > 0) {
+      const newest = itemsTop.length
+        ? itemsTop.reduce((a, b) => (a.x < b.x ? a : b))
+        : null;
+      const newestEdge = newest ? newest.x + ((newest.w ?? CARD_W) * TOP_SCALE) / 2 : 9999;
+      if (newestEdge > 0) {
         const s = drawSpec();
         const el = makeCard(s, false, true);
-        el.style.transformOrigin = "50% 100%";
+        const v = streamVariant();
+        applyVariant(el, v);
         machine.appendChild(el);
+        /* overlap: centers closer than either half-width — the pile stays jumbled */
+        const gap = ((newest?.w ?? CARD_W) / 2 + v.w / 2) * TOP_SCALE * (0.3 + Math.random() * 0.18);
         itemsTop.push({
           el,
           spec: s,
-          x: (newestX > 9000 ? STREAM_SPACING : newestX) - STREAM_SPACING,
+          x: newest ? newest.x - gap : -v.w,
           grabbed: false,
+          w: v.w,
+          h: v.h,
+          rot: v.rot,
+          sink: v.sink,
+          sc: v.sc,
         });
       }
 
@@ -759,8 +810,10 @@ export default function RaccoonMachineV2() {
         const it = itemsTop[i];
         if (it.grabbed) continue;
         it.x += TOP_SPEED * dt;
-        const ty = TOP_BELT_Y - CARD_H;
-        it.el.style.transform = `translate3d(${it.x - CARD_W / 2}px, ${ty}px, 0) scale(${TOP_SCALE})`;
+        const cw = it.w ?? CARD_W;
+        const ch = it.h ?? CARD_H;
+        const ty = TOP_BELT_Y - ch + (it.sink ?? 0);
+        it.el.style.transform = `translate3d(${it.x - cw / 2}px, ${ty}px, 0) rotate(${it.rot ?? 0}deg) scale(${it.sc ?? TOP_SCALE})`;
         if (it.x > W + CARD_W) {
           scanned++;
           syncCounters();
