@@ -33,7 +33,7 @@ try {
   await page.getByPlaceholder("Name").fill("Wave 3 Browser Proof");
   await page.getByPlaceholder("Email").fill(email);
   await page.getByPlaceholder("Password").fill(password);
-  await page.getByText("Create account", { exact: true }).click();
+  await page.getByText("Create account", { exact: true }).last().click();
   await page.waitForURL((url) => !url.pathname.includes("sign-in"), { timeout: 20_000 });
   const session = await page.evaluate(() => ({
     token: globalThis.localStorage?.getItem("hoardr.sessionToken"),
