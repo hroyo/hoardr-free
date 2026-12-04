@@ -256,11 +256,13 @@ The missing strictness tier section is therefore not optional flavor. **Chill / 
 
 ---
 
-### 12. Continuous motion overwhelms the intended attention mechanic
+### 12. Continuous motion and composition overwhelm the intended attention mechanic
 
-The docs prefer a mostly static hero with one low-amplitude moving detail. This implementation runs a full simulation: spawning cards, moving belts, chasing raccoon, falling particles, flashing phone, and ticking counters.
+The docs prefer a mostly static hero with one low-amplitude moving detail. This implementation runs a full simulation: spawning cards, moving belts, chasing raccoon, falling particles, flashing phone, and ticking counters. There is also no user-facing pause control despite continuous motion.
 
 It is impressive, but it monopolizes attention while the page under-explains the product. Consider moving the full machine lower as a “watch the judge work” demo and keeping the hero calmer and clearer.
+
+The static geometry also collides with the product evidence: the initial raccoon rig hangs over the upper phone screen because the raccoon occupies roughly the same x/y region as the phone and renders above it. That violates the spec’s rule that text and art stay in separate layout lanes except for deliberate, tested badges. In the reduced-motion/no-JS state, the mascot can obscure the very alert the page is supposed to explain.
 
 ---
 
@@ -268,7 +270,7 @@ It is impressive, but it monopolizes attention while the page under-explains the
 
 The fallback static shell includes counters, belts, raccoon, and phone, but not the stream of listings or the junk-removal story. A reduced-motion user sees a decorative machine shell, not the explanation animated users receive.
 
-The fallback should server-render visible example listings and a short explanation. Animation must enhance an already understandable message.
+There is a second progressive-enhancement problem: even the scaling logic depends on JS. With JS disabled, the fixed 1200px scene is not rescaled at all and can crop inside `overflow: hidden`; with reduced motion, it is scaled but empty. The fallback should server-render visible example listings, a concise text explanation, and a layout that is legible before any client-side effect runs. Animation must enhance an already understandable message.
 
 ---
 
@@ -287,6 +289,8 @@ The footer also uses 12px text (`marketing.css:143-146`), below the landing spec
 The canonical copy system uses `94 scanned · 3 worth your time`. The metadata uses that, but the machine starts at `088` / `02` and the phone says “of 88 scanned.”
 
 If the numbers are arbitrary simulation state, the mismatch dilutes a strong brand asset. If they are canonical, use them consistently or make the simulation visibly build toward them.
+
+The simulation math also tells the wrong story: gems spawn at probability `0.18` (`RaccoonMachine.tsx:198`), so over time roughly 18% of scanned items become keepers. The canonical ratio `3 / 94` is about 3.2%. The machine therefore makes the “brutal” filter look more than five times more permissive than the brand promise.
 
 ---
 
@@ -325,7 +329,7 @@ Measured contrast using the specified colors:
 | white 55% over blue footer copy | ~3.18:1 at 12px | fails normal-text AA |
 | white 70% over blue CTA copy | ~4.33:1 at 14px | slightly below 4.5:1 |
 
-The approved pairings table exists precisely to avoid this improvisation. Use it.
+The email placeholder is also doing visible-label work while sitting around the contrast floor; `aria-label` helps screen readers but does not solve the visible-label problem for sighted users. The approved pairings table exists precisely to avoid this improvisation. Use it.
 
 ---
 
@@ -333,6 +337,8 @@ The approved pairings table exists precisely to avoid this improvisation. Use it
 
 - `.hc-label` uses VT323 at 15px (`machine.css:41-44`), below the 18px minimum.
 - The H1 clamps up to 64px (`marketing.css:64-74`), while the canonical web display scale caps at 40/44. If marketing intentionally needs a larger display style, the token system should be amended explicitly rather than bypassed.
+- The H1 tracking is approximately `-0.035em` (`marketing.css:71`), much tighter than the canonical roughly `-0.015em` display guidance.
+- Receipt/alert text inside the machine is around 9.5–10.5px before scene scaling, below the 13px caption floor; on mobile scaling it becomes effectively unreadable.
 - VT323 is loaded as a full font rather than subsetted to the numerals/glyphs needed for counters.
 
 ---
