@@ -35,7 +35,7 @@ export function proposeStrictnessRetune(
     };
   }
   const passRatio = outcome.passedCount / total;
-  const direction = passRatio > 0.8 ? "lower" : passRatio < 0.35 ? "raise" : "hold";
+  const direction = passRatio > 0.8 ? "raise" : passRatio < 0.35 ? "lower" : "hold";
   const delta = direction === "lower" ? -0.05 : direction === "raise" ? 0.05 : 0;
   const strictnessThreshold = Math.round(Math.max(0.45, Math.min(0.85, current + delta)) * 100) / 100;
   return {
