@@ -352,3 +352,440 @@
   transform: rotate(var(--crane-sway, 0deg));
   transform-origin: 50% 0;
 }
+
+/* ============ quiet sections below the machine ============ */
+
+.mkt2-stage {
+  position: relative;
+}
+
+.mkt2-simtag {
+  position: absolute;
+  left: 18px;
+  bottom: 10px;
+  z-index: 24;
+  font-family: var(--font-hoardr-mono), monospace;
+  font-size: 10.5px;
+  letter-spacing: 0.04em;
+  color: rgba(255, 255, 255, 0.5);
+  /* tokens:allow */
+  pointer-events: none;
+}
+
+/* --- paper zone: the page exhales --- */
+.mkt2-paper {
+  background: #f5f0e4;
+  /* tokens:allow — warm newsprint collage paper */
+  color: #16130c;
+  /* tokens:allow — editorial ink */
+  padding: 20px 24px 40px;
+}
+
+.mkt2-problem {
+  max-width: 880px;
+  margin: 0 auto;
+  padding: 72px 0 64px;
+  text-align: center;
+}
+
+.mkt2-problem-line {
+  font-weight: 800;
+  font-size: clamp(26px, 4.2vw, 44px);
+  letter-spacing: -0.02em;
+  line-height: 1.28;
+  margin: 0;
+  color: rgba(22, 19, 12, 0.62);
+  /* tokens:allow */
+}
+
+.mkt2-problem-line em {
+  font-style: normal;
+  color: #16130c;
+  /* tokens:allow */
+}
+
+.mkt2-problem-line+.mkt2-problem-line {
+  margin-top: 10px;
+}
+
+.mkt2-sectitle {
+  font-weight: 900;
+  font-size: clamp(28px, 4vw, 42px);
+  letter-spacing: -0.025em;
+  text-align: center;
+  margin: 0 0 40px;
+}
+
+/* --- receipt anatomy --- */
+.mkt2-receiptsec {
+  max-width: 980px;
+  margin: 0 auto;
+  padding: 40px 0 72px;
+}
+
+.mkt2-receiptgrid {
+  display: grid;
+  grid-template-columns: minmax(300px, 420px) 1fr;
+  gap: 56px;
+  align-items: center;
+}
+
+.mkt2-bigreceipt {
+  position: relative;
+  background: #fbfaf6;
+  /* tokens:allow — thermal paper */
+  border-radius: 4px;
+  /* tokens:allow — thermal receipt paper edge */
+  padding: 26px 26px 20px;
+  font-family: var(--font-hoardr-mono), monospace;
+  font-size: 13px;
+  color: #1a1a1a;
+  /* tokens:allow */
+  box-shadow: 0 18px 44px rgba(22, 19, 12, 0.22);
+  /* tokens:allow */
+  transform: rotate(-1.2deg);
+}
+
+.mkt2-bigreceipt::before,
+.mkt2-bigreceipt::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 7px;
+  background: linear-gradient(-45deg, transparent 5px, #fbfaf6 0) 0 0 / 10px 10px repeat-x,
+    /* tokens:allow */
+    linear-gradient(45deg, transparent 5px, #fbfaf6 0) 5px 0 / 10px 10px repeat-x;
+  /* tokens:allow */
+}
+
+.mkt2-bigreceipt::before {
+  top: -6px;
+  transform: scaleY(-1);
+}
+
+.mkt2-bigreceipt::after {
+  bottom: -6px;
+}
+
+.mkt2-receipt-raccoon {
+  position: absolute;
+  width: 92px;
+  top: -58px;
+  right: -18px;
+  transform: rotate(6deg);
+  filter: drop-shadow(0 6px 10px rgba(22, 19, 12, 0.3));
+  /* tokens:allow */
+  pointer-events: none;
+}
+
+.mkt2-br-head {
+  font-size: 10.5px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #8a8577;
+  /* tokens:allow */
+  border-bottom: 1px dashed #c9c4b4;
+  /* tokens:allow */
+  padding-bottom: 10px;
+  margin-bottom: 14px;
+}
+
+.mkt2-br-title {
+  font-weight: 700;
+  font-size: 16px;
+  margin-bottom: 12px;
+}
+
+.mkt2-br-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 5px 0;
+}
+
+.mkt2-br-row span {
+  color: #8a8577;
+  /* tokens:allow */
+}
+
+.mkt2-br-hi b {
+  background: rgba(84, 238, 122, 0.28);
+  /* tokens:allow */
+  padding: 0 4px;
+}
+
+.mkt2-br-reason {
+  margin: 14px 0;
+  padding: 12px 14px;
+  background: rgba(22, 19, 12, 0.05);
+  /* tokens:allow */
+  border-left: 3px solid #0b35f1;
+  /* tokens:allow */
+  line-height: 1.5;
+}
+
+.mkt2-br-actions {
+  display: flex;
+  gap: 10px;
+  margin: 16px 0 12px;
+}
+
+.mkt2-br-claim {
+  background: #0b35f1;
+  /* tokens:allow */
+  color: #fff;
+  /* tokens:allow */
+  font-weight: 700;
+  padding: 8px 20px;
+  border-radius: var(--hoardr-radius-chip);
+}
+
+.mkt2-br-pass {
+  border: 1.5px solid #c9c4b4;
+  /* tokens:allow */
+  color: #8a8577;
+  /* tokens:allow */
+  padding: 8px 20px;
+  border-radius: var(--hoardr-radius-chip);
+}
+
+.mkt2-br-foot {
+  border-top: 1px dashed #c9c4b4;
+  /* tokens:allow */
+  padding-top: 10px;
+  font-size: 10.5px;
+  color: #8a8577;
+  /* tokens:allow */
+  letter-spacing: 0.03em;
+}
+
+.mkt2-callouts {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 30px;
+}
+
+.mkt2-callouts li {
+  font-size: 16.5px;
+  line-height: 1.55;
+  color: rgba(22, 19, 12, 0.78);
+  /* tokens:allow */
+  max-width: 42ch;
+}
+
+.mkt2-callouts b {
+  display: block;
+  font-size: 18px;
+  color: #16130c;
+  /* tokens:allow */
+  margin-bottom: 5px;
+}
+
+/* --- strictness tiers --- */
+.mkt2-tiers {
+  max-width: 920px;
+  margin: 0 auto;
+  padding: 24px 0 88px;
+}
+
+.mkt2-tiergrid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 18px;
+}
+
+.mkt2-tier {
+  background: rgba(255, 255, 255, 0.55);
+  /* tokens:allow */
+  border: 1.5px solid rgba(22, 19, 12, 0.14);
+  /* tokens:allow */
+  border-radius: var(--hoardr-radius-card);
+  padding: 26px 22px 22px;
+  text-align: center;
+}
+
+.mkt2-tier-on {
+  border-color: #0b35f1;
+  /* tokens:allow */
+  box-shadow: 0 0 0 3px rgba(11, 53, 241, 0.16);
+  /* tokens:allow */
+}
+
+.mkt2-tier-paws {
+  font-size: 26px;
+  letter-spacing: 4px;
+  margin-bottom: 12px;
+  min-height: 34px;
+}
+
+.mkt2-tier-name {
+  font-weight: 900;
+  font-size: 21px;
+  letter-spacing: -0.02em;
+  margin-bottom: 8px;
+}
+
+.mkt2-tier p {
+  margin: 0;
+  font-size: 14.5px;
+  line-height: 1.5;
+  color: rgba(22, 19, 12, 0.66);
+  /* tokens:allow */
+}
+
+.mkt2-tiercap {
+  text-align: center;
+  margin-top: 26px;
+  font-size: 14.5px;
+  color: rgba(22, 19, 12, 0.6);
+  /* tokens:allow */
+}
+
+/* --- quiet dark strip: agents + honest numbers --- */
+.mkt2-quiet {
+  background: #141310;
+  /* tokens:allow — near-black warm ink */
+  padding: 54px 24px;
+  text-align: center;
+}
+
+.mkt2-quiet-line {
+  font-family: var(--font-hoardr-mono), monospace;
+  font-size: 14px;
+  color: rgba(245, 240, 228, 0.72);
+  /* tokens:allow */
+  margin: 0 auto 18px;
+  max-width: 62ch;
+  line-height: 1.6;
+}
+
+.mkt2-quiet-line b {
+  color: var(--hoardr-color-scan-cyan);
+  font-weight: 600;
+}
+
+.mkt2-quiet-nums {
+  font-family: "VT323", var(--font-hoardr-mono), monospace;
+  font-size: 21px;
+  color: var(--hoardr-color-free-green);
+  margin: 0;
+  letter-spacing: 0.03em;
+}
+
+/* --- final CTA --- */
+.mkt2-final {
+  padding: 96px 24px 80px;
+  text-align: center;
+}
+
+.mkt2-final-line {
+  font-weight: 900;
+  font-size: clamp(34px, 5.4vw, 60px);
+  letter-spacing: -0.03em;
+  line-height: 1.1;
+  margin: 0 0 36px;
+}
+
+.mkt2-final-line em {
+  font-style: normal;
+  color: var(--hoardr-color-free-green);
+}
+
+.mkt2-final .mkt2-waitlist {
+  margin: 0 auto;
+}
+
+/* --- footer --- */
+.mkt2-footer {
+  border-top: 1px solid rgba(255, 255, 255, 0.14);
+  /* tokens:allow */
+  padding: 30px 32px 26px;
+  text-align: center;
+}
+
+.mkt2-footer-mark {
+  font-weight: 900;
+  font-size: clamp(72px, 14vw, 168px);
+  letter-spacing: -0.045em;
+  line-height: 0.9;
+  color: rgba(255, 255, 255, 0.13);
+  /* tokens:allow */
+  user-select: none;
+  margin-bottom: 8px;
+}
+
+.mkt2-footer-links {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px 26px;
+  margin: 18px 0 20px;
+}
+
+.mkt2-footer-links a {
+  font-size: 14px;
+  color: rgba(255, 255, 255, 0.78);
+  /* tokens:allow */
+  text-decoration: none;
+}
+
+.mkt2-footer-links a:hover {
+  color: #fff;
+  /* tokens:allow */
+  text-decoration: underline;
+}
+
+.mkt2-colophon {
+  font-family: var(--font-hoardr-mono), monospace;
+  font-size: 11.5px;
+  color: rgba(255, 255, 255, 0.45);
+  /* tokens:allow */
+  margin: 0 auto;
+  max-width: 56ch;
+  line-height: 1.6;
+}
+
+/* --- responsive: collapse grids --- */
+@media (max-width: 860px) {
+  .mkt2-receiptgrid {
+    grid-template-columns: 1fr;
+    gap: 44px;
+  }
+
+  .mkt2-bigreceipt {
+    max-width: 420px;
+    margin: 30px auto 0;
+  }
+
+  .mkt2-callouts {
+    max-width: 480px;
+    margin: 0 auto;
+  }
+
+  .mkt2-tiergrid {
+    grid-template-columns: 1fr;
+    max-width: 380px;
+    margin: 0 auto;
+  }
+
+  .mkt2-problem {
+    padding: 52px 0 44px;
+  }
+}
+
+@media (max-width: 640px) {
+  .mkt2-nav {
+    padding: 16px 20px;
+  }
+
+  .mkt2-wordmark {
+    font-size: 24px;
+  }
+
+  .mkt2-status {
+    display: none;
+  }
+}
