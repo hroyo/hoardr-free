@@ -28,7 +28,6 @@ export function createGatewayEmbeddingPort(env: EmbeddingEnv = process.env): Emb
     async embedText(text: string): Promise<number[] | undefined> {
       if (!text.trim()) return undefined;
       if (invalidConfiguredModel) return undefined;
-      if (!env.AI_GATEWAY_API_KEY && !env.VERCEL_OIDC_TOKEN) return undefined;
       try {
         const result = await embed({
           model,

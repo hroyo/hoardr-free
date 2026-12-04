@@ -93,6 +93,23 @@ async function sweepStaleMatchesHandler(c: ApiContext) {
   return c.json({ status: "completed", ...(result.response as Record<string, unknown>), verifiedAt: new Date().toISOString() }, 200);
 }
 
+
+async function embedProbeHandler(c: ApiContext) {
+  if (c.get("principal").actorType !== "system") return c.json({ type: "untrusted_sender", message: "Embedding probes require an internal system actor." }, 403);
+  const { createGatewayEmbeddingPort } = await import("@hoardr/core");
+  const port = createGatewayEmbeddingPort();
+  const started = Date.now();
+  const embedding = await port.embedText("probe: wooden chair");
+  return c.json({
+    model: port.model,
+    hasEmbedding: Boolean(embedding),
+    dimensions: embedding?.length ?? 0,
+    latencyMs: Date.now() - started,
+    hasGatewayKey: Boolean(process.env.AI_GATEWAY_API_KEY),
+    hasOidcEnv: Boolean(process.env.VERCEL_OIDC_TOKEN)
+  }, 200);
+}
+
 export const demandRoutes = new Hono<{ Variables: Variables }>()
   .get("/wants", async (c) => {
     if (!hasScope(c, "demand:read")) return forbidden(c, "demand:read");
@@ -197,6 +214,7 @@ export const demandRoutes = new Hono<{ Variables: Variables }>()
     const results = await getApiServices().demand.searchJudgedSupply(userId, parsed.data);
     return c.json({ results, count: results.length }, 200);
   })
+  .get("/internal/embed-probe", embedProbeHandler)
   .post("/commands/sweep-stale-matches", sweepStaleMatchesHandler)
   .get("/commands/sweep-stale-matches", sweepStaleMatchesHandler)
   .post("/commands/record-match-outcome", async (c) => {
