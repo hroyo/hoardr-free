@@ -276,10 +276,15 @@ export default function RaccoonMachineV2() {
 
   useEffect(() => {
     const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
-    const sync = () => setReduced(mq.matches);
+    const narrow = window.matchMedia("(max-width: 760px)");
+    const sync = () => setReduced(mq.matches || narrow.matches);
     sync();
     mq.addEventListener("change", sync);
-    return () => mq.removeEventListener("change", sync);
+    narrow.addEventListener("change", sync);
+    return () => {
+      mq.removeEventListener("change", sync);
+      narrow.removeEventListener("change", sync);
+    };
   }, []);
 
   /* Responsive scaling for the static reduced-motion poster too */
@@ -472,7 +477,7 @@ export default function RaccoonMachineV2() {
       return chosen;
     };
     const drawSpec = (): Spec => {
-      if (Math.random() < 0.3) return drawNextGem();
+      if (Math.random() < 0.1) return drawNextGem();
       return JUNK[Math.floor(Math.random() * JUNK.length)];
     };
 
@@ -535,12 +540,24 @@ export default function RaccoonMachineV2() {
         <div class="m2-r-row"><span>score</span><b>${s.score}/100</b></div>
         <div class="m2-r-row"><span>freshness</span><b>verified live</b></div>
         <div class="m2-r-row"><span>verdict</span><b>${s.verdict}</b></div>
-        <div class="m2-r-foot">every verdict is auditable — click to dismiss</div>`;
+        <div class="m2-r-foot">every verdict is auditable — esc or click to dismiss</div>`;
       receiptEl.style.left = `${Math.max(16, Math.min(W - 260, anchorX))}px`;
       receiptEl.style.top = `${Math.max(24, Math.min(H - 210, anchorY))}px`;
       receiptEl.addEventListener("click", dismissReceipt);
+      receiptEl.tabIndex = -1;
+      receiptEl.setAttribute("role", "dialog");
+      receiptEl.setAttribute("aria-label", "Keeper receipt");
       machine.appendChild(receiptEl);
+      receiptEl.focus({ preventScroll: true });
     };
+    const onReceiptKey = (ev: KeyboardEvent) => {
+      if (ev.key === "Escape" && receiptEl) {
+        ev.preventDefault();
+        dismissReceipt();
+        keeperCardEl.focus();
+      }
+    };
+    document.addEventListener("keydown", onReceiptKey);
 
     keeperCardEl.addEventListener("click", () => openReceiptFor(activeSpec, 738, 224));
     keeperCardEl.addEventListener("keydown", (ev) => {
@@ -1010,6 +1027,7 @@ export default function RaccoonMachineV2() {
     raf = requestAnimationFrame(tick);
 
     return () => {
+      document.removeEventListener("keydown", onReceiptKey);
       cancelAnimationFrame(raf);
       ro.disconnect();
       window.removeEventListener("keydown", onKey);
