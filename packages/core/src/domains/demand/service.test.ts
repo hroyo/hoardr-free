@@ -106,6 +106,15 @@ describe("demand worth explanations", () => {
     });
   });
 
+  it("suppresses listings below the want minimum intrinsic value", () => {
+    const result = assessWorth({
+      want: { ...want(), minValueCents: 15_000 },
+      listing: { ...listing(), fairValueLowCents: 10_000, fairValueHighCents: 12_000 },
+      semanticSimilarity: 0.95
+    });
+    expect(result).toBeUndefined();
+  });
+
   it("lets versioned policy strictness gate a marginal match", () => {
     const result = assessWorth({
       want: { ...want({ query: "very rare object" }), strictnessTier: "chill" },

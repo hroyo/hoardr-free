@@ -81,6 +81,18 @@ describe.skipIf(!RUN_CONTRACT)("demand matching ephemeral Neon contract", () => 
 
   it("uses SQL radius, pgvector, strict verdicts, first-party cluster dedupe, worth data, and lifecycle sweep", async () => {
     const sql = client.sql;
+    const schemaColumns = await sql<{ column_name: string }[]>`
+      select column_name from information_schema.columns
+      where table_schema = 'public' and table_name in ('wants', 'listing_embeddings') and column_name in ('embedding', 'kind', 'min_value_cents', 'content_hash', 'model')
+    `;
+    expect(new Set(schemaColumns.map((row) => row.column_name))).toEqual(new Set(["embedding", "kind", "min_value_cents", "content_hash", "model"]));
+    const vectorIndexes = await sql<{ indexname: string; indexdef: string }[]>`
+      select indexname, indexdef from pg_indexes
+      where schemaname = 'public' and indexname in ('wants_embedding_hnsw_idx', 'listing_embeddings_embedding_hnsw_idx')
+    `;
+    expect(vectorIndexes).toHaveLength(2);
+    expect(vectorIndexes.every((row) => row.indexdef.includes("hnsw") && row.indexdef.includes("vector_cosine_ops"))).toBe(true);
+
     const suffix = `${Date.now()}`;
     const userId = `usr_demand_contract_${suffix}`;
     await sql`insert into users (id, email, name) values (${userId}, ${`demand-${suffix}@example.com`}, 'Demand Contract')`;

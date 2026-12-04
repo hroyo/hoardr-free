@@ -153,7 +153,9 @@ export function assessWorth(input: WorthInput): WorthAssessment | undefined {
   const fairHigh = input.listing.fairValueHighCents ?? 0;
   const compValueCents = fairLow > 0 && fairHigh > 0
     ? Math.round((fairLow + fairHigh) / 2)
-    : Math.max(fairLow, fairHigh, input.want.minValueCents ?? 0);
+    : Math.max(fairLow, fairHigh);
+  const minValueCents = input.want.minValueCents ?? 0;
+  if (minValueCents > 0 && compValueCents < minValueCents) return undefined;
   const askPriceCents = input.listing.askPriceCents;
   const dealMarginCents = Math.max(0, compValueCents - askPriceCents);
   const valueScore = compValueCents > 0
@@ -201,6 +203,8 @@ export function assessWorth(input: WorthInput): WorthAssessment | undefined {
       distanceScore,
       digital,
       compValueCents,
+      minValueCents,
+      minValueMet: minValueCents === 0 || compValueCents >= minValueCents,
       askPriceCents,
       dealMarginCents,
       valueScore,

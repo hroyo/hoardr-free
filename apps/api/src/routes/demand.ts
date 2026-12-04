@@ -59,11 +59,6 @@ function forbidden(c: ApiContext, scope: string) {
   return c.json({ type: "untrusted_sender", message: `Missing required scope: ${scope}` }, 403);
 }
 
-function humanActorId(c: ApiContext): string | undefined {
-  const principal = c.get("principal");
-  return principal.actorType === "human" ? principal.actorId : undefined;
-}
-
 function demandUserId(c: ApiContext): string | undefined {
   const principal = c.get("principal");
   if (principal.actorType === "human") return principal.actorId;
@@ -85,14 +80,14 @@ export const demandRoutes = new Hono<{ Variables: Variables }>()
   .get("/wants", async (c) => {
     if (!hasScope(c, "demand:read")) return forbidden(c, "demand:read");
     const userId = demandUserId(c);
-    if (!userId) return c.json({ type: "untrusted_sender", message: "Want inspection requires a human session." }, 403);
+    if (!userId) return c.json({ type: "untrusted_sender", message: "Want inspection requires a human session or delegated agent." }, 403);
     const wants = await getApiServices().demand.listWantsForUser(userId);
     return c.json({ wants, count: wants.length }, 200);
   })
   .get("/matches", async (c) => {
     if (!hasScope(c, "demand:read")) return forbidden(c, "demand:read");
     const userId = demandUserId(c);
-    if (!userId) return c.json({ type: "untrusted_sender", message: "Match inspection requires a human session." }, 403);
+    if (!userId) return c.json({ type: "untrusted_sender", message: "Match inspection requires a human session or delegated agent." }, 403);
     const limit = Math.min(100, Math.max(1, Number(c.req.query("limit") ?? 30) || 30));
     const matches = await getApiServices().demand.listMatchesForUser(userId, limit);
     return c.json({ matches, count: matches.length }, 200);
@@ -100,7 +95,7 @@ export const demandRoutes = new Hono<{ Variables: Variables }>()
   .post("/commands/declare-want", async (c) => {
     if (!hasScope(c, "demand:write")) return forbidden(c, "demand:write");
     const userId = demandUserId(c);
-    if (!userId) return c.json({ type: "untrusted_sender", message: "Want creation requires a human session." }, 403);
+    if (!userId) return c.json({ type: "untrusted_sender", message: "Want creation requires a human session or delegated agent." }, 403);
     const input = await parseBody(c, declareWantSchema);
     if (input instanceof Response) return input;
     const geoError = validateGeoPair(input);
@@ -139,7 +134,7 @@ export const demandRoutes = new Hono<{ Variables: Variables }>()
   .post("/commands/update-want-status", async (c) => {
     if (!hasScope(c, "demand:write")) return forbidden(c, "demand:write");
     const userId = demandUserId(c);
-    if (!userId) return c.json({ type: "untrusted_sender", message: "Want updates require a human session." }, 403);
+    if (!userId) return c.json({ type: "untrusted_sender", message: "Want updates require a human session or delegated agent." }, 403);
     const input = await parseBody(c, updateWantStatusSchema);
     if (input instanceof Response) return input;
     const idempotencyKey = c.req.header("idempotency-key")!;
@@ -187,6 +182,7 @@ export const demandRoutes = new Hono<{ Variables: Variables }>()
   })
   .post("/commands/sweep-stale-matches", async (c) => {
     if (!hasScope(c, "demand:write")) return forbidden(c, "demand:write");
+    if (c.get("principal").actorType !== "system") return c.json({ type: "untrusted_sender", message: "Stale-match sweeps require an internal system actor." }, 403);
     const idempotencyKey = c.req.header("idempotency-key")!;
     const result = await getApiServices().runDomainCommand({
       callerScope: c.get("principal").actorId,
@@ -220,7 +216,7 @@ export const demandRoutes = new Hono<{ Variables: Variables }>()
   .post("/commands/pass-match", async (c) => {
     if (!hasScope(c, "demand:write")) return forbidden(c, "demand:write");
     const userId = demandUserId(c);
-    if (!userId) return c.json({ type: "untrusted_sender", message: "Match updates require a human session." }, 403);
+    if (!userId) return c.json({ type: "untrusted_sender", message: "Match updates require a human session or delegated agent." }, 403);
     const input = await parseBody(c, passMatchSchema);
     if (input instanceof Response) return input;
     const idempotencyKey = c.req.header("idempotency-key")!;
