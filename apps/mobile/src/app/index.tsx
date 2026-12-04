@@ -3,7 +3,7 @@ import { ActivityIndicator, Image, Pressable, RefreshControl, ScrollView, Text, 
 import { useRouter } from "expo-router";
 import type { Listing } from "@hoardr/contracts";
 import { colorTokens, radiusTokens, typeScaleTokens } from "@hoardr/brand";
-import { clearSession, fetchListings, fetchNotifications, getSessionToken, getSessionUser, photoUrl, type ListingWithPhotos, type NotificationView } from "../lib/api";
+import { endSession, fetchListings, fetchNotifications, getSessionToken, getSessionUser, photoUrl, type ListingWithPhotos, type NotificationView } from "../lib/api";
 import { externalSourceLabel } from "../lib/listing-source";
 
 export default function HomeFeed() {
@@ -70,7 +70,7 @@ export default function HomeFeed() {
                 ) : null}
               </Pressable>
               <Pressable
-                onPress={() => { clearSession(); setToken(undefined); setListings([]); }}
+                onPress={() => { endSession().finally(() => { setToken(undefined); setListings([]); }); }}
                 style={{ borderColor: colorTokens.borderSubtle, borderWidth: 1, borderRadius: radiusTokens.chip, paddingHorizontal: 14, paddingVertical: 9 }}
               >
                 <Text style={{ color: colorTokens.inkMuted, fontWeight: "600" }}>Sign out</Text>
