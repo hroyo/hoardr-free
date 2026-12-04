@@ -1,13 +1,20 @@
 import { useState } from "react";
 import { ActivityIndicator, Pressable, Text, TextInput, View } from "react-native";
-import { useRouter } from "expo-router";
+import { useLocalSearchParams, useRouter } from "expo-router";
 import { colorTokens, radiusTokens } from "@hoardr/brand";
 import { signInWithEmail } from "../lib/api";
 
+function first(value: string | string[] | undefined): string | undefined {
+  return Array.isArray(value) ? value[0] : value;
+}
+
 export default function SignInScreen() {
   const router = useRouter();
-  const [mode, setMode] = useState<"sign-in" | "sign-up">("sign-in");
-  const [email, setEmail] = useState("");
+  const params = useLocalSearchParams<{ email?: string | string[]; mode?: string | string[] }>();
+  const prefillEmail = first(params.email) ?? "";
+  const prefillMode = first(params.mode) === "sign-up" ? "sign-up" : "sign-in";
+  const [mode, setMode] = useState<"sign-in" | "sign-up">(prefillMode);
+  const [email, setEmail] = useState(prefillEmail);
   const [password, setPassword] = useState("");
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);

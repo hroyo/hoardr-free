@@ -1,0 +1,310 @@
+/* Marketing v2 — full-bleed textured hyperlink-blue collage canvas.
+   Uses distinct .mkt2-* classes so the original /v1 page stays 100% isolated. */
+
+.mkt2 {
+  min-height: 100vh;
+  position: relative;
+  isolation: isolate;
+  color: var(--hoardr-color-ink);
+  font-family: var(--font-hoardr-sans), system-ui, sans-serif;
+  display: flex;
+  flex-direction: column;
+  /* Layered warm risograph paper: saturated brand blue + soft center lift */
+  background:
+    radial-gradient(ellipse 85% 60% at 50% 58%, rgba(255, 255, 255, 0.075) 0%, rgba(255, 255, 255, 0) 68%), /* tokens:allow */
+    linear-gradient(180deg, #1136ef 0%, var(--hoardr-color-brand-blue) 48%, #0827c4 100%); /* tokens:allow */
+  overflow-x: hidden;
+}
+
+/* Tactile analog grain — marketing-only film-grain rule (UI_GUIDELINES §9) */
+.mkt2::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  opacity: 0.55;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23n)' opacity='0.11'/%3E%3C/svg%3E");
+  mix-blend-mode: overlay;
+}
+
+/* ---------- nav ---------- */
+.mkt2-nav {
+  position: relative;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 22px 32px;
+}
+
+.mkt2-wordmark {
+  font-weight: 900;
+  font-size: 31px;
+  letter-spacing: -0.035em;
+  color: var(--hoardr-color-ink);
+  line-height: 1;
+}
+
+.mkt2-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--font-hoardr-mono), monospace;
+  font-size: 11.5px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  color: rgba(255, 255, 255, 0.82); /* tokens:allow */
+  background: rgba(4, 14, 72, 0.28); /* tokens:allow */
+  border: 1px solid rgba(255, 255, 255, 0.18); /* tokens:allow */
+  padding: 7px 13px;
+  border-radius: var(--hoardr-radius-chip);
+  text-decoration: none;
+  backdrop-filter: blur(2px);
+}
+
+.mkt2-nav-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 18px;
+}
+
+.mkt2-signin {
+  font-family: var(--font-hoardr-mono), monospace;
+  font-size: 11.5px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  color: rgba(255, 255, 255, 0.72); /* tokens:allow */
+  text-decoration: none;
+  border-bottom: 1px solid transparent;
+  transition: color 0.15s ease;
+}
+
+.mkt2-signin:hover {
+  color: #ffffff; /* tokens:allow */
+  border-bottom-color: rgba(255, 255, 255, 0.5); /* tokens:allow */
+}
+
+.mkt2-status i {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--hoardr-color-free-green);
+  box-shadow: 0 0 6px var(--hoardr-color-free-green);
+}
+
+/* ---------- hero copy ---------- */
+.mkt2-hero {
+  position: relative;
+  z-index: 10;
+  text-align: center;
+  padding: 8px 24px 6px;
+}
+
+.mkt2-headline {
+  margin: 0 auto;
+  font-size: clamp(38px, 5.4vw, 70px);
+  max-width: 940px;
+  font-weight: 800;
+  letter-spacing: -0.04em;
+  line-height: 1.11;
+  color: #ffffff; /* tokens:allow */
+  text-wrap: balance;
+}
+
+.mkt2-headline em {
+  font-style: normal;
+  display: inline-block;
+  position: relative;
+  background: #f5f0e4; /* tokens:allow — warm off-white collage paper */
+  color: #14110b; /* tokens:allow */
+  padding: 0.04em 0.24em 0.07em;
+  transform: rotate(-1.6deg);
+  margin-top: 0.1em;
+  border-radius: 5px 9px 5px 9px;
+  box-shadow: 0 5px 0 rgba(3, 10, 62, 0.28); /* tokens:allow */
+}
+
+.mkt2-headline em::before,
+.mkt2-headline em::after {
+  content: "";
+  position: absolute;
+  width: 0.62em;
+  height: 0.2em;
+  background: rgba(255, 248, 220, 0.55); /* tokens:allow — translucent masking tape */
+  top: -0.08em;
+  box-shadow: 0 1px 2px rgba(3, 10, 62, 0.18); /* tokens:allow */
+}
+
+.mkt2-headline em::before {
+  left: -0.14em;
+  transform: rotate(-28deg);
+}
+
+.mkt2-headline em::after {
+  right: -0.14em;
+  transform: rotate(24deg);
+}
+
+.mkt2-sub {
+  margin: 22px auto 0;
+  max-width: 620px;
+  font-size: clamp(15px, 1.6vw, 17px);
+  line-height: 1.55;
+  font-weight: 400;
+  color: rgba(255, 255, 255, 0.82); /* tokens:allow */
+  text-wrap: balance;
+}
+
+.mkt2-sub strong {
+  font-weight: 700;
+  color: #ffffff; /* tokens:allow */
+}
+
+/* ---------- unified waitlist pill ---------- */
+.mkt2-waitlist {
+  margin-top: 26px;
+  display: flex;
+  justify-content: center;
+}
+
+.mkt2-waitlist-shell {
+  display: flex;
+  align-items: center;
+  width: min(440px, 92vw);
+  background: rgba(4, 14, 72, 0.34); /* tokens:allow */
+  border: 1px solid rgba(255, 255, 255, 0.24); /* tokens:allow */
+  border-radius: var(--hoardr-radius-chip);
+  padding: 5px;
+  box-shadow: 0 16px 36px rgba(3, 10, 62, 0.35); /* tokens:allow */
+  transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+
+.mkt2-waitlist-shell:focus-within {
+  border-color: rgba(255, 255, 255, 0.85); /* tokens:allow */
+  box-shadow: 0 16px 36px rgba(3, 10, 62, 0.35), 0 0 0 3px rgba(84, 238, 122, 0.32); /* tokens:allow */
+}
+
+.mkt2-input {
+  flex: 1;
+  min-width: 0;
+  background: transparent;
+  border: none;
+  outline: none;
+  color: #ffffff; /* tokens:allow */
+  font-family: var(--font-hoardr-sans), system-ui, sans-serif;
+  font-size: 15px;
+  padding: 10px 14px 10px 16px;
+}
+
+.mkt2-input::placeholder {
+  color: rgba(255, 255, 255, 0.55); /* tokens:allow */
+}
+
+.mkt2-btn {
+  flex-shrink: 0;
+  border: none;
+  cursor: pointer;
+  border-radius: var(--hoardr-radius-chip);
+  background: var(--hoardr-color-free-green);
+  color: #000000; /* tokens:allow */
+  font-family: var(--font-hoardr-sans), system-ui, sans-serif;
+  font-weight: 800;
+  font-size: 14.5px;
+  letter-spacing: -0.01em;
+  padding: 11px 20px;
+  transition: transform 150ms ease, filter 150ms ease;
+  white-space: nowrap;
+}
+
+.mkt2-btn:hover {
+  transform: translateY(-1px);
+  filter: brightness(1.06);
+}
+
+.mkt2-btn:active {
+  transform: translateY(0);
+}
+
+.mkt2-reassure {
+  margin: 10px 0 0;
+  text-align: center;
+  font-family: var(--font-hoardr-mono), monospace;
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.56); /* tokens:allow */
+}
+
+.mkt2-reassure a {
+  color: rgba(255, 255, 255, 0.78); /* tokens:allow */
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-decoration-color: rgba(255, 255, 255, 0.4); /* tokens:allow */
+}
+
+/* ---------- machine stage ---------- */
+.mkt2-stage {
+  position: relative;
+  z-index: 5;
+  margin-top: 24px;
+  padding: 0 20px 26px;
+}
+
+/* ---------- ceiling crane (page-level, hangs from top of the browser window) ---------- */
+.mkt2-crane-rail {
+  position: relative;
+  z-index: 20;
+  height: 10px;
+  background: #0d1017; /* tokens:allow */
+  border-bottom: 1.5px solid rgba(255, 255, 255, 0.22); /* tokens:allow */
+  background-image: repeating-linear-gradient(
+    90deg,
+    transparent 0 34px,
+    rgba(255, 255, 255, 0.14) 34px 36px
+  ); /* tokens:allow */
+  box-shadow: 0 4px 14px rgba(3, 10, 62, 0.4); /* tokens:allow */
+}
+
+.mkt2-crane {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 8; /* behind hero copy (z-10) and nav (z-20), above the blue sky */
+  pointer-events: none;
+}
+
+.mkt2-crane-car {
+  position: absolute;
+  top: 0;
+  left: calc(var(--crane-x, -100px) - 18px);
+  width: 36px;
+  height: 14px;
+  background: #141822; /* tokens:allow */
+  border-radius: 0 0 4px 4px;
+  border: 1.5px solid rgba(255, 255, 255, 0.32); /* tokens:allow */
+  border-top: none;
+  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.45); /* tokens:allow */
+}
+
+.mkt2-crane-car::before,
+.mkt2-crane-car::after {
+  content: "";
+  position: absolute;
+  top: 4px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.55); /* tokens:allow */
+}
+.mkt2-crane-car::before { left: 6px; }
+.mkt2-crane-car::after { right: 6px; }
+
+.mkt2-crane-wire {
+  position: absolute;
+  top: 12px;
+  left: calc(var(--crane-x, -100px) - 1.5px);
+  width: 3px;
+  height: var(--crane-wire-h, 0px);
+  background: repeating-linear-gradient(180deg, #0d1017 0 5px, #495062 5px 8px); /* tokens:allow */
+  opacity: 0.92;
+}

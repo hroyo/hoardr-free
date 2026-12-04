@@ -1,0 +1,187 @@
+/* Marketing skin — saturated hyperlink-blue collage canvas (docs/LANDING.md).
+   Tokens come from @hoardr/brand custom properties injected in the root layout. */
+
+.mkt {
+  min-height: 100vh;
+  background: #0e1118; /* tokens:allow — dark editorial canvas */
+  color: var(--hoardr-color-ink);
+  font-family: var(--font-hoardr-sans), system-ui, sans-serif;
+  display: flex;
+  flex-direction: column;
+}
+
+/* ---------- nav ---------- */
+.mkt-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 18px 28px;
+}
+
+.mkt-wordmark {
+  font-weight: 900;
+  font-size: 30px;
+  letter-spacing: -0.03em;
+  color: var(--hoardr-color-ink);
+}
+
+.mkt-pill {
+  display: inline-block;
+  background: rgba(255, 255, 255, 0.12); /* tokens:allow */
+  color: #fff; /* tokens:allow */
+  font-weight: 800;
+  font-size: 15px;
+  padding: 9px 18px;
+  border-radius: var(--hoardr-radius-chip);
+  text-decoration: none;
+  border: none;
+  cursor: pointer;
+  letter-spacing: -0.01em;
+}
+
+.mkt-pill-strong {
+  background: #ffd84d; /* tokens:allow — curb-alert amber */
+  color: #0e1118; /* tokens:allow */
+  font-size: 16px;
+  padding: 12px 22px;
+}
+
+/* ---------- hero copy ---------- */
+.mkt-hero {
+  text-align: center;
+  padding: 32px 24px 8px;
+}
+
+.mkt-eyebrow {
+  margin: 0 0 14px;
+  font-family: var(--font-hoardr-hit), monospace;
+  font-size: 19px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.55); /* tokens:allow */
+}
+
+.mkt-headline {
+  margin: 0 auto;
+  font-size: clamp(34px, 5vw, 64px);
+  max-width: 900px;
+  margin-left: auto;
+  margin-right: auto;
+  font-weight: 800;
+  letter-spacing: -0.035em;
+  line-height: 1.02;
+  color: #fff; /* tokens:allow */
+}
+
+.mkt-headline em {
+  font-style: normal;
+  display: inline-block;
+  position: relative;
+  background: #f5f0e4; /* tokens:allow — warm-off-white paper sticker */
+  color: #16130c; /* tokens:allow */
+  padding: 0.02em 0.22em 0.06em;
+  transform: rotate(-1.8deg);
+  margin-top: 0.08em;
+  border-radius: 3px 7px 4px 8px / 6px 3px 7px 4px;
+}
+.mkt-headline em::before,
+.mkt-headline em::after {
+  content: "";
+  position: absolute;
+  width: 0.7em;
+  height: 0.22em;
+  background: rgba(255, 216, 77, 0.55); /* tokens:allow — amber tape */
+  top: -0.1em;
+}
+.mkt-headline em::before {
+  left: 8%;
+  transform: rotate(-4deg);
+}
+.mkt-headline em::after {
+  right: 8%;
+  transform: rotate(3deg);
+}
+
+.mkt-sub {
+  margin: 18px auto 0;
+  max-width: 560px;
+  font-family: var(--font-hoardr-mono), monospace;
+  font-size: clamp(13px, 1.4vw, 15px);
+  line-height: 1.45;
+  color: rgba(255, 255, 255, 0.65); /* tokens:allow */
+}
+
+.mkt-waitlist-hero {
+  margin-top: 26px;
+}
+
+/* ---------- machine stage ---------- */
+.mkt-stage {
+  margin: 26px 0 0;
+  background: var(--hoardr-color-brand-blue);
+}
+
+/* ---------- cta ---------- */
+.mkt-cta {
+  text-align: center;
+  padding: 10px 24px 48px;
+}
+
+.mkt-cta-copy {
+  font-family: var(--font-hoardr-mono), monospace;
+  font-size: 14px;
+  color: rgba(255, 255, 255, 0.7); /* tokens:allow */
+  margin: 0 0 16px;
+}
+
+.mkt-waitlist {
+  display: flex;
+  gap: 10px;
+  justify-content: center;
+  flex-wrap: wrap;
+}
+
+.mkt-input {
+  background: rgba(0, 0, 0, 0.28); /* tokens:allow */
+  border: 1.5px solid rgba(255, 255, 255, 0.6); /* tokens:allow */
+  border-radius: var(--hoardr-radius-chip);
+  padding: 12px 20px;
+  color: var(--hoardr-color-ink);
+  font-size: 15px;
+  font-family: inherit;
+  min-width: 240px;
+  outline: none;
+}
+
+.mkt-input::placeholder {
+  color: rgba(255, 255, 255, 0.62); /* tokens:allow */
+}
+
+.mkt-input:focus {
+  border-color: #ffd84d; /* tokens:allow */
+}
+
+/* ---------- footer ---------- */
+.mkt-footer {
+  margin-top: auto;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 18px 28px 22px;
+  font-family: var(--font-hoardr-mono), monospace;
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.55); /* tokens:allow */
+  border-top: 1px solid rgba(255, 255, 255, 0.14); /* tokens:allow */
+}
+
+.mkt-footer a {
+  color: rgba(255, 255, 255, 0.75); /* tokens:allow */
+  text-decoration: none;
+  margin-left: 16px;
+}
+
+.mkt-footer a:hover {
+  color: var(--hoardr-color-free-green);
+}

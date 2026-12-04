@@ -1,4 +1,5 @@
 import boundaries from "eslint-plugin-boundaries";
+import nextPlugin from "@next/eslint-plugin-next";
 import tseslint from "typescript-eslint";
 
 const element = (type) => ({ element: { type } });
@@ -23,7 +24,7 @@ export default tseslint.config(
       parser: tseslint.parser,
       parserOptions: { ecmaVersion: 2022, sourceType: "module" }
     },
-    plugins: { boundaries },
+    plugins: { boundaries, "@next/next": nextPlugin },
     settings: {
       "import/resolver": {
         typescript: {
