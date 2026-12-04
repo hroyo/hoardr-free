@@ -7,6 +7,9 @@ export const sources = pgTable("sources", {
   externalKey: text("external_key"),
   url: text("url"),
   enabled: boolean("enabled").notNull().default(true),
+  ingestWindowStartedAt: timestamp("ingest_window_started_at", { withTimezone: true }),
+  ingestCountInWindow: integer("ingest_count_in_window").notNull().default(0),
+  ingestCircuitOpenedAt: timestamp("ingest_circuit_opened_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow()
 }, (table) => [
   uniqueIndex("sources_kind_external_key_unique").on(table.kind, table.externalKey)
