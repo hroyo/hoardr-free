@@ -107,6 +107,8 @@ export type TransactionsRepository = {
   listParticipantClaims(userId: string, limit: number): Promise<Array<ClaimContext & { threadId?: string }>>;
   insertTurn(turn: ExchangeTurn): Promise<void>;
   listTurns(threadId: string): Promise<ExchangeTurn[]>;
+  readPickupDetails?(claimId: string): Promise<{ text: string; updatedAt: string } | undefined>;
+  upsertPickupDetails?(claimId: string, text: string, updatedAt: string): Promise<void>;
   updateClaimStatus(claimId: string, status: Claim["status"], updatedAt: string): Promise<void>;
   updateThreadStatus(threadId: string, status: ContactThread["status"], updatedAt: string): Promise<void>;
 };
@@ -212,11 +214,12 @@ function presentExchange(input: {
   turns: TransactionsExchangeTurn[];
   role: "claimant" | "giver";
   userId: string;
+  pickupDetailsOverride?: string;
 }): ExchangeView {
   const { context, thread, role, userId } = input;
   const rawTurns = input.turns;
   const pickupDetailsRevealed = hasAcceptedProposal(rawTurns);
-  const details = latestPickupDetails(rawTurns);
+  const details = input.pickupDetailsOverride ?? latestPickupDetails(rawTurns);
   const turns = rawTurns.map((turn) => sanitizeTurn(turn, pickupDetailsRevealed));
   const confirmations = new Set(rawTurns.filter((turn) => turn.payload.type === "handoff_confirm").map((turn) => turn.actorId));
   return {
@@ -293,7 +296,15 @@ export class TransactionsService {
     const context = await this.contextForParticipant(claimId, userId);
     const thread = await this.ensureThread(context);
     const turns = asTransactionsTurns(await this.repository.listTurns(thread.id));
-    return presentExchange({ context, thread, turns, role: context.role, userId });
+    const storedPickupDetails = await this.repository.readPickupDetails?.(context.claim.id);
+    return presentExchange({
+      context,
+      thread,
+      turns,
+      role: context.role,
+      userId,
+      ...(storedPickupDetails ? { pickupDetailsOverride: storedPickupDetails.text } : {})
+    });
   }
 
   async postTurn(
@@ -339,6 +350,10 @@ export class TransactionsService {
       createdAt: now
     };
     await this.repository.insertTurn(turn as unknown as ExchangeTurn);
+    const pickupDetails = pickupDetailsValue(input.payload);
+    if (pickupDetails && this.repository.upsertPickupDetails) {
+      await this.repository.upsertPickupDetails(context.claim.id, pickupDetails, now);
+    }
 
     if (input.payload.type === "report") {
       await this.repository.updateClaimStatus(context.claim.id, "DISPUTED", now);
