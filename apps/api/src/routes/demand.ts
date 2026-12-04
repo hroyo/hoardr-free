@@ -76,6 +76,23 @@ function validateGeoPair(input: { latitude?: number | undefined; longitude?: num
   return undefined;
 }
 
+async function sweepStaleMatchesHandler(c: ApiContext) {
+  if (!hasScope(c, "demand:write")) return forbidden(c, "demand:write");
+  if (c.get("principal").actorType !== "system") return c.json({ type: "untrusted_sender", message: "Stale-match sweeps require an internal system actor." }, 403);
+  const minuteBucket = new Date().toISOString().slice(0, 16);
+  const idempotencyKey = c.req.header("idempotency-key") ?? `stale-match-sweep-${minuteBucket}`;
+  const result = await getApiServices().runDomainCommand({
+    callerScope: c.get("principal").actorId,
+    commandName: "demand.sweepStaleMatches",
+    idempotencyKey,
+    commandInput: {},
+    eventType: "demand.stale_matches_swept",
+    eventPayload: (response) => ({ sweptCount: response.sweptCount as number, occurredAt: new Date().toISOString() }),
+    execute: async (tx) => ({ sweptCount: await tx.demand.sweepStaleMatches() })
+  });
+  return c.json({ status: "completed", ...(result.response as Record<string, unknown>), verifiedAt: new Date().toISOString() }, 200);
+}
+
 export const demandRoutes = new Hono<{ Variables: Variables }>()
   .get("/wants", async (c) => {
     if (!hasScope(c, "demand:read")) return forbidden(c, "demand:read");
@@ -180,21 +197,8 @@ export const demandRoutes = new Hono<{ Variables: Variables }>()
     const results = await getApiServices().demand.searchJudgedSupply(userId, parsed.data);
     return c.json({ results, count: results.length }, 200);
   })
-  .post("/commands/sweep-stale-matches", async (c) => {
-    if (!hasScope(c, "demand:write")) return forbidden(c, "demand:write");
-    if (c.get("principal").actorType !== "system") return c.json({ type: "untrusted_sender", message: "Stale-match sweeps require an internal system actor." }, 403);
-    const idempotencyKey = c.req.header("idempotency-key")!;
-    const result = await getApiServices().runDomainCommand({
-      callerScope: c.get("principal").actorId,
-      commandName: "demand.sweepStaleMatches",
-      idempotencyKey,
-      commandInput: {},
-      eventType: "demand.stale_matches_swept",
-      eventPayload: (response) => ({ sweptCount: response.sweptCount as number, occurredAt: new Date().toISOString() }),
-      execute: async (tx) => ({ sweptCount: await tx.demand.sweepStaleMatches() })
-    });
-    return c.json({ status: "completed", ...(result.response as Record<string, unknown>), verifiedAt: new Date().toISOString() }, 200);
-  })
+  .post("/commands/sweep-stale-matches", sweepStaleMatchesHandler)
+  .get("/commands/sweep-stale-matches", sweepStaleMatchesHandler)
   .post("/commands/record-match-outcome", async (c) => {
     if (!hasScope(c, "demand:write")) return forbidden(c, "demand:write");
     const userId = demandUserId(c);
