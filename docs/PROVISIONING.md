@@ -18,7 +18,7 @@ The "Real Loop" wave (merged to `main` at `80a5718`, deployed and live-proven) c
 ### Demand — geo + semantic matching live
 - Strict SQL match read model: ACTIVE + quantity remaining + fresh + untaken-down + latest verdict `keeper` + price ceiling + self/passed/claimed exclusion + cluster-level `DISTINCT ON` dedupe + first-party-priority ordering + strictness thresholds from versioned policy config.
 - PostGIS radius filtering via `ST_DWithin` on existing lat/lng columns; pgvector HNSW embedding columns on `wants` and a demand-owned `listing_embeddings` projection with lazy content-hash-keyed regeneration. Worth scoring emits structured components + one-sentence explanations ("0.91 fit, 1.4 mi away, ~$120 comp value, free").
-- **Known gap**: embeddings are not generating in the deployed lane yet (wants persist without vectors) — the system falls back to keyword matching exactly as designed; investigate gateway embedding-model routing before relying on semantic quality. Geo filtering currently only bites for listings with coordinates (scraped inventory); first-party posts don't capture location yet.
+- **Embeddings are live** (fixed 2026-12-04): the root cause was a premature auth guard in the embedding port — it checked `VERCEL_OIDC_TOKEN` as a static env var, but Vercel injects OIDC dynamically at request time through `@vercel/oidc`, so the guard silently skipped every embed attempt. Embeddings now generate via `google/gemini-embedding-001` at 1536 dimensions (~1.2s per call), proven end-to-end: want declared through the hosted API persists a real vector. An internal diagnostic (`GET /v1/demand/internal/embed-probe`, system-actor-only) now surfaces gateway embedding health in-band. First-party posts also capture optional lat/lng, so geo filtering applies to user-posted inventory too.
 
 ### Transactions — exchange completion live
 - Lease-expiry sweep: idempotent, transactional inventory restoration, notifies both parties, minute-bucket idempotency keys safe for cron.
@@ -34,7 +34,6 @@ The "Real Loop" wave (merged to `main` at `80a5718`, deployed and live-proven) c
 - Dev schema pushed additively (`db:push:dev --force`): vector columns + HNSW indexes, `listing_embeddings`, circuit-breaker columns, pickup-detail columns, lease index, cluster-unique match constraint. Normal future evolution still needs the deliberate migration workflow.
 
 ### Remaining honest gaps (pre-Wave-2)
-1. Embedding generation in deployed lane (see above).
 2. Push/email notification delivery — notifications are durable in-app rows only.
 3. Session transport hardening — `x-hoardr-session-token` localStorage model is interim; open founder decisions in DECISIONS.md (session model, link host, callback schemes, API domain).
 4. Strictness auto-retune unwired; judge policy promotion manual; no Tier-2 escalation.
