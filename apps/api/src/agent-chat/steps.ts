@@ -4,6 +4,9 @@ import type { AgentChatControlChunk, AgentChatControlPayload } from "./contract.
 import { resolveAgentChatStore } from "./store.js";
 
 async function writeControlChunk(data: AgentChatControlPayload): Promise<void> {
+  if (data.kind === "turn-complete") {
+    console.log(JSON.stringify({ type: "agent_chat_turn_usage", turnId: data.turnId, usage: data.usage }));
+  }
   const writer = getWritable<AgentChatControlChunk>().getWriter();
   try {
     await writer.write({
