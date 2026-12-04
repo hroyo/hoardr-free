@@ -197,7 +197,10 @@
   left: 0;
   top: 0;
   width: 1200px;
-  height: 156px;
+  /* deep enough that legs and tail dangle into the open machine face below
+     the top belt — but still clipped above the bottom deck so he never
+     collides with it */
+  height: 470px;
   overflow: visible;
   clip-path: inset(-360px 0 0 0);
   pointer-events: none;
@@ -234,9 +237,10 @@
   position: absolute;
   will-change: transform;
   z-index: 16;
-  /* pivot at the raised paw gripping the wire (46% x, 6% y of the sprite — between the ears),
-     so body rotation swings from the grip instead of the sprite center */
-  transform-origin: 46% 6%;
+  /* pivot at the harness point on the crown between the ears (50% x, 6% y of
+     the sprite), so body rotation swings from the wire attachment instead of
+     the sprite center */
+  transform-origin: 50% 6%;
 }
 
 .m2-raccoon img {
@@ -586,7 +590,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 14px 12px 8px;
+  padding: 10px 12px 6px;
 }
 
 .m2-phone-brand {
@@ -604,7 +608,7 @@
   max-width: 164px;
   min-width: 0;
   font-family: var(--font-hoardr-mono), monospace;
-  font-size: 6.9px;
+  font-size: 7.2px;
   line-height: 1;
   color: var(--hoardr-color-ink-muted);
   background: var(--hoardr-color-surface);
@@ -633,7 +637,8 @@
 .m2-keeper-card {
   flex: 1;
   min-height: 0;
-  margin: 1px 8px 10px;
+  margin: 1px 8px 0;
+  padding-bottom: 74px;
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -656,7 +661,7 @@
 
 .m2-kc-thumb {
   position: relative;
-  aspect-ratio: 4 / 3;
+  aspect-ratio: 3 / 2;
   flex-shrink: 0;
   background-color: #faf7f0;
   /* tokens:allow — neutral fallback behind listing photography */
@@ -664,21 +669,6 @@
   background-position: center;
   overflow: hidden;
   border-bottom: 1px solid var(--hoardr-color-border-subtle);
-}
-
-.m2-kc-free {
-  position: absolute;
-  top: 7px;
-  left: 7px;
-  font-family: var(--font-hoardr-mono), monospace;
-  font-size: 8px;
-  font-weight: 700;
-  letter-spacing: 0.07em;
-  background: rgba(13, 16, 23, 0.86);
-  /* tokens:allow — translucent evidence badge scrim */
-  color: var(--hoardr-color-ink);
-  padding: 3px 7px;
-  border-radius: var(--hoardr-radius-chip);
 }
 
 .m2-kc-quality {
@@ -763,7 +753,7 @@
   min-height: 0;
   display: flex;
   flex-direction: column;
-  padding: 9px 10px 8px;
+  padding: 8px 10px 6px;
 }
 
 .m2-kc-heading {
@@ -777,7 +767,7 @@
   min-width: 0;
   min-height: 27px;
   font-weight: 800;
-  font-size: 12px;
+  font-size: 12.7px;
   line-height: 1.15;
   letter-spacing: -0.01em;
   color: var(--hoardr-color-ink);
@@ -818,7 +808,7 @@
   align-items: center;
   gap: 5px;
   font-family: var(--font-hoardr-mono), monospace;
-  font-size: 8.4px;
+  font-size: 8.7px;
   line-height: 1.2;
   color: var(--hoardr-color-ink-muted);
 }
@@ -834,34 +824,29 @@
 
 .m2-kc-receipt {
   flex: 1;
-  min-height: 52px;
+  min-height: 0;
   margin-top: 7px;
-  padding: 7px 8px;
-  border-radius: var(--hoardr-radius-control);
-  background: rgba(255, 255, 255, 0.045);
-  /* tokens:allow — quiet inset evidence panel on surface */
-  border: 1px solid var(--hoardr-color-border-subtle);
 }
 
 .m2-kc-receipt-label {
   display: block;
   margin-bottom: 3px;
   font-family: var(--font-hoardr-mono), monospace;
-  font-size: 6.7px;
+  font-size: 6.3px;
   font-weight: 700;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.07em;
   line-height: 1;
   color: var(--hoardr-color-ink-muted);
   text-transform: uppercase;
 }
 
 .m2-kc-verdict {
-  font-size: 10px;
-  line-height: 1.3;
-  color: rgba(255, 255, 255, 0.86);
+  font-size: 9.25px;
+  line-height: 1.32;
+  color: rgba(255, 255, 255, 0.76);
   /* tokens:allow — softened primary ink for evidence copy */
   display: -webkit-box;
-  -webkit-line-clamp: 3;
+  -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
@@ -870,7 +855,8 @@
   flex-shrink: 0;
   display: flex;
   gap: 6px;
-  padding: 8px 10px 10px;
+  padding: 6px 10px 8px;
+  overflow: hidden;
   border-top: 1px solid var(--hoardr-color-border-subtle);
   background: rgba(255, 255, 255, 0.025);
   /* tokens:allow — quiet raised action shelf */
@@ -885,7 +871,7 @@
   border: none;
   border-radius: var(--hoardr-radius-control);
   font-family: var(--font-hoardr-sans), system-ui, sans-serif;
-  font-size: 10px;
+  font-size: 10.4px;
   font-weight: 800;
   line-height: 1;
   padding: 0 10px;
@@ -901,16 +887,6 @@
   /* tokens:allow */
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.42);
   /* tokens:allow — controlled top-edge gloss */
-}
-
-.m2-kc-btn-receipt {
-  flex-shrink: 0;
-  min-width: 58px;
-  background: var(--hoardr-color-surface-raised);
-  border: 1px solid var(--hoardr-color-border-subtle);
-  color: var(--hoardr-color-ink-muted);
-  font-size: 9px;
-  font-weight: 700;
 }
 
 /* bullet time: the world freezes to grayscale — the claim button is the one
@@ -933,10 +909,10 @@
 .m2-bullet-time .m2-kc-claim::before {
   content: "";
   position: absolute;
-  top: -5px;
+  top: -3px;
   left: 50%;
-  width: 34px;
-  height: 10px;
+  width: 32px;
+  height: 9px;
   background: rgba(245, 240, 228, 0.62);
   /* tokens:allow — translucent tape stock */
   transform: translateX(-50%) rotate(2deg);

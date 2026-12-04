@@ -23,10 +23,10 @@ const RACCOON_W = 140;
 const RACCOON_SCALE = 1.6;
 const RACCOON_IMG_RATIO = 888 / 520;
 const RACCOON_RENDER_W = RACCOON_W * RACCOON_SCALE;
-/* horizontal/vertical grip point: fraction of sprite width/height where the
-   crane wire meets the raised high paw, so the raccoon reads as dangling by
-   one paw rather than floating next to the wire */
-const RACCOON_GRIP_X = 0.46;
+/* horizontal/vertical attach point: fraction of sprite width/height where the
+   crane wire meets the crown of the head between the ears, so the raccoon
+   reads as harnessed on the wire rather than floating next to it */
+const RACCOON_GRIP_X = 0.5;
 const RACCOON_GRIP_Y = 0.06;
 /* vertical anchor: how far above the wire end the grip hangs, in machine
    units — constant across sprite sizes, so scaling the raccoon up extends
@@ -34,8 +34,8 @@ const RACCOON_GRIP_Y = 0.06;
 const RACCOON_HANG = 80;
 const RACCOON_LIFT = RACCOON_RENDER_W * RACCOON_IMG_RATIO * RACCOON_GRIP_Y + RACCOON_HANG;
 /* how deep the crane wire dives into the sprite, as a fraction of its rendered
-   height — deep enough that the tip stays buried inside the raised forearm,
-   so the wire reads as gripped in the paw even mid-sway */
+   height — deep enough that the tip stays buried behind the head and torso,
+   so the wire reads as harnessed to his back even mid-sway */
 const RACCOON_WIRE_BURIAL = 0.3;
 
 const TOP_BELT_Y = 148;
@@ -399,17 +399,16 @@ export default function RaccoonMachineV2() {
         <div class="m2-phone-island"></div>
         <div class="m2-phone-header">
           <span class="m2-phone-brand">hoardr</span>
-          <span class="m2-phone-ratio"><i></i><span class="m2-pr-text">94 scanned · 3 worth your time</span></span>
+          <span class="m2-phone-ratio"><span class="m2-pr-text">94 scanned · 3 worth it</span><i></i></span>
         </div>
         <div class="m2-keeper-card" role="button" tabindex="0" aria-label="Inspect keeper in bullet time">
           <div class="m2-kc-thumb">
-            <span class="m2-kc-free">FREE</span>
             ${qualityMeterHTML(GEMS[1].score)}
           </div>
           <div class="m2-kc-body">
             <div class="m2-kc-heading">
               <div class="m2-kc-title"></div>
-              <span class="m2-kc-value"><em>est</em><span class="m2-kc-value-text"></span></span>
+              <span class="m2-kc-value">FREE</span>
             </div>
             <div class="m2-kc-meta"><i></i><span class="m2-kc-meta-text"></span></div>
             <div class="m2-kc-receipt">
@@ -419,7 +418,6 @@ export default function RaccoonMachineV2() {
           </div>
           <div class="m2-kc-actions">
             <span class="m2-kc-btn m2-kc-btn-claim">Claim it</span>
-            <span class="m2-kc-btn m2-kc-btn-receipt">Receipt</span>
           </div>
         </div>
       </div>`;
@@ -432,7 +430,6 @@ export default function RaccoonMachineV2() {
     const kcQualityFill = phone.querySelector<SVGPathElement>(".m2-kc-quality-fill")!;
     const kcQualityNeedle = phone.querySelector<SVGLineElement>(".m2-kc-quality-needle")!;
     const kcTitle = phone.querySelector<HTMLDivElement>(".m2-kc-title")!;
-    const kcValue = phone.querySelector<HTMLSpanElement>(".m2-kc-value-text")!;
     const kcMeta = phone.querySelector<HTMLSpanElement>(".m2-kc-meta-text")!;
     const kcVerdict = phone.querySelector<HTMLDivElement>(".m2-kc-verdict")!;
 
@@ -487,7 +484,7 @@ export default function RaccoonMachineV2() {
 
     let activeSpec: Spec = GEMS[1];
 
-    const scanSummary = () => `${scanned} scanned · ${gems} worth your time`;
+    const scanSummary = () => `${scanned} scanned · ${gems} worth it`;
 
     const renderPhone = (justVerified: boolean) => {
       prText.textContent = scanSummary();
@@ -500,7 +497,6 @@ export default function RaccoonMachineV2() {
       kcQualityNeedle.setAttribute("x2", gauge.x.toFixed(2));
       kcQualityNeedle.setAttribute("y2", gauge.y.toFixed(2));
       kcTitle.textContent = activeSpec.title;
-      kcValue.textContent = activeSpec.estValue;
       kcMeta.textContent = `${activeSpec.distance} · ${justVerified ? "verified just now" : "verified 40s ago"}`;
       kcVerdict.textContent = activeSpec.verdict;
     };
@@ -1205,17 +1201,16 @@ export default function RaccoonMachineV2() {
               <div className="m2-phone-island" />
               <div className="m2-phone-header">
                 <span className="m2-phone-brand">hoardr</span>
-                <span className="m2-phone-ratio"><i /><span>94 scanned · 3 worth your time</span></span>
+                <span className="m2-phone-ratio"><span>94 scanned · 3 worth it</span><i /></span>
               </div>
               <div className="m2-keeper-card">
                 <div className="m2-kc-thumb" style={{ backgroundImage: `url("${GEMS[1].img}")` }}>
-                  <span className="m2-kc-free">FREE</span>
                   <QualityMeter score={GEMS[1].score} />
                 </div>
                 <div className="m2-kc-body">
                   <div className="m2-kc-heading">
                     <div className="m2-kc-title">{GEMS[1].title}</div>
-                    <span className="m2-kc-value"><em>est</em><span>{GEMS[1].estValue}</span></span>
+                    <span className="m2-kc-value">FREE</span>
                   </div>
                   <div className="m2-kc-meta"><i /><span>{GEMS[1].distance} · verified 40s ago</span></div>
                   <div className="m2-kc-receipt">
@@ -1225,7 +1220,6 @@ export default function RaccoonMachineV2() {
                 </div>
                 <div className="m2-kc-actions">
                   <span className="m2-kc-btn m2-kc-btn-claim">Claim it</span>
-                  <span className="m2-kc-btn m2-kc-btn-receipt">Receipt</span>
                 </div>
               </div>
             </div>
