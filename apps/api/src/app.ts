@@ -37,6 +37,14 @@ export function createApp(options: { mcpHandler?: (request: Request) => Response
   app.all("/mcp", (c) => mcpHandler(c.req.raw));
   const metadataHandler = createProtectedResourceMetadataHandler();
   app.get("/.well-known/oauth-protected-resource", (c) => metadataHandler(c.req.raw));
+  const apiBaseUrl = (process.env.API_BASE_URL ?? "http://localhost:8787").replace(/\/+$/, "");
+  app.get("/.well-known/mcp.json", (c) => c.json({
+    $schema: "https://static.modelcontextprotocol.io/schemas/2025-10-17/server.schema.json",
+    name: "hoardr",
+    description: "Hoardr agent access endpoint. MCP transport and OAuth are live; domain tools are rolling out.",
+    version: identity.version,
+    remotes: [{ type: "streamable-http", url: `${apiBaseUrl}/mcp` }]
+  }, 200, { "Cache-Control": "public, max-age=3600" }));
   app.use("/v1/smoke", requireScope("wave0:smoke"));
   app.openapi(smokeRoute, (c) => {
     const input = c.req.valid("json");

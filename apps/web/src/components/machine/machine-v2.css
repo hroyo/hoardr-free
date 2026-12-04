@@ -8,7 +8,8 @@
   max-width: 2160px;
   margin: 0 auto;
   aspect-ratio: 1200 / 660;
-  overflow: hidden;
+  overflow: visible;
+  clip-path: inset(-420px 0 0 0);
 }
 
 .m2-machine {
@@ -22,22 +23,24 @@
   -webkit-user-select: none;
 }
 
-.m2-machine::after {
-  content: "";
-  position: absolute;
+.m2-noir-overlay {
+  position: fixed;
   inset: 0;
-  z-index: 60;
+  z-index: 9000;
   pointer-events: none;
   opacity: 0;
-  background: rgba(0, 0, 0, 0.04);
+  visibility: hidden;
+  background: radial-gradient(ellipse at center, rgba(0, 0, 0, 0) 42%, rgba(0, 0, 0, 0.34) 100%), rgba(0, 0, 0, 0.08);
   /* tokens:allow */
-  -webkit-backdrop-filter: grayscale(1) contrast(1.08);
-  backdrop-filter: grayscale(1) contrast(1.08);
-  transition: opacity 160ms ease-out;
+  -webkit-backdrop-filter: grayscale(1) contrast(1.12) brightness(0.94);
+  backdrop-filter: grayscale(1) contrast(1.12) brightness(0.94);
+  transition: opacity 180ms ease-out, visibility 0s linear 180ms;
 }
 
-.m2-machine.m2-bullet-time::after {
+.m2-noir-overlay.m2-noir-on {
   opacity: 1;
+  visibility: visible;
+  transition: opacity 180ms ease-out;
 }
 
 /* ---------- subtle architectural floor markings ---------- */
@@ -195,7 +198,8 @@
   top: 0;
   width: 1200px;
   height: 156px;
-  overflow: hidden;
+  overflow: visible;
+  clip-path: inset(-360px 0 0 0);
   pointer-events: none;
   z-index: 25;
   /* in front of the card stream — the raccoon is the main character */
@@ -208,41 +212,6 @@
   will-change: transform;
 }
 
-.m2-car {
-  position: absolute;
-  left: -18px;
-  top: 1px;
-  width: 36px;
-  height: 14px;
-  background: #141822;
-  /* tokens:allow */
-  border-radius: 4px;
-  border: 1.5px solid rgba(255, 255, 255, 0.32);
-  /* tokens:allow */
-  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.45);
-  /* tokens:allow */
-  z-index: 30;
-}
-
-.m2-car::before,
-.m2-car::after {
-  content: "";
-  position: absolute;
-  top: 3px;
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: rgba(255, 255, 255, 0.55);
-  /* tokens:allow */
-}
-
-.m2-car::before {
-  left: 5px;
-}
-
-.m2-car::after {
-  right: 5px;
-}
 
 .m2-pendulum {
   position: absolute;
@@ -272,9 +241,9 @@
   width: 100%;
   height: auto;
   pointer-events: none;
-  /* Die-cut sticker keyline + soft separation shadow (UI_GUIDELINES §12) */
+  /* Die-cut sticker keyline (UI_GUIDELINES §12) */
   filter:
-    drop-shadow(1.5px 0 0 #f5f0e4) drop-shadow(-1.5px 0 0 #f5f0e4) drop-shadow(0 1.5px 0 #f5f0e4) drop-shadow(0 -1.5px 0 #f5f0e4) drop-shadow(0 10px 18px rgba(4, 14, 72, 0.42));
+    drop-shadow(1.5px 0 0 #f5f0e4) drop-shadow(-1.5px 0 0 #f5f0e4) drop-shadow(0 1.5px 0 #f5f0e4) drop-shadow(0 -1.5px 0 #f5f0e4);
 }
 
 /* ---------- conveyor belts ---------- */
@@ -542,14 +511,39 @@
   height: 344px;
   transform: scale(1.42);
   transform-origin: top left;
-  background: linear-gradient(180deg, #32353f 0%, #1c1e24 100%);
-  /* tokens:allow — titanium bezel */
-  border-radius: 40px;
-  padding: 7px;
+  /* duo-style generic phone: thin black bezel, soft corners, metal rim
+     peeking at the upper-left and lower-right edges */
+  background: linear-gradient(155deg, #4a4e58 0%, #17181d 16%, #17181d 84%, #41454f 100%);
+  /* tokens:allow — metal rim over black bezel */
+  padding: 5px;
   z-index: 30;
-  box-shadow:
-    0 26px 56px rgba(3, 10, 62, 0.55),
-    0 0 0 1px rgba(255, 255, 255, 0.14);
+  border-radius: 30px;
+  filter: drop-shadow(0 22px 40px rgba(3, 10, 62, 0.55));
+  /* tokens:allow */
+}
+
+/* side buttons — tiny protrusions, generic-hardware flavor */
+.m2-phone::before {
+  content: "";
+  position: absolute;
+  right: -1.5px;
+  top: 96px;
+  width: 2px;
+  height: 26px;
+  border-radius: 1.5px;
+  background: #3a3e46;
+  /* tokens:allow */
+}
+
+.m2-phone::after {
+  content: "";
+  position: absolute;
+  left: -1.5px;
+  top: 78px;
+  width: 2px;
+  height: 38px;
+  border-radius: 1.5px;
+  background: #3a3e46;
   /* tokens:allow */
 }
 
@@ -558,7 +552,7 @@
   height: 100%;
   background: #000000;
   /* tokens:allow */
-  border-radius: 34px;
+  border-radius: 25px;
   font-family: var(--font-hoardr-sans), system-ui, sans-serif;
   color: #ffffff;
   /* tokens:allow */
@@ -569,6 +563,7 @@
 }
 
 .m2-phone-island {
+  display: none; /* stylized frame — no iphone references */
   position: absolute;
   top: 9px;
   left: 50%;
@@ -620,25 +615,19 @@
 
 .m2-keeper-card {
   margin: 0 11px;
-  background: #16181f;
-  /* tokens:allow — surface */
-  border: 1px solid rgba(255, 255, 255, 0.11);
-  /* tokens:allow */
-  border-radius: 8px;
   padding: 8px;
   text-align: left;
   cursor: pointer;
-  transition: border-color 150ms ease;
 }
 
-.m2-keeper-card:hover {
+.m2-keeper-card:hover .m2-kc-thumb {
   border-color: rgba(84, 238, 122, 0.55);
   /* tokens:allow */
 }
 
 .m2-kc-thumb {
   position: relative;
-  height: 62px;
+  height: 132px;
   border-radius: 6px;
   background-color: #faf7f0;
   /* tokens:allow */
@@ -665,18 +654,83 @@
   border-radius: 999px;
 }
 
-.m2-kc-score {
+.m2-kc-quality {
   position: absolute;
   top: 6px;
   right: 6px;
-  font-family: var(--font-hoardr-mono), monospace;
-  font-size: 8.5px;
-  font-weight: 700;
-  background: var(--hoardr-color-free-green);
-  color: #000000;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: rgba(13, 16, 23, 0.86);
   /* tokens:allow */
-  padding: 2px 6px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  /* tokens:allow */
+  color: #ffffff;
+  /* tokens:allow */
+  padding: 3px 6px;
   border-radius: 999px;
+  --quality-color: #ff6b6b;
+  --quality-glow: rgba(255, 107, 107, 0.24);
+  /* tokens:allow — quality tier color */
+}
+
+.m2-kc-quality[data-level="5"] {
+  --quality-color: var(--hoardr-color-free-green);
+  --quality-glow: rgba(84, 238, 122, 0.38);
+  /* tokens:allow */
+}
+
+.m2-kc-quality[data-level="4"] {
+  --quality-color: #a9dfae;
+  --quality-glow: rgba(169, 223, 174, 0.26);
+  /* tokens:allow — softer green below excellent */
+}
+
+.m2-kc-quality[data-level="3"] {
+  --quality-color: #ffd84d;
+  --quality-glow: rgba(255, 216, 77, 0.24);
+  /* tokens:allow */
+}
+
+.m2-kc-quality[data-level="2"] {
+  --quality-color: #ff9f43;
+  --quality-glow: rgba(255, 159, 67, 0.22);
+  /* tokens:allow */
+}
+
+.m2-kc-quality-label {
+  font-family: var(--font-hoardr-mono), monospace;
+  font-size: 7.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  line-height: 1;
+  color: var(--quality-color);
+}
+
+.m2-kc-quality-bars {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 1.5px;
+  height: 10px;
+}
+
+.m2-kc-quality-bars i {
+  display: block;
+  width: 2.5px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.22);
+  /* tokens:allow */
+}
+
+.m2-kc-quality-bars i:nth-child(1) { height: 3px; }
+.m2-kc-quality-bars i:nth-child(2) { height: 5px; }
+.m2-kc-quality-bars i:nth-child(3) { height: 7px; }
+.m2-kc-quality-bars i:nth-child(4) { height: 9px; }
+.m2-kc-quality-bars i:nth-child(5) { height: 10px; }
+
+.m2-kc-quality-bars i.is-on {
+  background: var(--quality-color);
+  box-shadow: 0 0 5px var(--quality-glow);
 }
 
 .m2-kc-title {
@@ -747,59 +801,67 @@
   /* tokens:allow */
 }
 
+/* bullet time: the world freezes to grayscale — the claim button is the one
+   hot thing left alive. minimal persona-5 register: flat hot slab, hard black
+   angular backing shape spilling past the corners, no blur, no halo */
+.m2-bullet-time .m2-kc-btn-claim,
+.m2-bullet-time .m2-kc-claim {
+  position: relative;
+  background: transparent;
+  color: #141414;
+  /* tokens:allow — ink on amber, same pairing as the hero CTA */
+  border-radius: 0;
+  transform: rotate(-1.6deg);
+  animation: m2-claim-fire 1.1s steps(2, jump-none) infinite;
+}
+
+/* small piece of masking tape on the corner — the button is a pasted paper
+   object, same tape as the headline sticker */
+.m2-bullet-time .m2-kc-btn-claim::before,
+.m2-bullet-time .m2-kc-claim::before {
+  content: "";
+  position: absolute;
+  top: -5px;
+  left: 50%;
+  width: 34px;
+  height: 10px;
+  background: rgba(245, 240, 228, 0.62);
+  /* tokens:allow — translucent tape stock */
+  transform: translateX(-50%) rotate(2deg);
+  z-index: 1;
+  pointer-events: none;
+}
+
+.m2-bullet-time .m2-kc-btn-claim::after,
+.m2-bullet-time .m2-kc-claim::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: #ffd84d;
+  /* tokens:allow — canonical amber: found value / CTA */
+  z-index: -1;
+  border-radius: 0;
+}
+
+@keyframes m2-claim-fire {
+
+  0%,
+  100% {
+    transform: rotate(-1.6deg) scale(1);
+    filter: brightness(1);
+  }
+
+  50% {
+    transform: rotate(-1.6deg) scale(1.04);
+    filter: brightness(1.1);
+  }
+}
+
 .m2-kc-btn-pass {
   background: rgba(255, 255, 255, 0.09);
   /* tokens:allow */
   color: rgba(255, 255, 255, 0.8);
   /* tokens:allow */
-}
-
-.m2-earlier {
-  margin: 7px 11px 0;
-  text-align: left;
-}
-
-.m2-earlier-label {
-  font-family: var(--font-hoardr-mono), monospace;
-  font-size: 8px;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: rgba(255, 255, 255, 0.38);
-  /* tokens:allow */
-  margin-bottom: 4px;
-  padding-left: 2px;
-}
-
-.m2-pk-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 3px 8px;
-  background: #12141a;
-  /* tokens:allow */
-  border: 1px solid rgba(255, 255, 255, 0.06);
-  /* tokens:allow */
-  border-radius: 4px;
-  margin-top: 3px;
-  font-size: 9.5px;
-}
-
-.m2-pk-title {
-  color: rgba(255, 255, 255, 0.8);
-  /* tokens:allow */
-  font-weight: 600;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.m2-pk-score {
-  font-family: var(--font-hoardr-mono), monospace;
-  font-size: 9px;
-  font-weight: 700;
-  color: var(--hoardr-color-free-green);
-  flex-shrink: 0;
 }
 
 .m2-phone.m2-flash .m2-phone-screen {
@@ -814,39 +876,6 @@
   100% {
     box-shadow: inset 0 0 0 0 transparent;
   }
-}
-
-/* ---------- thermal paper receipt popover ---------- */
-.m2-receipt {
-  position: absolute;
-  width: 230px;
-  background: #f5f0e4;
-  /* tokens:allow — thermal receipt stock */
-  border: 1px solid rgba(22, 19, 12, 0.22);
-  /* tokens:allow */
-  border-radius: 4px 4px 0 0;
-  z-index: 65;
-  padding: 10px 12px 11px;
-  font-family: var(--font-hoardr-mono), monospace;
-  font-size: 10px;
-  line-height: 1.45;
-  color: #16130c;
-  /* tokens:allow */
-  box-shadow: 0 18px 40px rgba(3, 10, 62, 0.48);
-  /* tokens:allow */
-  pointer-events: auto;
-  cursor: pointer;
-}
-
-.m2-receipt::after {
-  content: "";
-  position: absolute;
-  left: -1px;
-  right: -1px;
-  bottom: -7px;
-  height: 8px;
-  background: radial-gradient(circle at 6px -2px, transparent 6px, #f5f0e4 6px);
-  background-size: 12px 8px;
 }
 
 /* ---------- hover caption strip ---------- */
@@ -878,43 +907,6 @@
   .m2-wrap {
     aspect-ratio: 1200 / 660;
   }
-}
-
-/* subjective receipt layout */
-.m2-r-title {
-  font-weight: 700;
-  font-size: 12px;
-  margin-bottom: 4px;
-  line-height: 1.25;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.m2-r-meta {
-  font-size: 9.5px;
-  color: #8a8577;
-  /* tokens:allow */
-  padding-bottom: 7px;
-  border-bottom: 1px dashed #c9c4b4;
-  /* tokens:allow */
-  margin-bottom: 8px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.m2-r-note {
-  font-size: 11px;
-  font-weight: 600;
-  line-height: 1.4;
-  border-left: 2px solid #0b35f1;
-  /* tokens:allow */
-  padding-left: 8px;
-  display: -webkit-box;
-  -webkit-line-clamp: 3;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
 }
 
 /* cards are photographic strips — no badges, labels, or frames overlay the listing photos */

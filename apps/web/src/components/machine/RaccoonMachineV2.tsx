@@ -17,11 +17,17 @@ import "./machine-v2.css";
 
 const W = 1200;
 const H = 540;
-/* visible machine height including the sub-frame bleed zone (CSS .m2-machine height) */
-const MACHINE_H = 660;
 const CARD_W = 132;
 const CARD_H = 94;
 const RACCOON_W = 162;
+const RACCOON_SCALE = 1.6;
+const RACCOON_IMG_RATIO = 445 / 495;
+const RACCOON_RENDER_W = RACCOON_W * RACCOON_SCALE;
+const RACCOON_LIFT = RACCOON_W * RACCOON_IMG_RATIO * (RACCOON_SCALE - 1);
+/* how deep the crane wire dives into the sprite, as a fraction of its rendered
+   height — deep enough that the tip stays buried behind the torso, so the wire
+   reads as harnessed to his back rather than clipped to the top of his head */
+const RACCOON_WIRE_BURIAL = 0.52;
 
 const TOP_BELT_Y = 148;
 const TOP_SPEED = 128;
@@ -31,8 +37,6 @@ const STREAM_SPACING = CARD_W * TOP_SCALE - 1;
 const BOT_BELT_Y = 486;
 const BOT_SPEED = 26;
 const BOT_SCALE = 2.0;
-/* visual bottom edge of any card riding the bottom belt (transform-origin 0 0) */
-const BOT_BAND_BOTTOM = BOT_BELT_Y - CARD_H + CARD_H * BOT_SCALE;
 
 const HOVER_LEN = 12;
 const GRAB_LEN = 28;
@@ -112,6 +116,36 @@ const GEMS: Spec[] = [
   spec("high-end swivel arm chair", "ARM CHAIR", "/listings/belt/rSSpRJEzJqXxjDG954gs5L.jpg", "listing says \u2018with damage\u2019. the damage is small, the chair is enormous value.", 84, true, "1.4 mi", "$220", "the reading corner that currently has a folding chair in it."),
   spec("writing desk 24\u201d x 16\u201d", "WRITING DESK", "/listings/belt/v6cYcAveLPy7amkoNDzTYJ.jpg", "compact, solid, zero wobble reported. fits the awkward nook.", 86, true, "2.1 mi", "$80", "the wfh setup that is currently a kitchen table and a prayer."),
 ];
+
+/* ---------- visual quality meter ---------- */
+
+function qualityTier(score: number): { label: string; level: number } {
+  if (score >= 90) return { label: "shiny", level: 5 };
+  if (score >= 82) return { label: "good trash", level: 4 };
+  if (score >= 74) return { label: "worth a sniff", level: 3 };
+  if (score >= 60) return { label: "sus", level: 2 };
+  return { label: "trash", level: 1 };
+}
+
+function qualityMeterHTML(score: number): string {
+  const quality = qualityTier(score);
+  const bars = Array.from({ length: 5 }, (_, i) => `<i class="${i < quality.level ? "is-on" : ""}"></i>`).join("");
+  return `<span class="m2-kc-quality" data-level="${quality.level}" aria-label="${quality.label} quality, score ${score} out of 100"><span class="m2-kc-quality-label">${quality.label}</span><span class="m2-kc-quality-bars" aria-hidden="true">${bars}</span></span>`;
+}
+
+function QualityMeter({ score }: { score: number }) {
+  const quality = qualityTier(score);
+  return (
+    <span className="m2-kc-quality" data-level={quality.level} aria-label={`${quality.label} quality, score ${score} out of 100`}>
+      <span className="m2-kc-quality-label">{quality.label}</span>
+      <span className="m2-kc-quality-bars" aria-hidden="true">
+        {[0, 1, 2, 3, 4].map((bar) => (
+          <i key={bar} className={bar < quality.level ? "is-on" : undefined} />
+        ))}
+      </span>
+    </span>
+  );
+}
 
 /* ---------- real-listing photo card content ---------- */
 
@@ -239,6 +273,10 @@ export default function RaccoonMachineV2() {
     machine.innerHTML = "";
     machine.style.pointerEvents = "auto";
 
+    const noirOverlay = document.createElement("div");
+    noirOverlay.className = "m2-noir-overlay";
+    document.body.appendChild(noirOverlay);
+
     const resize = () => {
       machine.style.transform = `scale(${wrap.clientWidth / W})`;
     };
@@ -301,7 +339,7 @@ export default function RaccoonMachineV2() {
     wire.className = "m2-wire";
     const rac = document.createElement("div");
     rac.className = "m2-raccoon";
-    rac.style.width = `${RACCOON_W}px`;
+    rac.style.width = `${RACCOON_RENDER_W}px`;
     rac.innerHTML = `<img src="/mascot/raccoon-dangle-640.webp" alt="Raccoon reaching up with both paws to inspect free listings" draggable="false" />`;
     pendulum.appendChild(wire);
     pendulum.appendChild(rac);
@@ -322,7 +360,7 @@ export default function RaccoonMachineV2() {
         <span class="m2-counter-label">worth your time</span>
         <span class="m2-counter-val m2-gems">03</span>
       </div>`;
-    machine.appendChild(counter);
+    // machine.appendChild(counter); // hidden: redundant with the phone UI — kept for possible return
     const scanEl = counter.querySelector<HTMLSpanElement>(".m2-scan")!;
     const gemEl = counter.querySelector<HTMLSpanElement>(".m2-gems")!;
 
@@ -336,10 +374,10 @@ export default function RaccoonMachineV2() {
           <span class="m2-phone-brand">hoardr</span>
           <span class="m2-phone-ratio"><i></i><span class="m2-pr-text">3 / 94</span></span>
         </div>
-        <div class="m2-keeper-card" role="button" tabindex="0" aria-label="View keeper receipt">
+        <div class="m2-keeper-card" role="button" tabindex="0" aria-label="Inspect keeper in bullet time">
           <div class="m2-kc-thumb">
             <span class="m2-kc-free">FREE</span>
-            <span class="m2-kc-score">95/100</span>
+            ${qualityMeterHTML(GEMS[1].score)}
           </div>
           <div class="m2-kc-title"></div>
           <div class="m2-kc-meta"><i></i><span class="m2-kc-meta-text"></span></div>
@@ -349,21 +387,18 @@ export default function RaccoonMachineV2() {
             <button type="button" class="m2-kc-btn m2-kc-btn-pass">Pass</button>
           </div>
         </div>
-        <div class="m2-earlier">
-          <div class="m2-earlier-label">earlier today</div>
-          <div class="m2-earlier-list"></div>
-        </div>
       </div>`;
     machine.appendChild(phone);
 
     const prText = phone.querySelector<HTMLSpanElement>(".m2-pr-text")!;
     const keeperCardEl = phone.querySelector<HTMLDivElement>(".m2-keeper-card")!;
     const kcThumb = phone.querySelector<HTMLDivElement>(".m2-kc-thumb")!;
-    const kcScore = phone.querySelector<HTMLSpanElement>(".m2-kc-score")!;
+    const kcQuality = phone.querySelector<HTMLSpanElement>(".m2-kc-quality")!;
+    const kcQualityLabel = phone.querySelector<HTMLSpanElement>(".m2-kc-quality-label")!;
+    const kcQualityBars = Array.from(phone.querySelectorAll<HTMLElement>(".m2-kc-quality-bars i"));
     const kcTitle = phone.querySelector<HTMLDivElement>(".m2-kc-title")!;
     const kcMeta = phone.querySelector<HTMLSpanElement>(".m2-kc-meta-text")!;
     const kcVerdict = phone.querySelector<HTMLDivElement>(".m2-kc-verdict")!;
-    const earlierList = phone.querySelector<HTMLDivElement>(".m2-earlier-list")!;
 
     /* ----- hover caption ----- */
     const caption = document.createElement("div");
@@ -412,25 +447,21 @@ export default function RaccoonMachineV2() {
     const absorbing: Absorbing[] = [];
     let scanned = 94;
     let gems = 3;
-    let receiptOpen = false;
+    let inspectOpen = false;
 
     let activeSpec: Spec = GEMS[1];
-    const earlierSpecs: Spec[] = [GEMS[0], GEMS[2]];
 
     const renderPhone = (justVerified: boolean) => {
       prText.textContent = `${gems} / ${scanned}`;
       kcThumb.style.backgroundImage = `url("${activeSpec.img}")`;
-      kcScore.textContent = `${activeSpec.score}/100`;
+      const quality = qualityTier(activeSpec.score);
+      kcQuality.setAttribute("aria-label", `${quality.label} quality, score ${activeSpec.score} out of 100`);
+      kcQuality.dataset.level = String(quality.level);
+      kcQualityLabel.textContent = quality.label;
+      kcQualityBars.forEach((bar, index) => bar.classList.toggle("is-on", index < quality.level));
       kcTitle.textContent = activeSpec.title;
       kcMeta.textContent = `${activeSpec.distance} · ${justVerified ? "verified just now" : "verified 40s ago"}`;
       kcVerdict.textContent = activeSpec.verdict;
-      earlierList.innerHTML = earlierSpecs
-        .slice(0, 2)
-        .map(
-          (g) =>
-            `<div class="m2-pk-row"><span class="m2-pk-title">${g.title}</span><span class="m2-pk-score">${g.score}</span></div>`
-        )
-        .join("");
     };
 
     const syncCounters = () => {
@@ -442,139 +473,90 @@ export default function RaccoonMachineV2() {
     syncCounters();
     renderPhone(false);
 
-    /* ----- thermal receipt popover ----- */
-    let receiptEl: HTMLDivElement | null = null;
-    const dismissReceipt = () => {
-      if (!receiptEl) return;
-      receiptEl.remove();
-      receiptEl = null;
-      receiptOpen = false;
-      machine.classList.remove("m2-bullet-time");
-    };
-    const openReceiptFor = (s: Spec, cardLeft: number, cardRight: number, cardTop: number, cardBottom: number) => {
-      dismissReceipt();
-      receiptOpen = true;
-      machine.classList.add("m2-bullet-time");
-      receiptEl = document.createElement("div");
-      receiptEl.className = "m2-receipt";
-      receiptEl.innerHTML = `
-        <div class="m2-r-title">${s.title}</div>
-        <div class="m2-r-meta">${s.distance} · comp ${s.estValue} · verified</div>
-        <div class="m2-r-note">${s.verdict}</div>`;
-      receiptEl.addEventListener("click", dismissReceipt);
-      receiptEl.tabIndex = -1;
-      receiptEl.setAttribute("role", "dialog");
-      receiptEl.setAttribute("aria-label", "Keeper receipt");
-      machine.appendChild(receiptEl);
-      const rw = receiptEl.offsetWidth;
-      const rh = receiptEl.offsetHeight;
-      const cx = (cardLeft + cardRight) / 2;
-      const gap = 16;
-      const margin = 14;
-      type Rect = { left: number; right: number; top: number; bottom: number };
-      const machineRect = machine.getBoundingClientRect();
-      const machineScale = machineRect.width / W;
-      const phoneRect = phone.getBoundingClientRect();
-      const phoneBounds: Rect = {
-        left: (phoneRect.left - machineRect.left) / machineScale,
-        right: (phoneRect.right - machineRect.left) / machineScale,
-        top: (phoneRect.top - machineRect.top) / machineScale,
-        bottom: (phoneRect.bottom - machineRect.top) / machineScale,
-      };
-      const cardBounds: Rect = { left: cardLeft, right: cardRight, top: cardTop, bottom: cardBottom };
-      const overlapArea = (a: Rect, b: Rect) => {
-        const xOverlap = Math.min(a.right, b.right) - Math.max(a.left, b.left);
-        const yOverlap = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
-        return xOverlap > 0 && yOverlap > 0 ? xOverlap * yOverlap : 0;
-      };
-      const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
-      const maxX = W - rw - margin;
-      const maxY = MACHINE_H - rh - margin;
-      const voidAligned = clamp(TOP_BELT_Y + 24, margin, maxY);
-      const xCandidates = Array.from(
-        new Set(
-          [
-            cardRight + gap,
-            cardLeft - gap - rw,
-            phoneBounds.right + gap,
-            phoneBounds.left - gap - rw,
-            maxX,
-            margin,
-            cx - rw / 2,
-          ].map((x) => clamp(x, margin, maxX))
-        )
-      );
-      const yCandidates = Array.from(
-        new Set(
-          [
-            voidAligned,
-            cardTop - rh - gap,
-            cardBottom + gap,
-            TOP_BELT_Y - rh - gap,
-            BOT_BAND_BOTTOM - rh - gap,
-            margin,
-            maxY,
-          ].map((y) => clamp(y, margin, maxY))
-        )
-      );
-      /* The phone is a hard visual obstacle in the center of the floor. Score
-         nearby edge positions and prefer the closest one that covers neither
-         the phone nor the inspected card. */
-      let rx = margin;
-      let ry = voidAligned;
-      let bestScore = Number.POSITIVE_INFINITY;
-      for (const x of xCandidates) {
-        for (const y of yCandidates) {
-          const candidate: Rect = { left: x, right: x + rw, top: y, bottom: y + rh };
-          const horizontalGap = candidate.right < cardLeft ? cardLeft - candidate.right : candidate.left > cardRight ? candidate.left - cardRight : 0;
-          const score =
-            overlapArea(candidate, phoneBounds) * 1000 +
-            overlapArea(candidate, cardBounds) * 40 +
-            Math.abs(y - voidAligned) * 1.2 +
-            horizontalGap * 0.8;
-          if (score < bestScore) {
-            bestScore = score;
-            rx = x;
-            ry = y;
-          }
-        }
-      }
-      receiptEl.style.left = `${rx}px`;
-      receiptEl.style.top = `${ry}px`;
-      receiptEl.focus({ preventScroll: true });
+    /* ----- bullet-time inspection mode ----- */
+    let colorHoleSource: HTMLElement | null = null;
+    let colorHoleProbes: HTMLDivElement[] = [];
+
+    const removeColorHole = () => {
+      for (const probe of colorHoleProbes) probe.remove();
+      colorHoleProbes = [];
+      colorHoleSource = null;
+      noirOverlay.style.clipPath = "";
     };
 
-    const openReceiptAt = (spec: Spec, el: HTMLElement) => {
+    const probeCenter = (el: HTMLElement) => {
       const r = el.getBoundingClientRect();
-      const mr = machine.getBoundingClientRect();
-      const sc = mr.width / W;
-      openReceiptFor(
-        spec,
-        (r.left - mr.left) / sc,
-        (r.right - mr.left) / sc,
-        (r.top - mr.top) / sc,
-        (r.bottom - mr.top) / sc
-      );
+      return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
     };
-    const onReceiptKey = (ev: KeyboardEvent) => {
-      if (ev.key === "Escape" && receiptEl) {
-        ev.preventDefault();
-        dismissReceipt();
-        keeperCardEl.focus();
-      }
-    };
-    document.addEventListener("keydown", onReceiptKey);
 
-    keeperCardEl.addEventListener("click", () => openReceiptAt(activeSpec, keeperCardEl));
+    const syncColorHole = () => {
+      if (!colorHoleSource || colorHoleProbes.length !== 3) return;
+      if (!colorHoleSource.isConnected) {
+        removeColorHole();
+        return;
+      }
+
+      /* the keeper card is axis-aligned — measure its viewport rect directly.
+         (the probe-matrix approach anchored to the wrong origin because the
+         card isn't a positioned element) */
+      const r = colorHoleSource.getBoundingClientRect();
+      const pt = (x: number, y: number) => `${x.toFixed(2)} ${y.toFixed(2)}`;
+      const vw = window.innerWidth.toFixed(2);
+      const vh = window.innerHeight.toFixed(2);
+      noirOverlay.style.clipPath = `path(evenodd, "M0 0L${vw} 0L${vw} ${vh}L0 ${vh}Z M${pt(r.left, r.top)}L${pt(r.right, r.top)}L${pt(r.right, r.bottom)}L${pt(r.left, r.bottom)}Z")`;
+    };
+
+    const attachColorHole = (el: HTMLElement) => {
+      removeColorHole();
+      const source = el;
+      colorHoleSource = source;
+      const makeProbe = (x: number, y: number) => {
+        const probe = document.createElement("div");
+        probe.style.cssText = `position:absolute;left:${x - 0.5}px;top:${y - 0.5}px;width:1px;height:1px;opacity:0;pointer-events:none;`;
+        source.appendChild(probe);
+        return probe;
+      };
+      colorHoleProbes = [makeProbe(0, 0), makeProbe(1, 0), makeProbe(0, 1)];
+      syncColorHole();
+    };
+
+    const dismissInspection = () => {
+      machine.classList.remove("m2-bullet-time");
+      noirOverlay.classList.remove("m2-noir-on");
+      removeColorHole();
+      inspectOpen = false;
+      keeperCardEl.setAttribute("aria-pressed", "false");
+    };
+
+    const openInspection = () => {
+      dismissInspection();
+      inspectOpen = true;
+      machine.classList.add("m2-bullet-time");
+      noirOverlay.classList.add("m2-noir-on");
+      keeperCardEl.setAttribute("aria-pressed", "true");
+      attachColorHole(keeperCardEl);
+      showCaption("bullet time — click the phone again or press esc");
+    };
+
+    const toggleInspection = () => {
+      if (inspectOpen) dismissInspection();
+      else openInspection();
+    };
+
+    keeperCardEl.setAttribute("aria-pressed", "false");
+    keeperCardEl.addEventListener("click", toggleInspection);
     keeperCardEl.addEventListener("keydown", (ev) => {
       if (ev.key === "Enter" || ev.key === " ") {
         ev.preventDefault();
-        openReceiptAt(activeSpec, keeperCardEl);
+        toggleInspection();
       }
     });
 
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") dismissReceipt();
+      if (e.key === "Escape" && inspectOpen) {
+        dismissInspection();
+        keeperCardEl.focus();
+      }
     };
     window.addEventListener("keydown", onKey);
 
@@ -611,7 +593,7 @@ export default function RaccoonMachineV2() {
       setCardContent(el, s, judgedGem);
       if (interactive) {
         el.style.pointerEvents = "auto";
-        el.style.cursor = judgedGem ? "pointer" : "default";
+        el.style.cursor = "default";
         el.tabIndex = judgedGem ? 0 : -1;
         if (judgedGem) {
           el.setAttribute("role", "button");
@@ -620,18 +602,23 @@ export default function RaccoonMachineV2() {
         const cap = () =>
           showCaption(
             judgedGem
-              ? `${s.title} (${s.estValue}) — ${s.verdict} · click for receipt`
+              ? `${s.title} (${s.estValue}) — ${s.verdict} · verified keeper`
               : `${s.title} — ${s.verdict}`
           );
         el.addEventListener("mouseenter", cap);
         el.addEventListener("focus", cap);
+        /* judged gems are clickable: bullet time — the same inspection the
+           phone's keeper card toggles. noise cards stay inert. */
         if (judgedGem) {
-          const open = () => openReceiptAt(s, el);
-          el.addEventListener("click", open);
+          el.style.cursor = "pointer";
+          el.addEventListener("click", (ev) => {
+            ev.stopPropagation();
+            toggleInspection();
+          });
           el.addEventListener("keydown", (ev) => {
             if (ev.key === "Enter" || ev.key === " ") {
               ev.preventDefault();
-              open();
+              toggleInspection();
             }
           });
         }
@@ -678,7 +665,9 @@ export default function RaccoonMachineV2() {
       const machineTop = rect.top + window.scrollY;
       const rootStyle = document.documentElement.style;
       rootStyle.setProperty("--crane-x", `${docX}px`);
-      rootStyle.setProperty("--crane-wire-h", `${Math.max(0, machineTop - 6)}px`);
+      const raccoonTop = machineTop + (raccoon.len - RACCOON_LIFT) * scale;
+      const burial = RACCOON_RENDER_W * RACCOON_IMG_RATIO * RACCOON_WIRE_BURIAL * scale;
+      rootStyle.setProperty("--crane-wire-h", `${Math.max(0, raccoonTop - 8 + burial)}px`);
       rootStyle.setProperty("--crane-sway", `${raccoon.sway}deg`);
     };
 
@@ -692,8 +681,8 @@ export default function RaccoonMachineV2() {
       const pivotY = (12 - (rect.top + window.scrollY)) / scale;
       pendulum.style.transformOrigin = `0px ${pivotY}px`;
       pendulum.style.transform = `rotate(${raccoon.sway}deg)`;
-      wire.style.height = `${Math.max(0, raccoon.len + 4)}px`;
-      rac.style.transform = `translate3d(${-RACCOON_W / 2}px, ${raccoon.len}px, 0) rotate(${raccoon.bodyRot + raccoon.recoil}deg)`;
+      wire.style.height = `${Math.max(0, raccoon.len - RACCOON_LIFT + 4)}px`;
+      rac.style.transform = `translate3d(${-RACCOON_RENDER_W / 2}px, ${raccoon.len - RACCOON_LIFT}px, 0) rotate(${raccoon.bodyRot + raccoon.recoil}deg)`;
       if (heldSpec) {
         const holdY = raccoon.len + 74;
         held.style.transform = `translate3d(${raccoon.x - CARD_W / 2}px, ${holdY}px, 0) rotate(${raccoon.sway * 1.4}deg) scale(0.76)`;
@@ -732,6 +721,19 @@ export default function RaccoonMachineV2() {
       return window_[Math.floor(Math.random() * window_.length)];
     };
 
+    /* stream clip: top-belt cards render inside a layer cut off mid-belt,
+       so rotated corners slice into the belt instead of hanging below it */
+    const streamClip = document.createElement("div");
+    streamClip.style.position = "absolute";
+    streamClip.style.left = "0";
+    streamClip.style.top = "0";
+    streamClip.style.width = "1200px";
+    streamClip.style.height = `${TOP_BELT_Y + 9}px`;
+    streamClip.style.overflow = "hidden";
+    streamClip.style.pointerEvents = "none";
+    streamClip.style.zIndex = "19";
+    machine.appendChild(streamClip);
+
     /* ----- choreographed opening frame ----- */
     {
       let sx = 42;
@@ -740,7 +742,7 @@ export default function RaccoonMachineV2() {
         const el = makeCard(sp, false, true);
         const v = streamVariant();
         applyVariant(el, v);
-        machine.appendChild(el);
+        streamClip.appendChild(el);
         itemsTop.push({ el, spec: sp, x: sx, grabbed: false, w: v.w, h: v.h, rot: v.rot, sink: v.sink, sc: v.sc });
         /* spacing tighter than the card width — cards overlap like a jumbled pile */
         sx += v.w * TOP_SCALE * (0.3 + Math.random() * 0.18);
@@ -774,7 +776,7 @@ export default function RaccoonMachineV2() {
       let dt = (now - last) / 1000;
       last = now;
       if (dt > 0.05) dt = 0.05;
-      const targetTimeScale = receiptOpen ? 0.14 : 1;
+      const targetTimeScale = inspectOpen ? 0.14 : 1;
       timeScale += (targetTimeScale - timeScale) * Math.min(1, dt * 7);
       dt *= timeScale;
       time += dt;
@@ -789,7 +791,7 @@ export default function RaccoonMachineV2() {
         const el = makeCard(s, false, true);
         const v = streamVariant();
         applyVariant(el, v);
-        machine.appendChild(el);
+        streamClip.appendChild(el);
         /* overlap: centers closer than either half-width — the pile stays jumbled */
         const gap = ((newest?.w ?? CARD_W) / 2 + v.w / 2) * TOP_SCALE * (0.3 + Math.random() * 0.18);
         itemsTop.push({
@@ -859,15 +861,7 @@ export default function RaccoonMachineV2() {
         if (k >= 1) {
           a.el.remove();
           absorbing.splice(i, 1);
-          if (activeSpec.id !== a.spec.id) {
-            const prevIdx = earlierSpecs.findIndex((g) => g.id === activeSpec.id);
-            if (prevIdx >= 0) earlierSpecs.splice(prevIdx, 1);
-            earlierSpecs.unshift(activeSpec);
-            const dupActive = earlierSpecs.findIndex((g) => g.id === a.spec.id);
-            if (dupActive >= 0) earlierSpecs.splice(dupActive, 1);
-            if (earlierSpecs.length > 3) earlierSpecs.pop();
-            activeSpec = a.spec;
-          }
+          activeSpec = a.spec;
           renderPhone(true);
           phone.classList.remove("m2-flash");
           void phone.offsetWidth;
@@ -1072,13 +1066,16 @@ export default function RaccoonMachineV2() {
       raccoon.recoil *= 1 - 6 * dt;
 
       setRigTransform();
+      syncColorHole();
     };
 
     setRigTransform();
+    syncColorHole();
     raf = requestAnimationFrame(tick);
 
     return () => {
-      document.removeEventListener("keydown", onReceiptKey);
+      dismissInspection();
+      noirOverlay.remove();
       cancelAnimationFrame(raf);
       ro.disconnect();
       window.removeEventListener("keydown", onKey);
@@ -1132,7 +1129,7 @@ export default function RaccoonMachineV2() {
                 <div className="m2-wire" style={{ height: 18 }} />
                 <div
                   className="m2-raccoon"
-                  style={{ width: RACCOON_W, transform: `translate3d(${-RACCOON_W / 2}px, 12px, 0)` }}
+                  style={{ width: RACCOON_RENDER_W, transform: `translate3d(${-RACCOON_RENDER_W / 2}px, ${12 - RACCOON_LIFT}px, 0)` }}
                 >
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img src="/mascot/raccoon-dangle-640.webp" alt="Raccoon reaching up with both paws to inspect free listings" />
@@ -1147,6 +1144,7 @@ export default function RaccoonMachineV2() {
           {staticCard(GEMS[3], 900, 260, 0.92, true, { transformOrigin: "50% 50%", zIndex: 22 })}
           {staticCard(GEMS[4], 295, botTy, BOT_SCALE, true, { zIndex: 22 })}
 
+          {/* counter hidden — redundant with the phone UI, kept for possible return
           <div className="m2-counter">
             <div className="m2-counter-live"><span className="m2-live-dot" /><span>live</span></div>
             <div className="m2-counter-group">
@@ -1158,6 +1156,8 @@ export default function RaccoonMachineV2() {
               <span className="m2-counter-val m2-gems">03</span>
             </div>
           </div>
+          */}
+
 
           <div className="m2-phone">
             <div className="m2-phone-screen">
@@ -1169,7 +1169,7 @@ export default function RaccoonMachineV2() {
               <div className="m2-keeper-card">
                 <div className="m2-kc-thumb" style={{ backgroundImage: `url("${GEMS[1].img}")` }}>
                   <span className="m2-kc-free">FREE</span>
-                  <span className="m2-kc-score">95/100</span>
+                  <QualityMeter score={GEMS[1].score} />
                 </div>
                 <div className="m2-kc-title">{GEMS[1].title}</div>
                 <div className="m2-kc-meta"><i /><span>{GEMS[1].distance} · verified 40s ago</span></div>
@@ -1177,17 +1177,6 @@ export default function RaccoonMachineV2() {
                 <div className="m2-kc-actions">
                   <span className="m2-kc-btn m2-kc-btn-claim" style={{ textAlign: "center" }}>Claim it</span>
                   <span className="m2-kc-btn m2-kc-btn-pass">Pass</span>
-                </div>
-              </div>
-              <div className="m2-earlier">
-                <div className="m2-earlier-label">earlier today</div>
-                <div className="m2-pk-row">
-                  <span className="m2-pk-title">{GEMS[0].title}</span>
-                  <span className="m2-pk-score">{GEMS[0].score}</span>
-                </div>
-                <div className="m2-pk-row">
-                  <span className="m2-pk-title">{GEMS[2].title}</span>
-                  <span className="m2-pk-score">{GEMS[2].score}</span>
                 </div>
               </div>
             </div>

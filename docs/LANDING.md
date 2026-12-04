@@ -17,7 +17,7 @@ Related docs:
 
 - Givers get their own page later (`/give`) — "gone fast, no flakes."
 - Buyers get a separate, more restrained surface (`/brands`) — tiny-suit raccoon, verified redemption reports, no jokes about trash.
-- Agent developers get `/agents` or docs — MCP connect, API keys. A small footer link only; never a competing hero CTA.
+- Agent developers get `/agents` — MCP connect, REST/OpenAPI access, auth boundaries, and API keys. Because delegated agents are core demand, `connect your agent` may be the primary hero action; keep the human account path present but secondary. Never label that path a waitlist unless a real waitlist exists.
 
 ### Core positioning line (hero candidate)
 
@@ -81,7 +81,7 @@ Edge discipline is what separates intentional crude from accidental crude: fur c
 - Eyebrow: small paw glyph + `FREE STUFF, FILTERED`
 - H1: `94 scanned. 3 worth your time.` — the "3" in accent color.
 - Sub: `Hoardr reads every free listing in your city, throws out the junk, and pings you only for gems — before anyone else sees them.`
-- CTA: single accent pill — `Get the app` (with platform glyphs). Secondary text link below: `or connect your agent →` (small, low emphasis).
+- CTA: primary accent pill — `connect your agent` → `/agents`. Secondary quiet action — `create account` for the human approval/app path. Do not use fake waitlist copy: if the action creates an account or opens the app, say that plainly.
 - Visual: giant lowercase Onest `hoardr` wordmark with the photoreal raccoon interacting — paws gripping a letter or peeking over the baseline. Phone mockup showing a keeper alert + receipt. Tilted badge sticker overlapping: `94 SCANNED · 3 WORTH IT` (hit-counter styling welcome).
 - Background: hyperlink blue (`#0B35F1` token) for the hero/marketing canvas. Optional brutalist side rails with vertical monospace labels — but labels must be functional (nav anchors, live scan-count ticker), never decorative noise. Slow subtle parallax on scroll, max 8px — decorative only.
 
@@ -116,11 +116,11 @@ Three horizontal cards (stack on mobile), each with raccoon in action:
 Interactive or annotated breakdown of an actual receipt — this is Hoardr's "Dynamic Profiles" moment. Annotated phone UI:
 
 ```
-🦝 WORTH IT — Mid-century floor lamp
+🦝 WORTH IT — Mid-century tufted sofa
    Hayes Valley · posted 6 min ago · verified still there 40s ago
 
-   "Solid wood, working, comp value ~$120. You wanted
-    warm lighting for the nursery corner."
+   "Clean lines, no stains, real tweed. Comp value ~$650.
+    You wanted a reading corner that feels permanent."
 
    [ Claim it ]    [ Pass ]
 ```
@@ -139,15 +139,15 @@ The personality-tier card, direct analog to Rudy's Tough Love/Sarcastic/Full Rud
 
 | Tier | Art | Paw rating | One-liner |
 |---|---|---|---|
-| **Chill** | #11 relaxed | 🐾 | `Sure, why not. Send the good stuff.` |
-| **Picky** | #12 arms crossed | 🐾🐾 | `The default. Judgmental, fair.` |
-| **Full Raccoon** | #13 monocle energy | 🐾🐾🐾 | `Maximum scrutiny. Blesses maybe three things a week.` |
+| **Chill** | #11 relaxed | 🐾 | `send the decent stuff. i contain multitudes.` |
+| **Picky** | #12 arms crossed | 🐾🐾 | `free is good. good is better.` |
+| **Full Raccoon** | #13 monocle energy | 🐾🐾🐾 | `i’d rather have nothing than almost anything.` |
 
-Middle tier pre-selected with accent ring (same layout trick as Rudy's "Sarcastic" card). Copy answers the polarizing-concept objection up front: *you control how picky.* Caption under the card: `Change it any time. The raccoon doesn't judge you — only the stuff.`
+Middle tier pre-selected inside a dark native-feeling grouped selection surface — product UI evidence embedded in the paper collage, not a black marketing bento. Copy answers the polarizing-concept objection up front: *you control how picky.* Caption under the card: `Change it any time. The raccoon doesn't judge you — only the stuff.`
 
 ### 6. Feature Cards (benefit-titled, never jargon)
 
-4–6 cards, two-column grid on desktop (do NOT copy unclerudy's endless single-column stack). Each: sticker/art + benefit title + one outcome sentence.
+4–6 cards, two-column grid on desktop (do NOT copy unclerudy's endless single-column stack). Each: a miniature dark native-product proof tile + benefit title + one outcome sentence. The paper card remains collage; only the evidence UI inside it feels iOS-native.
 
 | Card title (benefit) | Body | Maps to (internal, never shown) |
 |---|---|---|
@@ -160,7 +160,7 @@ Middle tier pre-selected with accent ring (same layout trick as Rudy's "Sarcasti
 
 ### 7. Agent-Native Band
 
-One quiet horizontal band, darker, mono-accent: `Running your own agent? Hoardr speaks MCP — declare wants, query judged supply, claim within caps.` + `Read the agent docs →`. Recipients who don't care scroll past in one beat; agents self-select. NOT a full section.
+One quiet horizontal band, darker, mono-accent, pointing to `/agents`: `Running your own agent? Hoardr is agent-native — REST exposes the v0 demand surface today; MCP auth is live, with native domain tools rolling out.` + `See agent access →`. Recipients who don't care scroll past in one beat; agents self-select. The dedicated `/agents` surface owns the full connect experience; this band is only the bridge. Capability copy must match the actual REST/MCP surface at ship time.
 
 ### 8. Numbers / Proof Band
 
@@ -172,7 +172,7 @@ Avoid fake testimonials. If quoting users post-launch, real attribution only.
 
 ### 9. Final CTA + Footer
 
-- Full-width closing: big raccoon hoarding-pile sticker (#4), line: `The raccoon digs. You keep the gems.` + same `Get the app` pill (identical style — one CTA system page-wide, lesson from unclerudy).
+- Full-width closing: big raccoon hoarding-pile sticker (#4), line: `The raccoon digs. You keep the gems.` + the same agent-first action pair as the hero (identical style — one CTA system page-wide, lesson from unclerudy).
 - Footer: giant lowercase Onest `hoardr` wordmark (their oversized-footer trick — worth stealing), then a clean row: `Give` · `Brands` · `Agents` · `Privacy` · `Terms` · socials. Legal links must be legible — minimum 14px, AA contrast (unclerudy gets this wrong).
 - **Colophon line (craft claim):** visitors will assume the mascot is AI-generated — head it off with a small footer/colophon line stating authorship plainly, e.g. `Mascot: one real raccoon, photographed and hand-cut. Type set by hand. No generative art on this page.` — publish only once the asset pipeline makes that literally true; adjust the wording to match what is actually hand-made.
 
@@ -188,7 +188,8 @@ Token authority: [`../UI_GUIDELINES.md`](../UI_GUIDELINES.md) is canonical for p
 | Accent | hyperlink blue is the brand color; status accents (`free-green` verified, `keeper-pink` gem moments) per UI_GUIDELINES, used sparingly on blue |
 | Text | `#FAFAFA` primary, `#A1A1AA` secondary — verify 4.5:1 AA for body, 3:1 for large |
 | Type | Onest variable everything — Black/ExtraBold lowercase wordmark + display, 400/500 body; single-voice system, no second sans. VT323 (≥18px) for hit counters, scan tickers, and rail labels — theater only, never facts (facts are Geist Mono per UI_GUIDELINES). Full pairing rules in UI_GUIDELINES §6. |
-| Radius | chunky radii on cards/stickers (16–24px), pill CTAs |
+| Radius | chunky radii on cards/stickers (16–24px), pill CTAs; product specimens use larger continuous-feeling iOS radii |
+| Product specimens | use the system/SF-like voice inside simulated app UI. Liquid Glass is reserved for controls, navigation pills, floating notifications, and primary actions — never every content card. Web approximation: small-radius saturated backdrop blur, translucent tint, bright upper-left specular rim, hairline edge, and reduced-transparency fallback; do not ship generic frosted-glassmorphism |
 | Stickers | consistent white outline width (proportional ~3–4% of asset width), consistent soft drop shadow, transparent WebP at 1x/2x/3x |
 | Motion | subtle, ≤300ms, `prefers-reduced-motion` fully respected — no parallax, no autoplay video when reduced |
 
