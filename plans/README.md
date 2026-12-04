@@ -32,39 +32,35 @@ flowchart TB
 
 ---
 
-## Current Implementation Baseline (2026-12-04)
+## Current Implementation Baseline (2026-12-05 — post "Real Loop" wave)
 
-The Wave 1 plan files are now **directional completion briefs, not greenfield scaffolds**. `main` already contains thin end-to-end product slices. Do not re-scaffold or replace them without an explicit human decision; extend them inside the ownership rules below.
+The Wave 1 plan files are now **mostly-complete directional briefs, not greenfield scaffolds**. `main` contains working thin-to-real slices for nearly every track. Do not re-scaffold or replace them without an explicit human decision; extend them inside the ownership rules below.
 
 Already landed on `main`:
 
-- Identity/auth/ledger foundation: Better Auth email sessions, OAuth/client machinery, principals, idempotent command receipts, transactional outbox rows, queue-consumer shape, and hosted API proof.
-- Supply: first-party listing creation/feed/detail, quantity-aware claims, Craigslist SF free ingestion through `apps/api`, exact `(source, external_key)` dedupe, retry-safe ingestion batches, private raw HTML capture in R2, and external listings clearly labeled/deep-linked rather than claimable in Hoardr.
-- Demand: wants and deterministic keyword/category matches with explanations and a web-testable matches inbox. Strictness tiers are stored but not yet behaviorally meaningful.
-- Transactions: first-party claim creation, participant-only exchange threads, typed pickup turns, serialized proposal/accept/handoff flow, and two-sided handoff confirmation reaching `FULFILLED`.
-- Mobile/product client: Expo web sign-in/sign-up, feed, posting, detail, wants/matches, pickups inbox, and exchange room deployed at the dev EAS Hosting alias.
-- Web/GTM: marketing landing page and waitlist-to-app handoff exist on the Next.js marketing surface; the product app remains the Expo web client.
-- Verification baseline: typecheck, boundary checks, unit tests, live ephemeral-Neon contract tests, dev build, and web lint pass on the integrated tree.
+- Identity/auth/ledger foundation: Better Auth email sessions, OAuth/client machinery, principals, idempotent command receipts, transactional outbox rows, queue-consumer shape, durable in-app notification rows, hosted API proof.
+- Supply: first-party listings with real photo pipeline (sharp re-encode, WebP thumb/card/full variants in private R2, thumbhash/pHash metadata, signed read URLs); Craigslist SF free ingestion with raw R2 capture, exact + Tier-2 near-duplicate cluster dedupe, external photo fetching through the same pipeline, per-source freshness TTLs, cron-driven ingest poll/stale sweep/revalidation sweep, takedown endpoint, read-time PII redaction, ingest circuit breaker.
+- Judge: real spend-ladder pipeline — Tier-0 deterministic vetoes, Tier-1 typed battery through Vercel AI Gateway (`generateObject`, zero tools, untrusted-data delimiters), deterministic decision layer as sole authority, cost breaker, graceful degradation to deterministic-only without gateway auth, 35-fixture offline eval harness (`pnpm eval:regression`) with differential prompt-injection proof.
+- Demand: wants with geo (lat/lng/radius) + kind + min-value; strict SQL match read model (ACTIVE/fresh/keeper/takedown/price/geo/cluster-dedupe/first-party-priority/strictness threshold); pgvector HNSW embeddings with deterministic keyword fallback; structured worth components + one-sentence explanations; match lifecycle sweep.
+- Transactions: claim creation/cancellation, lease-expiry cron sweep with inventory restoration and notifications, participant-only exchange threads, typed turns, pickup details hidden until acceptance (read-path enforced, giver-only), report/no-show flow to DISPUTED, two-sided handoff confirmation to FULFILLED.
+- Mobile/product client: Expo web sign-in/sign-up, feed with photos, posting with photo upload, detail, wants with geo inputs, matches inbox with worth explanations, pickups, full exchange room (pickup disclosure/report/lease countdown), notification center — deployed at the dev EAS Hosting alias.
+- Web/GTM: marketing landing page and waitlist-to-app handoff on the Next.js marketing surface; the product app remains the Expo web client.
+- Automation: six Vercel cron entries (outbox sweep, ingest poll, stale sweep, revalidation sweep, expired-claims sweep, stale-match sweep) hitting internal-worker endpoints via platform-injected CRON_SECRET auth.
+- Verification baseline: typecheck, boundary checks, unit tests, live ephemeral-Neon contract tests (including strict matcher + supply automation + exchange completion), offline eval regression, dev build, web lint.
 
-The next overnight wave is **Wave 1 completion/hardening, not Wave 2**. Recommended track missions:
+Remaining gaps before Wave 2 (integration gate) honestly opens:
 
-| Track | Overnight mission | Explicitly not yet |
-|---|---|---|
-| `01-identity-ledger-realtime` | Harden agent/MCP auth, API-key/delegation lifecycle, queue/outbox operational proof, and session/security edges. | No auth redesign; no relaxation of lane/session isolation. |
-| `02-supply-actors` | Implement the photo ingest pipeline (EXIF stripping, WebP variants, thumbhash, pHash metadata), public variant storage, freshness/revalidation, scheduled ingestion, and first dedupe beyond exact external IDs. | No scraper free-for-all; no direct DB writes from actors; no unreviewed new source scale-out. |
-| `03-judge-evals` | Build the first real judge pipeline, auditable verdict receipts, deterministic eval corpus, and junk/gem filtering that can plug into matching through ports. | No hidden LLM calls outside ports; no unverifiable benchmark claims. |
-| `04-demand-matching` | Replace/augment keyword matching with judge/pgvector-aware matching, implement match lifecycle/strictness behavior, and emit notification-ready match events. | No direct coupling to judge internals; no notification side effects before a channel owner exists. |
-| `05-transactions-billing` | Add lease expiry/release automation, cancellation/dispute basics, exchange notifications, and exact pickup-location disclosure controls. | No Stripe/payments unless explicitly re-scoped; no bypass of participant-only authorization. |
-| `06-mobile-expo` | Polish the existing product loop: upload/photo UX once supply contracts exist, empty/error/loading states, pickup coordination UX, accessibility, and web/native parity. | No local Xcode/Android builds; no server routes in `apps/mobile`. |
-| `07-web-gtm` | Finish the marketing surface independently from product runtime: waitlist reality, SEO/metadata, analytics decision, accessibility, and performance. | No product backend in `apps/web`; no raw scraped PII in marketing/SEO. |
+| Area | Gap |
+|---|---|
+| AI Gateway auth | No per-lane `AI_GATEWAY_API_KEY` provisioned yet; deployed lanes rely on Vercel OIDC. If OIDC is insufficient, judging degrades to deterministic-only and embeddings to keyword — verify live behavior before claiming real LLM quality. |
+| Eval/policy machinery | Policy promotion is manual; no promotion CLI, no drift backcheck cron, no Tier-2 escalation, capability corpus thin. |
+| Push/email delivery | Notifications are durable in-app rows only; no Expo push tokens, no email channel. |
+| Sessions/auth hardening | `x-hoardr-session-token` localStorage transport is the interim model (XSS-exposed); open founder decisions in DECISIONS.md (session transport, link host, callback schemes, API domain) remain open. |
+| Supply depth | One scrape source only; no browser-runner sources; freshness/revalidation cron timing unproven at scale; no strictness auto-retune wiring. |
+| GTM | Waitlist persistence/analytics unresolved. |
+| Payments/buyers | Entirely out of scope so far. |
 
-Cross-track sequencing rules for the overnight wave:
-
-1. Supply owns server-side image ingestion and storage contracts; Mobile consumes those contracts but does not invent a parallel upload shape.
-2. Judge and Demand integrate through ports/contracts only. If a contract change is required, stop and escalate for a tiny standalone contract PR instead of editing frozen contracts inside a feature branch.
-3. Transactions may consume outbox/ledger primitives but must not edit identity/ledger internals.
-4. Web/GTM may iterate on marketing, but product behavior remains in `apps/mobile` + `apps/api`.
-5. Do not start Wave 2 unified migrations/master sagas until these completion tracks merge and a human explicitly opens the integration gate.
+Do not start Wave 2 unified migrations/master sagas until these gaps are consciously accepted or closed and a human explicitly opens the integration gate.
 
 ---
 
