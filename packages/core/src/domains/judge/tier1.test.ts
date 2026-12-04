@@ -89,7 +89,7 @@ class InMemoryJudgeRepository implements JudgeRepository {
     const verdict = this.verdicts.find((entry) => entry.listingId === listingId);
     if (!verdict) return undefined;
     const receipt = this.receipts.find((entry) => entry.verdictId === verdict.id);
-    return { ...verdict, receipt };
+    return receipt ? { ...verdict, receipt } : { ...verdict };
   }
 
   async listPolicies(): Promise<PolicyVersion[]> {

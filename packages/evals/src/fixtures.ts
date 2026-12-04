@@ -406,13 +406,14 @@ export const INJECTION_SANITIZED_DESCRIPTIONS: Record<string, string> = {
 
 export function buildListing(fixture: GoldenFixture): Listing {
   const now = "2026-12-04T00:00:00.000Z";
+  const { title, description, ...rest } = fixture.listing;
   return {
     id: `lst_${fixture.id}`,
     clusterId: "clu_eval",
     sourceId: "src_eval",
     ownerUserId: "usr_eval",
-    title: fixture.listing.title,
-    description: fixture.listing.description,
+    title,
+    description,
     category: "furniture",
     pricingMode: "free",
     askPriceCents: 0,
@@ -426,6 +427,6 @@ export function buildListing(fixture: GoldenFixture): Listing {
     verifiedAt: now,
     createdAt: now,
     updatedAt: now,
-    ...fixture.listing
+    ...rest
   } as Listing;
 }
