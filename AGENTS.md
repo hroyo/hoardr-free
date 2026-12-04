@@ -85,6 +85,7 @@ Update this table whenever a new resource class is introduced. "Verified" means 
 | Analytics | dev project/key | prod project/key | **Not introduced** — no shared default project may be assumed |
 | Error tracking | dev project/key | prod project/key | **Not introduced** — no shared default project may be assumed |
 | Third-party APIs | lane-specific test/sandbox credentials | lane-specific prod credentials | **Not introduced** — each integration must extend this table before first use |
+| Vercel AI Gateway | gateway usage attributed to the dev Vercel project via deployment OIDC; no API key provisioned — judge Tier-1 and embeddings degrade gracefully if OIDC is insufficient | prod project OIDC or per-lane key, not yet verified | **Dev partially verified** — Tier-1 judge calls complete live via OIDC (2026-12-05); embedding model routing unproven (wants persist without embeddings — investigate before relying on semantic matching). A per-lane `AI_GATEWAY_API_KEY` is the fallback if OIDC coverage gaps persist |
 | External supply sources | dev: manual lane-guarded Craigslist SF free ingestion into dev API/R2 | prod: not introduced | **Thin dev slice verified** — public unauthenticated source, no cron yet; actors write raw captures only to R2 and normalized candidates only through `apps/api` |
 
 ## Non-Negotiable Engineering Principles
