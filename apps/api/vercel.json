@@ -41,5 +41,8 @@
       "path": "/v1/demand/commands/sweep-stale-matches",
       "schedule": "*/20 * * * *"
     }
-  ]
+  ],
+  "git": {
+    "deploymentEnabled": false
+  }
 }
