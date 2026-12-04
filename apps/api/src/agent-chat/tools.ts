@@ -1,0 +1,368 @@
+import { createHash } from "node:crypto";
+import { getWritable } from "workflow";
+import { z } from "zod";
+import type { Want } from "@hoardr/contracts";
+import type { MatchWithContext } from "@hoardr/core";
+import { latestVerdictsForListings, productWebBaseUrl, scanStats } from "../realtime/agent-reads.js";
+import { projectMatchesForAgent, projectWantForAgent } from "../mcp/projections.js";
+import { getApiServices } from "../realtime/composition.js";
+import type { AgentChatControlChunk, AgentChatMatchCard } from "./contract.js";
+
+type ToolContext = {
+  userId: string;
+  /** Durable-stream turn/attempt identifier used for control chunks. */
+  turnId: string;
+  /** Stable client message id used in domain idempotency keys across retries. */
+  clientMessageId: string;
+};
+
+type ToolExecutionOptions = {
+  context?: unknown;
+};
+
+const searchInputSchema = z.object({
+  query: z.string().max(200).optional().describe("What to look for, e.g. 'mid-century dresser' or 'moving boxes'. Omit for a broad scan of current gems."),
+  maxResults: z.number().int().min(1).max(15).optional().describe("How many finds to return (default 8, max 15).")
+});
+
+const declareWantInputSchema = z.object({
+  query: z.string().min(1).max(160).describe("The item or need Hoardr should watch for, in plain language."),
+  category: z.string().min(1).max(80).optional().describe("Optional category constraint such as furniture, baby-gear, tools, or moving-supplies."),
+  maxValueCents: z.number().int().nonnegative().max(10_000_000).optional().describe("Optional maximum value cap in cents. Hoardr inventory is normally free; omit unless the human set a cap."),
+  latitude: z.number().min(-90).max(90).optional().describe("Optional pickup-area latitude. Must be paired with longitude; never geocode."),
+  longitude: z.number().min(-180).max(180).optional().describe("Optional pickup-area longitude. Must be paired with latitude; never geocode."),
+  radiusMeters: z.number().int().positive().max(500_000).optional().describe("Optional pickup radius in meters, meaningful only with latitude and longitude.")
+});
+
+const updateWantInputSchema = z.object({
+  wantId: z.string().min(1).describe("The Hoardr want id returned by declare_want or list_wants."),
+  status: z.enum(["ACTIVE", "PAUSED", "FILLED", "WITHDRAWN"]).describe("New lifecycle state.")
+});
+
+const wantIdInputSchema = z.object({
+  wantId: z.string().min(1).describe("The Hoardr want id to withdraw.")
+});
+
+const checkMatchesInputSchema = z.object({
+  maxResults: z.number().int().min(1).max(30).optional().describe("Optional cap on matches returned (default 10, max 30).")
+});
+
+function requireContext(options: ToolExecutionOptions | undefined): ToolContext {
+  const context = options?.context as Partial<ToolContext> | undefined;
+  if (!context
+    || typeof context.userId !== "string"
+    || typeof context.turnId !== "string"
+    || typeof context.clientMessageId !== "string"
+    || context.userId.length === 0
+    || context.turnId.length === 0
+    || context.clientMessageId.length === 0) {
+    throw new Error("Agent chat tool context is missing.");
+  }
+  return { userId: context.userId, turnId: context.turnId, clientMessageId: context.clientMessageId };
+}
+
+async function writeToolChunk(data: AgentChatControlChunk["data"]): Promise<void> {
+  const writer = getWritable<AgentChatControlChunk>().getWriter();
+  try {
+    await writer.write({
+      type: "data-agent-chat-event",
+      id: `tool-${data.turnId}-${data.kind}-${Math.random().toString(36).slice(2)}`,
+      data
+    });
+  } finally {
+    writer.releaseLock();
+  }
+}
+
+async function emitStatus(turnId: string, label: string): Promise<void> {
+  await writeToolChunk({ kind: "status", turnId, label });
+}
+
+function geoInput(args: {
+  latitude?: number | undefined;
+  longitude?: number | undefined;
+  radiusMeters?: number | undefined;
+}) {
+  if ((args.latitude === undefined) !== (args.longitude === undefined)) {
+    throw new Error("latitude and longitude must be provided together.");
+  }
+  if (args.radiusMeters !== undefined && args.latitude === undefined) {
+    throw new Error("radiusMeters requires latitude and longitude.");
+  }
+  return {
+    ...(args.latitude !== undefined ? { latitude: args.latitude } : {}),
+    ...(args.longitude !== undefined ? { longitude: args.longitude } : {}),
+    ...(args.radiusMeters !== undefined ? { radiusKm: args.radiusMeters / 1000 } : {})
+  };
+}
+
+function deterministicIdempotencyKey(prefix: string, userId: string, input: unknown): string {
+  const digest = createHash("sha256").update(JSON.stringify(input)).digest("hex").slice(0, 24);
+  return `${prefix}-${userId}-${digest}`;
+}
+
+function turnScopedIdempotencyKey(prefix: string, context: ToolContext, input: unknown): string {
+  return deterministicIdempotencyKey(prefix, context.userId, { clientMessageId: context.clientMessageId, input });
+}
+
+function publicWant<T extends Record<string, unknown>>(want: T): T {
+  const copy = { ...want } as Record<string, unknown>;
+  delete copy.embedding;
+  return copy as T;
+}
+
+function freshnessLabel(listing: { lastSeenAt: string; freshUntil: string }, now = Date.now()): string | undefined {
+  const lastSeen = Date.parse(listing.lastSeenAt);
+  const freshUntil = Date.parse(listing.freshUntil);
+  if (!Number.isFinite(lastSeen) || !Number.isFinite(freshUntil)) return undefined;
+  if (freshUntil < now) return "stale freshness window";
+  const minutes = Math.max(0, Math.round((now - lastSeen) / 60_000));
+  if (minutes < 1) return "verified just now";
+  if (minutes < 60) return `verified ${minutes} min ago`;
+  const hours = Math.round(minutes / 60);
+  return `verified ${hours} h ago`;
+}
+
+function matchCard(context: MatchWithContext): AgentChatMatchCard {
+  const card: AgentChatMatchCard = {
+    match: context.match,
+    want: publicWant(context.want as unknown as Record<string, unknown>) as Want,
+    listing: context.listing
+  };
+  const freshness = freshnessLabel(context.listing);
+  return freshness ? { ...card, freshnessLabel: freshness } : card;
+}
+
+export async function searchFreeStuffStep(args: z.infer<typeof searchInputSchema>, options?: ToolExecutionOptions) {
+  "use step";
+
+  const context = requireContext(options);
+  await emitStatus(context.turnId, "Searching verified free-stuff inventory");
+  const services = getApiServices();
+  const limit = Math.min(15, Math.max(1, args.maxResults ?? 8));
+  const listings = await services.supply.searchListings({ ...(args.query ? { query: args.query } : {}), limit: limit * 2 });
+  const active = listings.filter((listing) => listing.status === "ACTIVE").slice(0, limit);
+  const verdicts = await latestVerdictsForListings(services.client, active.map((listing) => listing.id));
+  const base = productWebBaseUrl();
+  const items = active.map((listing) => {
+    const verdict = verdicts.get(listing.id);
+    return {
+      title: listing.title,
+      url: `${base}/listing/${listing.id}`,
+      verdict: verdict?.verdict ?? "unjudged",
+      worth: verdict?.worthExplanation || undefined,
+      condition: verdict?.conditionGrade,
+      fairValueCents: verdict && verdict.fairValueHighCents > 0 ? { low: verdict.fairValueLowCents, high: verdict.fairValueHighCents } : undefined,
+      category: listing.category ?? undefined,
+      neighborhood: listing.neighborhood ?? undefined
+    };
+  });
+  items.sort((a, b) => (a.verdict === "keeper" ? 0 : 1) - (b.verdict === "keeper" ? 0 : 1));
+  const keepers = items.filter((item) => item.verdict === "keeper").length;
+  return {
+    items,
+    summary: `${items.length} fresh finds — ${keepers} verified keeper${keepers === 1 ? "" : "s"}. Present the best items with their hoardr URLs.`,
+    presentationInstructions: "Present keeper verdicts first. For each top item, include the title, concise worth note, fair value when present, and the canonical hoardr URL; do not say it is claimed or reserved.",
+    resultCount: items.length
+  };
+}
+
+export async function getScanStatsStep(_args: Record<string, never>, options?: ToolExecutionOptions) {
+  "use step";
+
+  const context = requireContext(options);
+  await emitStatus(context.turnId, "Reading the scan receipt");
+  const stats = await scanStats(getApiServices().client);
+  return {
+    ...stats,
+    summary: `${stats.ingestedTotal} listings scanned lifetime (${stats.ingestedLast24h} in the last 24h) — ${stats.keepersTotal} verified keepers surfaced, ${stats.rejectedTotal} junk listings filtered out before wasting anyone's time.`,
+    presentationInstructions: "Use this as concise proof of filtering, e.g. scanned versus worth-your-time. Do not turn pipeline statistics into inventory claims."
+  };
+}
+
+export async function declareWantStep(args: z.infer<typeof declareWantInputSchema>, options?: ToolExecutionOptions) {
+  "use step";
+
+  const context = requireContext(options);
+  await emitStatus(context.turnId, "Declaring your want");
+  const input = {
+    query: args.query,
+    ...(args.category ? { category: args.category } : {}),
+    ...(args.maxValueCents !== undefined ? { maxPriceCents: args.maxValueCents } : {}),
+    ...geoInput(args)
+  };
+  const result = await getApiServices().runDomainCommand({
+    callerScope: context.userId,
+    commandName: "demand.declareWant",
+    idempotencyKey: deterministicIdempotencyKey("agent-chat-declare-want", context.userId, input),
+    commandInput: input,
+    eventType: "demand.want_declared",
+    eventPayload: (response) => ({
+      wantId: (response.want as { id: string }).id,
+      userId: context.userId,
+      matchCount: (response.matches as unknown[]).length,
+      occurredAt: new Date().toISOString()
+    }),
+    execute: async (tx) => {
+      const want = await tx.demand.declareWant(context.userId, input);
+      const matches = await tx.demand.matchWantAgainstActiveListings(want);
+      for (const match of matches.slice(0, 10)) {
+        await tx.demand.markMatchAlerted(match.id);
+        await tx.ledger.notify({
+          userId: context.userId,
+          type: "demand.match_alerted",
+          title: "New match found",
+          body: match.worthExplanation,
+          dataJson: { matchId: match.id, listingId: match.listingId, wantId: want.id }
+        });
+      }
+      return { want: publicWant(want as unknown as Record<string, unknown>), matches: matches as unknown as Record<string, unknown>[] };
+    }
+  });
+  const want = result.response.want as unknown as Want;
+  return {
+    want: {
+      ...projectWantForAgent(want),
+      ...(args.maxValueCents !== undefined ? { maxValueCents: args.maxValueCents } : {})
+    },
+    summary: `Want “${want.query}” is ${want.status.toLowerCase()}. Hoardr will evaluate new inventory against it; use check_matches before telling the human anything is available.`,
+    presentationInstructions: "Confirm the want in one short sentence, including its location radius if one was set. Do not imply that any item has been found or claimed yet.",
+    resultCount: 1
+  };
+}
+
+export async function listWantsStep(_args: Record<string, never>, options?: ToolExecutionOptions) {
+  "use step";
+
+  const context = requireContext(options);
+  await emitStatus(context.turnId, "Reviewing your wants");
+  const wants = (await getApiServices().demand.listWantsForUser(context.userId)).map(projectWantForAgent);
+  const active = wants.filter((want) => want.status === "ACTIVE").length;
+  return {
+    wants,
+    activeCount: active,
+    summary: `${wants.length} want${wants.length === 1 ? "" : "s"} on file — ${active} active. Present concise status rows with want ids only when the human needs them.`,
+    presentationInstructions: "Summarize active wants first and clearly label paused, filled, or withdrawn wants. Do not present internal embeddings or implementation details.",
+    resultCount: wants.length
+  };
+}
+
+export async function updateWantStep(args: z.infer<typeof updateWantInputSchema>, options?: ToolExecutionOptions) {
+  "use step";
+
+  const context = requireContext(options);
+  await emitStatus(context.turnId, "Updating your want");
+  const input = { wantId: args.wantId, status: args.status };
+  const result = await getApiServices().runDomainCommand({
+    callerScope: context.userId,
+    commandName: "demand.updateWantStatus",
+    idempotencyKey: turnScopedIdempotencyKey("agent-chat-update-want-status", context, input),
+    commandInput: input,
+    eventType: "demand.want_status_updated",
+    eventPayload: () => ({ wantId: input.wantId, status: input.status, occurredAt: new Date().toISOString() }),
+    execute: async (tx) => ({ want: (await tx.demand.updateWantStatus(context.userId, input.wantId, input.status)) as unknown as Record<string, unknown> })
+  });
+  const want = result.response.want as unknown as Want;
+  return {
+    want: projectWantForAgent(want),
+    summary: `Want “${want.query}” is now ${want.status}.`,
+    presentationInstructions: "Confirm the lifecycle change plainly. If the want was paused or withdrawn, tell the human Hoardr will stop treating it as active; do not discuss claims or payments.",
+    resultCount: 1
+  };
+}
+
+export async function withdrawWantStep(args: z.infer<typeof wantIdInputSchema>, options?: ToolExecutionOptions) {
+  "use step";
+
+  const context = requireContext(options);
+  await emitStatus(context.turnId, "Withdrawing your want");
+  const input = { wantId: args.wantId, status: "WITHDRAWN" as const };
+  const result = await getApiServices().runDomainCommand({
+    callerScope: context.userId,
+    commandName: "demand.updateWantStatus",
+    idempotencyKey: turnScopedIdempotencyKey("agent-chat-update-want-status", context, input),
+    commandInput: input,
+    eventType: "demand.want_status_updated",
+    eventPayload: () => ({ wantId: input.wantId, status: input.status, occurredAt: new Date().toISOString() }),
+    execute: async (tx) => ({ want: (await tx.demand.updateWantStatus(context.userId, input.wantId, input.status)) as unknown as Record<string, unknown> })
+  });
+  const want = result.response.want as unknown as Want;
+  return {
+    want: projectWantForAgent(want),
+    summary: `Want “${want.query}” was withdrawn.`,
+    presentationInstructions: "Tell the human the want is withdrawn and no longer active. Do not frame this as deleting history or claiming any item.",
+    resultCount: 1
+  };
+}
+
+export async function checkMatchesStep(args: z.infer<typeof checkMatchesInputSchema>, options?: ToolExecutionOptions) {
+  "use step";
+
+  const context = requireContext(options);
+  await emitStatus(context.turnId, "Checking what changed");
+  const cap = Math.min(30, Math.max(1, args.maxResults ?? 10));
+  const services = getApiServices();
+  const contexts = await services.demand.listMatchesForUser(context.userId, Math.max(30, cap));
+  const verdicts = await latestVerdictsForListings(services.client, contexts.map((entry) => entry.listing.id));
+  const matches = projectMatchesForAgent(contexts, verdicts, productWebBaseUrl(), cap);
+  const keeperCards = contexts
+    .filter((entry) => verdicts.get(entry.listing.id)?.verdict === "keeper")
+    .sort((left, right) => right.match.score - left.match.score)
+    .slice(0, 3)
+    .map(matchCard);
+  for (const card of keeperCards) {
+    await writeToolChunk({ kind: "match", turnId: context.turnId, match: card });
+  }
+  const keepers = matches.filter((match) => match.verdict === "keeper").length;
+  return {
+    matches,
+    summary: `${matches.length} match${matches.length === 1 ? "" : "es"} returned — ${keepers} verified keeper${keepers === 1 ? "" : "s"}. Present top items with their hoardr URLs and worth explanations.`,
+    presentationInstructions: "Present the highest-worth matches first. Include each item's title, concise worth explanation, fair value when present, and canonical hoardr URL. Explicitly say matches are opportunities, not claims or reservations.",
+    resultCount: matches.length
+  };
+}
+
+/**
+ * Step-backed tool surface. Names intentionally mirror the MCP tools; the
+ * implementations call the same domain services and outbox/idempotency command
+ * path rather than mutating demand tables directly.
+ */
+export const agentChatTools = {
+  search_free_stuff: {
+    description: "Searches Hoardr's live, judge-verified free-stuff inventory. Always hand canonical hoardr URLs back to the human; never say an item is claimed or reserved.",
+    inputSchema: searchInputSchema,
+    execute: searchFreeStuffStep
+  },
+  get_scan_stats: {
+    description: "Reads live Hoardr scan statistics: scanned volume, verified keepers, and filtered junk. Use as the concise sift receipt.",
+    inputSchema: z.object({}),
+    execute: getScanStatsStep
+  },
+  declare_want: {
+    description: "Declares a persistent Hoardr want through the demand domain service. Use only after eliciting the real item, constraints, and pickup geography available in the conversation; never geocode.",
+    inputSchema: declareWantInputSchema,
+    execute: declareWantStep
+  },
+  list_wants: {
+    description: "Lists the authenticated human's wants with lifecycle status and constraints. Use before updating or withdrawing a want.",
+    inputSchema: z.object({}),
+    execute: listWantsStep
+  },
+  update_want: {
+    description: "Changes a want lifecycle state through the demand domain service. This never claims inventory.",
+    inputSchema: updateWantInputSchema,
+    execute: updateWantStep
+  },
+  withdraw_want: {
+    description: "Withdraws a want when the human explicitly abandons the need; prefer PAUSED through update_want for a temporary stop.",
+    inputSchema: wantIdInputSchema,
+    execute: withdrawWantStep
+  },
+  check_matches: {
+    description: "Reads the authenticated human's current matches sorted by worth, including judge verdicts and freshness. Use this when opening a returning-user check-in.",
+    inputSchema: checkMatchesInputSchema,
+    execute: checkMatchesStep
+  }
+};
+
+export const agentChatToolNames = Object.keys(agentChatTools);
