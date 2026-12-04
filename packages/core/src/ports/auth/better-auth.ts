@@ -1,5 +1,5 @@
 import { betterAuth } from "better-auth";
-import { jwt } from "better-auth/plugins";
+import { bearer, jwt } from "better-auth/plugins";
 import { mcp } from "@better-auth/mcp";
 import { cimd } from "@better-auth/cimd";
 import { fetchClientMetadataResource } from "@better-auth/cimd/node";
@@ -11,6 +11,8 @@ export type BetterAuthConfig = {
   database: unknown;
   basePath?: string;
   mcpResource?: string;
+  googleClientId?: string | undefined;
+  googleClientSecret?: string | undefined;
 };
 
 export function createBetterAuth(config: BetterAuthConfig) {
@@ -27,6 +29,17 @@ export function createBetterAuth(config: BetterAuthConfig) {
       enabled: true,
       requireEmailVerification: false
     },
+    ...(config.googleClientId && config.googleClientSecret
+      ? {
+          socialProviders: {
+            google: {
+              enabled: true,
+              clientId: config.googleClientId,
+              clientSecret: config.googleClientSecret
+            }
+          }
+        }
+      : {}),
     session: {
       expiresIn: 60 * 60 * 24 * 30,
       updateAge: 60 * 60 * 24,
@@ -45,6 +58,7 @@ export function createBetterAuth(config: BetterAuthConfig) {
       useSecureCookies: config.baseURL.startsWith("https://")
     },
     plugins: [
+      bearer(),
       jwt({
         disableSettingJwtHeader: true
       }),

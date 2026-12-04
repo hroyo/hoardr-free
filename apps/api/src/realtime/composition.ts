@@ -86,7 +86,9 @@ export function getApiServices(): ApiServices {
       schema: identityTables,
       usePlural: true
     }),
-    mcpResource: `${apiBaseUrl}/mcp`
+    mcpResource: `${apiBaseUrl}/mcp`,
+    googleClientId: process.env.GOOGLE_CLIENT_ID,
+    googleClientSecret: process.env.GOOGLE_CLIENT_SECRET
   });
   const verifyBearer = async (token: string): Promise<Record<string, unknown> | undefined> => {
     try {

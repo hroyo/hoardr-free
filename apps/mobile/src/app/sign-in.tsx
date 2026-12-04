@@ -1,8 +1,9 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ActivityIndicator, Pressable, Text, TextInput, View } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { colorTokens, radiusTokens } from "@hoardr/brand";
 import { signInWithEmail } from "../lib/api";
+import { consumeSocialCallbackToken, startGoogleSignIn } from "../lib/google-sign-in";
 
 function first(value: string | string[] | undefined): string | undefined {
   return Array.isArray(value) ? value[0] : value;
@@ -19,6 +20,9 @@ export default function SignInScreen() {
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
+  useEffect(() => {
+    if (consumeSocialCallbackToken()) router.replace("/");
+  }, [router]);
 
   const submit = async () => {
     setBusy(true);
@@ -56,6 +60,15 @@ export default function SignInScreen() {
         {error ? <Text style={{ color: colorTokens.dangerRed }}>{error}</Text> : null}
         <Pressable disabled={busy || !email.includes("@") || password.length < 8} onPress={() => void submit()} style={{ backgroundColor: colorTokens.freeGreen, opacity: busy || !email.includes("@") || password.length < 8 ? 0.45 : 1, borderRadius: radiusTokens.control, paddingVertical: 14, alignItems: "center" }}>
           {busy ? <ActivityIndicator color={colorTokens.background} /> : <Text style={{ color: colorTokens.background, fontWeight: "800", fontSize: 16 }}>{mode === "sign-in" ? "Sign in" : "Create account"}</Text>}
+        </Pressable>
+        <Pressable
+          onPress={() => {
+            setError(undefined);
+            startGoogleSignIn().catch((cause) => setError(cause instanceof Error ? cause.message : "Google sign-in failed."));
+          }}
+          style={{ backgroundColor: colorTokens.surface, borderColor: colorTokens.borderStrong, borderWidth: 1, borderRadius: radiusTokens.control, paddingVertical: 13, alignItems: "center" }}
+        >
+          <Text style={{ color: colorTokens.ink, fontWeight: "700", fontSize: 15 }}>Continue with Google</Text>
         </Pressable>
         <Pressable onPress={() => setMode(mode === "sign-in" ? "sign-up" : "sign-in")}>
           <Text style={{ color: colorTokens.scanCyan, textAlign: "center" }}>
