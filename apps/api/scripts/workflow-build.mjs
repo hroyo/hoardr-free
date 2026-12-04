@@ -137,7 +137,7 @@ export async function buildWorkflowRuntime({ apiRoot, repoRoot }) {
     workflowsBundlePath: "",
     webhookBundlePath: "",
     sourcemap: false,
-    discoverWorkflowsInNodeModules: false
+    discoverWorkflowsInNodeModules: true
   });
 
   return builder.build();
