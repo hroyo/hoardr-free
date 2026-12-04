@@ -26,6 +26,8 @@ const RACCOON_W = 162;
 const TOP_BELT_Y = 148;
 const TOP_SPEED = 92;
 const TOP_SCALE = 0.64;
+/* edge-to-edge stream spacing: visual card width minus 1 unit overlap */
+const STREAM_SPACING = CARD_W * TOP_SCALE - 1;
 const BOT_BELT_Y = 486;
 const BOT_SPEED = 26;
 const BOT_SCALE = 2.0;
@@ -78,6 +80,27 @@ const JUNK: Spec[] = [
   spec("32 inch samsung flat tv", "32\u201d TV", "/listings/belt/3f41e8MYSmjTXa9rHQu4M4.jpg", "the photo is a map. the tv is a leap of faith.", 14, false),
   spec("stair tread mats, never used", "STAIR MATS", "/listings/belt/4R2dPgW15hArX1GP4ghpaR.jpg", "new, never used, never wanted", 15, false),
   spec("100 pins", "100 PINS", "/listings/belt/hk3duMUuaBY3kDEHV7oASV.jpg", "100 pins. count them. someone did.", 7, false),
+  spec("king size mattress, clean", "KING MATT", "/listings/belt/wHMdUx7FWunEj2U5VsGJi9.jpg", "every free mattress is a time machine you don't want", 3, false),
+  spec("wood for fire wood", "FIRE WOOD", "/listings/belt/b2vHnWthhdbsPAzAXmLRv9.jpg", "it is wood. for fire. the listing said so itself.", 9, false),
+  spec("wicker patio set, as is", "WICKER", "/listings/belt/rBBKQmKW49KBHikfdqSe26.jpg", "'as is' is doing a lot of legal work here", 7, false),
+  spec("cedar siding, recycled", "SIDING", "/listings/belt/dXdVMvKq2hByCJi7uH1dq1.jpg", "someone else's house, in pieces", 4, false),
+  spec("van bucket seats, pair", "VAN SEATS", "/listings/belt/rcNLLysh9DEEcZjC3gGTRJ.jpg", "the van is gone. the seats remain. they always remain.", 5, false),
+  spec("office chair, originally $300", "OFFICE CHAIR", "/listings/belt/3EWqx4DCrjgHCJkXbBHNzW.jpg", "'originally $300' — the free-listing national anthem", 21, false),
+  spec("3m hard hat, white", "HARD HAT", "/listings/belt/uKbgM11RzXM8dPwKEhDLsS.jpg", "safety equipment with a history is just a hat", 8, false),
+  spec("huge foam bean bags", "BEAN BAGS", "/listings/belt/t6oi25j7Mrfz4eKwXyG6MP.jpg", "the foam expands. the regret is pre-expanded", 6, false),
+  spec("rolling carry-on suitcase", "SUITCASE", "/listings/belt/o8xpwX99w1U2Dn5JWJb1X6.jpg", "it has been somewhere. you don't know where. that's the point.", 24, false),
+  spec("garage sports organizer", "ORGANIZER", "/listings/belt/jWxDHpQQ1kJDspS7rtsP3h.jpg", "organizes the garage of someone more organized than you", 11, false),
+  spec("kids play kitchen set", "PLAY KITCHEN", "/listings/belt/dnxXjkWFZFqCcXVjJk82Rh.jpg", "seven hundred small pieces, says the listing, quietly", 26, false),
+  spec("gray swivel arm chair", "SWIVEL", "/listings/belt/f8GN97oGEK1x9WWgqFgvV9.jpg", "swivels. the bar for chairs is on the floor.", 12, false),
+  spec("microwave, seeking owner", "MICROWAVE", "/listings/belt/fdC7JhT5K5YKqk8KpwmiEH.jpg", "'looking for a new owner' — it's a microwave, not a dog", 16, false),
+  spec("youth gaming chair", "GAMING CHAIR", "/listings/belt/pyaVqnoT1SANwsSRgWkZBR.jpg", "for the youth. specifically the youth of 2016.", 10, false),
+  spec("frigidaire dishwasher, curb", "DISHWASHER", "/listings/belt/2uR9tcLcwP4z34b536xhLo.jpg", "curb alert means the appliances can see the street now", 5, false),
+  spec("tool pegboard + hangers", "PEGBOARD", "/listings/belt/4mASwABTJHEyVA1u4oTLEz.jpg", "tools not included. the dream of tools included.", 14, false),
+  spec("executive chairs, burgundy, 2", "EXEC CHAIRS", "/listings/belt/1L9EeenHU22tV55v1tAzAe.jpg", "executive. burgundy. two. each word worse than the last.", 7, false),
+  spec("folding tables", "TABLES", "/listings/belt/xhjyXqWfSSfnR6YKes9xCj.jpg", "they fold. that's the whole personality.", 18, false),
+  spec("couch / folding bed", "FOLDING BED", "/listings/belt/gJsnobcAdkAjaBfJyny4AL.jpg", "the slash is doing structural work", 6, false),
+  spec("ikea nyhamn sleeper sofa", "NYHAMN", "/listings/belt/1pxsJEN7peBb4faUYEc7SE.jpg", "slept on, sat on, disassembled once. the ikea trinity.", 22, false),
+  spec("tee ball bat, single", "TEE BAT", "/listings/belt/ekSw5pxLUZwx7u8sGjpzkQ.jpg", "one bat. the season is either over or never started.", 8, false),
 ];
 
 const GEMS: Spec[] = [
@@ -162,24 +185,6 @@ type Phase =
   | { name: "release"; until: number }
   | { name: "retract"; until: number };
 
-const STATUS_ICONS_SVG = `
-  <svg width="14" height="9" viewBox="0 0 14 9" fill="none" aria-hidden="true">
-    <rect x="0" y="5.5" width="2.5" height="3.5" rx="0.7" fill="#fff"/>
-    <rect x="3.5" y="3.8" width="2.5" height="5.2" rx="0.7" fill="#fff"/>
-    <rect x="7" y="2" width="2.5" height="7" rx="0.7" fill="#fff"/>
-    <rect x="10.5" y="0" width="2.5" height="9" rx="0.7" fill="#fff"/>
-  </svg>
-  <svg width="11" height="9" viewBox="0 0 12 9" fill="none" aria-hidden="true">
-    <path d="M1 3.2C3.8 0.8 8.2 0.8 11 3.2" stroke="#fff" stroke-width="1.4" stroke-linecap="round"/>
-    <path d="M3 5.5C4.7 4 7.3 4 9 5.5" stroke="#fff" stroke-width="1.4" stroke-linecap="round"/>
-    <circle cx="6" cy="7.8" r="1.1" fill="#fff"/>
-  </svg>
-  <svg width="18" height="9" viewBox="0 0 18 9" fill="none" aria-hidden="true">
-    <rect x="0.75" y="0.75" width="14" height="7.5" rx="2" stroke="#fff" stroke-opacity="0.55" stroke-width="1.2"/>
-    <rect x="2.2" y="2.2" width="11" height="4.6" rx="1" fill="#fff"/>
-    <rect x="15.6" y="2.8" width="1.6" height="3.4" rx="0.7" fill="#fff" fill-opacity="0.6"/>
-  </svg>`;
-
 export default function RaccoonMachineV2() {
   const wrapRef = useRef<HTMLDivElement>(null);
   const machineRef = useRef<HTMLDivElement>(null);
@@ -254,7 +259,7 @@ export default function RaccoonMachineV2() {
     const beltConfs = [
       { cls: "m2-bt", h: 16, speed: TOP_SPEED, ends: [] as number[] },
       { cls: "m2-bb1", h: 18, speed: BOT_SPEED, ends: [1] as number[] },
-      { cls: "m2-bb2", h: 18, speed: -BOT_SPEED, ends: [0] as number[] },
+      { cls: "m2-bb2", h: 18, speed: -BOT_SPEED, ends: [0, 1] as number[] },
     ];
     for (const conf of beltConfs) {
       const zone = document.createElement("div");
@@ -322,10 +327,6 @@ export default function RaccoonMachineV2() {
     phone.innerHTML = `
       <div class="m2-phone-screen">
         <div class="m2-phone-island"></div>
-        <div class="m2-phone-status">
-          <span>9:41</span>
-          <span class="m2-ps-icons">${STATUS_ICONS_SVG}</span>
-        </div>
         <div class="m2-phone-header">
           <span class="m2-phone-brand">hoardr</span>
           <span class="m2-phone-ratio"><i></i><span class="m2-pr-text">3 / 94</span></span>
@@ -382,8 +383,19 @@ export default function RaccoonMachineV2() {
       if (recentGemIds.length > 5) recentGemIds.shift();
       return chosen;
     };
+    /* no-repeat window: the strip reads as distinct listings, not a photocopier */
+    const recentDraws: number[] = [];
     const drawSpec = (): Spec => {
       if (Math.random() < 0.1) return drawNextGem();
+      const windowLen = Math.min(12, JUNK.length - 4);
+      for (let tries = 0; tries < 8; tries++) {
+        const cand = JUNK[Math.floor(Math.random() * JUNK.length)];
+        if (!recentDraws.includes(cand.id)) {
+          recentDraws.push(cand.id);
+          if (recentDraws.length > windowLen) recentDraws.shift();
+          return cand;
+        }
+      }
       return JUNK[Math.floor(Math.random() * JUNK.length)];
     };
 
@@ -433,18 +445,15 @@ export default function RaccoonMachineV2() {
       receiptEl = null;
       paused = false;
     };
-    const openReceiptFor = (s: Spec, cardLeft: number, cardRight: number, cardTop: number, cardBottom: number, beltAnchor?: number) => {
+    const openReceiptFor = (s: Spec, cardLeft: number, cardRight: number, cardTop: number, cardBottom: number) => {
       dismissReceipt();
       paused = true;
       receiptEl = document.createElement("div");
       receiptEl.className = "m2-receipt";
       receiptEl.innerHTML = `
-        <div class="m2-r-head">KEEPER RECEIPT</div>
         <div class="m2-r-title">${s.title}</div>
-        <div class="m2-r-meta">${s.distance} · free (comp ${s.estValue}) · verified live</div>
-        ${s.forYou ? `<div class="m2-r-for"><span>who it&rsquo;s for</span>${s.forYou}</div>` : ""}
-        <div class="m2-r-note">${s.verdict}</div>
-        <div class="m2-r-foot">every verdict is auditable — esc or click to dismiss</div>`;
+        <div class="m2-r-meta">${s.distance} · comp ${s.estValue} · verified</div>
+        <div class="m2-r-note">${s.verdict}</div>`;
       receiptEl.addEventListener("click", dismissReceipt);
       receiptEl.tabIndex = -1;
       receiptEl.setAttribute("role", "dialog");
@@ -454,39 +463,81 @@ export default function RaccoonMachineV2() {
       const rh = receiptEl.offsetHeight;
       const cx = (cardLeft + cardRight) / 2;
       const gap = 16;
-      /* Never cover the inspected card: try the outward side first, then the
-         inward side — both belt-aligned. Only if neither fits beside the card
-         do we float the receipt above it in the void between the belts. */
-      const rightX = cardRight + gap;
-      const leftX = cardLeft - gap - rw;
-      const fitsRight = rightX + rw <= W - 14;
-      const fitsLeft = leftX >= 14;
-      const inLeftHalf = cx < W / 2;
-      let rx: number;
-      let ry: number;
-      const beltAligned = () => Math.max(14, Math.min(MACHINE_H - rh - 14, (beltAnchor ?? cardBottom) - rh));
-      if (inLeftHalf && fitsRight) {
-        rx = rightX;
-        ry = beltAligned();
-      } else if (!inLeftHalf && fitsLeft) {
-        rx = leftX;
-        ry = beltAligned();
-      } else if (fitsLeft) {
-        rx = leftX;
-        ry = beltAligned();
-      } else if (fitsRight) {
-        rx = rightX;
-        ry = beltAligned();
-      } else {
-        rx = Math.max(14, Math.min(W - rw - 14, cx - rw / 2));
-        ry = Math.max(14, cardTop - rh - gap);
+      const margin = 14;
+      type Rect = { left: number; right: number; top: number; bottom: number };
+      const machineRect = machine.getBoundingClientRect();
+      const machineScale = machineRect.width / W;
+      const phoneRect = phone.getBoundingClientRect();
+      const phoneBounds: Rect = {
+        left: (phoneRect.left - machineRect.left) / machineScale,
+        right: (phoneRect.right - machineRect.left) / machineScale,
+        top: (phoneRect.top - machineRect.top) / machineScale,
+        bottom: (phoneRect.bottom - machineRect.top) / machineScale,
+      };
+      const cardBounds: Rect = { left: cardLeft, right: cardRight, top: cardTop, bottom: cardBottom };
+      const overlapArea = (a: Rect, b: Rect) => {
+        const xOverlap = Math.min(a.right, b.right) - Math.max(a.left, b.left);
+        const yOverlap = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+        return xOverlap > 0 && yOverlap > 0 ? xOverlap * yOverlap : 0;
+      };
+      const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
+      const maxX = W - rw - margin;
+      const maxY = MACHINE_H - rh - margin;
+      const voidAligned = clamp(TOP_BELT_Y + 24, margin, maxY);
+      const xCandidates = Array.from(
+        new Set(
+          [
+            cardRight + gap,
+            cardLeft - gap - rw,
+            phoneBounds.right + gap,
+            phoneBounds.left - gap - rw,
+            maxX,
+            margin,
+            cx - rw / 2,
+          ].map((x) => clamp(x, margin, maxX))
+        )
+      );
+      const yCandidates = Array.from(
+        new Set(
+          [
+            voidAligned,
+            cardTop - rh - gap,
+            cardBottom + gap,
+            TOP_BELT_Y - rh - gap,
+            BOT_BAND_BOTTOM - rh - gap,
+            margin,
+            maxY,
+          ].map((y) => clamp(y, margin, maxY))
+        )
+      );
+      /* The phone is a hard visual obstacle in the center of the floor. Score
+         nearby edge positions and prefer the closest one that covers neither
+         the phone nor the inspected card. */
+      let rx = margin;
+      let ry = voidAligned;
+      let bestScore = Number.POSITIVE_INFINITY;
+      for (const x of xCandidates) {
+        for (const y of yCandidates) {
+          const candidate: Rect = { left: x, right: x + rw, top: y, bottom: y + rh };
+          const horizontalGap = candidate.right < cardLeft ? cardLeft - candidate.right : candidate.left > cardRight ? candidate.left - cardRight : 0;
+          const score =
+            overlapArea(candidate, phoneBounds) * 1000 +
+            overlapArea(candidate, cardBounds) * 40 +
+            Math.abs(y - voidAligned) * 1.2 +
+            horizontalGap * 0.8;
+          if (score < bestScore) {
+            bestScore = score;
+            rx = x;
+            ry = y;
+          }
+        }
       }
       receiptEl.style.left = `${rx}px`;
       receiptEl.style.top = `${ry}px`;
       receiptEl.focus({ preventScroll: true });
     };
 
-    const openReceiptAt = (spec: Spec, el: HTMLElement, beltAnchor?: number) => {
+    const openReceiptAt = (spec: Spec, el: HTMLElement) => {
       const r = el.getBoundingClientRect();
       const mr = machine.getBoundingClientRect();
       const sc = mr.width / W;
@@ -495,8 +546,7 @@ export default function RaccoonMachineV2() {
         (r.left - mr.left) / sc,
         (r.right - mr.left) / sc,
         (r.top - mr.top) / sc,
-        (r.bottom - mr.top) / sc,
-        beltAnchor
+        (r.bottom - mr.top) / sc
       );
     };
     const onReceiptKey = (ev: KeyboardEvent) => {
@@ -543,7 +593,7 @@ export default function RaccoonMachineV2() {
         el.addEventListener("mouseenter", cap);
         el.addEventListener("focus", cap);
         if (judgedGem) {
-          const open = () => openReceiptAt(s, el, BOT_BAND_BOTTOM);
+          const open = () => openReceiptAt(s, el);
           el.addEventListener("click", open);
           el.addEventListener("keydown", (ev) => {
             if (ev.key === "Enter" || ev.key === " ") {
@@ -650,9 +700,10 @@ export default function RaccoonMachineV2() {
     };
 
     /* ----- choreographed opening frame ----- */
-    const seedXs = [54, 146, 238, 330, 422, 514, 606, 698, 790, 882, 974, 1066, 1158];
+    const seedXs: number[] = [];
+    for (let sx = 42; sx < W + CARD_W; sx += STREAM_SPACING) seedXs.push(sx);
     for (const sx of seedXs) {
-      const sp = JUNK[Math.floor(Math.random() * JUNK.length)];
+      const sp = drawSpec();
       const el = makeCard(sp, false, true);
       el.style.transformOrigin = "50% 100%";
       machine.appendChild(el);
@@ -688,9 +739,9 @@ export default function RaccoonMachineV2() {
       if (paused) return;
       time += dt;
 
-      /* Spawn continuous stream on top belt */
+      /* Spawn continuous stream on top belt — each card exactly adjacent to the last */
       const newestX = itemsTop.length ? Math.min(...itemsTop.map((i) => i.x)) : 9999;
-      if (newestX > 4) {
+      if (newestX > 0) {
         const s = drawSpec();
         const el = makeCard(s, false, true);
         el.style.transformOrigin = "50% 100%";
@@ -698,7 +749,7 @@ export default function RaccoonMachineV2() {
         itemsTop.push({
           el,
           spec: s,
-          x: -CARD_W * TOP_SCALE - 6 + (Math.random() * 6 - 3),
+          x: (newestX > 9000 ? STREAM_SPACING : newestX) - STREAM_SPACING,
           grabbed: false,
         });
       }
@@ -736,7 +787,7 @@ export default function RaccoonMachineV2() {
         }
         it.el.style.transformOrigin = "50% 100%";
         it.el.style.transform = `translate3d(${it.x - CARD_W / 2}px, ${ty}px, 0) scale(${BOT_SCALE * sqx}, ${BOT_SCALE * sqy})`;
-        const arrived = dir > 0 ? it.x >= 372 : it.x <= 726;
+        const arrived = dir > 0 ? it.x >= 372 : it.x <= 824;
         if (arrived) {
           absorbing.push({ el: it.el, spec: it.spec, x: it.x, t: 0, dir });
           itemsBot.splice(i, 1);
@@ -920,10 +971,11 @@ export default function RaccoonMachineV2() {
             el.style.transformOrigin = "50% 50%";
             el.style.transform = `translate3d(${raccoon.x - CARD_W / 2}px, ${startCY - CARD_H / 2}px, 0) rotate(${raccoon.sway * 1.2}deg) scale(0.78)`;
             machine.appendChild(el);
+            const dropX = raccoon.x < 600 ? Math.min(raccoon.x, 356) : Math.max(raccoon.x, 836);
             falling.push({
               el,
               spec: heldSpec,
-              x: raccoon.x,
+              x: dropX,
               y: startCY,
               y0: startCY,
               vy: 20,
@@ -1057,7 +1109,6 @@ export default function RaccoonMachineV2() {
           <div className="m2-phone">
             <div className="m2-phone-screen">
               <div className="m2-phone-island" />
-              <div className="m2-phone-status"><span>9:41</span></div>
               <div className="m2-phone-header">
                 <span className="m2-phone-brand">hoardr</span>
                 <span className="m2-phone-ratio"><i /><span>3 / 94</span></span>

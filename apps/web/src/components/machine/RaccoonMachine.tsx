@@ -290,14 +290,6 @@ export default function RaccoonMachine() {
     phone.innerHTML = `
       <div class="phone-screen">
         <div class="phone-island"></div>
-        <div class="phone-status">
-          <span>9:41</span>
-          <span class="ps-icons">
-            <i style="width:12px;height:8px"></i>
-            <i style="width:10px;height:8px"></i>
-            <i style="width:16px;height:8px;border-radius:2px"></i>
-          </span>
-        </div>
         <div class="phone-body">
           <div class="phone-tag">hoardr</div>
           <div class="phone-count">00</div>
@@ -870,7 +862,6 @@ export default function RaccoonMachine() {
           <div className="phone">
             <div className="phone-screen">
               <div className="phone-island" />
-              <div className="phone-status"><span>9:41</span></div>
               <div className="phone-body">
                 <div className="phone-tag">hoardr</div>
                 <div className="phone-count">02</div>
