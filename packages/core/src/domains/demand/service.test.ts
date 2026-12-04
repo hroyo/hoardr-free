@@ -169,8 +169,8 @@ describe("DemandService deterministic fallback and dedupe", () => {
     expect(matches.size).toBe(1);
   });
 
-  it("gateway auth absence is a graceful no-embedding result, never a thrown error", async () => {
-    const port = createGatewayEmbeddingPort({});
+  it("gateway failure is a graceful no-embedding result, never a thrown error", async () => {
+    const port = createGatewayEmbeddingPort({ DEMAND_EMBEDDING_MODEL: "bogus/definitely-not-a-real-model" });
     await expect(port.embedText("bookshelf")).resolves.toBeUndefined();
   });
 
