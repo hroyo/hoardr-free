@@ -12,6 +12,7 @@ export default defineConfig({
       "@hoardr/core/ports/queue/vercel-queue-port": new URL("./packages/core/src/ports/queue/vercel-queue-port.ts", import.meta.url).pathname,
       "@hoardr/core/ports/queue/outbox-callback": new URL("./packages/core/src/ports/queue/outbox-callback.ts", import.meta.url).pathname,
       "@hoardr/core/ports/realtime/expo-push": new URL("./packages/core/src/ports/realtime/expo-push.ts", import.meta.url).pathname,
+      "@hoardr/core/ports/storage/r2": new URL("./packages/core/src/ports/storage/r2.ts", import.meta.url).pathname,
       "@hoardr/core/ports/test-doubles": new URL("./packages/core/src/ports/test-doubles.ts", import.meta.url).pathname,
       "@hoardr/core/ports": new URL("./packages/core/src/ports/interfaces.ts", import.meta.url).pathname,
       "@hoardr/core": new URL("./packages/core/src/index.ts", import.meta.url).pathname,

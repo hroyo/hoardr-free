@@ -1,15 +1,16 @@
 import { useCallback, useEffect, useState } from "react";
-import { ActivityIndicator, Pressable, RefreshControl, ScrollView, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, Image, Pressable, RefreshControl, ScrollView, Text, TextInput, View } from "react-native";
 import { useRouter } from "expo-router";
 import type { Listing } from "@hoardr/contracts";
 import { colorTokens, radiusTokens, typeScaleTokens } from "@hoardr/brand";
-import { clearSession, fetchListings, getSessionToken, getSessionUser } from "../lib/api";
+import { clearSession, fetchListings, fetchNotifications, getSessionToken, getSessionUser, photoUrl, type ListingWithPhotos, type NotificationView } from "../lib/api";
 import { externalSourceLabel } from "../lib/listing-source";
 
 export default function HomeFeed() {
   const router = useRouter();
   const [token, setToken] = useState<string>();
-  const [listings, setListings] = useState<Listing[]>([]);
+  const [listings, setListings] = useState<ListingWithPhotos[]>([]);
+  const [notifications, setNotifications] = useState<NotificationView[]>([]);
   const [query, setQuery] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
@@ -18,7 +19,9 @@ export default function HomeFeed() {
   const load = useCallback(async (sessionToken: string, search?: string) => {
     setError(undefined);
     try {
-      setListings(await fetchListings(sessionToken, search));
+      const [nextListings, nextNotifications] = await Promise.all([fetchListings(sessionToken, search), fetchNotifications(sessionToken).catch(() => [] as NotificationView[])]);
+      setListings(nextListings);
+      setNotifications(nextNotifications);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not load listings.");
     } finally {
@@ -102,6 +105,12 @@ export default function HomeFeed() {
               </Pressable>
             </View>
 
+            {notifications.filter((notification) => notification.status === "unread").slice(0, 2).map((notification) => (
+              <View key={notification.id} style={{ backgroundColor: colorTokens.surfaceRaised, borderRadius: radiusTokens.card, padding: 14, borderWidth: 1, borderColor: colorTokens.borderSubtle, gap: 3 }}>
+                <Text style={{ color: colorTokens.scanCyan, fontWeight: "800" }}>{notification.title}</Text>
+                <Text style={{ color: colorTokens.inkMuted }}>{notification.body}</Text>
+              </View>
+            ))}
             {error ? <Text style={{ color: colorTokens.dangerRed }}>{error}</Text> : null}
             {loading ? <ActivityIndicator color={colorTokens.freeGreen} /> : null}
             {!loading && listings.length === 0 ? (
@@ -117,6 +126,9 @@ export default function HomeFeed() {
                 onPress={() => router.push({ pathname: "/listing/[id]", params: { id: listing.id } })}
                 style={{ backgroundColor: colorTokens.surface, borderRadius: radiusTokens.card, padding: 18, borderWidth: 1, borderColor: colorTokens.borderSubtle, gap: 8 }}
               >
+                {photoUrl(listing.photos?.[0], "card") ? (
+                  <Image source={{ uri: photoUrl(listing.photos?.[0], "card") }} style={{ width: "100%", aspectRatio: 4 / 3, borderRadius: radiusTokens.control, backgroundColor: listing.photos?.[0]?.dominantHex ?? colorTokens.surfaceRaised }} resizeMode="cover" />
+                ) : null}
                 <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 12 }}>
                   <Text style={{ color: colorTokens.ink, fontSize: 20, fontWeight: "700", flex: 1 }}>{listing.title}</Text>
                   <Text style={{ color: colorTokens.freeGreen, fontWeight: "800" }}>FREE</Text>

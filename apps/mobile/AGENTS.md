@@ -98,7 +98,7 @@ For Expo or EAS work, start with the `expo-overview` skill when it is available 
 <!-- BEGIN EXPO PACKAGE SKILLS -->
 ## Package skills
 
-Package skills could not be inspected.
+No linked package skills are available.
 
 Run `npx @expo/agent-cli skills:sync` after changing dependencies to refresh this index. Run `npx @expo/agent-cli skills:list` to see available package skills.
 <!-- END EXPO PACKAGE SKILLS -->

@@ -21,6 +21,19 @@ export type OutcomeEventRecord = {
   createdAt: string;
 };
 
+
+export type NotificationRecord = {
+  id: string;
+  userId: string;
+  type: string;
+  title: string;
+  body: string;
+  dataJson: Record<string, unknown>;
+  status: "unread" | "read";
+  createdAt: string;
+  readAt?: string;
+};
+
 export type LedgerRepository = {
   findCommandReceipt(callerScope: string, commandName: string, idempotencyKey: string): Promise<CommandReceipt | undefined>;
   insertCommandReceipt(receipt: CommandReceipt): Promise<"inserted" | "conflict">;
@@ -38,6 +51,9 @@ export type LedgerRepository = {
   listWhyMemory(subjectType: string, subjectId: string): Promise<WhyMemory[]>;
   insertTrajectory(input: Omit<TrajectoryRecord, "id" | "createdAt"> & { id: string }): Promise<TrajectoryRecord>;
   insertOutcomeEvent(input: Omit<OutcomeEventRecord, "id" | "createdAt"> & { id: string }): Promise<OutcomeEventRecord>;
+  insertNotification(notification: NotificationRecord): Promise<void>;
+  listNotificationsForUser(userId: string, limit: number): Promise<NotificationRecord[]>;
+  markNotificationRead(userId: string, notificationId: string, readAt: string): Promise<void>;
   deleteOutboxEventsBefore(cutoff: Date): Promise<number>;
   deleteExpiredTrajectories(now: Date): Promise<number>;
 };
@@ -263,6 +279,30 @@ export class LedgerService {
 
   async appendOutcomeEvent(input: Omit<OutcomeEventRecord, "id" | "createdAt">): Promise<OutcomeEventRecord> {
     return this.repository.insertOutcomeEvent({ ...input, id: `outcome_${randomUUID()}` });
+  }
+
+
+  async notify(input: { userId: string; type: string; title: string; body: string; dataJson?: Record<string, unknown> }): Promise<NotificationRecord> {
+    const notification: NotificationRecord = {
+      id: `ntf_${randomUUID()}`,
+      userId: input.userId,
+      type: input.type,
+      title: input.title,
+      body: input.body,
+      dataJson: input.dataJson ?? {},
+      status: "unread",
+      createdAt: new Date().toISOString()
+    };
+    await this.repository.insertNotification(notification);
+    return notification;
+  }
+
+  async listNotificationsForUser(userId: string, limit = 30): Promise<NotificationRecord[]> {
+    return this.repository.listNotificationsForUser(userId, limit);
+  }
+
+  async markNotificationRead(userId: string, notificationId: string): Promise<void> {
+    await this.repository.markNotificationRead(userId, notificationId, new Date().toISOString());
   }
 
   async cleanup(input: { outboxRetentionDays: number; now?: Date }): Promise<{ outboxDeleted: number; trajectoriesDeleted: number }> {

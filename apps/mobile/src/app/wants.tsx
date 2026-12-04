@@ -3,7 +3,7 @@ import { ActivityIndicator, Pressable, ScrollView, Text, TextInput, View } from 
 import { useRouter } from "expo-router";
 import type { Want } from "@hoardr/contracts";
 import { colorTokens, radiusTokens } from "@hoardr/brand";
-import { createWant, fetchMatches, fetchWants, getSessionToken, type MatchWithContext } from "../lib/api";
+import { createWant, fetchMatches, fetchWants, getSessionToken, passMatch, updateWantStatus, type MatchWithContext } from "../lib/api";
 
 export default function WantsScreen() {
   const router = useRouter();
@@ -60,6 +60,29 @@ export default function WantsScreen() {
     }
   };
 
+
+  const pass = async (matchId: string) => {
+    const token = getSessionToken();
+    if (!token) return;
+    try {
+      await passMatch(token, matchId);
+      setMatches((current) => current.filter((entry) => entry.match.id !== matchId));
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not pass match.");
+    }
+  };
+
+  const toggleWant = async (want: Want) => {
+    const token = getSessionToken();
+    if (!token) return;
+    try {
+      await updateWantStatus(token, want.id, want.status === "PAUSED" ? "ACTIVE" : "PAUSED");
+      await load();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not update want.");
+    }
+  };
+
   const inputStyle = {
     color: colorTokens.ink,
     backgroundColor: colorTokens.surface,
@@ -97,7 +120,7 @@ export default function WantsScreen() {
             <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
               {wants.map((want) => (
                 <View key={want.id} style={{ borderColor: colorTokens.borderSubtle, borderWidth: 1, borderRadius: radiusTokens.chip, paddingHorizontal: 12, paddingVertical: 7 }}>
-                  <Text style={{ color: colorTokens.scanCyan }}>{want.query}{want.category ? ` · ${want.category}` : ""}</Text>
+                  <Pressable onPress={() => void toggleWant(want)}><Text style={{ color: want.status === "PAUSED" ? colorTokens.inkMuted : colorTokens.scanCyan }}>{want.query}{want.category ? ` · ${want.category}` : ""} · {want.status === "PAUSED" ? "resume" : "pause"}</Text></Pressable>
                 </View>
               ))}
             </View>
@@ -112,14 +135,22 @@ export default function WantsScreen() {
             </View>
           ) : null}
           {matches.map(({ match, want, listing }) => (
-            <Pressable key={match.id} onPress={() => router.push({ pathname: "/listing/[id]", params: { id: listing.id } })} style={{ backgroundColor: colorTokens.surface, borderRadius: radiusTokens.card, padding: 18, borderWidth: 1, borderColor: colorTokens.borderSubtle, gap: 8 }}>
+            <View key={match.id} style={{ backgroundColor: colorTokens.surface, borderRadius: radiusTokens.card, padding: 18, borderWidth: 1, borderColor: colorTokens.borderSubtle, gap: 8 }}>
               <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 12 }}>
                 <Text style={{ color: colorTokens.ink, fontSize: 19, fontWeight: "700", flex: 1 }}>{listing.title}</Text>
                 <Text style={{ color: colorTokens.freeGreen, fontWeight: "800" }}>{Math.round(match.score * 100)}%</Text>
               </View>
               <Text style={{ color: colorTokens.scanCyan, fontSize: 13 }}>for “{want.query}” · {[listing.neighborhood, listing.category, `qty ${listing.quantityRemaining}`].filter(Boolean).join(" · ")}</Text>
               <Text style={{ color: colorTokens.inkMuted, lineHeight: 21 }}>{match.worthExplanation}</Text>
-            </Pressable>
+              <View style={{ flexDirection: "row", gap: 10 }}>
+                <Pressable onPress={() => router.push({ pathname: "/listing/[id]", params: { id: listing.id } })} style={{ backgroundColor: colorTokens.freeGreen, borderRadius: radiusTokens.control, paddingHorizontal: 16, paddingVertical: 10 }}>
+                  <Text style={{ color: colorTokens.background, fontWeight: "800" }}>Open</Text>
+                </Pressable>
+                <Pressable onPress={() => void pass(match.id)} style={{ borderColor: colorTokens.borderSubtle, borderWidth: 1, borderRadius: radiusTokens.control, paddingHorizontal: 16, paddingVertical: 10 }}>
+                  <Text style={{ color: colorTokens.inkMuted, fontWeight: "700" }}>Pass</Text>
+                </Pressable>
+              </View>
+            </View>
           ))}
         </View>
       </ScrollView>

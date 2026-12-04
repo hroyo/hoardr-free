@@ -22,6 +22,9 @@ export type DemandRepository = {
   listActiveWants(): Promise<Want[]>;
   listActiveListings(limit: number): Promise<Listing[]>;
   insertMatchIgnore(match: Match): Promise<boolean>;
+  findMatch(id: string): Promise<MatchWithContext | undefined>;
+  updateWantStatus(wantId: string, status: Want["status"], updatedAt: string): Promise<void>;
+  updateMatchStatus(matchId: string, status: Match["status"], updatedAt: string, input?: { alertedAt?: string }): Promise<void>;
   listMatchesForUser(userId: string, limit: number): Promise<MatchWithContext[]>;
 };
 
@@ -57,7 +60,8 @@ export function scoreWantAgainstListing(want: Want, listing: Listing): { score: 
   if (want.category && listing.category && want.category.toLowerCase() === listing.category.toLowerCase()) score += 0.08;
   if (listing.askPriceCents === 0) score += 0.04;
   score = roundScore(Math.min(0.95, score));
-  if (score < 0.5) return undefined;
+  const strictnessFloor = want.strictnessTier === "chill" ? 0.45 : want.strictnessTier === "full_raccoon" ? 0.72 : 0.55;
+  if (score < strictnessFloor) return undefined;
 
   const why = exactPhrase
     ? `exactly matches your “${want.query}” want`
@@ -98,6 +102,30 @@ export class DemandService {
 
   async listMatchesForUser(userId: string, limit = 30): Promise<MatchWithContext[]> {
     return this.repository.listMatchesForUser(userId, limit);
+  }
+
+
+  async updateWantStatus(userId: string, wantId: string, status: Want["status"]): Promise<Want> {
+    const want = await this.repository.findWant(wantId);
+    if (!want || want.userId !== userId) throw new Error("Want not found.");
+    await this.repository.updateWantStatus(wantId, status, new Date().toISOString());
+    return { ...want, status, updatedAt: new Date().toISOString() };
+  }
+
+  async passMatch(userId: string, matchId: string): Promise<MatchWithContext> {
+    const context = await this.repository.findMatch(matchId);
+    if (!context || context.want.userId !== userId) throw new Error("Match not found.");
+    await this.repository.updateMatchStatus(matchId, "PASSED", new Date().toISOString());
+    return { ...context, match: { ...context.match, status: "PASSED", updatedAt: new Date().toISOString() } };
+  }
+
+  async markMatchClaimPending(matchId: string): Promise<void> {
+    await this.repository.updateMatchStatus(matchId, "CLAIM_PENDING", new Date().toISOString());
+  }
+
+  async markMatchAlerted(matchId: string): Promise<void> {
+    const now = new Date().toISOString();
+    await this.repository.updateMatchStatus(matchId, "ALERTED", now, { alertedAt: now });
   }
 
   async matchWantAgainstActiveListings(want: Want): Promise<Match[]> {

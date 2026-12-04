@@ -20,12 +20,16 @@
     "@hoardr/db": "workspace:*",
     "@hono/node-server": "2.1.11",
     "@hono/zod-openapi": "1.6.3",
+    "@img/sharp-libvips-linux-x64": "1.2.4",
+    "@img/sharp-linux-x64": "0.34.5",
     "@modelcontextprotocol/ext-apps": "2.0.4",
     "@modelcontextprotocol/server": "2.4.0",
     "@vercel/functions": "3.12.1",
     "better-auth": "1.7.29",
     "hono": "4.13.23",
     "mcp-handler": "2.5.0",
+    "sharp": "0.34.5",
+    "thumbhash": "0.1.1",
     "zod": "4.6.7"
   },
   "devDependencies": {

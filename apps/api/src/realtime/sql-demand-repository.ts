@@ -175,6 +175,33 @@ export class SqlDemandRepository implements DemandRepository {
     return rows.length > 0;
   }
 
+
+  async findMatch(id: string): Promise<MatchWithContext | undefined> {
+    const rows = await this.sql<MatchRow[]>`
+      select id, want_id, listing_id, status, score, worth_explanation, distance_meters, created_at, updated_at from matches where id = ${id} limit 1
+    `;
+    const row = rows[0];
+    if (!row) return undefined;
+    const want = await this.findWant(row.want_id);
+    const listingRows = await this.sql<ListingRow[]>`select id, cluster_id, source_id, owner_user_id, title, description, category, pricing_mode, ask_price_cents,
+      quantity_total, quantity_remaining, status, neighborhood, latitude, longitude, image_keys, attributes_json,
+      last_seen_at, fresh_until, verified_at, created_at, updated_at from listings where id = ${row.listing_id} limit 1`;
+    if (!want || !listingRows[0]) return undefined;
+    return { match: asMatch(row), want, listing: asListing(listingRows[0]) };
+  }
+
+  async updateWantStatus(wantId: string, status: Want["status"], updatedAt: string): Promise<void> {
+    await this.sql`update wants set status = ${status}, updated_at = ${updatedAt} where id = ${wantId}`;
+  }
+
+  async updateMatchStatus(matchId: string, status: Match["status"], updatedAt: string, input: { alertedAt?: string } = {}): Promise<void> {
+    await this.sql`
+      update matches
+      set status = ${status}, updated_at = ${updatedAt}, alerted_at = coalesce(${input.alertedAt ?? null}, alerted_at)
+      where id = ${matchId}
+    `;
+  }
+
   async listMatchesForUser(userId: string, limit: number): Promise<MatchWithContext[]> {
     const wants = await this.listWantsForUser(userId);
     const output: MatchWithContext[] = [];

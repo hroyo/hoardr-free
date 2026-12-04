@@ -69,10 +69,26 @@ export const whyMemory = pgTable("why_memory", {
   index("why_memory_subject_idx").on(table.subjectType, table.subjectId)
 ]);
 
+export const notifications = pgTable("notifications", {
+  id: text("id").primaryKey(),
+  userId: text("user_id").notNull(),
+  type: text("type").notNull(),
+  title: text("title").notNull(),
+  body: text("body").notNull(),
+  dataJson: jsonb("data_json").$type<Record<string, unknown>>().notNull().default({}),
+  status: text("status", { enum: ["unread", "read"] }).notNull().default("unread"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  readAt: timestamp("read_at", { withTimezone: true })
+}, (table) => [
+  index("notifications_user_created_idx").on(table.userId, table.createdAt),
+  index("notifications_user_status_idx").on(table.userId, table.status)
+]);
+
 export const ledgerTables = {
   outboxEvents,
   commandReceipts,
   trajectories,
   outcomeEvents,
-  whyMemory
+  whyMemory,
+  notifications
 };

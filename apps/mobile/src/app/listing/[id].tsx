@@ -1,16 +1,16 @@
 import { useCallback, useEffect, useState } from "react";
-import { ActivityIndicator, Linking, Pressable, ScrollView, Text, View } from "react-native";
+import { ActivityIndicator, Image, Linking, Pressable, ScrollView, Text, View } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import type { Listing } from "@hoardr/contracts";
 import { colorTokens, radiusTokens } from "@hoardr/brand";
-import { claimListing, fetchClaims, fetchListing, getSessionToken } from "../../lib/api";
+import { claimListing, fetchClaims, fetchListing, getSessionToken, photoUrl, type ListingWithPhotos } from "../../lib/api";
 import { externalListingMetadata } from "../../lib/listing-source";
 
 export default function ListingDetailScreen() {
   const router = useRouter();
   const params = useLocalSearchParams<{ id: string }>();
   const id = typeof params.id === "string" ? params.id : "";
-  const [listing, setListing] = useState<(Listing & { version?: number })>();
+  const [listing, setListing] = useState<(ListingWithPhotos & { version?: number })>();
   const [loading, setLoading] = useState(true);
   const [claiming, setClaiming] = useState(false);
   const [claimed, setClaimed] = useState(false);
@@ -75,6 +75,13 @@ export default function ListingDetailScreen() {
             <Text style={{ color: colorTokens.scanCyan, fontSize: 13 }}>
               {[listing.neighborhood, listing.category, `qty ${listing.quantityRemaining}`, listing.status].filter(Boolean).join(" · ")}
             </Text>
+            {(listing.photos ?? []).length > 0 ? (
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 10 }}>
+                {(listing.photos ?? []).map((photo) => (
+                  <Image key={photo.id} source={{ uri: photoUrl(photo, "full") }} style={{ width: 280, height: 210, borderRadius: radiusTokens.control, backgroundColor: photo.dominantHex ?? colorTokens.surfaceRaised }} resizeMode="cover" />
+                ))}
+              </ScrollView>
+            ) : null}
             {external ? (
               <View style={{ backgroundColor: colorTokens.surfaceRaised, borderRadius: radiusTokens.control, padding: 12, gap: 4 }}>
                 <Text style={{ color: colorTokens.scanCyan, fontWeight: "800" }}>External · {external.sourceName} · unverified</Text>

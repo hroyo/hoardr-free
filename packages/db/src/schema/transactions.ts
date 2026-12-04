@@ -10,6 +10,7 @@ export const claims = pgTable("claims", {
   settlementId: text("settlement_id"),
   status: text("status", { enum: ["PROPOSED", "AWAITING_APPROVAL", "RESERVED", "CONTACTING", "FULFILLED", "RELEASED", "FAILED", "DISPUTED"] }).notNull().default("RESERVED"),
   quantity: integer("quantity").notNull().default(1),
+  version: integer("version").notNull().default(1),
   leaseExpiresAt: timestamp("lease_expires_at", { withTimezone: true }),
   approvedAt: timestamp("approved_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),

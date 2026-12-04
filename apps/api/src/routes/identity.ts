@@ -338,4 +338,20 @@ routes.post("/trust-tiers", async (c) => {
   return c.json({ status: "completed", updated: true }, 200);
 });
 
+
+routes.get("/notifications", async (c) => {
+  const principal = c.get("principal");
+  if (principal.actorType !== "human") return c.json({ type: "untrusted_sender", message: "Notification inspection requires a human session." }, 403);
+  const limit = Math.min(100, Math.max(1, Number(c.req.query("limit") ?? 30) || 30));
+  const notifications = await getApiServices().ledger.listNotificationsForUser(principal.actorId, limit);
+  return c.json({ notifications, count: notifications.length }, 200);
+});
+
+routes.post("/notifications/:id/read", async (c) => {
+  const principal = c.get("principal");
+  if (principal.actorType !== "human") return c.json({ type: "untrusted_sender", message: "Notification updates require a human session." }, 403);
+  await getApiServices().ledger.markNotificationRead(principal.actorId, c.req.param("id"));
+  return c.json({ status: "completed", read: true }, 200);
+});
+
 export const identityRoutes = routes;

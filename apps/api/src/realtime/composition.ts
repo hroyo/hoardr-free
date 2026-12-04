@@ -9,21 +9,26 @@ import { OutboxDeliveryService } from "@hoardr/core/domains/ledger/delivery";
 import { createBetterAuth } from "@hoardr/core/ports/auth/better-auth";
 import { ServiceAuthPort } from "@hoardr/core/ports/auth/service-auth-port";
 import { VercelQueuePort } from "@hoardr/core/ports/queue/vercel-queue-port";
+import { r2StorageFromEnv } from "@hoardr/core/ports/storage/r2";
+import type { StoragePort } from "@hoardr/core";
 import { CompositeRealtimePort, ExpoPushRealtimePort, WebhookRealtimePort } from "@hoardr/core/ports/realtime/expo-push";
 import { SqlIdentityRepository } from "./drizzle-identity-repository.js";
 import { SqlLedgerRepository } from "./sql-ledger-repository.js";
 import { SqlSupplyRepository } from "./sql-supply-repository.js";
 import { SqlDemandRepository } from "./sql-demand-repository.js";
 import { SqlTransactionsRepository } from "./sql-transactions-repository.js";
-import { DemandService, SupplyService, TransactionsService } from "@hoardr/core";
+import { SqlJudgeRepository } from "./sql-judge-repository.js";
+import { DemandService, JudgeService, SupplyService, TransactionsService } from "@hoardr/core";
 
 export type ApiServices = {
   client: HoardrDbClient;
   identity: IdentityService;
   ledger: LedgerService;
   supply: SupplyService;
+  judge: JudgeService;
   demand: DemandService;
   transactions: TransactionsService;
+  storage: StoragePort;
   authPort: ServiceAuthPort;
   outboxDelivery: OutboxDeliveryService;
   betterAuth: ReturnType<typeof createBetterAuth>;
@@ -34,7 +39,7 @@ export type ApiServices = {
     commandInput: unknown;
     eventType: string;
     eventPayload: (response: T) => Record<string, unknown>;
-    execute: (services: { identity: IdentityService; ledger: LedgerService; supply: SupplyService; demand: DemandService; transactions: TransactionsService }) => Promise<T>;
+    execute: (services: { identity: IdentityService; ledger: LedgerService; supply: SupplyService; judge: JudgeService; demand: DemandService; transactions: TransactionsService }) => Promise<T>;
   }) => Promise<{ response: T; replayed: boolean; event: import("@hoardr/contracts").OutboxEvent }>;
 };
 
@@ -54,8 +59,17 @@ export function getApiServices(): ApiServices {
   const identity = new IdentityService(new SqlIdentityRepository(client), required("WEBHOOK_SIGNING_SECRET"));
   const ledger = new LedgerService(new SqlLedgerRepository(client));
   const supply = new SupplyService(new SqlSupplyRepository(client));
+  const judge = new JudgeService(new SqlJudgeRepository(client));
   const demand = new DemandService(new SqlDemandRepository(client));
   const transactions = new TransactionsService(new SqlTransactionsRepository(client));
+  let storageBacking: StoragePort | undefined;
+  const backingStorage = () => storageBacking ??= r2StorageFromEnv(process.env);
+  const storage: StoragePort = {
+    putObject: (input) => backingStorage().putObject(input),
+    getObject: (key) => backingStorage().getObject(key),
+    createSignedReadUrl: (key, expiresInSeconds) => backingStorage().createSignedReadUrl(key, expiresInSeconds),
+    deleteObject: (key) => backingStorage().deleteObject(key)
+  };
   const queue = new VercelQueuePort({ region: process.env.VERCEL_QUEUE_REGION ?? "iad1" });
   const push = new ExpoPushRealtimePort(async (userId) => identity.activePushTokens(userId));
   const webhook = new WebhookRealtimePort(async (event) => identity.listActiveWebhookEndpoints(event.type));
@@ -103,6 +117,7 @@ export function getApiServices(): ApiServices {
     const txIdentity = new IdentityService(new SqlIdentityRepository({ sql: sql as never }), required("WEBHOOK_SIGNING_SECRET"));
     const txLedger = new LedgerService(new SqlLedgerRepository({ sql: sql as never }));
     const txSupply = new SupplyService(new SqlSupplyRepository({ sql: sql as never }));
+    const txJudge = new JudgeService(new SqlJudgeRepository({ sql: sql as never }));
     const txDemand = new DemandService(new SqlDemandRepository({ sql: sql as never }));
     const txTransactions = new TransactionsService(new SqlTransactionsRepository({ sql: sql as never }));
     return txLedger.executeIdempotentWithOutbox({
@@ -112,10 +127,10 @@ export function getApiServices(): ApiServices {
       commandInput: input.commandInput,
       eventType: input.eventType,
       eventPayload: input.eventPayload,
-      execute: () => input.execute({ identity: txIdentity, ledger: txLedger, supply: txSupply, demand: txDemand, transactions: txTransactions })
+      execute: () => input.execute({ identity: txIdentity, ledger: txLedger, supply: txSupply, judge: txJudge, demand: txDemand, transactions: txTransactions })
     });
   });
-  services = { client, identity, ledger, supply, demand, transactions, authPort, outboxDelivery, betterAuth, runDomainCommand };
+  services = { client, identity, ledger, supply, judge, demand, transactions, storage, authPort, outboxDelivery, betterAuth, runDomainCommand };
   return services;
 }
 

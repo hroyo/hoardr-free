@@ -11,8 +11,11 @@ type ApiContext = Context<{ Variables: Variables }>;
 const claimListingSchema = z.object({
   listingId: z.string().min(1),
   quantity: z.number().int().positive().default(1),
+  matchId: z.string().min(1).optional(),
   expectedListingVersion: z.number().int().nonnegative().optional()
 });
+
+const cancelClaimSchema = z.object({ claimId: z.string().min(1) });
 
 const postExchangeTurnSchema = z.object({
   claimId: z.string().min(1),
@@ -91,8 +94,62 @@ export const transactionsRoutes = new Hono<{ Variables: Variables }>()
       }),
       execute: async (tx) => {
         const exchange = await tx.transactions.postTurn(userId, input);
+        const recipientUserId = userId === exchange.claim.claimantUserId ? exchange.listing.ownerUserId : exchange.claim.claimantUserId;
+        if (recipientUserId) {
+          await tx.ledger.notify({
+            userId: recipientUserId,
+            type: "transactions.exchange_turn_posted",
+            title: "Pickup exchange updated",
+            body: input.payload.type === "text" ? "New pickup note." : `New ${input.payload.type.replace("_", " ")} in pickup coordination.`,
+            dataJson: { claimId: input.claimId, threadId: exchange.thread.id, turnId: exchange.turn.id, turnType: input.payload.type }
+          });
+        }
         return { exchange, turn: exchange.turn };
       }
+    });
+    return c.json({ status: "completed", ...(result.response as Record<string, unknown>), verifiedAt: new Date().toISOString() }, 200);
+  })
+  .post("/commands/cancel-claim", async (c) => {
+    if (!hasScope(c, "transactions:write")) return forbidden(c, "transactions:write");
+    const userId = requireHuman(c, "Canceling claims");
+    if (userId instanceof Response) return userId;
+    const input = await parseBody(c, cancelClaimSchema);
+    if (input instanceof Response) return input;
+    const idempotencyKey = c.req.header("idempotency-key")!;
+    const result = await getApiServices().runDomainCommand({
+      callerScope: userId,
+      commandName: "transactions.cancelClaim",
+      idempotencyKey,
+      commandInput: input,
+      eventType: "transactions.claim_released",
+      eventPayload: (response) => ({ claimId: input.claimId, listingId: (response.listing as { id: string }).id, actorId: userId, occurredAt: new Date().toISOString() }),
+      execute: async (tx) => {
+        const released = await tx.supply.cancelClaim(userId, input.claimId);
+        if (released.listing.ownerUserId) {
+          await tx.ledger.notify({
+            userId: released.listing.ownerUserId,
+            type: "transactions.claim_released",
+            title: "Reservation canceled",
+            body: `${released.listing.title} is available again.`,
+            dataJson: { claimId: input.claimId, listingId: released.listing.id }
+          });
+        }
+        return released;
+      }
+    });
+    return c.json({ status: "completed", ...(result.response as Record<string, unknown>), verifiedAt: new Date().toISOString() }, 200);
+  })
+  .post("/commands/sweep-expired-claims", async (c) => {
+    if (c.get("credentialKind") !== "internal_worker") return c.json({ type: "untrusted_sender", message: "Lease sweeps require an internal worker credential." }, 403);
+    const idempotencyKey = c.req.header("idempotency-key")!;
+    const result = await getApiServices().runDomainCommand({
+      callerScope: "internal_worker",
+      commandName: "transactions.sweepExpiredClaims",
+      idempotencyKey,
+      commandInput: {},
+      eventType: "transactions.expired_claims_released",
+      eventPayload: (response) => ({ releasedCount: response.releasedCount, occurredAt: new Date().toISOString() }),
+      execute: async (tx) => ({ releasedCount: await tx.supply.releaseExpiredClaims(100) })
     });
     return c.json({ status: "completed", ...(result.response as Record<string, unknown>), verifiedAt: new Date().toISOString() }, 200);
   })
@@ -130,6 +187,23 @@ export const transactionsRoutes = new Hono<{ Variables: Variables }>()
         const listing = await tx.supply.getListing(input.listingId);
         if (!listing) throw new Error("Claimed listing disappeared before exchange creation.");
         const thread = await tx.transactions.createExchangeThread(claimResult.claim, listing);
+        if (input.matchId) await tx.demand.markMatchClaimPending(input.matchId);
+        if (listing.ownerUserId) {
+          await tx.ledger.notify({
+            userId: listing.ownerUserId,
+            type: "transactions.claim_reserved",
+            title: "Your free item was reserved",
+            body: `${listing.title} was reserved. Coordinate pickup in Hoardr.`,
+            dataJson: { claimId: claimResult.claim.id, listingId: listing.id }
+          });
+        }
+        await tx.ledger.notify({
+          userId: principal.actorId,
+          type: "transactions.claim_reserved",
+          title: "Reservation confirmed",
+          body: `${listing.title} is reserved for pickup coordination.`,
+          dataJson: { claimId: claimResult.claim.id, listingId: listing.id }
+        });
         return { ...claimResult, thread };
       }
     });

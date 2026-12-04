@@ -64,9 +64,37 @@ export const listings = pgTable("listings", {
   uniqueIndex("listings_source_external_key_unique").on(table.sourceId, table.externalKey)
 ]);
 
+export const listingPhotos = pgTable("listing_photos", {
+  id: text("id").primaryKey(),
+  listingId: text("listing_id").references(() => listings.id, { onDelete: "cascade" }),
+  ownerUserId: text("owner_user_id").references(() => users.id, { onDelete: "cascade" }),
+  position: integer("position").notNull().default(0),
+  status: text("status", { enum: ["processing", "ready", "failed"] }).notNull().default("ready"),
+  width: integer("width").notNull(),
+  height: integer("height").notNull(),
+  thumbhash: text("thumbhash").notNull(),
+  dominantHex: text("dominant_hex").notNull(),
+  phash: text("phash").notNull(),
+  dhash: text("dhash").notNull(),
+  variantsJson: jsonb("variants_json").$type<Record<string, {
+    key: string;
+    width: number;
+    height: number;
+    bytes: number;
+    contentType: string;
+  }>>().notNull(),
+  sourceHash: text("source_hash").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow()
+}, (table) => [
+  index("listing_photos_listing_idx").on(table.listingId, table.position),
+  index("listing_photos_phash_idx").on(table.phash)
+]);
+
 export const supplyTables = {
   sources,
   rawCaptures,
   listingClusters,
-  listings
+  listings,
+  listingPhotos
 };

@@ -1,6 +1,6 @@
 import type { CommandReceipt, OutboxEvent, WhyMemory } from "@hoardr/contracts";
 import type { HoardrDbClient } from "@hoardr/db/client";
-import type { LedgerRepository, OutcomeEventRecord, TrajectoryRecord } from "@hoardr/core/domains/ledger/service";
+import type { LedgerRepository, NotificationRecord, OutcomeEventRecord, TrajectoryRecord } from "@hoardr/core/domains/ledger/service";
 
 type ReceiptRow = {
   caller_scope: string; command_name: string; idempotency_key: string; input_hash: string;
@@ -19,6 +19,13 @@ type TrajectoryRow = {
   id: string; actor_id: string; trace_id: string; metadata_json: Record<string, unknown> | string;
   transcript_key: string | null; created_at: Date; expires_at: Date | null;
 };
+
+type NotificationRow = {
+  id: string; user_id: string; type: string; title: string; body: string;
+  data_json: Record<string, unknown> | string; status: NotificationRecord["status"];
+  created_at: Date; read_at: Date | null;
+};
+
 type OutcomeRow = {
   id: string; event_type: OutcomeEventRecord["eventType"]; subject_type: string; subject_id: string;
   trace_id: string; payload: Record<string, unknown> | string; created_at: Date;
@@ -68,6 +75,21 @@ function asWhy(row: WhyRow): WhyMemory {
     explanation: row.explanation,
     evidenceJson: jsonObject(row.evidence_json),
     createdAt: iso(row.created_at)
+  };
+}
+
+
+function asNotification(row: NotificationRow): NotificationRecord {
+  return {
+    id: row.id,
+    userId: row.user_id,
+    type: row.type,
+    title: row.title,
+    body: row.body,
+    dataJson: jsonObject(row.data_json),
+    status: row.status,
+    createdAt: iso(row.created_at),
+    ...(row.read_at ? { readAt: iso(row.read_at) } : {})
   };
 }
 
@@ -231,6 +253,34 @@ export class SqlLedgerRepository implements LedgerRepository {
       createdAt: iso(row.created_at),
       ...(row.expires_at ? { expiresAt: iso(row.expires_at) } : {})
     };
+  }
+
+
+  async insertNotification(notification: NotificationRecord): Promise<void> {
+    await this.sql`
+      insert into notifications (id, user_id, type, title, body, data_json, status, created_at, read_at)
+      values (${notification.id}, ${notification.userId}, ${notification.type}, ${notification.title}, ${notification.body},
+        ${JSON.stringify(notification.dataJson)}::jsonb, ${notification.status}, ${notification.createdAt}, ${notification.readAt ?? null})
+    `;
+  }
+
+  async listNotificationsForUser(userId: string, limit: number): Promise<NotificationRecord[]> {
+    const rows = await this.sql<NotificationRow[]>`
+      select id, user_id, type, title, body, data_json, status, created_at, read_at
+      from notifications
+      where user_id = ${userId}
+      order by created_at desc
+      limit ${limit}
+    `;
+    return rows.map(asNotification);
+  }
+
+  async markNotificationRead(userId: string, notificationId: string, readAt: string): Promise<void> {
+    await this.sql`
+      update notifications
+      set status = 'read', read_at = ${readAt}
+      where user_id = ${userId} and id = ${notificationId}
+    `;
   }
 
   async deleteOutboxEventsBefore(cutoff: Date): Promise<number> {

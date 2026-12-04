@@ -14,6 +14,33 @@ export type CreateFirstPartyListingInput = {
   freshnessHours?: number | undefined;
 };
 
+
+export type ListingPhotoVariant = {
+  key: string;
+  width: number;
+  height: number;
+  bytes: number;
+  contentType: string;
+};
+
+export type ListingPhoto = {
+  id: string;
+  listingId?: string;
+  ownerUserId?: string;
+  position: number;
+  status: "processing" | "ready" | "failed";
+  width: number;
+  height: number;
+  thumbhash: string;
+  dominantHex: string;
+  phash: string;
+  dhash: string;
+  variants: Record<string, ListingPhotoVariant>;
+  sourceHash: string;
+  createdAt: string;
+  updatedAt: string;
+};
+
 export type ExternalSourceInput = Pick<ListingSource, "id" | "kind" | "externalKey" | "url">;
 export type ExternalListingCandidate = IngestListingInput & { externalKey: string };
 
@@ -35,6 +62,11 @@ export type IngestExternalListingsResult = {
 export type SupplyRepository = {
   ensureFirstPartySource(): Promise<string>;
   ensureSource(input: ExternalSourceInput): Promise<string>;
+  insertListingPhoto(photo: ListingPhoto): Promise<void>;
+  findListingPhoto(id: string): Promise<ListingPhoto | undefined>;
+  attachListingPhoto(input: { photoId: string; listingId: string; ownerUserId?: string | undefined; position: number }): Promise<ListingPhoto | undefined>;
+  listPhotosForListings(listingIds: string[]): Promise<ListingPhoto[]>;
+  updateListingImageKeys(listingId: string, imageKeys: string[]): Promise<void>;
   insertRawCapture(input: {
     id: string;
     sourceId: string;
@@ -64,6 +96,14 @@ export type SupplyRepository = {
     freshUntil: string;
   }): Promise<(Listing & { version: number }) | undefined>;
   searchListings(input: { query?: string; limit: number }): Promise<Listing[]>;
+  updateListingStatus(listingId: string, status: Listing["status"], input?: { verifiedAt?: string; takedownRequestedAt?: string }): Promise<(Listing & { version: number }) | undefined>;
+  findExpiredClaim?(beforeIso: string): Promise<Claim | undefined>;
+  releaseClaimAtomic(input: {
+    claimId: string;
+    actorUserId?: string | undefined;
+    requireExpiredLease?: boolean;
+    releasedAt: string;
+  }): Promise<{ claim: Claim; listing: Listing & { version: number } }>;
   claimListingAtomic(input: {
     claim: Claim;
     listingId: string;
@@ -227,6 +267,66 @@ export class SupplyService {
 
   async searchListings(input: { query?: string; limit?: number }): Promise<Listing[]> {
     return this.repository.searchListings({ ...(input.query ? { query: input.query } : {}), limit: input.limit ?? 20 });
+  }
+
+  async insertListingPhoto(photo: ListingPhoto): Promise<ListingPhoto> {
+    await this.repository.insertListingPhoto(photo);
+    return photo;
+  }
+
+  async findListingPhoto(id: string): Promise<ListingPhoto | undefined> {
+    return this.repository.findListingPhoto(id);
+  }
+
+  async attachListingPhotos(input: { photoIds: string[]; listingId: string; ownerUserId?: string | undefined }): Promise<ListingPhoto[]> {
+    const attached: ListingPhoto[] = [];
+    const imageKeys: string[] = [];
+    for (const [position, photoId] of input.photoIds.entries()) {
+      const photo = await this.repository.attachListingPhoto({ photoId, listingId: input.listingId, ...(input.ownerUserId ? { ownerUserId: input.ownerUserId } : {}), position });
+      if (!photo) throw new HoardrDomainError("POLICY_BLOCKED", `Photo ${photoId} is not available for this listing.`);
+      attached.push(photo);
+      if (photo.variants.full) imageKeys.push(photo.variants.full.key);
+    }
+    if (imageKeys.length > 0) await this.repository.updateListingImageKeys(input.listingId, imageKeys);
+    return attached;
+  }
+
+  async listPhotosForListings(listingIds: string[]): Promise<ListingPhoto[]> {
+    if (listingIds.length === 0) return [];
+    return this.repository.listPhotosForListings(listingIds);
+  }
+
+  async setListingStatus(listingId: string, status: Listing["status"], input: { verifiedAt?: string; takedownRequestedAt?: string } = {}): Promise<Listing> {
+    const listing = await this.repository.updateListingStatus(listingId, status, input);
+    if (!listing) throw new HoardrDomainError("LISTING_GONE", "Listing not found or no longer mutable.");
+    return listing;
+  }
+
+  async requestTakedown(listingId: string): Promise<Listing> {
+    return this.setListingStatus(listingId, "GONE", { takedownRequestedAt: new Date().toISOString() });
+  }
+
+  async revalidateListing(listingId: string, input: { stillAvailable: boolean; freshnessHours?: number }): Promise<Listing> {
+    const now = new Date().toISOString();
+    if (!input.stillAvailable) return this.setListingStatus(listingId, "GONE", { verifiedAt: now });
+    return this.setListingStatus(listingId, "ACTIVE", { verifiedAt: now });
+  }
+
+
+  async cancelClaim(userId: string, claimId: string): Promise<{ claim: Claim; listing: Listing }> {
+    return this.repository.releaseClaimAtomic({ claimId, actorUserId: userId, releasedAt: new Date().toISOString() });
+  }
+
+  async releaseExpiredClaims(limit = 100): Promise<number> {
+    const cutoff = new Date().toISOString();
+    let released = 0;
+    for (let index = 0; index < limit; index += 1) {
+      const candidate = await this.repository.findExpiredClaim?.(cutoff);
+      if (!candidate) break;
+      await this.repository.releaseClaimAtomic({ claimId: candidate.id, requireExpiredLease: true, releasedAt: cutoff });
+      released += 1;
+    }
+    return released;
   }
 
   async claimListing(input: {

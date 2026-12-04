@@ -58,7 +58,8 @@ const sharedOptions = {
     js: "import { createRequire as __hoardrCreateRequire } from \"node:module\"; const require = __hoardrCreateRequire(import.meta.url);"
   },
   logLevel: "info",
-  plugins: [workspaceSourcePlugin]
+  plugins: [workspaceSourcePlugin],
+  external: ["sharp"]
 };
 
 await esbuild.build({

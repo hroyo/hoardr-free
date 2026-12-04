@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { Hono, type Context } from "hono";
 import { z, ZodError } from "zod";
 import type { AuthVariables } from "../middleware/auth.js";
@@ -14,6 +15,9 @@ const declareWantSchema = z.object({
   maxPriceCents: z.number().int().nonnegative().max(1_000_000).default(0),
   mandateJson: z.record(z.string(), z.unknown()).default({})
 });
+
+const updateWantStatusSchema = z.object({ wantId: z.string().min(1), status: z.enum(["ACTIVE", "PAUSED", "FILLED", "WITHDRAWN"]) });
+const passMatchSchema = z.object({ matchId: z.string().min(1) });
 
 function invalid(error: ZodError): Response {
   return Response.json({ type: "invalid_arguments", message: "Request body failed validation.", issues: error.issues }, { status: 400 });
@@ -80,8 +84,59 @@ export const demandRoutes = new Hono<{ Variables: Variables }>()
       execute: async (tx) => {
         const want = await tx.demand.declareWant(userId, input);
         const matches = await tx.demand.matchWantAgainstActiveListings(want);
+        for (const match of matches.slice(0, 10)) {
+          await tx.demand.markMatchAlerted(match.id);
+          await tx.ledger.notify({
+            userId,
+            type: "demand.match_alerted",
+            title: "New match found",
+            body: match.worthExplanation,
+            dataJson: { matchId: match.id, listingId: match.listingId, wantId: want.id }
+          });
+        }
         return { want, matches };
       }
     });
     return c.json({ status: "completed", ...(result.response as { want: unknown; matches: unknown[] }), verifiedAt: new Date().toISOString() }, 200);
+  })
+  .post("/commands/update-want-status", async (c) => {
+    if (!hasScope(c, "demand:write")) return forbidden(c, "demand:write");
+    const userId = humanActorId(c);
+    if (!userId) return c.json({ type: "untrusted_sender", message: "Want updates require a human session." }, 403);
+    const input = await parseBody(c, updateWantStatusSchema);
+    if (input instanceof Response) return input;
+    const idempotencyKey = c.req.header("idempotency-key")!;
+    const result = await getApiServices().runDomainCommand({
+      callerScope: userId,
+      commandName: "demand.updateWantStatus",
+      idempotencyKey,
+      commandInput: input,
+      eventType: "demand.want_status_updated",
+      eventPayload: () => ({ wantId: input.wantId, status: input.status, occurredAt: new Date().toISOString() }),
+      execute: async (tx) => ({ want: await tx.demand.updateWantStatus(userId, input.wantId, input.status) })
+    });
+    return c.json({ status: "completed", ...(result.response as Record<string, unknown>), verifiedAt: new Date().toISOString() }, 200);
+  })
+  .post("/commands/pass-match", async (c) => {
+    if (!hasScope(c, "demand:write")) return forbidden(c, "demand:write");
+    const userId = humanActorId(c);
+    if (!userId) return c.json({ type: "untrusted_sender", message: "Match updates require a human session." }, 403);
+    const input = await parseBody(c, passMatchSchema);
+    if (input instanceof Response) return input;
+    const idempotencyKey = c.req.header("idempotency-key")!;
+    const result = await getApiServices().runDomainCommand({
+      callerScope: userId,
+      commandName: "demand.passMatch",
+      idempotencyKey,
+      commandInput: input,
+      eventType: "demand.match_passed",
+      eventPayload: () => ({ matchId: input.matchId, occurredAt: new Date().toISOString() }),
+      execute: async (tx) => {
+        const passed = await tx.demand.passMatch(userId, input.matchId);
+        await tx.ledger.appendOutcomeEvent({ eventType: "passed", subjectType: "match", subjectId: input.matchId, traceId: c.get("traceId") ?? `trace_${randomUUID()}`, payload: { listingId: passed.listing.id } });
+        return { match: passed.match };
+      }
+    });
+    return c.json({ status: "completed", ...(result.response as Record<string, unknown>), verifiedAt: new Date().toISOString() }, 200);
   });
+

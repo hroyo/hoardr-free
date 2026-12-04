@@ -3,7 +3,7 @@ import { ActivityIndicator, Pressable, ScrollView, Text, TextInput, View } from 
 import { useLocalSearchParams, useRouter } from "expo-router";
 import type { ExchangeTurnPayload } from "@hoardr/contracts";
 import { colorTokens, radiusTokens } from "@hoardr/brand";
-import { fetchExchange, getSessionToken, getSessionUser, postExchangeTurn, type ExchangeView } from "../../lib/api";
+import { cancelClaim, fetchExchange, getSessionToken, getSessionUser, postExchangeTurn, type ExchangeView } from "../../lib/api";
 
 function formatTime(value: string): string {
   return new Date(value).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
@@ -159,6 +159,23 @@ export default function ExchangeScreen() {
                   {!alreadyConfirmed ? (
                     <Pressable disabled={busy} onPress={() => void send({ type: "handoff_confirm", confirmedAt: new Date().toISOString() })} style={{ backgroundColor: colorTokens.freeGreen, borderRadius: radiusTokens.chip, paddingHorizontal: 12, paddingVertical: 9, opacity: busy ? 0.45 : 1 }}>
                       <Text style={{ color: colorTokens.background, fontWeight: "800" }}>Confirm handoff</Text>
+                    </Pressable>
+                  ) : null}
+                  {exchange.role === "claimant" && ["RESERVED", "CONTACTING"].includes(exchange.claim.status) ? (
+                    <Pressable disabled={busy} onPress={() => void (async () => {
+                      const token = getSessionToken();
+                      if (!token) return;
+                      setBusy(true);
+                      try {
+                        await cancelClaim(token, exchange.claim.id);
+                        router.replace("/pickups");
+                      } catch (cause) {
+                        setError(cause instanceof Error ? cause.message : "Could not cancel reservation.");
+                      } finally {
+                        setBusy(false);
+                      }
+                    })()} style={{ borderColor: colorTokens.dangerRed, borderWidth: 1, borderRadius: radiusTokens.chip, paddingHorizontal: 12, paddingVertical: 9, opacity: busy ? 0.45 : 1 }}>
+                      <Text style={{ color: colorTokens.dangerRed, fontWeight: "800" }}>Cancel reservation</Text>
                     </Pressable>
                   ) : null}
                 </View>
