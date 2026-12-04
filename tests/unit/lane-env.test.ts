@@ -55,6 +55,13 @@ describe("lane env loading", () => {
     }, "dev")).toThrow(/does not exactly match/);
   });
 
+  it("rejects local web app URLs in prod lane config", () => {
+    expect(() => validateLaneValues({
+      HOARDR_LANE: "prod",
+      NEXT_PUBLIC_WEB_APP_URL: "http://localhost:8081"
+    }, "prod")).toThrow(/NEXT_PUBLIC_WEB_APP_URL/);
+  });
+
   it("rejects server and mobile API URL drift", () => {
     expect(() => validateLaneValues({
       HOARDR_LANE: "dev",

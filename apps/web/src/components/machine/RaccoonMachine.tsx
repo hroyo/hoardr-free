@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useRef, useState, type CSSProperties } from "react";
-import Image from "next/image";
 import "./machine.css";
 
 /* ========================================================================
@@ -21,7 +20,6 @@ const H = 620;
 const CARD_W = 132;
 const CARD_H = 94;
 const RACCOON_W = 128;
-const RACCOON_H = 146;
 
 const TOP_BELT_Y = 140; // surface line of the back belt
 const TOP_SPEED = 95; // u/s — comically busy
@@ -179,10 +177,13 @@ export default function RaccoonMachine() {
 
   useEffect(() => {
     const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
-    setReduced(mq.matches);
+    const frame = requestAnimationFrame(() => setReduced(mq.matches));
     const on = (e: MediaQueryListEvent) => setReduced(e.matches);
     mq.addEventListener("change", on);
-    return () => mq.removeEventListener("change", on);
+    return () => {
+      cancelAnimationFrame(frame);
+      mq.removeEventListener("change", on);
+    };
   }, []);
 
   useEffect(() => {
@@ -331,7 +332,7 @@ export default function RaccoonMachine() {
     const falling: Falling[] = [];
     const particles: Particle[] = [];
     const absorbing: Absorbing[] = [];
-        let scanned = 87;
+    let scanned = 87;
     let gems = 2;
     let paused = false;
     scanEl.textContent = String(scanned).padStart(3, "0");

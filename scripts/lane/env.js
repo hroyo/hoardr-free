@@ -94,6 +94,13 @@ export function validateLaneValues(values, lane) {
     }
   }
 
+  if (!isPlaceholder(values.NEXT_PUBLIC_WEB_APP_URL)) {
+    const webAppUrl = httpUrl(values.NEXT_PUBLIC_WEB_APP_URL, "NEXT_PUBLIC_WEB_APP_URL");
+    if (lane === "prod" && (webAppUrl.protocol !== "https:" || ["localhost", "127.0.0.1", "10.0.2.2"].includes(webAppUrl.hostname))) {
+      throw new Error("Prod lane config must use a non-local https NEXT_PUBLIC_WEB_APP_URL, even when the execution mode is a local dev server.");
+    }
+  }
+
   if (values.DATABASE_URL && values.NEON_DATABASE_HOST && !isPlaceholder(values.DATABASE_URL) && !isPlaceholder(values.NEON_DATABASE_HOST)) {
     const actualHost = postgresHost(values.DATABASE_URL, "DATABASE_URL");
     if (actualHost !== values.NEON_DATABASE_HOST) {
@@ -120,6 +127,7 @@ const laneIdentityKeys = [
   "API_BASE_URL",
   "EXPO_PUBLIC_API_BASE_URL",
   "EXPO_PUBLIC_EXPECTED_API_HOST",
+  "NEXT_PUBLIC_WEB_APP_URL",
   "R2_BUCKET",
   "R2_ACCESS_KEY_ID",
   "R2_SECRET_ACCESS_KEY",
