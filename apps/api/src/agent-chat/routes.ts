@@ -270,7 +270,7 @@ export function createAgentChatRoutes(runtime: AgentChatRuntime = {}) {
   const getWorkflowRun = runtime.getWorkflowRun ?? getWorkflowRunDefault;
   const gatewayConfigured = runtime.gatewayConfigured ?? defaultGatewayConfigured;
   const model = runtime.model ?? process.env.AGENT_CHAT_MODEL ?? process.env.JUDGE_MODEL ?? "google/gemini-2.5-flash";
-  const hookSecret = runtime.hookSecret ?? process.env.AGENT_CHAT_HOOK_SECRET ?? process.env.BETTER_AUTH_SECRET;
+  const hookSecret = runtime.hookSecret ?? process.env.AGENT_CHAT_HOOK_SECRET;
 
   routes.post("/stream", async (c) => {
     const session = requireHumanSession(c);
