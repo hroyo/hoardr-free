@@ -21,7 +21,7 @@ beforeAll(async () => {
   }
   execFileSync(process.execPath, ["scripts/lane/neon-ci-branch.mjs", "create", "--output", statePath], {
     cwd: root,
-    env: env as NodeJS.ProcessEnv,
+    env: { ...env, GITHUB_RUN_ID: `local-transactions-${process.pid}` } as NodeJS.ProcessEnv,
     stdio: ["ignore", "pipe", "pipe"]
   });
   createdBranch = true;
@@ -56,8 +56,8 @@ afterAll(async () => {
   }
 }, 60_000);
 
-async function json(response: Response): Promise<Record<string, never> & Record<string, unknown>> {
-  return response.json() as Promise<Record<string, never> & Record<string, unknown>>;
+async function json(response: Response): Promise<Record<string, unknown>> {
+  return response.json() as Promise<Record<string, unknown>>;
 }
 
 describe("transactions exchange completion contract", () => {
