@@ -36,6 +36,10 @@
     {
       "path": "/v1/transactions/commands/sweep-expired-claims",
       "schedule": "*/10 * * * *"
+    },
+    {
+      "path": "/v1/demand/commands/sweep-stale-matches",
+      "schedule": "*/20 * * * *"
     }
   ]
 }
