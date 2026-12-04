@@ -17,6 +17,8 @@ import "./machine-v2.css";
 
 const W = 1200;
 const H = 540;
+/* visible machine height including the sub-frame bleed zone (CSS .m2-machine height) */
+const MACHINE_H = 660;
 const CARD_W = 132;
 const CARD_H = 94;
 const RACCOON_W = 162;
@@ -26,7 +28,9 @@ const TOP_SPEED = 92;
 const TOP_SCALE = 0.64;
 const BOT_BELT_Y = 486;
 const BOT_SPEED = 26;
-const BOT_SCALE = 1.06;
+const BOT_SCALE = 2.0;
+/* visual bottom edge of any card riding the bottom belt (transform-origin 0 0) */
+const BOT_BAND_BOTTOM = BOT_BELT_Y - CARD_H + CARD_H * BOT_SCALE;
 
 const HOVER_LEN = 12;
 const GRAB_LEN = 28;
@@ -36,166 +40,73 @@ interface Spec {
   id: number;
   title: string;
   shortLabel: string;
-  kind: string;
+  img: string;
   verdict: string;
   score: number;
   distance: string;
   estValue: string;
   gem: boolean;
+  forYou?: string;
 }
 
 let specId = 0;
 function spec(
   title: string,
   shortLabel: string,
-  kind: string,
+  img: string,
   verdict: string,
   score: number,
   gem: boolean,
   distance = "1.2 mi",
-  estValue = "$0"
+  estValue = "$0",
+  forYou = ""
 ): Spec {
-  return { id: specId++, title, shortLabel, kind, verdict, score, distance, estValue, gem };
+  return { id: specId++, title, shortLabel, img, verdict, score, distance, estValue, gem, forYou };
 }
 
 const JUNK: Spec[] = [
-  spec("couch — must go TODAY", "FREE COUCH", "couch", "smells like regret and cat", 12, false),
-  spec("free dirt", "FREE DIRT", "lamp", "it is, in fact, dirt", 2, false),
-  spec("partially working microwave", "MICROWAVE", "monitor", "the wrong kind of partially", 18, false),
-  spec("one rollerblade (left)", "1 SKATE", "chair", "there is one (1) rollerblade", 8, false),
-  spec("mystery cables, box of", "CABLES", "monitor", "usb 1.0. all of them.", 22, false),
-  spec("bean bag chair, suspicious", "BEAN BAG", "chair", "the suspicion is warranted", 15, false),
-  spec("broken treadmill — great project", "TREADMILL", "table", "the project is a treadmill", 11, false),
-  spec("VHS tapes, 200+, no rewinder", "200 VHS", "monitor", "unrewound. all of them.", 6, false),
-  spec("fish tank, slight leak", "FISH TANK", "table", "'slight'", 9, false),
-  spec("tv stand for tv i no longer have", "TV STAND", "table", "solving a problem nobody has", 14, false),
-  spec("cordless phone (corded)", "PHONE", "monitor", "a lie in listing form", 5, false),
-  spec("exercise bike, clothes rack era", "BIKE", "bike", "already performing its final function", 16, false),
-  spec("rug, needs love (and cleaning)", "FREE RUG", "chair", "love cannot fix this", 10, false),
-  spec("king mattress, minor stains", "MATTRESS", "couch", "the stains are not minor", 3, false),
-  spec("printer, works sometimes", "PRINTER", "monitor", "'sometimes' load-bearing", 13, false),
-  spec("lava lamp, no lava", "NO-LAVA", "lamp", "just lamp", 7, false),
-  spec("ski boot, single", "1 BOOT", "chair", "the mountain keeps the other", 4, false),
-  spec("CRT monitor, 40 lbs of glass", "CRT 40LB", "monitor", "a hernia with a screen", 8, false),
-  spec("futon frame, some assembly required", "FUTON", "couch", "disassembly also required", 12, false),
-  spec("ping pong table, one leg short", "PING PONG", "table", "playing uphill since 2019", 10, false),
+  spec("natural garden compost, bagged", "COMPOST", "/listings/belt/85wTRgwUuThjanRTqZoko8.jpg", "it is, in fact, dirt. bagged dirt.", 4, false),
+  spec("rain-x bug remover, 1 gal", "WASHER FLUID", "/listings/belt/niXGNQFdqVPND6SZJARz3r.jpg", "open. also: washer fluid.", 9, false),
+  spec("asphalt-saturated glass fabric 4\u201d x 150\u2019", "ASPHALT FABRIC", "/listings/belt/mJPjvyoH3MMovPa6ByjMJn.jpg", "150 feet of a problem you don\u2019t have", 3, false),
+  spec("business return window envelopes, #9", "ENVELOPES", "/listings/belt/6UkfXGcMJCMASW34nashfi.jpg", "the post office will not deliver mail without postage", 11, false),
+  spec("hanging file folders and binders", "FILE FOLDERS", "/listings/belt/3qeQJosGyuVKmET2mgBhBC.jpg", "office debris, pre-organized", 13, false),
+  spec("expired tea & dried flowers", "EXPIRED TEA", "/listings/belt/gLEbBJU3ks8Qn1nAx58P7z.jpg", "\u2018expired\u2019 doing heavy lifting", 6, false),
+  spec("blue coolant, partial jug", "BLUE COOLANT", "/listings/belt/d62Petif3sNGWyu7iMdom7.jpg", "half a jug of blue. which blue? blue.", 5, false),
+  spec("halogen h5001 for an old car", "HALOGEN", "/listings/belt/sR5KUpgo1rPve3hnaNGraG.jpg", "fits a car you don\u2019t own", 8, false),
+  spec("plastic serving utensils for event", "UTENSILS", "/listings/belt/xmvssbJ5QqKNrrEwBb9CtJ.jpg", "single-use, multi-owner", 10, false),
+  spec("plastic food storage, potluck grade", "FOOD STORAGE", "/listings/belt/53SZcH1NUBdTH47jCDrqNi.jpg", "stained in ways that predate you", 12, false),
+  spec("32 inch samsung flat tv", "32\u201d TV", "/listings/belt/3f41e8MYSmjTXa9rHQu4M4.jpg", "the photo is a map. the tv is a leap of faith.", 14, false),
+  spec("stair tread mats, never used", "STAIR MATS", "/listings/belt/4R2dPgW15hArX1GP4ghpaR.jpg", "new, never used, never wanted", 15, false),
+  spec("100 pins", "100 PINS", "/listings/belt/hk3duMUuaBY3kDEHV7oASV.jpg", "100 pins. count them. someone did.", 7, false),
 ];
 
 const GEMS: Spec[] = [
-  spec("teak desk lamp, minor scratch", "TEAK LAMP", "lamp", "worth the drive across town. probably two towns.", 91, true, "0.6 mi", "$130"),
-  spec("herman miller aeron, needs love", "AERON CHAIR", "chair", "a $1,200 chair someone is tired of looking at", 95, true, "1.1 mi", "$650"),
-  spec("leica m3, sticky shutter", "LEICA M3", "camera", "a $40 fix on a $900 body", 93, true, "1.4 mi", "$900"),
-  spec("acoustic guitar, one string shy", "ACOUSTIC", "guitar", "strings cost $8. the guitar does not.", 89, true, "0.9 mi", "$240"),
-  spec("cast iron set, surface rust", "CAST IRON", "skillet", "one reseasoning away from heirloom", 90, true, "0.8 mi", "$140"),
-  spec("mechanical keyboard, needs a clean", "MECH BOARD", "keyboard", "crumbs are free too, technically", 87, true, "0.5 mi", "$160"),
+  spec("mid-century tufted sofa, charcoal tweed", "MCM SOFA", "/listings/belt/hUjxbxvW9gbSRPbLAMSz6S.jpg", "clean lines, no stains, real tweed. the listing lasted 40 minutes.", 95, true, "0.8 mi", "$650", "whoever\u2019s been sitting on the floor since the move. this is the whole living room in one pickup."),
+  spec("large gray couch, you haul", "GRAY COUCH", "/listings/belt/owRujQS18WG2pUmQPmREiz.jpg", "no pet smell claimed, cushions intact. rare honest couch.", 88, true, "1.1 mi", "$300", "the group house that needs a second couch before sunday."),
+  spec("permasteel 4-burner grill, works", "BBQ GRILL", "/listings/belt/t6DMuHWHwG2KaNQKm6GNaR.jpg", "\u2018it works\u2019 and the burners look it. propane not included, dignity is.", 87, true, "2.3 mi", "$180", "whoever grills this weekend. free grilled everything all summer."),
+  spec("kids bike + razor scooters", "KIDS BIKE", "/listings/belt/6syfwH6q9AFs3Grrh7uSUy.jpg", "outgrown, not worn out. training wheels included in the deal.", 90, true, "1.7 mi", "$120", "the kid who is this close to pedaling. one year of use, one lifetime of triumphant wobbling."),
+  spec("sturdy bookshelf, birch", "BOOKSHELF", "/listings/belt/pRcB3bz1WhWz1BPMaaK564.jpg", "straight shelves, no sag. holds books, plants, or degenerate tchotchke habit.", 85, true, "0.9 mi", "$90", "anyone with a floor pile that thinks it\u2019s a shelf."),
+  spec("high-end swivel arm chair", "ARM CHAIR", "/listings/belt/rSSpRJEzJqXxjDG954gs5L.jpg", "listing says \u2018with damage\u2019. the damage is small, the chair is enormous value.", 84, true, "1.4 mi", "$220", "the reading corner that currently has a folding chair in it."),
+  spec("writing desk 24\u201d x 16\u201d", "WRITING DESK", "/listings/belt/v6cYcAveLPy7amkoNDzTYJ.jpg", "compact, solid, zero wobble reported. fits the awkward nook.", 86, true, "2.1 mi", "$80", "the wfh setup that is currently a kitchen table and a prayer."),
 ];
 
-/* ---------- editorial collage card art ---------- */
+/* ---------- real-listing photo card content ---------- */
 
-function artURI(s: Spec, judgedGem: boolean): string {
-  const bg = judgedGem ? "#faf7f0" : "#ddd7c8";
-  const headerBg = judgedGem ? "#f0eadc" : "#cfc8b7";
-  const ink = judgedGem ? "#111318" : "#2b2722";
-  const wash = judgedGem
-    ? ({
-      lamp: "#e39a4b",
-      chair: "#5e8c7a",
-      camera: "#6a7994",
-      guitar: "#d68443",
-      skillet: "#4b5563",
-      keyboard: "#5a6b8c",
-    }[s.kind] ?? "#d68443")
-    : "#b8b0a0";
-
-  const shapes: Record<string, string> = {
-    couch: `
-      <rect x="20" y="39" width="92" height="22" rx="6" fill="${wash}" stroke="${ink}" stroke-width="2.2"/>
-      <rect x="26" y="29" width="38" height="16" rx="5" fill="${bg}" stroke="${ink}" stroke-width="2"/>
-      <rect x="66" y="31" width="38" height="14" rx="5" fill="${bg}" stroke="${ink}" stroke-width="2"/>
-      <line x1="30" y1="61" x2="26" y2="70" stroke="${ink}" stroke-width="2.6" stroke-linecap="round"/>
-      <line x1="102" y1="61" x2="106" y2="70" stroke="${ink}" stroke-width="2.6" stroke-linecap="round"/>`,
-    chair: `
-      <path d="M46 21 C46 17 86 17 86 21 L82 44 L50 44 Z" fill="${wash}" stroke="${ink}" stroke-width="2.2" stroke-linejoin="round"/>
-      <rect x="44" y="45" width="44" height="8" rx="3" fill="${bg}" stroke="${ink}" stroke-width="2.2"/>
-      <line x1="66" y1="53" x2="66" y2="66" stroke="${ink}" stroke-width="2.6"/>
-      <path d="M48 69 L66 64 L84 69" fill="none" stroke="${ink}" stroke-width="2.4" stroke-linecap="round"/>
-      <circle cx="48" cy="70" r="2.2" fill="${ink}"/><circle cx="84" cy="70" r="2.2" fill="${ink}"/>`,
-    lamp: `
-      <polygon points="48,40 84,40 76,20 56,20" fill="${wash}" stroke="${ink}" stroke-width="2.2" stroke-linejoin="round"/>
-      <line x1="66" y1="40" x2="66" y2="64" stroke="${ink}" stroke-width="2.6"/>
-      <ellipse cx="66" cy="66" rx="18" ry="4.5" fill="${bg}" stroke="${ink}" stroke-width="2.2"/>
-      <line x1="59" y1="40" x2="59" y2="48" stroke="${ink}" stroke-width="1.6"/>
-      <circle cx="59" cy="49" r="2" fill="${ink}"/>`,
-    monitor: `
-      <rect x="34" y="21" width="64" height="39" rx="4" fill="${wash}" stroke="${ink}" stroke-width="2.2"/>
-      <rect x="41" y="27" width="50" height="27" rx="2" fill="${bg}" stroke="${ink}" stroke-width="1.8"/>
-      <line x1="46" y1="33" x2="62" y2="33" stroke="${ink}" stroke-width="1.6" opacity="0.45"/>
-      <rect x="58" y="60" width="16" height="6" fill="${ink}"/>
-      <line x1="46" y1="68" x2="86" y2="68" stroke="${ink}" stroke-width="2.6" stroke-linecap="round"/>`,
-    camera: `
-      <rect x="30" y="29" width="72" height="38" rx="5" fill="${wash}" stroke="${ink}" stroke-width="2.2"/>
-      <rect x="42" y="22" width="22" height="7" rx="2" fill="${bg}" stroke="${ink}" stroke-width="2"/>
-      <circle cx="68" cy="48" r="14" fill="${bg}" stroke="${ink}" stroke-width="2.2"/>
-      <circle cx="68" cy="48" r="7.5" fill="${ink}"/>
-      <circle cx="65" cy="45" r="2.2" fill="#fff"/>
-      <circle cx="42" cy="39" r="3" fill="${bg}" stroke="${ink}" stroke-width="1.5"/>`,
-    guitar: `
-      <ellipse cx="44" cy="49" rx="19" ry="16" fill="${wash}" stroke="${ink}" stroke-width="2.2"/>
-      <ellipse cx="62" cy="49" rx="12" ry="11" fill="${wash}" stroke="${ink}" stroke-width="2.2"/>
-      <circle cx="52" cy="49" r="6" fill="${ink}"/>
-      <rect x="70" y="45" width="34" height="7" rx="1.5" fill="${bg}" stroke="${ink}" stroke-width="2"/>
-      <rect x="102" y="42" width="11" height="13" rx="2" fill="${wash}" stroke="${ink}" stroke-width="2"/>
-      <line x1="40" y1="49" x2="102" y2="49" stroke="${ink}" stroke-width="1.2" opacity="0.5"/>`,
-    skillet: `
-      <ellipse cx="52" cy="47" rx="26" ry="17" fill="${wash}" stroke="${ink}" stroke-width="2.4"/>
-      <ellipse cx="52" cy="47" rx="19" ry="11.5" fill="#2c323d" stroke="${ink}" stroke-width="1.6"/>
-      <path d="M77 44 L108 42 C111 42 111 51 108 51 L77 50 Z" fill="${wash}" stroke="${ink}" stroke-width="2.2"/>
-      <circle cx="101" cy="46.5" r="2" fill="${bg}"/>`,
-    keyboard: `
-      <rect x="20" y="31" width="92" height="32" rx="4" fill="${wash}" stroke="${ink}" stroke-width="2.2"/>
-      <rect x="26" y="37" width="11" height="6" rx="1" fill="${bg}" stroke="${ink}" stroke-width="1.3"/>
-      <rect x="40" y="37" width="11" height="6" rx="1" fill="${bg}" stroke="${ink}" stroke-width="1.3"/>
-      <rect x="54" y="37" width="11" height="6" rx="1" fill="${bg}" stroke="${ink}" stroke-width="1.3"/>
-      <rect x="68" y="37" width="11" height="6" rx="1" fill="${bg}" stroke="${ink}" stroke-width="1.3"/>
-      <rect x="82" y="37" width="24" height="6" rx="1" fill="#54ee7a" stroke="${ink}" stroke-width="1.3"/>
-      <rect x="26" y="47" width="16" height="6" rx="1" fill="${bg}" stroke="${ink}" stroke-width="1.3"/>
-      <rect x="45" y="47" width="42" height="6" rx="1" fill="${bg}" stroke="${ink}" stroke-width="1.3"/>
-      <rect x="90" y="47" width="16" height="6" rx="1" fill="${bg}" stroke="${ink}" stroke-width="1.3"/>`,
-    bike: `
-      <circle cx="38" cy="54" r="14" fill="none" stroke="${ink}" stroke-width="2.4"/>
-      <circle cx="94" cy="54" r="14" fill="none" stroke="${ink}" stroke-width="2.4"/>
-      <path d="M38 54 L60 32 L82 32 L94 54 M60 32 L64 54 L38 54 M82 32 L88 26 L96 26" fill="none" stroke="${ink}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
-      <line x1="54" y1="31" x2="66" y2="31" stroke="${ink}" stroke-width="2.8" stroke-linecap="round"/>`,
-    table: `
-      <rect x="22" y="33" width="88" height="9" rx="2" fill="${wash}" stroke="${ink}" stroke-width="2.2"/>
-      <rect x="34" y="42" width="64" height="8" fill="${bg}" stroke="${ink}" stroke-width="1.8"/>
-      <circle cx="66" cy="46" r="1.8" fill="${ink}"/>
-      <line x1="30" y1="42" x2="26" y2="69" stroke="${ink}" stroke-width="2.6" stroke-linecap="round"/>
-      <line x1="102" y1="42" x2="106" y2="69" stroke="${ink}" stroke-width="2.6" stroke-linecap="round"/>`,
-  };
-
+function cardInnerHTML(s: Spec, judgedGem: boolean): string {
   const badge = judgedGem
-    ? `<rect x="96" y="6" width="30" height="14" rx="7" fill="#54ee7a" stroke="#111318" stroke-width="1.2"/>
-       <text x="111" y="16" text-anchor="middle" font-family="monospace" font-size="9" font-weight="700" fill="#000">${s.score}</text>`
-    : `<text x="124" y="14" text-anchor="end" font-family="monospace" font-size="7.5" font-weight="700" fill="${ink}" opacity="0.55">CL·FREE</text>`;
-
+    ? `<span class="m2-card-score">${s.score}</span>`
+    : `<span class="m2-card-tag">CL·FREE</span>`;
   const footer = judgedGem
-    ? `<rect x="0" y="74" width="132" height="20" fill="${headerBg}"/>
-       <line x1="0" y1="74" x2="132" y2="74" stroke="${ink}" stroke-width="1" opacity="0.22"/>
-       <text x="8" y="87" font-family="monospace" font-size="8.5" font-weight="700" fill="${ink}">${s.shortLabel}</text>
-       <text x="124" y="87" text-anchor="end" font-family="monospace" font-size="8" font-weight="700" fill="${ink}" opacity="0.65">${s.estValue}</text>`
-    : `<text x="8" y="86" font-family="monospace" font-size="7.5" font-weight="700" fill="${ink}" opacity="0.45">${s.shortLabel}</text>`;
-
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="132" height="94" viewBox="0 0 132 94">
-    <rect width="132" height="94" fill="${bg}"/>
-    <rect x="6" y="6" width="34" height="12" rx="3" fill="${headerBg}"/>
-    <text x="23" y="14.5" text-anchor="middle" font-family="monospace" font-size="7.5" font-weight="700" fill="${ink}" opacity="0.72">FREE</text>
+    ? `<span class="m2-card-label m2-card-label-gem"><b>${s.shortLabel}</b><i>${s.estValue}</i></span>`
+    : `<span class="m2-card-label"><b>${s.shortLabel}</b></span>`;
+  return `<img class="m2-card-img" src="${s.img}" alt="" draggable="false" loading="lazy"/>
+    <span class="m2-card-free">FREE</span>
     ${badge}
-    ${shapes[s.kind] ?? shapes.table}
-    ${footer}
-  </svg>`;
+    ${footer}`;
+}
 
-  return `url("data:image/svg+xml,${encodeURIComponent(svg)}")`;
+function setCardContent(el: HTMLElement, s: Spec, judgedGem: boolean): void {
+  el.innerHTML = cardInnerHTML(s, judgedGem);
 }
 
 /* ---------- runtime entities ---------- */
@@ -337,11 +248,6 @@ export default function RaccoonMachineV2() {
         <span>03 // alert</span>
       </div>`;
     machine.appendChild(floor);
-
-    /* ----- gantry rail ----- */
-    const gantry = document.createElement("div");
-    gantry.className = "m2-gantry";
-    machine.appendChild(gantry);
 
     /* ----- belts ----- */
     const rollers: { el: HTMLDivElement; r: number; speed: number }[] = [];
@@ -496,7 +402,7 @@ export default function RaccoonMachineV2() {
 
     const renderPhone = (justVerified: boolean) => {
       prText.textContent = `${gems} / ${scanned}`;
-      kcThumb.style.backgroundImage = artURI(activeSpec, true);
+      kcThumb.style.backgroundImage = `url("${activeSpec.img}")`;
       kcScore.textContent = `${activeSpec.score}/100`;
       kcTitle.textContent = activeSpec.title;
       kcMeta.textContent = `${activeSpec.distance} · ${justVerified ? "verified just now" : "verified 40s ago"}`;
@@ -527,28 +433,71 @@ export default function RaccoonMachineV2() {
       receiptEl = null;
       paused = false;
     };
-    const openReceiptFor = (s: Spec, anchorX: number, anchorY: number) => {
+    const openReceiptFor = (s: Spec, cardLeft: number, cardRight: number, cardTop: number, cardBottom: number, beltAnchor?: number) => {
       dismissReceipt();
       paused = true;
       receiptEl = document.createElement("div");
       receiptEl.className = "m2-receipt";
       receiptEl.innerHTML = `
         <div class="m2-r-head">KEEPER RECEIPT</div>
-        <div class="m2-r-row"><span>item</span><b>${s.title}</b></div>
-        <div class="m2-r-row"><span>est. value</span><b>${s.estValue} (free)</b></div>
-        <div class="m2-r-row"><span>distance</span><b>${s.distance}</b></div>
-        <div class="m2-r-row"><span>score</span><b>${s.score}/100</b></div>
-        <div class="m2-r-row"><span>freshness</span><b>verified live</b></div>
-        <div class="m2-r-row"><span>verdict</span><b>${s.verdict}</b></div>
+        <div class="m2-r-title">${s.title}</div>
+        <div class="m2-r-meta">${s.distance} · free (comp ${s.estValue}) · verified live</div>
+        ${s.forYou ? `<div class="m2-r-for"><span>who it&rsquo;s for</span>${s.forYou}</div>` : ""}
+        <div class="m2-r-note">${s.verdict}</div>
         <div class="m2-r-foot">every verdict is auditable — esc or click to dismiss</div>`;
-      receiptEl.style.left = `${Math.max(16, Math.min(W - 260, anchorX))}px`;
-      receiptEl.style.top = `${Math.max(24, Math.min(H - 210, anchorY))}px`;
       receiptEl.addEventListener("click", dismissReceipt);
       receiptEl.tabIndex = -1;
       receiptEl.setAttribute("role", "dialog");
       receiptEl.setAttribute("aria-label", "Keeper receipt");
       machine.appendChild(receiptEl);
+      const rw = receiptEl.offsetWidth;
+      const rh = receiptEl.offsetHeight;
+      const cx = (cardLeft + cardRight) / 2;
+      const gap = 16;
+      /* Never cover the inspected card: try the outward side first, then the
+         inward side — both belt-aligned. Only if neither fits beside the card
+         do we float the receipt above it in the void between the belts. */
+      const rightX = cardRight + gap;
+      const leftX = cardLeft - gap - rw;
+      const fitsRight = rightX + rw <= W - 14;
+      const fitsLeft = leftX >= 14;
+      const inLeftHalf = cx < W / 2;
+      let rx: number;
+      let ry: number;
+      const beltAligned = () => Math.max(14, Math.min(MACHINE_H - rh - 14, (beltAnchor ?? cardBottom) - rh));
+      if (inLeftHalf && fitsRight) {
+        rx = rightX;
+        ry = beltAligned();
+      } else if (!inLeftHalf && fitsLeft) {
+        rx = leftX;
+        ry = beltAligned();
+      } else if (fitsLeft) {
+        rx = leftX;
+        ry = beltAligned();
+      } else if (fitsRight) {
+        rx = rightX;
+        ry = beltAligned();
+      } else {
+        rx = Math.max(14, Math.min(W - rw - 14, cx - rw / 2));
+        ry = Math.max(14, cardTop - rh - gap);
+      }
+      receiptEl.style.left = `${rx}px`;
+      receiptEl.style.top = `${ry}px`;
       receiptEl.focus({ preventScroll: true });
+    };
+
+    const openReceiptAt = (spec: Spec, el: HTMLElement, beltAnchor?: number) => {
+      const r = el.getBoundingClientRect();
+      const mr = machine.getBoundingClientRect();
+      const sc = mr.width / W;
+      openReceiptFor(
+        spec,
+        (r.left - mr.left) / sc,
+        (r.right - mr.left) / sc,
+        (r.top - mr.top) / sc,
+        (r.bottom - mr.top) / sc,
+        beltAnchor
+      );
     };
     const onReceiptKey = (ev: KeyboardEvent) => {
       if (ev.key === "Escape" && receiptEl) {
@@ -559,11 +508,11 @@ export default function RaccoonMachineV2() {
     };
     document.addEventListener("keydown", onReceiptKey);
 
-    keeperCardEl.addEventListener("click", () => openReceiptFor(activeSpec, 738, 224));
+    keeperCardEl.addEventListener("click", () => openReceiptAt(activeSpec, keeperCardEl));
     keeperCardEl.addEventListener("keydown", (ev) => {
       if (ev.key === "Enter" || ev.key === " ") {
         ev.preventDefault();
-        openReceiptFor(activeSpec, 738, 224);
+        openReceiptAt(activeSpec, keeperCardEl);
       }
     });
 
@@ -576,7 +525,7 @@ export default function RaccoonMachineV2() {
     const makeCard = (s: Spec, judgedGem: boolean, interactive: boolean): HTMLDivElement => {
       const el = document.createElement("div");
       el.className = judgedGem ? "m2-card m2-gem" : "m2-card";
-      el.style.backgroundImage = artURI(s, judgedGem);
+      setCardContent(el, s, judgedGem);
       if (interactive) {
         el.style.pointerEvents = "auto";
         el.style.cursor = judgedGem ? "pointer" : "default";
@@ -594,12 +543,7 @@ export default function RaccoonMachineV2() {
         el.addEventListener("mouseenter", cap);
         el.addEventListener("focus", cap);
         if (judgedGem) {
-          const open = () => {
-            const r = el.getBoundingClientRect();
-            const mr = machine.getBoundingClientRect();
-            const scale = mr.width / W;
-            openReceiptFor(s, (r.left - mr.left) / scale - 40, (r.top - mr.top) / scale - 180);
-          };
+          const open = () => openReceiptAt(s, el, BOT_BAND_BOTTOM);
           el.addEventListener("click", open);
           el.addEventListener("keydown", (ev) => {
             if (ev.key === "Enter" || ev.key === " ") {
@@ -633,7 +577,8 @@ export default function RaccoonMachineV2() {
     machine.appendChild(held);
 
     let heldSpec: Spec | null = JUNK[1];
-    held.style.backgroundImage = artURI(JUNK[1], false);
+    setCardContent(held, JUNK[1], false);
+    held.appendChild(scanline);
     held.style.display = "block";
     held.classList.add("m2-scanning");
 
@@ -791,7 +736,7 @@ export default function RaccoonMachineV2() {
         }
         it.el.style.transformOrigin = "50% 100%";
         it.el.style.transform = `translate3d(${it.x - CARD_W / 2}px, ${ty}px, 0) scale(${BOT_SCALE * sqx}, ${BOT_SCALE * sqy})`;
-        const arrived = dir > 0 ? it.x >= 452 : it.x <= 748;
+        const arrived = dir > 0 ? it.x >= 372 : it.x <= 726;
         if (arrived) {
           absorbing.push({ el: it.el, spec: it.spec, x: it.x, t: 0, dir });
           itemsBot.splice(i, 1);
@@ -920,7 +865,8 @@ export default function RaccoonMachineV2() {
             }
             heldSpec = phase.item.spec;
             held.className = "m2-card";
-            held.style.backgroundImage = artURI(heldSpec, false);
+            setCardContent(held, heldSpec, false);
+            held.appendChild(scanline);
             held.style.display = "block";
             phase = { name: "hoist", item: phase.item, until: time + 0.3 };
           }
@@ -941,7 +887,7 @@ export default function RaccoonMachineV2() {
             if (heldSpec?.gem) {
               /* Flip the card visually into its crisp approved gem polaroid before carrying */
               held.className = "m2-card m2-gem";
-              held.style.backgroundImage = artURI(heldSpec, true);
+              setCardContent(held, heldSpec, true);
               const chuteX = raccoon.x < 600 ? 280 : 900;
               phase = { name: "carry", targetX: chuteX, until: time + 1.4 };
             } else {
@@ -1051,11 +997,11 @@ export default function RaccoonMachineV2() {
         key={`${sp.id}-${x}-${y}`}
         className={judgedGem ? "m2-card m2-gem" : "m2-card"}
         style={{
-          backgroundImage: artURI(sp, judgedGem),
           transform: `translate3d(${x - CARD_W / 2}px, ${y}px, 0) scale(${scale})`,
           transformOrigin: "50% 100%",
           ...extra,
         }}
+        dangerouslySetInnerHTML={{ __html: cardInnerHTML(sp, judgedGem) }}
       />
     );
 
@@ -1071,7 +1017,6 @@ export default function RaccoonMachineV2() {
               <span>03 // alert</span>
             </div>
           </div>
-          <div className="m2-gantry" />
           <div className="m2-belt m2-bt"><div className="m2-belt-tread" /></div>
           <div className="m2-belt m2-bb1"><div className="m2-belt-tread" /></div>
           <div className="m2-belt m2-bb2"><div className="m2-belt-tread" /></div>
@@ -1118,7 +1063,7 @@ export default function RaccoonMachineV2() {
                 <span className="m2-phone-ratio"><i /><span>3 / 94</span></span>
               </div>
               <div className="m2-keeper-card">
-                <div className="m2-kc-thumb" style={{ backgroundImage: artURI(GEMS[1], true) }}>
+                <div className="m2-kc-thumb" style={{ backgroundImage: `url("${GEMS[1].img}")` }}>
                   <span className="m2-kc-free">FREE</span>
                   <span className="m2-kc-score">95/100</span>
                 </div>

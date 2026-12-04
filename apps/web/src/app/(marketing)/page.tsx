@@ -99,7 +99,6 @@ export default function LandingPage() {
 
       <section className="mkt2-stage" aria-label="Simulated demo of the Hoardr judge filtering free listings">
         <RaccoonMachineV2 />
-        <span className="mkt2-simtag">simulated demo — the real one judges your city</span>
       </section>
 
       <div className="mkt2-paper">

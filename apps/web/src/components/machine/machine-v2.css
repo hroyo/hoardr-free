@@ -5,9 +5,9 @@
 .m2-wrap {
   position: relative;
   width: 100%;
-  max-width: 1320px;
+  max-width: 2160px;
   margin: 0 auto;
-  aspect-ratio: 1200 / 540;
+  aspect-ratio: 1200 / 660;
   overflow: hidden;
 }
 
@@ -16,7 +16,7 @@
   top: 0;
   left: 0;
   width: 1200px;
-  height: 540px;
+  height: 660px;
   transform-origin: top left;
   user-select: none;
   -webkit-user-select: none;
@@ -80,7 +80,7 @@
   gap: 18px;
   background: #0d1017; /* tokens:allow — dark hardware housing */
   border: 1.5px solid rgba(255, 255, 255, 0.18); /* tokens:allow */
-  border-radius: 12px;
+  border-radius: 3px;
   padding: 8px 16px 7px;
   box-shadow: 0 12px 28px rgba(4, 14, 72, 0.38); /* tokens:allow */
 }
@@ -143,24 +143,7 @@
   color: var(--hoardr-color-free-green);
 }
 
-/* ---------- gantry rail & raccoon rig ---------- */
-.m2-gantry {
-  position: absolute;
-  left: 0;
-  top: 0;
-  width: 1200px;
-  height: 8px;
-  background: #0d1017; /* tokens:allow */
-  border-top: 1px solid rgba(255, 255, 255, 0.24); /* tokens:allow */
-  border-bottom: 1.5px solid rgba(0, 0, 0, 0.55); /* tokens:allow */
-  background-image: repeating-linear-gradient(
-    90deg,
-    transparent 0 28px,
-    rgba(255, 255, 255, 0.12) 28px 30px
-  ); /* tokens:allow */
-  z-index: 28;
-}
-
+/* ---------- raccoon rig ---------- */
 .m2-rig-clip {
   position: absolute;
   left: 0;
@@ -245,7 +228,7 @@
   position: absolute;
   z-index: 20;
   background: #10131b; /* tokens:allow */
-  border: 1.5px solid rgba(245, 240, 228, 0.72); /* tokens:allow */
+  border: 1.5px solid rgba(240, 238, 230, 0.85); /* tokens:allow — yanndo whitish line */
   border-radius: 999px;
   box-shadow: 0 10px 22px rgba(4, 14, 72, 0.42); /* tokens:allow */
   overflow: visible;
@@ -260,14 +243,14 @@
 
 .m2-belt.m2-bb1 {
   left: -20px;
-  width: 506px;
+  width: 390px;
   top: 486px;
   height: 18px;
 }
 
 .m2-belt.m2-bb2 {
-  left: 714px;
-  width: 506px;
+  left: 720px;
+  width: 500px;
   top: 486px;
   height: 18px;
 }
@@ -277,41 +260,29 @@
   inset: 0;
   border-radius: 999px;
   overflow: hidden;
-  background-image: repeating-linear-gradient(
-    90deg,
-    rgba(255, 255, 255, 0.16) 0 4px,
-    transparent 4px 22px
-  ); /* tokens:allow */
-  background-size: 22px 100%;
+  background-image: radial-gradient(circle, rgba(255, 255, 255, 0.2) 1.2px, transparent 1.2px); /* tokens:allow — yanndo dotted centerline */
+  background-size: 26px 100%;
   background-position: 0 50%;
 }
 
 .m2-roller {
   position: absolute;
   top: 50%;
-  border: 1.5px solid rgba(245, 240, 228, 0.8); /* tokens:allow */
+  border: 1.5px solid rgba(240, 238, 230, 0.85); /* tokens:allow — yanndo whitish line */
   background: #1a1f2c; /* tokens:allow */
   border-radius: 50%;
   z-index: 22;
 }
-.m2-roller::before,
 .m2-roller::after {
   content: "";
   position: absolute;
   left: 50%;
   top: 50%;
-  background: rgba(245, 240, 228, 0.65); /* tokens:allow */
-  transform-origin: center;
-}
-.m2-roller::before {
   width: 1.5px;
-  height: 68%;
-  transform: translate(-50%, -50%);
-}
-.m2-roller::after {
-  width: 68%;
-  height: 1.5px;
-  transform: translate(-50%, -50%);
+  height: 100%;
+  background: rgba(245, 240, 228, 0.85); /* tokens:allow — yanndo whitish spoke */
+  transform: translate(-50%, -50%) rotate(45deg);
+  transform-origin: center;
 }
 
 .m2-stanchion {
@@ -329,14 +300,14 @@
   position: absolute;
   width: 132px;
   height: 94px;
-  border-radius: 6px;
+  border-radius: 3px;
   overflow: hidden;
   z-index: 19;
   will-change: transform, opacity;
   pointer-events: none;
   background-color: #ddd7c8; /* tokens:allow — newsprint stock */
   background-size: cover;
-  border: 1.5px solid #1c1a16; /* tokens:allow */
+  border: 1px solid #1c1a16; /* tokens:allow */
   box-shadow: 0 4px 10px rgba(4, 14, 72, 0.25); /* tokens:allow */
 }
 
@@ -360,6 +331,114 @@
   width: 100%;
   height: 4px;
   background: var(--hoardr-color-free-green);
+}
+
+/* ---------- real-listing photo card internals ---------- */
+.m2-card-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
+  user-select: none;
+}
+
+.m2-card-free {
+  position: absolute;
+  top: 5px;
+  left: 5px;
+  font-family: var(--font-hoardr-mono), monospace;
+  font-size: 7.5px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  color: #1c1a16; /* tokens:allow */
+  background: #faf7f0; /* tokens:allow — newsprint chip */
+  border: 1px solid rgba(28, 26, 22, 0.65); /* tokens:allow */
+  border-radius: 3px;
+  padding: 1.5px 4px;
+  line-height: 1;
+}
+
+.m2-card-tag {
+  position: absolute;
+  top: 6px;
+  right: 5px;
+  font-family: var(--font-hoardr-mono), monospace;
+  font-size: 6.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: #faf7f0; /* tokens:allow */
+  background: rgba(28, 26, 22, 0.82); /* tokens:allow */
+  border-radius: 3px;
+  padding: 1.5px 4px;
+  line-height: 1;
+}
+
+.m2-card-score {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  min-width: 20px;
+  text-align: center;
+  font-family: var(--font-hoardr-mono), monospace;
+  font-size: 8px;
+  font-weight: 700;
+  color: #000; /* tokens:allow */
+  background: var(--hoardr-color-free-green);
+  border: 1.2px solid #111318; /* tokens:allow */
+  border-radius: 8px;
+  padding: 1.5px 3px;
+  line-height: 1;
+}
+
+.m2-card-label {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  background: #ddd7c8; /* tokens:allow — newsprint stock */
+  border-top: 1px solid rgba(28, 26, 22, 0.35); /* tokens:allow */
+  padding: 2.5px 6px 3px;
+  line-height: 1;
+}
+
+.m2-card-label b {
+  font-family: var(--font-hoardr-mono), monospace;
+  font-size: 7px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  color: rgba(28, 26, 22, 0.72); /* tokens:allow */
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.m2-card-label-gem {
+  background: #f0eadc; /* tokens:allow — archival polaroid stock */
+}
+
+.m2-card-label-gem b {
+  color: #111318; /* tokens:allow */
+  font-size: 8px;
+}
+
+.m2-card-label i {
+  font-family: var(--font-hoardr-mono), monospace;
+  font-style: normal;
+  font-size: 7.5px;
+  font-weight: 700;
+  color: rgba(17, 19, 24, 0.65); /* tokens:allow */
+  flex-shrink: 0;
+}
+
+/* gem cards reserve space for the green underline so it doesn't cover the label */
+.m2-card.m2-gem::after {
+  z-index: 2;
 }
 
 /* ---------- scanline sweep on inspected card ---------- */
@@ -387,10 +466,12 @@
 /* ---------- central phone — authentic Hoardr keeper UI ---------- */
 .m2-phone {
   position: absolute;
-  left: 478px;
-  top: 178px;
+  left: 423px;
+  top: 158px;
   width: 244px;
   height: 344px;
+  transform: scale(1.42);
+  transform-origin: top left;
   background: linear-gradient(180deg, #32353f 0%, #1c1e24 100%); /* tokens:allow — titanium bezel */
   border-radius: 40px;
   padding: 7px;
@@ -478,7 +559,7 @@
   margin: 0 11px;
   background: #16181f; /* tokens:allow — surface */
   border: 1px solid rgba(255, 255, 255, 0.11); /* tokens:allow */
-  border-radius: 14px;
+  border-radius: 8px;
   padding: 8px;
   text-align: left;
   cursor: pointer;
@@ -491,7 +572,7 @@
 .m2-kc-thumb {
   position: relative;
   height: 62px;
-  border-radius: 10px;
+  border-radius: 6px;
   background-color: #faf7f0; /* tokens:allow */
   background-size: cover;
   background-position: center;
@@ -615,7 +696,7 @@
   padding: 3px 8px;
   background: #12141a; /* tokens:allow */
   border: 1px solid rgba(255, 255, 255, 0.06); /* tokens:allow */
-  border-radius: 7px;
+  border-radius: 4px;
   margin-top: 3px;
   font-size: 9.5px;
 }
@@ -720,7 +801,7 @@
   color: #ffffff; /* tokens:allow */
   background: rgba(13, 16, 23, 0.86); /* tokens:allow */
   border: 1px solid rgba(255, 255, 255, 0.18); /* tokens:allow */
-  border-radius: 8px;
+  border-radius: 4px;
   padding: 6px 12px;
   opacity: 0;
   transition: opacity 150ms ease;
@@ -733,6 +814,46 @@
 
 @media (max-width: 760px) {
   .m2-wrap {
-    aspect-ratio: 1200 / 600;
+    aspect-ratio: 1200 / 660;
   }
+}
+
+/* subjective receipt layout */
+.m2-r-title {
+  font-weight: 700;
+  font-size: 14.5px;
+  margin-bottom: 6px;
+  line-height: 1.3;
+}
+
+.m2-r-meta {
+  font-size: 11px;
+  color: #8a8577; /* tokens:allow */
+  padding-bottom: 10px;
+  border-bottom: 1px dashed #c9c4b4; /* tokens:allow */
+  margin-bottom: 11px;
+}
+
+.m2-r-for {
+  font-size: 12px;
+  line-height: 1.5;
+  margin-bottom: 10px;
+}
+
+.m2-r-for span {
+  display: block;
+  font-size: 9.5px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: #8a8577; /* tokens:allow */
+  margin-bottom: 3px;
+}
+
+.m2-r-note {
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.45;
+  border-left: 3px solid #0b35f1; /* tokens:allow */
+  padding-left: 10px;
+  margin-bottom: 12px;
 }
