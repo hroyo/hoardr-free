@@ -12,7 +12,9 @@ if (!expectedHost) {
   process.exit(1);
 }
 
-const otherLaneHost = lane === "dev" ? "hoardr.free" : "localhost:8787";
+// The dev API host (api.dev.hoardr.free) contains the bare registrable domain as a
+// substring, so the other-lane sentinel must be the exact prod API host candidates.
+const otherLaneHosts = lane === "dev" ? ["api.hoardr.free/", "hoardr-api-prod"] : ["localhost:8787"];
 
 async function fetchText(url) {
   const response = await fetch(url, { cache: "no-store", redirect: "manual", signal: AbortSignal.timeout(15_000) });
@@ -46,8 +48,10 @@ try {
     if (bundle.includes(expectedHost)) {
       hostProven = true;
     }
-    if (bundle.includes(otherLaneHost)) {
-      throw new Error(`Bundle ${src} contains the OTHER lane's API host '${otherLaneHost}'. The export baked the wrong lane env — refusing to accept this deployment.`);
+    for (const otherLaneHost of otherLaneHosts) {
+      if (bundle.includes(otherLaneHost)) {
+        throw new Error(`Bundle ${src} contains the OTHER lane's API host '${otherLaneHost}'. The export baked the wrong lane env — refusing to accept this deployment.`);
+      }
     }
   }
   if (!hostProven) {
