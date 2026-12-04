@@ -1,0 +1,219 @@
+import { describe, expect, it } from "vitest";
+import type { Listing, Match, Want } from "@hoardr/contracts";
+import { createDeterministicEmbeddingPort, createGatewayEmbeddingPort } from "../../read-models/demand-embeddings.js";
+import { listingContentHash } from "../../read-models/match-search.js";
+import { DemandService, type DemandRepository, type MatchWithContext } from "./service.js";
+import { assessWorth, geoEligible, haversineMeters } from "./worth.js";
+
+function want(overrides: Partial<Want> = {}): Want {
+  const now = new Date().toISOString();
+  return {
+    id: "wnt_test",
+    userId: "usr_test",
+    query: "bookshelf",
+    category: "furniture",
+    status: "ACTIVE",
+    strictnessTier: "picky",
+    maxPriceCents: 0,
+    mandateJson: { pickupWindows: [], autoCommitMaxPriceCents: 0, escalationChannel: "push", exclusions: [] },
+    createdAt: now,
+    updatedAt: now,
+    ...overrides
+  } as Want;
+}
+
+function listing(overrides: Partial<Listing> = {}): Listing {
+  const now = new Date().toISOString();
+  return {
+    id: `lst_${Math.random().toString(36).slice(2)}`,
+    clusterId: `clu_${Math.random().toString(36).slice(2)}`,
+    sourceId: "src_craigslist",
+    title: "Oak bookshelf",
+    description: "Solid wood bookshelf in good condition",
+    category: "furniture",
+    pricingMode: "free",
+    askPriceCents: 0,
+    quantityTotal: 1,
+    quantityRemaining: 1,
+    status: "ACTIVE",
+    latitude: 37.7749,
+    longitude: -122.4194,
+    imageKeys: [],
+    attributesJson: {},
+    lastSeenAt: now,
+    freshUntil: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
+    createdAt: now,
+    updatedAt: now,
+    ...overrides
+  } as Listing;
+}
+
+function memoryRepository(seedListings: Listing[] = []) {
+  const wants = new Map<string, Want>();
+  const matches = new Map<string, Match>();
+  const contexts = new Map<string, MatchWithContext>();
+  const repository: DemandRepository = {
+    async insertWant(value) { wants.set(value.id, value); },
+    async findWant(id) { return wants.get(id); },
+    async listWantsForUser(userId) { return [...wants.values()].filter((value) => value.userId === userId); },
+    async listActiveWants() { return [...wants.values()].filter((value) => value.status === "ACTIVE"); },
+    async listActiveListings() { return seedListings; },
+    async insertMatchIgnore(match) {
+      const key = `${match.wantId}:${match.listingId}`;
+      if ([...matches.values()].some((value) => `${value.wantId}:${value.listingId}` === key)) return false;
+      matches.set(match.id, match);
+      const storedWant = wants.get(match.wantId);
+      const storedListing = seedListings.find((value) => value.id === match.listingId);
+      if (storedWant && storedListing) contexts.set(match.id, { match, want: storedWant, listing: storedListing });
+      return true;
+    },
+    async findMatch(id) { return contexts.get(id); },
+    async updateWantStatus(wantId, status, updatedAt) {
+      const current = wants.get(wantId);
+      if (current) wants.set(wantId, { ...current, status, updatedAt });
+    },
+    async updateMatchStatus(matchId, status, updatedAt, input = {}) {
+      const current = matches.get(matchId);
+      if (!current) return;
+      const next = { ...current, status, updatedAt, ...(input.alertedAt ? { alertedAt: input.alertedAt } : {}) } as Match;
+      matches.set(matchId, next);
+      const context = contexts.get(matchId);
+      if (context) contexts.set(matchId, { ...context, match: next });
+    },
+    async listMatchesForUser(userId, limit) {
+      return [...contexts.values()].filter((context) => context.want.userId === userId).slice(0, limit);
+    }
+  };
+  return { repository, wants, matches, contexts };
+}
+
+
+describe("listing embedding content hashes", () => {
+  it("is stable across attribute key ordering so unchanged listings are not re-embedded", () => {
+    const left = listingContentHash({ title: "Oak bookshelf", description: "Solid", category: "furniture", attributesJson: { width: 30, color: "oak" } });
+    const right = listingContentHash({ title: "Oak bookshelf", description: "Solid", category: "furniture", attributesJson: { color: "oak", width: 30 } });
+    expect(left).toBe(right);
+  });
+});
+
+describe("demand worth explanations", () => {
+  it("emits fit, distance, value, deal margin, and a one-sentence explanation", () => {
+    const result = assessWorth({
+      want: { ...want(), minValueCents: 12_000, latitude: 37.7749, longitude: -122.4194, radiusKm: 10 },
+      listing: { ...listing(), fairValueLowCents: 10_000, fairValueHighCents: 14_000 },
+      semanticSimilarity: 0.91,
+      distanceMeters: 2_253
+    });
+    expect(result).toBeTruthy();
+    expect(result?.explanation).toBe("Matches your “bookshelf” want (0.91 fit), 1.4 mi away, ~$120 comp value, free.");
+    expect(result?.components).toMatchObject({
+      scoringMode: "semantic",
+      semanticSimilarity: 0.91,
+      distanceMeters: 2_253,
+      compValueCents: 12_000,
+      dealMarginCents: 12_000,
+      strictnessThreshold: 0.55
+    });
+  });
+
+  it("suppresses listings below the want minimum intrinsic value", () => {
+    const result = assessWorth({
+      want: { ...want(), minValueCents: 15_000 },
+      listing: { ...listing(), fairValueLowCents: 10_000, fairValueHighCents: 12_000 },
+      semanticSimilarity: 0.95
+    });
+    expect(result).toBeUndefined();
+  });
+
+  it("lets versioned policy strictness gate a marginal match", () => {
+    const result = assessWorth({
+      want: { ...want({ query: "very rare object" }), strictnessTier: "chill" },
+      listing: { ...listing(), title: "ordinary object", description: "object" },
+      policyThreshold: 0.99
+    });
+    expect(result).toBeUndefined();
+  });
+});
+
+describe("demand geo eligibility", () => {
+  it("includes in-radius physical listings and excludes out-of-radius physical listings", () => {
+    const origin = { latitude: 37.7749, longitude: -122.4194, radiusKm: 2 };
+    const near = listing({ latitude: 37.7755, longitude: -122.4185 });
+    const far = listing({ latitude: 37.8044, longitude: -122.2711 });
+    expect(haversineMeters(37.7749, -122.4194, 37.7755, -122.4185)).toBeLessThan(2_000);
+    expect(geoEligible(origin, near)).toBe(true);
+    expect(geoEligible(origin, far)).toBe(false);
+  });
+
+  it("does not geo-restrict wants without a location or digital listings", () => {
+    const far = listing({ latitude: 40.7128, longitude: -74.006 });
+    expect(geoEligible({}, far)).toBe(true);
+    expect(geoEligible({ latitude: 37.7749, longitude: -122.4194, radiusKm: 1 }, listing({ ...far, attributesJson: { kind: "digital" } }))).toBe(true);
+  });
+});
+
+describe("DemandService deterministic fallback and dedupe", () => {
+  it("keeps working with keyword_fallback when embeddings are unavailable", async () => {
+    const item = listing();
+    const { repository, matches } = memoryRepository([item]);
+    const service = new DemandService(repository, { embeddingPort: null });
+    const declared = await service.declareWant("usr_test", { query: "bookshelf", category: "furniture" });
+    expect((declared as Want & { embedding?: number[] }).embedding).toBeUndefined();
+    const created = await service.matchWantAgainstActiveListings(declared);
+    expect(created).toHaveLength(1);
+    expect(created[0]?.worthExplanation).toContain("fit");
+    expect((created[0] as Match & { worthComponentsJson: Record<string, unknown> }).worthComponentsJson).toMatchObject({
+      scoringMode: "keyword_fallback",
+      semanticSimilarity: null
+    });
+    expect(matches.size).toBe(1);
+  });
+
+  it("gateway auth absence is a graceful no-embedding result, never a thrown error", async () => {
+    const port = createGatewayEmbeddingPort({});
+    await expect(port.embedText("bookshelf")).resolves.toBeUndefined();
+  });
+
+  it("generates deterministic want embeddings when a port is available", async () => {
+    const { repository } = memoryRepository([]);
+    const service = new DemandService(repository, { embeddingPort: createDeterministicEmbeddingPort() });
+    const declared = await service.declareWant("usr_test", { query: "bookshelf", category: "furniture" });
+    expect((declared as Want & { embedding?: number[] }).embedding).toHaveLength(1536);
+  });
+
+  it("creates at most one fallback match per want per cluster and prefers first_party on a tie", async () => {
+    const clusterId = "clu_duplicate";
+    const scraped = listing({ id: "lst_scraped" as Listing["id"], clusterId: clusterId as Listing["clusterId"], sourceId: "src_craigslist" });
+    const firstParty = listing({ id: "lst_first_party" as Listing["id"], clusterId: clusterId as Listing["clusterId"], sourceId: "src_first_party" });
+    const { repository, matches } = memoryRepository([scraped, firstParty]);
+    const service = new DemandService(repository, { embeddingPort: null });
+    const declared = await service.declareWant("usr_test", { query: "bookshelf", category: "furniture" });
+    const created = await service.matchWantAgainstActiveListings(declared);
+    expect(created).toHaveLength(1);
+    expect(created[0]?.listingId).toBe("lst_first_party");
+    expect(matches.size).toBe(1);
+  });
+
+  it("ranks first_party ahead of scraped when fit is tied across clusters", async () => {
+    const scraped = listing({ id: "lst_scraped" as Listing["id"], sourceId: "src_craigslist" });
+    const firstParty = listing({ id: "lst_first_party" as Listing["id"], sourceId: "src_first_party" });
+    const { repository } = memoryRepository([scraped, firstParty]);
+    const service = new DemandService(repository, { embeddingPort: null });
+    const results = await service.searchJudgedSupply("usr_test", { query: "bookshelf", category: "furniture", limit: 2 });
+    expect(results.map((result) => result.listingId)).toEqual(["lst_first_party", "lst_scraped"]);
+  });
+
+  it("enforces lifecycle transitions through ALERTED and CLAIM_PENDING", async () => {
+    const item = listing();
+    const { repository, matches } = memoryRepository([item]);
+    const service = new DemandService(repository, { embeddingPort: null });
+    const declared = await service.declareWant("usr_test", { query: "bookshelf", category: "furniture" });
+    const [created] = await service.matchWantAgainstActiveListings(declared);
+    expect(created).toBeTruthy();
+    await service.markMatchAlerted(created!.id);
+    expect(matches.get(created!.id)?.status).toBe("ALERTED");
+    await service.markMatchClaimPending(created!.id);
+    expect(matches.get(created!.id)?.status).toBe("CLAIM_PENDING");
+    await expect(service.passMatch("usr_test", created!.id)).rejects.toThrow("Invalid match status transition");
+  });
+});
