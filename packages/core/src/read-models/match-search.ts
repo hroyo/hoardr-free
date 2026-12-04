@@ -399,7 +399,7 @@ export async function insertMatchClusterDeduped(
       where existing.want_id = ${input.wantId}
         and coalesce(existing.cluster_id, existing_listing.cluster_id) = ${input.clusterId}
     )
-    on conflict (want_id, listing_id) do nothing
+    on conflict do nothing
     returning id
   `;
   return rows.length > 0;

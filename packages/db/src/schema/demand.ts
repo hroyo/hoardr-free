@@ -54,6 +54,7 @@ export const matches = pgTable("matches", {
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow()
 }, (table) => [
   uniqueIndex("matches_want_listing_unique").on(table.wantId, table.listingId),
+  uniqueIndex("matches_want_cluster_unique").on(table.wantId, table.clusterId),
   index("matches_want_idx").on(table.wantId),
   index("matches_listing_idx").on(table.listingId)
 ]);
