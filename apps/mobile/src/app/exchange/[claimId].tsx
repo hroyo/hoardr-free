@@ -1,15 +1,35 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ActivityIndicator, Pressable, ScrollView, Text, TextInput, View } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import type { ExchangeTurnPayload } from "@hoardr/contracts";
 import { colorTokens, radiusTokens } from "@hoardr/brand";
-import { cancelClaim, fetchExchange, getSessionToken, getSessionUser, postExchangeTurn, type ExchangeView } from "../../lib/api";
+import {
+  cancelClaim,
+  fetchExchange,
+  getSessionToken,
+  getSessionUser,
+  postExchangeTurn,
+  updatePickupDetails,
+  type ClientExchangeTurnPayload,
+  type ExchangeReportReason,
+  type ExchangeView
+} from "../../lib/api";
 
 function formatTime(value: string): string {
   return new Date(value).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 }
 
-function windowPayload(dayOffset: number, startHour: number, endHour: number): ExchangeTurnPayload {
+function leaseCountdown(leaseExpiresAt: string): { label: string; expired: boolean } {
+  const ms = new Date(leaseExpiresAt).getTime() - Date.now();
+  if (ms <= 0) return { label: "reservation expired", expired: true };
+  const minutes = Math.floor(ms / 60_000);
+  if (minutes < 60) return { label: `reservation expires in ${Math.max(1, minutes)} min`, expired: false };
+  const hours = Math.floor(minutes / 60);
+  if (hours < 48) return { label: `reservation expires in ${hours}h`, expired: false };
+  const days = Math.floor(hours / 24);
+  return { label: `reservation expires in ${days}d`, expired: false };
+}
+
+function windowPayload(dayOffset: number, startHour: number, endHour: number): ClientExchangeTurnPayload {
   const startsAt = new Date();
   startsAt.setDate(startsAt.getDate() + dayOffset);
   startsAt.setHours(startHour, 0, 0, 0);
@@ -24,6 +44,13 @@ function windowPayload(dayOffset: number, startHour: number, endHour: number): E
   };
 }
 
+const reportReasonLabels: Record<ExchangeReportReason, string> = {
+  no_show: "No show",
+  item_gone: "Item gone",
+  item_not_as_described: "Not as described",
+  other: "Other"
+};
+
 function turnText(turn: ExchangeView["turns"][number]): string {
   const payload = turn.payload;
   if (payload.type === "text") return payload.text;
@@ -33,7 +60,26 @@ function turnText(turn: ExchangeView["turns"][number]): string {
   }
   if (payload.type === "accept") return "Pickup window accepted.";
   if (payload.type === "handoff_confirm") return "Handoff confirmed.";
+  if (payload.type === "pickup_details") {
+    // Redacted payloads omit the exact text before acceptance — never render it.
+    return typeof payload.pickupDetails === "string"
+      ? `Pickup details:\n${payload.pickupDetails}`
+      : "Pickup details were updated.";
+  }
+  if (payload.type === "report") {
+    return `Problem reported: ${reportReasonLabels[payload.reason] ?? payload.reason}${payload.text ? `\n${payload.text}` : ""}`;
+  }
   return payload.question;
+}
+
+function chipStyle(active?: boolean) {
+  return {
+    borderColor: active ? colorTokens.scanCyan : colorTokens.borderSubtle,
+    borderWidth: 1,
+    borderRadius: radiusTokens.chip,
+    paddingHorizontal: 12,
+    paddingVertical: 9
+  } as const;
 }
 
 export default function ExchangeScreen() {
@@ -46,6 +92,12 @@ export default function ExchangeScreen() {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
+  const [detailsDraft, setDetailsDraft] = useState("");
+  const [detailsEditing, setDetailsEditing] = useState(false);
+  const [reportOpen, setReportOpen] = useState(false);
+  const [reportReason, setReportReason] = useState<ExchangeReportReason>();
+  const [reportText, setReportText] = useState("");
+  const [reportConfirming, setReportConfirming] = useState(false);
 
   const load = useCallback(async () => {
     const token = getSessionToken();
@@ -66,7 +118,7 @@ export default function ExchangeScreen() {
     void load();
   }, [load]);
 
-  const send = async (payload: ExchangeTurnPayload) => {
+  const send = async (payload: ClientExchangeTurnPayload) => {
     const token = getSessionToken();
     if (!token || !claimId) return;
     setBusy(true);
@@ -82,6 +134,40 @@ export default function ExchangeScreen() {
     }
   };
 
+  const savePickupDetails = async () => {
+    const token = getSessionToken();
+    if (!token || !claimId) return;
+    setBusy(true);
+    setError(undefined);
+    try {
+      const result = await updatePickupDetails(token, claimId, detailsDraft.trim());
+      setExchange(result.exchange);
+      setDetailsEditing(false);
+      setDetailsDraft("");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not save pickup details.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const submitReport = async () => {
+    if (!reportReason) return;
+    if (!reportConfirming) {
+      setReportConfirming(true);
+      return;
+    }
+    await send({
+      type: "report",
+      reason: reportReason,
+      ...(reportText.trim() ? { text: reportText.trim().slice(0, 500) } : {})
+    });
+    setReportOpen(false);
+    setReportReason(undefined);
+    setReportText("");
+    setReportConfirming(false);
+  };
+
   const latestOfferIndex = useMemo(() => {
     if (!exchange) return -1;
     for (let index = exchange.turns.length - 1; index >= 0; index -= 1) {
@@ -95,6 +181,13 @@ export default function ExchangeScreen() {
   const canAccept = !!latestOffer && latestOffer.actorId !== user?.id && !offerAlreadyAccepted && !exchange?.handoffComplete;
   const alreadyConfirmed = !!user?.id && !!exchange?.turns.some((turn) => turn.payload.type === "handoff_confirm" && turn.actorId === user.id);
 
+  const claimStatus = exchange?.claim.status;
+  const disputed = claimStatus === "DISPUTED";
+  const terminal = !!claimStatus && ["FULFILLED", "RELEASED", "FAILED", "DISPUTED"].includes(claimStatus);
+  const lease = exchange?.leaseExpiresAt ? leaseCountdown(exchange.leaseExpiresAt) : undefined;
+  const leaseActive = !!lease && !lease.expired && !!claimStatus && ["RESERVED", "CONTACTING"].includes(claimStatus);
+  const leaseExpired = (!!lease?.expired || claimStatus === "RELEASED") && !exchange?.handoffComplete && !disputed;
+
   return (
     <View style={{ flex: 1, backgroundColor: colorTokens.background }}>
       <ScrollView contentContainerStyle={{ padding: 20, paddingTop: 56, maxWidth: 760, width: "100%", alignSelf: "center", gap: 14 }}>
@@ -107,10 +200,27 @@ export default function ExchangeScreen() {
               <Text style={{ color: colorTokens.scanCyan, fontSize: 13 }}>
                 {exchange.role === "giver" ? "You are giving this item" : "You claimed this item"} · {exchange.claim.status}
               </Text>
-              <Text style={{ color: colorTokens.inkMuted, fontSize: 13 }}>
-                Exact pickup contact details stay outside this thin MVP slice; coordinate the public window here first.
-              </Text>
             </View>
+
+            {leaseActive && lease ? (
+              <View style={{ backgroundColor: colorTokens.surfaceRaised, borderRadius: radiusTokens.card, padding: 14, borderWidth: 1, borderColor: colorTokens.borderSubtle }}>
+                <Text style={{ color: colorTokens.scanCyan, fontWeight: "800" }}>Reserved · {lease.label}</Text>
+                <Text style={{ color: colorTokens.inkMuted, fontSize: 13, marginTop: 3 }}>Agree on a pickup window before the reservation lapses.</Text>
+              </View>
+            ) : null}
+            {leaseExpired ? (
+              <View style={{ backgroundColor: colorTokens.surfaceRaised, borderRadius: radiusTokens.card, padding: 14, borderWidth: 1, borderColor: colorTokens.borderSubtle }}>
+                <Text style={{ color: colorTokens.dangerRed, fontWeight: "800" }}>Reservation released</Text>
+                <Text style={{ color: colorTokens.inkMuted, fontSize: 13, marginTop: 3 }}>This reservation expired or was canceled, and the item is available again.</Text>
+              </View>
+            ) : null}
+
+            {disputed ? (
+              <View style={{ backgroundColor: colorTokens.surfaceRaised, borderRadius: radiusTokens.card, padding: 16, borderWidth: 1, borderColor: colorTokens.dangerRed, gap: 4 }}>
+                <Text style={{ color: colorTokens.dangerRed, fontSize: 18, fontWeight: "800" }}>Exchange disputed</Text>
+                <Text style={{ color: colorTokens.inkMuted, lineHeight: 20 }}>A problem was reported in this exchange. The thread is closed and the reservation is released while the report is reviewed.</Text>
+              </View>
+            ) : null}
 
             {exchange.handoffComplete ? (
               <View style={{ backgroundColor: colorTokens.surfaceRaised, borderRadius: radiusTokens.card, padding: 16 }}>
@@ -119,8 +229,53 @@ export default function ExchangeScreen() {
               </View>
             ) : exchange.waitingForOtherHandoffConfirmation ? (
               <View style={{ backgroundColor: colorTokens.surfaceRaised, borderRadius: radiusTokens.card, padding: 16 }}>
-                <Text style={{ color: colorTokens.scanCyan, fontWeight: "800" }}>Waiting for the other participant</Text>
+                <Text style={{ color: colorTokens.scanCyan, fontWeight: "800" }}>Waiting for the other person to confirm</Text>
                 <Text style={{ color: colorTokens.inkMuted, marginTop: 4 }}>You confirmed the handoff. The item is fulfilled after both sides confirm.</Text>
+              </View>
+            ) : null}
+
+            {exchange.pickupDetailsRevealed && exchange.pickupDetails ? (
+              <View style={{ backgroundColor: colorTokens.surface, borderRadius: radiusTokens.card, padding: 16, borderWidth: 1, borderColor: colorTokens.freeGreen, gap: 4 }}>
+                <Text style={{ color: colorTokens.freeGreen, fontWeight: "800" }}>Pickup details</Text>
+                <Text style={{ color: colorTokens.ink, lineHeight: 21 }}>{exchange.pickupDetails}</Text>
+              </View>
+            ) : !exchange.handoffComplete && !disputed ? (
+              <View style={{ backgroundColor: colorTokens.surface, borderRadius: radiusTokens.card, padding: 16, borderWidth: 1, borderColor: colorTokens.borderSubtle, gap: 4 }}>
+                <Text style={{ color: colorTokens.inkMuted, fontWeight: "700" }}>Pickup details locked</Text>
+                <Text style={{ color: colorTokens.inkMuted, fontSize: 13, lineHeight: 19 }}>Exact pickup details unlock after a pickup window is accepted.</Text>
+              </View>
+            ) : null}
+
+            {exchange.role === "giver" && !terminal ? (
+              <View style={{ backgroundColor: colorTokens.surface, borderRadius: radiusTokens.card, padding: 16, borderWidth: 1, borderColor: colorTokens.borderSubtle, gap: 10 }}>
+                <Text style={{ color: colorTokens.ink, fontWeight: "800" }}>Exact pickup details</Text>
+                <Text style={{ color: colorTokens.inkMuted, fontSize: 13, lineHeight: 19 }}>
+                  You control these as the giver. They stay hidden from the claimant until a pickup window is accepted.
+                </Text>
+                {detailsEditing ? (
+                  <>
+                    <TextInput
+                      value={detailsDraft}
+                      onChangeText={(value) => setDetailsDraft(value.slice(0, 1000))}
+                      placeholder="e.g. 123 Pine St, porch box, ring the bell"
+                      placeholderTextColor={colorTokens.inkPlaceholder}
+                      multiline
+                      style={{ color: colorTokens.ink, backgroundColor: colorTokens.background, borderColor: colorTokens.borderSubtle, borderWidth: 1, borderRadius: radiusTokens.control, paddingHorizontal: 12, paddingVertical: 11, minHeight: 76, textAlignVertical: "top" }}
+                    />
+                    <View style={{ flexDirection: "row", gap: 8 }}>
+                      <Pressable disabled={busy || detailsDraft.trim().length === 0} onPress={() => void savePickupDetails()} style={{ backgroundColor: colorTokens.freeGreen, borderRadius: radiusTokens.control, paddingHorizontal: 16, paddingVertical: 10, opacity: busy || detailsDraft.trim().length === 0 ? 0.45 : 1 }}>
+                        <Text style={{ color: colorTokens.background, fontWeight: "800" }}>Save details</Text>
+                      </Pressable>
+                      <Pressable onPress={() => { setDetailsEditing(false); setDetailsDraft(""); }} style={{ ...chipStyle(), justifyContent: "center" }}>
+                        <Text style={{ color: colorTokens.inkMuted, fontWeight: "700" }}>Cancel</Text>
+                      </Pressable>
+                    </View>
+                  </>
+                ) : (
+                  <Pressable onPress={() => { setDetailsDraft(exchange.pickupDetails ?? ""); setDetailsEditing(true); }} style={{ alignSelf: "flex-start", ...chipStyle(true) }}>
+                    <Text style={{ color: colorTokens.scanCyan, fontWeight: "700" }}>{exchange.pickupDetails ? "Update pickup details" : "Set pickup details"}</Text>
+                  </Pressable>
+                )}
               </View>
             ) : null}
 
@@ -141,14 +296,14 @@ export default function ExchangeScreen() {
               })}
             </View>
 
-            {!exchange.handoffComplete ? (
+            {!terminal ? (
               <View style={{ backgroundColor: colorTokens.surface, borderRadius: radiusTokens.card, padding: 14, borderWidth: 1, borderColor: colorTokens.borderSubtle, gap: 10 }}>
                 <Text style={{ color: colorTokens.ink, fontWeight: "800" }}>Pickup actions</Text>
                 <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-                  <Pressable disabled={busy} onPress={() => void send(windowPayload(1, 10, 12))} style={{ borderColor: colorTokens.borderSubtle, borderWidth: 1, borderRadius: radiusTokens.chip, paddingHorizontal: 12, paddingVertical: 9, opacity: busy ? 0.45 : 1 }}>
+                  <Pressable disabled={busy} onPress={() => void send(windowPayload(1, 10, 12))} style={{ ...chipStyle(), opacity: busy ? 0.45 : 1 }}>
                     <Text style={{ color: colorTokens.scanCyan, fontWeight: "700" }}>Propose tomorrow 10–12</Text>
                   </Pressable>
-                  <Pressable disabled={busy} onPress={() => void send(windowPayload(1, 17, 19))} style={{ borderColor: colorTokens.borderSubtle, borderWidth: 1, borderRadius: radiusTokens.chip, paddingHorizontal: 12, paddingVertical: 9, opacity: busy ? 0.45 : 1 }}>
+                  <Pressable disabled={busy} onPress={() => void send(windowPayload(1, 17, 19))} style={{ ...chipStyle(), opacity: busy ? 0.45 : 1 }}>
                     <Text style={{ color: colorTokens.scanCyan, fontWeight: "700" }}>Propose tomorrow 5–7pm</Text>
                   </Pressable>
                   {canAccept ? (
@@ -191,6 +346,44 @@ export default function ExchangeScreen() {
                     {busy ? <ActivityIndicator color={colorTokens.background} /> : <Text style={{ color: colorTokens.background, fontWeight: "800" }}>Send</Text>}
                   </Pressable>
                 </View>
+
+                {reportOpen ? (
+                  <View style={{ gap: 10, borderTopWidth: 1, borderTopColor: colorTokens.borderSubtle, paddingTop: 12 }}>
+                    <Text style={{ color: colorTokens.ink, fontWeight: "700" }}>What went wrong?</Text>
+                    <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+                      {(Object.keys(reportReasonLabels) as ExchangeReportReason[]).map((reason) => (
+                        <Pressable key={reason} onPress={() => { setReportReason(reason); setReportConfirming(false); }} style={chipStyle(reportReason === reason)}>
+                          <Text style={{ color: reportReason === reason ? colorTokens.scanCyan : colorTokens.inkMuted, fontWeight: "700" }}>{reportReasonLabels[reason]}</Text>
+                        </Pressable>
+                      ))}
+                    </View>
+                    <TextInput
+                      value={reportText}
+                      onChangeText={(value) => setReportText(value.slice(0, 500))}
+                      placeholder="Optional details (max 500 characters)"
+                      placeholderTextColor={colorTokens.inkPlaceholder}
+                      multiline
+                      style={{ color: colorTokens.ink, backgroundColor: colorTokens.background, borderColor: colorTokens.borderSubtle, borderWidth: 1, borderRadius: radiusTokens.control, paddingHorizontal: 12, paddingVertical: 11, minHeight: 64, textAlignVertical: "top" }}
+                    />
+                    {reportConfirming ? (
+                      <Text style={{ color: colorTokens.dangerRed, fontSize: 13, lineHeight: 19 }}>
+                        Reporting closes this exchange and releases the reservation. Press confirm again to file the report.
+                      </Text>
+                    ) : null}
+                    <View style={{ flexDirection: "row", gap: 8 }}>
+                      <Pressable disabled={busy || !reportReason} onPress={() => void submitReport()} style={{ borderColor: colorTokens.dangerRed, borderWidth: 1, borderRadius: radiusTokens.control, paddingHorizontal: 16, paddingVertical: 10, opacity: busy || !reportReason ? 0.45 : 1 }}>
+                        <Text style={{ color: colorTokens.dangerRed, fontWeight: "800" }}>{reportConfirming ? "Confirm report" : "Send report"}</Text>
+                      </Pressable>
+                      <Pressable onPress={() => { setReportOpen(false); setReportReason(undefined); setReportText(""); setReportConfirming(false); }} style={{ ...chipStyle(), justifyContent: "center" }}>
+                        <Text style={{ color: colorTokens.inkMuted, fontWeight: "700" }}>Cancel</Text>
+                      </Pressable>
+                    </View>
+                  </View>
+                ) : (
+                  <Pressable onPress={() => setReportOpen(true)} style={{ alignSelf: "flex-start" }}>
+                    <Text style={{ color: colorTokens.inkMuted, fontSize: 13, textDecorationLine: "underline" }}>Report a problem</Text>
+                  </Pressable>
+                )}
               </View>
             ) : null}
           </>

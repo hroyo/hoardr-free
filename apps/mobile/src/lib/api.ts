@@ -21,6 +21,15 @@ export async function fetchNotifications(token: string): Promise<NotificationVie
   return data.notifications;
 }
 
+export async function markNotificationRead(token: string, notificationId: string): Promise<void> {
+  await request(`/v1/identity/notifications/${encodeURIComponent(notificationId)}/read`, {
+    method: "POST",
+    token,
+    idempotencyKey: `web-notif-read-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+    body: {}
+  });
+}
+
 export type ListingPhotoView = {
   id: string;
   position: number;
@@ -187,12 +196,30 @@ export async function fetchMatches(token: string): Promise<MatchWithContext[]> {
   return data.matches;
 }
 
-export async function createWant(token: string, input: { query: string; category?: string }): Promise<{ want: Want; matches: MatchWithContext[] }> {
+export async function createWant(token: string, input: {
+  query: string;
+  category?: string;
+  latitude?: number;
+  longitude?: number;
+  radiusKm?: number;
+}): Promise<{ want: Want; matches: MatchWithContext[] }> {
+  // The declare-want schema has no first-class lat/lng/radius fields. Location
+  // intent travels inside mandateJson: `maxDistanceMeters` is a first-class
+  // mandate key and the mandate schema is a documented catchall, so latitude /
+  // longitude ride along as additional keys the server persists verbatim.
+  const mandateJson: Record<string, unknown> = {};
+  if (input.radiusKm !== undefined) mandateJson.maxDistanceMeters = Math.round(input.radiusKm * 1000);
+  if (input.latitude !== undefined) mandateJson.latitude = input.latitude;
+  if (input.longitude !== undefined) mandateJson.longitude = input.longitude;
   return request<{ want: Want; matches: MatchWithContext[] }>("/v1/demand/commands/declare-want", {
     method: "POST",
     token,
     idempotencyKey: `web-want-${Date.now()}-${Math.random().toString(36).slice(2)}`,
-    body: input
+    body: {
+      query: input.query,
+      ...(input.category ? { category: input.category } : {}),
+      ...(Object.keys(mandateJson).length > 0 ? { mandateJson } : {})
+    }
   });
 }
 
@@ -234,12 +261,48 @@ export type ParticipantClaimView = {
   role: "claimant" | "giver";
 };
 
+// The frozen Wave 1 contracts union does not include the transactions-owned
+// additive turn types (pickup_details, report) nor the optional pickupDetails
+// carried by proposal/counter/accept payloads. The API validates with the
+// extended union in @hoardr/core; the client mirrors it here structurally.
+export type ExchangeReportReason = "no_show" | "item_gone" | "item_not_as_described" | "other";
+
+export type ClientExchangeTurnPayload =
+  | ExchangeTurnPayload
+  | { type: "pickup_details"; pickupDetails?: string }
+  | { type: "report"; reason: ExchangeReportReason; text?: string };
+
+export type ClientExchangeTurn = Omit<ExchangeTurn, "payload"> & { payload: ClientExchangeTurnPayload };
+
+export type ExchangeProposalView = {
+  turnId: string;
+  actorId: string;
+  type: "proposal" | "counter";
+  priceCents: number;
+  quantity: number;
+  status: "open" | "accepted";
+  pickupWindow?: { startsAt: string; endsAt: string };
+  note?: string;
+  acceptedTurnId?: string;
+  acceptedByActorId?: string;
+  acceptedAt?: string;
+};
+
 export type ExchangeView = {
   claim: Claim;
   listing: Listing;
   thread: ContactThreadView;
-  turns: ExchangeTurn[];
+  turns: ClientExchangeTurn[];
   role: "claimant" | "giver";
+  participants?: {
+    claimantUserId: string;
+    giverUserId?: string;
+    requesterRole: "claimant" | "giver";
+  };
+  currentProposal?: ExchangeProposalView | null;
+  pickupDetails?: string;
+  pickupDetailsRevealed?: boolean;
+  leaseExpiresAt?: string;
   handoffComplete: boolean;
   waitingForOtherHandoffConfirmation: boolean;
 };
@@ -264,12 +327,21 @@ export async function fetchExchange(token: string, claimId: string): Promise<Exc
   return data.exchange;
 }
 
-export async function postExchangeTurn(token: string, claimId: string, payload: ExchangeTurnPayload): Promise<{ exchange: ExchangeView; turn: ExchangeTurn }> {
-  return request<{ exchange: ExchangeView; turn: ExchangeTurn }>("/v1/transactions/commands/post-exchange-turn", {
+export async function postExchangeTurn(token: string, claimId: string, payload: ClientExchangeTurnPayload): Promise<{ exchange: ExchangeView; turn: ClientExchangeTurn }> {
+  return request<{ exchange: ExchangeView; turn: ClientExchangeTurn }>("/v1/transactions/commands/post-exchange-turn", {
     method: "POST",
     token,
     idempotencyKey: `web-exchange-${Date.now()}-${Math.random().toString(36).slice(2)}`,
     body: { claimId, payload }
+  });
+}
+
+export async function updatePickupDetails(token: string, claimId: string, pickupDetails: string): Promise<{ exchange: ExchangeView; turn: ClientExchangeTurn }> {
+  return request<{ exchange: ExchangeView; turn: ClientExchangeTurn }>("/v1/transactions/commands/update-pickup-details", {
+    method: "POST",
+    token,
+    idempotencyKey: `web-pickup-details-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+    body: { claimId, pickupDetails }
   });
 }
 

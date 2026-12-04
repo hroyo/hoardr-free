@@ -57,12 +57,25 @@ export default function HomeFeed() {
             <Text style={{ color: colorTokens.inkMuted, fontSize: typeScaleTokens.body.size }}>Free stuff, filtered before it wastes your time.</Text>
           </View>
           {token ? (
-            <Pressable
-              onPress={() => { clearSession(); setToken(undefined); setListings([]); }}
-              style={{ borderColor: colorTokens.borderSubtle, borderWidth: 1, borderRadius: radiusTokens.chip, paddingHorizontal: 14, paddingVertical: 9 }}
-            >
-              <Text style={{ color: colorTokens.inkMuted, fontWeight: "600" }}>Sign out</Text>
-            </Pressable>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+              <Pressable
+                onPress={() => router.push("/notifications")}
+                style={{ borderColor: colorTokens.borderSubtle, borderWidth: 1, borderRadius: radiusTokens.chip, paddingHorizontal: 14, paddingVertical: 9, flexDirection: "row", alignItems: "center", gap: 6 }}
+              >
+                <Text style={{ color: colorTokens.scanCyan, fontWeight: "700" }}>Inbox</Text>
+                {notifications.filter((notification) => notification.status === "unread").length > 0 ? (
+                  <View style={{ backgroundColor: colorTokens.keeperPink, borderRadius: radiusTokens.chip, minWidth: 20, height: 20, alignItems: "center", justifyContent: "center", paddingHorizontal: 5 }}>
+                    <Text style={{ color: colorTokens.background, fontSize: 11, fontWeight: "800" }}>{notifications.filter((notification) => notification.status === "unread").length}</Text>
+                  </View>
+                ) : null}
+              </Pressable>
+              <Pressable
+                onPress={() => { clearSession(); setToken(undefined); setListings([]); }}
+                style={{ borderColor: colorTokens.borderSubtle, borderWidth: 1, borderRadius: radiusTokens.chip, paddingHorizontal: 14, paddingVertical: 9 }}
+              >
+                <Text style={{ color: colorTokens.inkMuted, fontWeight: "600" }}>Sign out</Text>
+              </Pressable>
+            </View>
           ) : null}
         </View>
 
@@ -106,10 +119,10 @@ export default function HomeFeed() {
             </View>
 
             {notifications.filter((notification) => notification.status === "unread").slice(0, 2).map((notification) => (
-              <View key={notification.id} style={{ backgroundColor: colorTokens.surfaceRaised, borderRadius: radiusTokens.card, padding: 14, borderWidth: 1, borderColor: colorTokens.borderSubtle, gap: 3 }}>
+              <Pressable key={notification.id} onPress={() => router.push("/notifications")} style={{ backgroundColor: colorTokens.surfaceRaised, borderRadius: radiusTokens.card, padding: 14, borderWidth: 1, borderColor: colorTokens.borderSubtle, gap: 3 }}>
                 <Text style={{ color: colorTokens.scanCyan, fontWeight: "800" }}>{notification.title}</Text>
                 <Text style={{ color: colorTokens.inkMuted }}>{notification.body}</Text>
-              </View>
+              </Pressable>
             ))}
             {error ? <Text style={{ color: colorTokens.dangerRed }}>{error}</Text> : null}
             {loading ? <ActivityIndicator color={colorTokens.freeGreen} /> : null}
