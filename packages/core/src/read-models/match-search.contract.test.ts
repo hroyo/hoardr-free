@@ -5,6 +5,8 @@ import { join } from "node:path";
 import { createDbClient, type HoardrDbClient } from "@hoardr/db/client";
 import type { Listing, Match, Want } from "@hoardr/contracts";
 import { DemandService, type DemandRepository, type MatchWithContext } from "../domains/demand/service.js";
+import { searchMatchCandidates } from "./match-search.js";
+import type { SqlExecutor } from "./sql-executor.js";
 import type { EmbeddingPort } from "../domains/demand/embedding.js";
 
 const RUN_CONTRACT = process.env.RUN_DEMAND_CONTRACT_TESTS === "1";
@@ -158,6 +160,14 @@ describe.skipIf(!RUN_CONTRACT)("demand matching ephemeral Neon contract", () => 
       id: `lst_unjudged_${suffix}`, clusterId: `clu_unjudged_${suffix}`, sourceId: "src_craigslist_contract",
       title: "Oak bookshelf", description: "Solid wood bookshelf", latitude: 37.7755, longitude: -122.4185
     });
+    await insertListing({
+      id: `lst_claimed_${suffix}`, clusterId: `clu_claimed_${suffix}`, sourceId: "src_craigslist_contract",
+      title: "Oak bookshelf", description: "Solid wood bookshelf", latitude: 37.7755, longitude: -122.4185, verdict: "keeper"
+    });
+    await insertListing({
+      id: `lst_passed_${suffix}`, clusterId: `clu_passed_${suffix}`, sourceId: "src_craigslist_contract",
+      title: "Oak bookshelf", description: "Solid wood bookshelf", latitude: 37.7755, longitude: -122.4185, verdict: "keeper"
+    });
 
     const repository = {
       sql,
@@ -200,6 +210,34 @@ describe.skipIf(!RUN_CONTRACT)("demand matching ephemeral Neon contract", () => 
       minValueCents: 12_000
     });
     expect((declared as Want & { embedding?: number[] }).embedding).toHaveLength(1536);
+
+    await sql`
+      insert into claims (id, listing_id, claimant_user_id, status)
+      values (${`clm_contract_${suffix}`}, ${`lst_claimed_${suffix}`}, ${userId}, 'RESERVED')
+    `;
+    await sql`
+      insert into matches (id, want_id, listing_id, status, cluster_id, score, worth_explanation, created_at, updated_at)
+      values (${`mtc_prior_pass_${suffix}`}, ${declared.id}, ${`lst_passed_${suffix}`}, 'PASSED', ${`clu_passed_${suffix}`}, 0.8, 'prior pass', now(), now())
+    `;
+    const exclusionProbe = await searchMatchCandidates(sql as unknown as SqlExecutor, {
+      id: declared.id,
+      userId,
+      query: "bookshelf",
+      category: "furniture",
+      kind: "any",
+      maxPriceCents: 0,
+      minValueCents: 12_000,
+      latitude: 37.7749,
+      longitude: -122.4194,
+      radiusKm: 2,
+      embedding: (declared as Want & { embedding?: number[] }).embedding
+    });
+    const probedIds = new Set(exclusionProbe.map((candidate) => candidate.listingId));
+    expect(probedIds.has(`lst_claimed_${suffix}`)).toBe(false);
+    expect(probedIds.has(`lst_passed_${suffix}`)).toBe(false);
+    expect(probedIds.has(`lst_far_${suffix}`)).toBe(false);
+    expect(probedIds.has(`lst_reject_${suffix}`)).toBe(false);
+    expect(probedIds.has(`lst_unjudged_${suffix}`)).toBe(false);
 
     const created = await service.matchWantAgainstActiveListings(declared);
     const byListing = new Map(created.map((match) => [match.listingId as string, match]));
@@ -246,7 +284,8 @@ describe.skipIf(!RUN_CONTRACT)("demand matching ephemeral Neon contract", () => 
     `;
     expect(Object.fromEntries(statuses.map((row) => [row.listing_id, row.status]))).toEqual({
       [`lst_digital_${suffix}`]: "EXPIRED",
-      [`lst_fp_${suffix}`]: "DROPPED_STALE"
+      [`lst_fp_${suffix}`]: "DROPPED_STALE",
+      [`lst_passed_${suffix}`]: "PASSED"
     });
   }, 60_000);
 });
