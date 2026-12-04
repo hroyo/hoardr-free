@@ -13,11 +13,14 @@ export const claims = pgTable("claims", {
   version: integer("version").notNull().default(1),
   leaseExpiresAt: timestamp("lease_expires_at", { withTimezone: true }),
   approvedAt: timestamp("approved_at", { withTimezone: true }),
+  pickupDetailsText: text("pickup_details_text"),
+  pickupDetailsUpdatedAt: timestamp("pickup_details_updated_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow()
 }, (table) => [
   index("claims_listing_idx").on(table.listingId),
-  index("claims_claimant_idx").on(table.claimantUserId)
+  index("claims_claimant_idx").on(table.claimantUserId),
+  index("claims_lease_expiry_idx").on(table.status, table.leaseExpiresAt)
 ]);
 
 
@@ -42,7 +45,7 @@ export const contactMessages = pgTable("contact_messages", {
   claimId: text("claim_id").notNull().references(() => claims.id, { onDelete: "cascade" }),
   senderActorType: text("sender_actor_type", { enum: ["human", "external_agent", "system"] }).notNull().default("human"),
   senderActorId: text("sender_actor_id").notNull(),
-  kind: text("kind", { enum: ["text", "proposal", "counter", "accept", "handoff_confirm", "needs_input"] }).notNull(),
+  kind: text("kind", { enum: ["text", "proposal", "counter", "accept", "handoff_confirm", "needs_input", "pickup_details", "report"] }).notNull(),
   payloadJson: jsonb("payload_json").$type<Record<string, unknown>>().notNull().default({}),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow()
 }, (table) => [
