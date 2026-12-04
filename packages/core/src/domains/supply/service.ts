@@ -1,5 +1,8 @@
 import { createHash, randomUUID } from "node:crypto";
 import { HoardrDomainError, type Claim, type IngestListingInput, type Listing, type ListingSource } from "@hoardr/contracts";
+import { freshnessHoursForSource, supplyAutomationConfigFromEnv, type SupplyAutomationConfig } from "./config.js";
+import { chooseBestTier2Duplicate, dedupeFactsFromIngestCandidate, dedupeFactsFromListing } from "./dedupe.js";
+import { createHttpListingRevalidator, type ListingRevalidator } from "./revalidation.js";
 
 export type CreateFirstPartyListingInput = {
   title: string;
@@ -81,6 +84,12 @@ export type SupplyRepository = {
     sourceId: string;
     version: number;
   }): Promise<void>;
+  insertListingInExistingCluster?(input: {
+    listing: Listing;
+    clusterId: string;
+    sourceId: string;
+    version: number;
+  }): Promise<void>;
   findListing(id: string): Promise<(Listing & { version: number }) | undefined>;
   findListingBySourceExternalKey(sourceId: string, externalKey: string): Promise<(Listing & { version: number }) | undefined>;
   updateExternalListing(input: {
@@ -131,7 +140,13 @@ function rawCaptureId(sourceId: string, externalKey: string, objectKey: string |
 }
 
 export class SupplyService {
-  constructor(private readonly repository: SupplyRepository) { }
+  private readonly config: SupplyAutomationConfig;
+  private readonly revalidator: ListingRevalidator;
+
+  constructor(private readonly repository: SupplyRepository, options: { config?: SupplyAutomationConfig; revalidator?: ListingRevalidator } = {}) {
+    this.config = options.config ?? supplyAutomationConfigFromEnv();
+    this.revalidator = options.revalidator ?? createHttpListingRevalidator();
+  }
 
   async createFirstPartyListing(ownerUserId: string, input: CreateFirstPartyListingInput): Promise<Listing> {
     const now = new Date().toISOString();
@@ -158,7 +173,7 @@ export class SupplyService {
       imageKeys: input.imageKeys ?? [],
       attributesJson: input.attributesJson ?? {},
       lastSeenAt: now,
-      freshUntil: hoursFromNow(input.freshnessHours ?? 72),
+      freshUntil: hoursFromNow(input.freshnessHours ?? this.config.firstPartyFreshnessHours),
       verifiedAt: now,
       createdAt: now,
       updatedAt: now
@@ -176,8 +191,8 @@ export class SupplyService {
     let skippedCount = 0;
 
     for (const candidate of input.listings) {
-      const freshnessHours = input.freshnessHours ?? 48;
-      const attributesJson = {
+      const freshnessHours = input.freshnessHours ?? freshnessHoursForSource(this.config, input.source.kind);
+      const attributesJson: Record<string, unknown> = {
         ...candidate.attributesJson,
         externalKey: candidate.externalKey,
         sourceKind: input.source.kind,
@@ -223,7 +238,23 @@ export class SupplyService {
 
       const quantity = candidate.quantity;
       const listingId = `lst_${randomUUID()}`;
-      const clusterId = `clu_${randomUUID()}`;
+      const duplicate = await this.findTier2Duplicate(candidate);
+      const canAttachToCluster = Boolean(duplicate && this.repository.insertListingInExistingCluster);
+      const clusterId = duplicate && canAttachToCluster ? duplicate.clusterId : `clu_${randomUUID()}`;
+      if (duplicate) {
+        attributesJson.dedupe = {
+          tier: 2,
+          version: this.config.dedupe.version,
+          duplicateOfListingId: duplicate.id,
+          canonicalClusterId: duplicate.clusterId,
+          score: duplicate.decision.score,
+          reasons: duplicate.decision.reasons,
+          titleSimilarity: duplicate.decision.titleSimilarity,
+          ...(duplicate.decision.phashHamming !== undefined ? { phashHamming: duplicate.decision.phashHamming } : {}),
+          ...(duplicate.decision.dhashHamming !== undefined ? { dhashHamming: duplicate.decision.dhashHamming } : {}),
+          clusterAttachDeferred: !canAttachToCluster
+        };
+      }
       const listing: Listing = {
         id: listingId,
         clusterId,
@@ -246,7 +277,11 @@ export class SupplyService {
         createdAt: now,
         updatedAt: now
       } as unknown as Listing;
-      await this.repository.insertListingWithCluster({ listing, clusterId, sourceId, version: 1 });
+      if (duplicate && canAttachToCluster && this.repository.insertListingInExistingCluster) {
+        await this.repository.insertListingInExistingCluster({ listing, clusterId, sourceId, version: 1 });
+      } else {
+        await this.repository.insertListingWithCluster({ listing, clusterId, sourceId, version: 1 });
+      }
       listings.push(listing);
       newListings.push(listing);
     }
@@ -259,6 +294,26 @@ export class SupplyService {
       listings,
       newListings
     };
+  }
+
+  private async findTier2Duplicate(candidate: ExternalListingCandidate) {
+    const scanLimit = this.config.dedupe.scanLimit;
+    const existingListings = await this.repository.searchListings({ limit: scanLimit });
+    if (existingListings.length === 0) return undefined;
+    const photos = await this.repository.listPhotosForListings(existingListings.map((listing) => listing.id));
+    const primaryPhotoByListing = new Map<string, { phash?: string; dhash?: string }>();
+    for (const photo of photos.sort((left, right) => left.position - right.position)) {
+      if (photo.listingId && !primaryPhotoByListing.has(photo.listingId)) primaryPhotoByListing.set(photo.listingId, photo);
+    }
+    return chooseBestTier2Duplicate(
+      dedupeFactsFromIngestCandidate(candidate),
+      existingListings.map((listing) => ({
+        id: listing.id,
+        clusterId: listing.clusterId,
+        facts: dedupeFactsFromListing(listing, primaryPhotoByListing.get(listing.id))
+      })),
+      this.config.dedupe
+    );
   }
 
   async getListing(id: string): Promise<(Listing & { version: number }) | undefined> {
@@ -306,10 +361,44 @@ export class SupplyService {
     return this.setListingStatus(listingId, "GONE", { takedownRequestedAt: new Date().toISOString() });
   }
 
-  async revalidateListing(listingId: string, input: { stillAvailable: boolean; freshnessHours?: number }): Promise<Listing> {
+  async revalidateListing(listingId: string, input: { stillAvailable?: boolean; freshnessHours?: number } = {}): Promise<Listing> {
     const now = new Date().toISOString();
-    if (!input.stillAvailable) return this.setListingStatus(listingId, "GONE", { verifiedAt: now });
+    const existing = await this.repository.findListing(listingId);
+    if (!existing) throw new HoardrDomainError("LISTING_GONE", "Listing not found or no longer mutable.");
+    const sourceKind = typeof existing.attributesJson.sourceKind === "string" ? existing.attributesJson.sourceKind : undefined;
+    if (existing.ownerUserId || sourceKind === "first_party") return existing;
+
+    let stillAvailable = input.stillAvailable;
+    if (stillAvailable === undefined) {
+      const result = await this.revalidator(existing);
+      if (result.outcome === "unknown") return existing;
+      stillAvailable = result.outcome === "live";
+    }
+    if (!stillAvailable) return this.setListingStatus(listingId, "GONE", { verifiedAt: now });
+
+    const freshnessHours = input.freshnessHours ?? freshnessHoursForSource(this.config, (sourceKind ?? "other") as ListingSource["kind"]);
+    const freshUntil = hoursFromNow(freshnessHours);
+    const updated = await this.repository.updateExternalListing({
+      listingId,
+      title: existing.title,
+      description: existing.description,
+      ...(existing.category ? { category: existing.category } : {}),
+      ...(existing.neighborhood ? { neighborhood: existing.neighborhood } : {}),
+      ...(existing.latitude !== undefined ? { latitude: existing.latitude } : {}),
+      ...(existing.longitude !== undefined ? { longitude: existing.longitude } : {}),
+      attributesJson: { ...existing.attributesJson, revalidatedAt: now },
+      lastSeenAt: now,
+      freshUntil
+    });
+    if (!updated) throw new HoardrDomainError("LISTING_GONE", "Listing is no longer mutable for revalidation.");
     return this.setListingStatus(listingId, "ACTIVE", { verifiedAt: now });
+  }
+
+  async markListingStaleIfExpired(listingId: string, nowIso = new Date().toISOString()): Promise<Listing | undefined> {
+    const listing = await this.repository.findListing(listingId);
+    if (!listing || listing.status !== "ACTIVE") return undefined;
+    if (new Date(listing.freshUntil).getTime() > new Date(nowIso).getTime()) return undefined;
+    return this.setListingStatus(listingId, "STALE", listing.verifiedAt ? { verifiedAt: listing.verifiedAt } : {});
   }
 
 
