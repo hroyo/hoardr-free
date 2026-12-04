@@ -97,3 +97,8 @@ Running log of judgment calls made without a human available. Canonical docs win
 - Wave 2 canonical suite tasks 4–5 (voucher redemption, metering/attribution) are formally deferred with the billing layer, not dropped — they return when monetization does.
 - The lane inventory Stripe row stays "Not introduced"; nothing forces its introduction in the MVP timeframe.
 - When monetization returns, the entry point is metered metered agent access (the buyer side), since that is where plan 10's agent surface and plan 05's economics meet — but that is a future wave's decision, not a commitment.
+## 2026-12-05 — Wave 3 agent harness scope, workflow introduction, and parity
+
+- Personal agent keys are user-owned, revocable credentials with explicit `mcp:read`/`mcp:write` scope separation. MCP write capability is limited to the recipient want/match substrate (`declare_want`, `list_wants`, `update_want`, `withdraw_want`, `check_matches` plus read tools); claims, payments, exchange, metering, and billing remain human-product or future-wave boundaries.
+- Vercel Workflow SDK is introduced narrowly for durable first-party agent conversations: one run per thread, hook-resumed turns, step-backed domain tools, and project-scoped Vercel World state. The supply cron+queue pipeline is deliberately not migrated in this wave.
+- The in-app agent uses the same seven domain capabilities exposed over MCP. Conversational streaming, thread history, and mobile presentation are first-party transport/product surfaces rather than additional domain authority; no parity exception currently grants the in-app agent a domain mutation unavailable to MCP.
