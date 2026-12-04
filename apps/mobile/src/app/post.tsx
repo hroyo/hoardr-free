@@ -6,12 +6,21 @@ import * as ImagePicker from "expo-image-picker";
 import { manipulateAsync, SaveFormat } from "expo-image-manipulator";
 import { createListing, getSessionToken, uploadListingPhoto } from "../lib/api";
 
+function parseCoordinate(raw: string, min: number, max: number): number | undefined {
+  const trimmed = raw.trim();
+  if (!trimmed) return undefined;
+  const value = Number(trimmed);
+  return Number.isFinite(value) && value >= min && value <= max ? value : undefined;
+}
+
 export default function PostListingScreen() {
   const router = useRouter();
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [category, setCategory] = useState("");
   const [neighborhood, setNeighborhood] = useState("");
+  const [latitude, setLatitude] = useState("");
+  const [longitude, setLongitude] = useState("");
   const [photos, setPhotos] = useState<Array<{ uri: string; base64: string }>>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
@@ -64,6 +73,12 @@ export default function PostListingScreen() {
       router.replace("/sign-in");
       return;
     }
+    const parsedLat = parseCoordinate(latitude, -90, 90);
+    const parsedLng = parseCoordinate(longitude, -180, 180);
+    if ((latitude.trim() || longitude.trim()) && (parsedLat === undefined || parsedLng === undefined)) {
+      setError("Location needs both a valid latitude (−90…90) and longitude (−180…180). Decimal degrees only — approximate is fine, never your exact address.");
+      return;
+    }
     setBusy(true);
     setError(undefined);
     try {
@@ -77,6 +92,7 @@ export default function PostListingScreen() {
         description: description.trim(),
         ...(category.trim() ? { category: category.trim() } : {}),
         ...(neighborhood.trim() ? { neighborhood: neighborhood.trim() } : {}),
+        ...(parsedLat !== undefined && parsedLng !== undefined ? { latitude: parsedLat, longitude: parsedLng } : {}),
         ...(photoIds.length > 0 ? { photoIds } : {})
       });
       router.replace({ pathname: "/listing/[id]", params: { id: listing.id } });
@@ -97,6 +113,13 @@ export default function PostListingScreen() {
         <TextInput value={description} onChangeText={setDescription} placeholder="Description, condition, pickup notes" placeholderTextColor={colorTokens.inkPlaceholder} multiline numberOfLines={5} style={{ ...inputStyle, minHeight: 120, textAlignVertical: "top" }} />
         <TextInput value={category} onChangeText={setCategory} placeholder="Category — furniture, baby, tools…" placeholderTextColor={colorTokens.inkPlaceholder} style={inputStyle} />
         <TextInput value={neighborhood} onChangeText={setNeighborhood} placeholder="Neighborhood" placeholderTextColor={colorTokens.inkPlaceholder} style={inputStyle} />
+        <Text style={{ color: colorTokens.inkMuted, fontSize: 13, lineHeight: 19 }}>
+          Optional coordinates improve radius matching — approximate is fine, never your exact address. Both are required together.
+        </Text>
+        <View style={{ flexDirection: "row", gap: 10 }}>
+          <TextInput value={latitude} onChangeText={setLatitude} placeholder="Latitude" placeholderTextColor={colorTokens.inkPlaceholder} keyboardType="numbers-and-punctuation" style={{ ...inputStyle, flex: 1 }} />
+          <TextInput value={longitude} onChangeText={setLongitude} placeholder="Longitude" placeholderTextColor={colorTokens.inkPlaceholder} keyboardType="numbers-and-punctuation" style={{ ...inputStyle, flex: 1 }} />
+        </View>
         <Pressable onPress={() => void pickPhotos()} style={{ borderColor: colorTokens.scanCyan, borderWidth: 1, borderRadius: radiusTokens.control, paddingVertical: 13, alignItems: "center" }}>
           <Text style={{ color: colorTokens.scanCyan, fontWeight: "800" }}>{photos.length > 0 ? `Replace photos (${photos.length}/4)` : "Add photos"}</Text>
         </Pressable>

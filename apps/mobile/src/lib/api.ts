@@ -157,6 +157,8 @@ export async function createListing(token: string, input: {
   description: string;
   category?: string;
   neighborhood?: string;
+  latitude?: number;
+  longitude?: number;
   photoIds?: string[];
 }): Promise<Listing> {
   const data = await request<{ listing: Listing }>("/v1/supply/commands/create-first-party-listing", {

@@ -36,8 +36,14 @@ export function createGatewayEmbeddingPort(env: EmbeddingEnv = process.env): Emb
           dimensions: DEMAND_EMBEDDING_DIMENSIONS,
           maxRetries: 1
         });
-        return result.embedding.length === DEMAND_EMBEDDING_DIMENSIONS ? result.embedding : undefined;
-      } catch {
+        if (result.embedding.length !== DEMAND_EMBEDDING_DIMENSIONS) {
+          console.warn(`[demand-embeddings] dimension mismatch model=${model} got=${result.embedding.length} want=${DEMAND_EMBEDDING_DIMENSIONS}`);
+          return undefined;
+        }
+        return result.embedding;
+      } catch (error) {
+        const detail = error instanceof Error ? `${error.constructor.name}: ${error.message}` : String(error);
+        console.warn(`[demand-embeddings] embed failed model=${model}: ${detail.slice(0, 500)}`);
         return undefined;
       }
     }
