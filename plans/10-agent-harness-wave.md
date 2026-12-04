@@ -1,131 +1,251 @@
-# Plan 10 — Agent Harness Wave (Wave 3, consolidated)
+# Plan 10 — Agent Harness Wave (Wave 3) — FULL HANDOFF DOCUMENT
 
-- **Wave:** 3 — the single active forward wave
-- **Depends on:** merged Wave 1 reality (demand/identity/judge/match pipeline live), the pitch-path agent access MVP (2026-12-05)
-- **Absorbs:** `11-first-party-agent.md` (deleted — content folded in here), and the remaining open items of Wave 2 (`08-integration-e2e.md`): durable workflow orchestration and the canonical agent-suite subset. Wave 2 is thereby closed; see the absorption ledger below.
-- **References:** `PRODUCT.md` (§1 — the personal agent IS the product), `ARCHITECTURE.md` (ADR-1, ADR-2, ADR-7), `DECISIONS.md` 2026-12-05/06 entries (demo credential model, public read path, free-MVP postponement)
+**This document is self-contained. It is designed to be handed to an orchestrating agent with zero prior context, which may spawn subagents for parallel workstreams. Everything needed is either in this file or at the exact paths referenced inside the repo.**
+
+- **Wave:** 3 — the single active forward wave. Wave 2 is CLOSED (see absorption ledger, §3).
+- **Depends on:** merged Wave 1 reality — demand/identity/judge/match pipeline is LIVE in dev. Nothing in this wave builds pipeline capability; it exposes and orchestrates what exists.
+- **Canonical reading order before writing any code:** `AGENTS.md` (lane rules + engineering principles — non-negotiable), then this file, then the specific files referenced per workstream.
 
 ---
 
-## Objective
+## 1. Objective
 
-Ship the complete agent harness — both entry paths, one substrate:
+Ship the complete agent harness — two entry paths, one substrate:
 
 ```text
-agent people  →  paste block → THEIR agent → MCP tools ──┐
-                                                          ├─→ ONE substrate: wants → judge → match
-normals       →  sign up → HOARDR's in-app agent ────────┘      → matches inbox → human-approved claim
+agent people  →  paste instruction block → THEIR agent → MCP tools ──┐
+                                                                      ├─→ ONE substrate: wants → judge → match
+normals       →  sign up → HOARDR's in-app chat agent ────────────────┘   → matches inbox → human-approved claim
 ```
 
-Three coherent workstreams, ordered by dependency:
+Three workstreams:
 
-1. **BYO-agent access**: per-user revocable keys + write-capable MCP tools (the original plan-10 scope)
-2. **Workflow SDK introduction**: durable execution runtime, introduced *for* the conversational agent — not as a pipeline migration
-3. **First-party conversational agent**: the in-app Hoardr agent for users without their own, running as a durable `WorkflowAgent` and consuming the same domain substrate as the MCP tools
+1. **WS1 — BYO-agent access:** per-user revocable keys + write-capable MCP tools
+2. **WS2 — Workflow SDK introduction:** durable execution runtime, introduced FOR the conversational agent
+3. **WS3 — First-party conversational agent:** in-app Hoardr chat agent as a durable `WorkflowAgent`, client of the same substrate
 
-The deliberate architectural invariant: **the in-app agent is a client of the same substrate external agents use.** Anything it can do, a bring-your-own agent can do — asymmetries must be deliberate and documented, never accidental.
+**The architectural invariant (enforce in review): the in-app agent is a client of the same substrate external agents use.** Any capability asymmetry must be deliberate and documented, never accidental.
 
 ---
 
-## Wave 2 absorption ledger (closing `08-integration-e2e.md`)
+## 2. Orchestration — how to run this wave with subagents
+
+### Dependency graph
+
+```text
+WS1a: MCP write tools (apps/api)          ──┐
+WS1b: personal key screen (apps/mobile)   ──┤  all parallel — disjoint paths,
+WS2:  Workflow SDK integration (apps/api) ──┘  EXCEPT dependency installation
+                                                (see merge order below)
+WS3a: conversation schema + chat UI shell ──── parallel with everything
+WS3b: agent orchestration (WorkflowAgent) ──── BLOCKED until WS2 merges
+```
+
+**WS1b is NOT blocked on WS1a**: the key-management screen consumes the already-live REST endpoints (`POST/DELETE /v1/identity/api-keys`), which exist independent of MCP tool work.
+**WS3a is NOT blocked on WS2**: the schema migration and the chat UI shell have no workflow dependency; only the agent runtime wiring (WS3b) does.
+
+### Merge order (mandatory — dependency conflicts)
+
+Multiple workstreams need `package.json`/`pnpm-lock.yaml` changes in `apps/api` and root lockfile impact. To avoid lockfile conflicts:
+
+1. **Merge WS2 FIRST** (it carries the heaviest new dependencies: `workflow`, `@ai-sdk/workflow`, `@workflow/vitest`)
+2. Then WS1a, WS1b, WS3a in any order (small or no dependency changes)
+3. WS3b last — it integrates everything
+
+Rule for subagents: **if your workstream needs a new dependency, note it in your output but let the orchestrator perform installation serially at merge time**, OR coordinate so only WS2's branch touches lockfiles. Never have two parallel branches both editing `pnpm-lock.yaml`.
+
+### Subagent spawn briefs
+
+Each subagent brief below is self-contained — paste it verbatim plus the shared context (§6) into the subagent's prompt. Subagents must NOT read this whole plan; they get their brief + §6.
+
+| Subagent | Brief | Write ownership | Parallel-safe? |
+|---|---|---|---|
+| A | §4.1 (MCP write tools) | `apps/api/src/mcp/**` | yes, except no lockfile edits |
+| B | §4.2 (personal key screen) | `apps/mobile/src/app/agent-keys*.tsx` + `apps/mobile/src/lib/agent-keys*` | yes |
+| C | §5 (Workflow SDK integration) | `apps/api/src/workflows/**` + `apps/api` workflow wiring + lockfiles | yes for code; ORCHESTRATOR does dependency install serially |
+| D | §7.1–7.2 (schema + chat UI shell) | `packages/db` conversation tables + one `apps/mobile` chat surface | yes |
+| E | §7.3 (agent orchestration) | `apps/api/src/agent-chat/**` | NO — starts only after C merges |
+
+---
+
+## 3. Wave 2 absorption ledger (CLOSED — do not reopen)
 
 | Wave-2 item | Disposition |
 |---|---|
-| Vercel Workflows master sagas | **Absorbed, reshaped** — the Workflow SDK (successor to the beta Vercel Workflows the plan assumed) is introduced in workstream 2, scoped to the agent/session layer. Migrating the ingestion/judge pipeline off cron+queue is explicitly NOT in this wave — the current runtime works, and migration risk buys nothing yet. Revisit as its own wave when pipeline throughput or orchestration pain justifies it. |
-| Canonical agent suite tasks 1–3 (declare want, query supply, claim-in-cap) | **Absorbed** — tasks 1–2 become the MCP tool verification gate (claim initiation stays behind human approval, so task 3 reduces to its negative guards) |
-| Canonical suite tasks 4–5 (voucher redemption, metering/attribution) | **Deferred with the billing substrate** per the 2026-12-06 free-MVP decision — they return when monetization does |
-| Canonical suite tasks 6–8 (two-sided exchange, injection defense, unattended redemption) | **Deferred** — require transactional agent operations this wave deliberately excludes |
-| Unified SQL migration generation | **Decided differently, recorded** — reality uses drizzle push through the lane pipeline and it has held; no unified-migration artifact is needed. This closes the item as obsolete rather than done. |
-| Vercel Sandbox harness | **Dropped** — the real MCP client SDK verification against the live dev lane (already proven for the read-only tools) is the higher-fidelity harness |
+| Vercel Workflows master sagas | Absorbed, reshaped → WS2. The Workflow SDK is introduced for the agent/session layer only. **The cron+queue ingestion pipeline is NOT migrated in this wave** — it works; migration risk buys nothing yet. |
+| Canonical agent suite tasks 1–3 | Absorbed → WS1a verification gate. Claim initiation stays behind human approval. |
+| Tasks 4–5 (vouchers, metering) | Deferred with billing — free-MVP founder decision 2026-12-06. |
+| Tasks 6–8 (two-sided exchange, injection defense) | Deferred — require transactional agent ops this wave excludes. |
+| Unified SQL migration artifact | Obsolete — drizzle push through lane pipeline held. Closed, not done. |
+| Vercel Sandbox harness | Dropped — live-lane real-MCP-client verification is higher fidelity. |
 
 ---
 
-## Workstream 1 — BYO-agent access (keys + write tools)
+## 4. WS1 — BYO-agent access
 
-### Scope model
+### 4.1 Subagent A brief: write-capable MCP tools
 
-- [ ] `mcp:read` — search, scan stats, matches read, wants read. The publishable demo key keeps exactly this scope.
-- [ ] `mcp:write` — declare/update/withdraw wants. Never claims, never payments.
-- [ ] Claims, exchange turns, and any physical-world commitment are **architecturally absent** from the MCP surface — not merely unscoped. This is a marketing promise enforced in structure.
-- [ ] Verify human sessions can self-mint `mcp:*` scopes through `canGrantScopes` or add the minimal adjustment inside the identity domain. Fail closed if ambiguous.
+**Write ownership:** `apps/api/src/mcp/**` only. No lockfile edits (no new deps needed).
 
-### Personal credentials
+**Context you need:**
+- Read `apps/api/src/mcp/registry.ts` FIRST — it is the working pattern: two live read-only tools (`search_free_stuff`, `get_scan_stats`) with per-tool `requiredScopes` enforcement, agent-legible responses, zod input schemas. Mimic exactly.
+- Domain services (read-only for you): `packages/core/src/domains/demand/service.ts` — `declareWant(userId, input)`, `listWantsForUser(userId)`, `listMatchesForUser(userId, limit)`, `updateWantStatus(userId, wantId, status)`. These are the ONLY write paths — never write to the db directly.
+- `apps/api/src/realtime/agent-reads.ts` — how reads are projected for agents.
+- Scope model to implement: `mcp:read` (existing — read tools + matches/wants read) and `mcp:write` (want lifecycle only). Per-tool `requiredScopes` array, same pattern as existing.
+- MCP SDK gotchas already discovered (do not rediscover): use `registerTool` with RAW shape objects (not zod-object-wrapped) for input schemas; content items need literal type narrowing (`type: "text" as const` or satisfy the content union) or typecheck fails; `registerAppTool` is for UI-backed tools — NOT applicable here.
+- Public listing URL format: `{webAppUrl}/listing/{id}` — already public-no-auth (decision 2026-12-05). How the existing tools compose URLs: copy that.
 
-- [ ] Self-service mint: one active personal agent key per user via existing `/v1/identity/api-keys` machinery — no new auth concepts
-- [ ] Revoke + rotate; revocation fails closed at the sender gate (verify)
-- [ ] App screen: personal copy-paste instruction block carrying the user's own key, one-tap copy, key status, revoke/rotate. Key material shown once; rotation is the recovery path
-- [ ] OAuth interactive consent for MCP clients stays deferred — personal keys work in every client today
+**Deliverables:**
+- `declare_want` — input: query (required string), optional category, optional maxValueCents, optional latitude/longitude/radiusMeters. NO geocoding — agents know city coordinates. No geo = matches everywhere. Idempotency: follow the domain service's existing expectations.
+- `list_wants` — active wants with status.
+- `update_want` / `withdraw_want` — lifecycle via `updateWantStatus`.
+- `check_matches` — matches with verdict, worth explanation, fair value, canonical public listing URLs, sorted by worth, optional cap.
+- Every response: short structured summary + explicit presentation instructions for the agent ("present top items with their hoardr URLs"), same convention as existing tools.
+- Claims/exchange/payment capabilities must NOT exist in the MCP surface — architectural absence, verified in review.
 
-### Write-capable MCP tools
+**Verification:** unit tests for tool logic where isolatable; the LIVE end-to-end proof is orchestrator-level (§8). Your deliverable must pass `pnpm check:types` and `pnpm test:unit` from repo root.
 
-- [ ] `declare_want` — query text, optional category, optional maxValueCents, optional lat/lng/radiusMeters. **No geocoding dependency** — agents know city coordinates; no geo = matches everywhere
-- [ ] `list_wants`, `update_want`/`withdraw_want` — lifecycle through existing domain paths
-- [ ] `check_matches` — matches with verdict, worth explanation, fair value, canonical public listing URLs, sorted by worth
-- [ ] All writes through existing demand services — zero new write paths; idempotency where the domain expects it
-- [ ] Agent-legible responses: short structured summaries + presentation instructions, matching the read-only tools' convention
+### 4.2 Subagent B brief: personal agent-key screen
 
-## Workstream 2 — Workflow SDK introduction
+**Write ownership:** one screen in `apps/mobile` (suggest `app/agent-keys.tsx` or wherever the app's navigation structure puts settings-like surfaces — READ the existing app structure first and follow it) plus `apps/mobile/src/lib/agent-keys*` helpers.
 
-- [ ] Integrate the Workflow SDK into `apps/api` (Hono) per the bundled hono setup docs in `node_modules/workflow/docs/`. Pin the SDK version; read those docs at implementation time — they are authoritative over memory
-- [ ] **Lane isolation (inventory-table update required):** on the Vercel World, runs live inside the deploying Vercel project — dev/prod isolation therefore falls out of the existing project split. Verify this empirically and update the lane inventory workflow row from "Pending introduction" to verified, or document the exception
-- [ ] Set `WORKFLOW_VM=quickjs` in the deploy environment: agent chat sessions are long-running, hook-driven workflows — exactly the case snapshotting exists for
-- [ ] Steps carry all Node.js/domain access (`"use step"`); workflow functions orchestrate only. Domain services are invoked from steps, never in the sandboxed workflow body
-- [ ] `@workflow/vitest` integration testing for hook/sleep behavior; unit tests for steps directly
-- [ ] The cron+queue pipeline runtime is untouched — no migration, no dual-operation of the same business logic
+**Context you need:**
+- The REST endpoints already exist and are live: `POST /v1/identity/api-keys` (input: idempotencyKey, userId OR agentId, scopes array, optional expiresAt), revoke endpoint in `apps/api/src/routes/identity.ts` — read it for exact shapes.
+- Scope model: users mint keys with `["mcp:read", "mcp:write"]`. CRITICAL: verify whether `canGrantScopes` in the identity domain allows human sessions to self-mint these scopes — if the grant path fails closed, that is a BLOCKER to report to the orchestrator (the fix is a small identity-domain adjustment owned by the orchestrator, NOT you).
+- Auth: the app uses bearer tokens via `apps/mobile/src/lib/api.ts` helpers — follow existing authenticated-fetch patterns exactly.
+- Platform variants rule: `Platform.OS` branching is a lint failure — use `.web.tsx`/`.native.tsx` file variants where behavior diverges (clipboard/copy especially).
+- UI_GUIDELINES.md is canonical for all in-product UI. Read it.
+- The screen's core content: the personal copy-paste instruction block. Model it on the demo block live at `https://dev.hoardr.free/agents` (view page source or read `apps/web/src/app/(marketing)/agents/agent-connect-panel.tsx` READ-ONLY — the maintainer actively edits marketing files) but parameterized with the user's own key. Server: `https://api.dev.hoardr.free/mcp` must come from lane config (`EXPO_PUBLIC_API_BASE_URL`), never hardcoded.
 
-## Workstream 3 — First-party conversational agent
+**Deliverables:**
+- Screen: mint (one active key per user), display-once key material inside the copy block, one-tap copy of the full instruction block, key status, revoke/rotate action.
+- Key material never persisted retrievably — rotation is recovery. Copy exactly how identity keys already behave.
+- UX copy in the product's voice per UI_GUIDELINES.
 
-### Substrate
-
-- [ ] Schema addition: `agent_threads` / `agent_messages` — user-owned conversation persistence, minimal. Standard db-package migration path. Structured wants ARE the memory; no freeform memory framework
-- [ ] AI SDK + AI Gateway wiring — reuse the judge's proven gateway config, never a parallel LLM client. Model follows judge precedent unless evidence says otherwise
-- [ ] `WorkflowAgent` (from `@ai-sdk/workflow`) as the session runtime: each conversation is a durable run; user messages arrive via hooks; model output streams through `getWritable` back to the client. Sessions survive deploys and scale-to-zero — this is WHY the workflow runtime is in this wave
-
-### Behavior
-
-- [ ] Conversational onboarding: elicit what they're looking for, where, what "worth it" means — then declare real structured wants through the demand service. The interview is a means, never a personality showcase
-- [ ] Tool set = the same operations as the MCP tools (declare/list/update wants, check matches, search, scan stats), invoked server-side as step-backed tools. If a first-party-only capability emerges, document it with a reason
-- [ ] Check-in behavior: on return, open with what changed — new matches via `listMatchesForUser` freshness, not notifications (still cut)
-- [ ] Taste refinement: reactions update wants/constraints through domain services — auditable, no shadow state
-- [ ] Raccoon voice per UI_GUIDELINES, restrained; the judge's verdict style is the tone reference
-
-### UI
-
-- [ ] One chat surface in the app, UI_GUIDELINES strictly, streaming responses — conversational latency is the product feeling
-- [ ] Matches in chat render the keeper-card visual language, linking to the same listing detail pages
-- [ ] Empty state for wantless users IS the interview prompt — the funnel's first moment
+**Verification:** typecheck green; the headless-browser proof is orchestrator-level (§8).
 
 ---
 
-## Exclusive Write Ownership
+## 5. WS2 — Subagent C brief: Workflow SDK integration
 
-- `apps/api/src/mcp/**`, `apps/api/src/agent-chat/**`, `apps/api/src/workflows/**`
-- `apps/mobile` — one key-management screen, one chat surface, their lib helpers (and platform variants)
-- `packages/db` — the conversation schema addition only
-- Lane inventory row + this plan + the wave-2 closure notes
+**Write ownership:** `apps/api/src/workflows/**`, workflow wiring in the API entry (`apps/api/src/app.ts` — CAREFUL: shared file, minimal diff), dependency additions coordinated with orchestrator.
 
-## Do Not Touch
+**CRITICAL — read the bundled docs, not your memory:** `node_modules/workflow/docs/` is authoritative once the package is installed. Glob `node_modules/workflow/docs/**/*.mdx`, read `getting-started/hono.mdx` (the API is Hono), `foundations/workflows-and-steps.mdx`, and the `ai/` docs. Your training knowledge of this SDK IS outdated.
 
-- `packages/contracts/**` — frozen; MCP/chat tool schemas are local adaptations
-- `apps/web/**` marketing machine files — maintainer-edited; `/agents` capability lines only in the final docs pass
-- The cron+queue pipeline runtime — no migration in this wave
-- Billing/Stripe/metering — postponed per founder decision
+**Context you need:**
+- The API is Hono on Vercel functions (dev lane project `hoardr-dev`). Read `apps/api/src/app.ts` and `apps/api/vercel.json` (if present) for the deploy shape.
+- Install (orchestrator does this serially): `workflow`, `@ai-sdk/workflow`, `@workflow/vitest` — pin versions, verify published >7 days ago.
+- Key architectural rules you must follow:
+  - `"use step"` functions carry ALL Node.js/domain access — domain services are invoked ONLY from steps, never in the sandboxed workflow body.
+  - Workflow functions (`"use workflow"`) orchestrate: sleep, hooks, streaming setup.
+  - `WORKFLOW_VM=quickjs` must be set in the deploy environment (long-running hook-driven sessions — snapshotting keeps replay flat). On Vercel this is the project's env vars; document exactly what needs setting where — orchestrator applies it to the lane env.
+  - Testing: `@workflow/vitest` plugin in a SEPARATE vitest config from unit tests; `waitForHook`/`resumeHook`/`start`/`run.returnValue` patterns are in the bundled docs.
+- **Lane isolation question — ANSWER IT EMPIRICALLY:** on the Vercel World, runs live inside the deploying Vercel project, so dev/prod isolation should fall out of the existing project split. Verify this claim against the docs (and document precisely what proves it), then update the lane-inventory workflow row in AGENTS.md from "Pending introduction" — orchestrator reviews this edit since AGENTS.md is a shared file.
 
-## Verification gate
+**Deliverables:**
+- Workflow runtime wired into the Hono app per the hono getting-started docs.
+- ONE hello-world-grade durable workflow proving the loop: hook-driven pause/resume + streaming + a step that touches the domain layer read-only (e.g. scan stats). This is WS3's scaffolding — keep it minimal but real.
+- Integration test proving hook resume behavior.
+- A short `docs/` addition or inline documentation: how workflows are structured in this repo, where the docs live, the step-vs-workflow rule.
 
-- [ ] `pnpm check:types`, `pnpm check:boundaries`, `pnpm test:unit` green
-- [ ] Real `@modelcontextprotocol/client` proof on the live dev lane: mint personal key → declare want → list wants → check matches → revoke → 401. Negative: demo read-only key rejected on all write tools
-- [ ] Workflow proofs: `@workflow/vitest` integration tests for the chat session (hook resume, streaming); a live dev-lane conversation surviving a redeploy mid-thread is the durable-session money shot
-- [ ] In-app end-to-end: fresh user → interview → want in DB → matches surface in a later turn with correct URLs — plus headless browser proof of both new screens
-- [ ] Cost measurement: tokens per onboarding conversation reported honestly in verification output
-- [ ] Failure modes: gateway down → fail-closed user-facing state, never a broken chat surface
-- [ ] Substrate parity: in-app capabilities either exist in MCP or are documented first-party-only with reasons
-- [ ] Paste-into-fresh-agent reality check with the personal block
+**Verification:** typecheck + workflow integration tests green. Deployment wiring proof is orchestrator-level.
 
-## Explicitly out of scope
+---
 
-Pipeline migration to workflows, OAuth consent flows, billing/metering/vouchers, agent-initiated claims, notifications, voice, cross-conversation freeform memory, multi-agent orchestration, the plan-09 sift theater, geocoding.
+## 6. Shared context for ALL subagents (include verbatim in every brief)
 
-## Honest sizing
+```text
+REPO: /Users/IMOTHEP-BUREAU/Documents/Hoardr — pnpm + turbo monorepo.
 
-Workstream 1 is thin adapters + one screen. Workstream 2 is one integration done carefully — the lane isolation question is the main unknown and resolves empirically. Workstream 3 is the real mass: schema, streaming plumbing, a UI surface, and conversational tuning against the live pipeline — the risk is conversational quality, not code volume. Sequencing inside the wave: 1 → 2 → 3, since 3 consumes both.
+NON-NEGOTIABLE RULES (full version in AGENTS.md — read it):
+- Lane discipline: NEVER raw `vercel deploy`, `eas build`, `drizzle-kit push`, or bare
+  package build/dev/start scripts. Lane work goes through scripts/lane wrappers.
+  Default lane = dev. You are NOT deploying — the orchestrator deploys. Your job is
+  code + local verification.
+- packages/contracts/** is FROZEN — read-only. Tool schemas are local adaptations.
+- apps/web/src/components/machine/** and marketing-v2.css are actively edited by the
+  human maintainer — never write there.
+- Fail closed at trust boundaries. Never default-to-allow.
+- apps/api is the single write authority — all mutations through domain services.
+- Platform variants (.web.tsx/.native.tsx), never Platform.OS branching in apps/mobile.
+- Expo deps via npx @expo/agent-cli install, never raw pnpm add in apps/mobile.
+
+VERIFICATION (run from repo root before reporting done):
+- pnpm check:types     — must be green
+- pnpm check:boundaries — must be green
+- pnpm test:unit        — must be green
+Neon scale-to-zero: first DB-touching test may be slow — that's normal, not a failure.
+
+EXISTING MACHINERY YOU'RE BUILDING ON:
+- apps/api/src/mcp/registry.ts — live MCP tools + requiredScopes pattern
+- packages/core/src/domains/demand/service.ts — want/match operations
+- packages/core/src/domains/identity/service.ts — mintApiKey, canGrantScopes
+- apps/api/src/routes/identity.ts — REST shapes for key mint/revoke
+- apps/mobile/src/lib/api.ts — authenticated fetch patterns
+- The judge's AI Gateway config in the judge domain — the ONLY LLM client pattern;
+  never create a parallel one
+
+REPORT FORMAT: what you built, verification output (real command output, not claims),
+blockers, and anything you deliberately did NOT do.
+```
+
+---
+
+## 7. WS3 — First-party conversational agent
+
+### 7.1 Subagent D brief part 1: conversation schema
+
+**Write ownership:** `packages/db` conversation tables only.
+
+- Add `agent_threads` / `agent_messages` — user-owned, minimal: thread id, user id, timestamps; message id, thread ref, role, content, timestamp. Standard db-package migration path (read how existing tables are defined and how migrations flow — drizzle). This IS a post-Wave-1 schema change: allowed, but minimal and through the standard path.
+- Structured wants ARE the memory. Do NOT build a memory extraction framework.
+
+### 7.2 Subagent D brief part 2: chat UI shell
+
+**Write ownership:** one chat surface in `apps/mobile` + lib helpers.
+
+- Streaming-capable chat UI per UI_GUIDELINES (tokens, contrast, typography — read it). Empty state for wantless users IS the interview prompt.
+- Matches render in the keeper-card visual language, linking to existing listing detail pages (`app/listing/[id].tsx` exists — read it).
+- The shell is built against a documented-but-maybe-not-yet-live streaming endpoint contract — the orchestrator defines the exact contract when WS3b lands; use a clean seam (platform variants / typed client) so wiring is a swap.
+- Streaming responses are the product feeling: conversational latency discipline (the Limitr lesson — slow interaction kills the loop).
+
+### 7.3 Subagent E brief: agent orchestration (STARTS ONLY AFTER WS2 MERGES)
+
+**Write ownership:** `apps/api/src/agent-chat/**`.
+
+- `WorkflowAgent` from `@ai-sdk/workflow` — read `node_modules/ai/docs/` and the workflow ai/ docs at implementation time. Each conversation = one durable run; user messages arrive via hooks (`createHook` + `resumeHook` from the route layer); model output streams via `getWritable` back to the client.
+- AI SDK + AI Gateway: reuse the judge's gateway config. Plain `"provider/model"` strings route through the gateway — do not construct direct provider instances. Model follows judge precedent unless evidence says otherwise.
+- Tool set = step-backed tools wrapping the SAME demand/supply domain operations the MCP tools expose (declare/list/update wants, check matches, search, scan stats). Tool execute functions that touch Node/domain use `"use step"`.
+- Behavior spec:
+  - Onboarding interview: elicit what they're looking for, where, what "worth it" means → declare REAL structured wants. The interview is a means, never a personality showcase.
+  - Check-in: on return, open with what changed — `listMatchesForUser` freshness, not notifications (cut).
+  - Taste refinement: reactions update wants through domain services — auditable, no shadow state.
+  - Raccoon voice per UI_GUIDELINES, restrained; the judge's verdict style is the tone reference.
+- Human approval boundary identical to WS1: the agent may prepare a claim, the user always confirms.
+
+---
+
+## 8. Orchestrator-level verification gate (the wave is done when ALL pass)
+
+- [ ] `pnpm check:types`, `pnpm check:boundaries`, `pnpm test:unit` green on merged main
+- [ ] **Live dev-lane MCP proof** with real `@modelcontextprotocol/client`: mint personal key → declare want → list wants → check matches → revoke → confirm 401. Negative: demo read-only key rejected on every write tool
+- [ ] **Durable-session money shot:** an in-app conversation that survives a redeploy mid-thread
+- [ ] **In-app end-to-end:** fresh user → interview → want verifiable in DB → matches surface in a later turn with correct URLs
+- [ ] **Headless browser proof** of both new screens (key screen: sign in → block renders → revoke → dead; chat: interview starts)
+- [ ] **Cost measurement:** tokens per onboarding conversation, reported honestly
+- [ ] **Failure modes:** gateway down → fail-closed user-facing state, never broken chat
+- [ ] **Substrate parity audit:** in-app capabilities either exist in MCP or are documented first-party-only with reasons
+- [ ] **Paste-into-fresh-agent reality check** with the personal block in a real client
+- [ ] Lane inventory workflow row updated; DECISIONS.md entries for scope model, workflow introduction, and any parity asymmetries
+
+## Explicitly out of scope (do not expand)
+
+Pipeline migration to workflows, OAuth consent flows for MCP clients, billing/Stripe/metering/vouchers (founder decision 2026-12-06), agent-initiated claims, notifications, voice, freeform memory frameworks, multi-agent orchestration, plan-09 sift theater, geocoding.
+
+## Sequencing summary for the orchestrator
+
+```text
+spawn A + B + C + D in parallel (C's dependency install serialized by you)
+merge order: C → A/B/D (any order) → then spawn E
+E merges last → orchestrator verification gate → deploy through lane pipeline → live proofs
+```
