@@ -25,6 +25,7 @@ export function createApp(options: { mcpHandler?: (request: Request) => Response
     },
     allowMethods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allowHeaders: ["authorization", "content-type", "idempotency-key", "x-hoardr-session-token", "x-hoardr-api-key"],
+    credentials: true,
     maxAge: 600
   }));
   app.use("*", idempotencyMiddleware);
