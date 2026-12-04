@@ -41,7 +41,10 @@ export type ExchangeReportReason = z.infer<typeof ExchangeReportReasonSchema>;
 
 export const ExchangeTurnPickupDetailsSchema = z.object({
   type: z.literal("pickup_details"),
-  pickupDetails: PickupDetailsTextSchema
+  // Optional in the serialized union so the read path can redact the exact
+  // value before acceptance without producing an invalid turn shape. Input is
+  // enforced as required in postTurn below.
+  pickupDetails: PickupDetailsTextSchema.optional()
 });
 
 export const ExchangeTurnReportSchema = z.object({
@@ -317,6 +320,9 @@ export class TransactionsService {
     const thread = await this.ensureThread(context);
     const turns = asTransactionsTurns(await this.repository.listTurns(thread.id));
 
+    if (input.payload.type === "pickup_details" && !pickupDetailsValue(input.payload)) {
+      throw new HoardrDomainError("POLICY_BLOCKED", "Pickup details text is required.");
+    }
     if (hasPickupDetails(input.payload) && context.role !== "giver") {
       throw new HoardrDomainError("POLICY_BLOCKED", "Only the giver can provide exact pickup details.");
     }
