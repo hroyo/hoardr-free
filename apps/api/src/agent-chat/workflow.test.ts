@@ -4,7 +4,8 @@ import {
   agentChatInstructions,
   agentChatUserMessageContent,
   finishAgentChatReasonForContract,
-  isAgentChatTurn
+  isAgentChatTurn,
+  withoutLeadingSystemMessages
 } from "./workflow.js";
 
 describe("agent chat workflow orchestration contract", () => {
@@ -27,6 +28,18 @@ describe("agent chat workflow orchestration contract", () => {
     expect(isAgentChatTurn(base)).toBe(true);
     expect(isAgentChatTurn({ ...base, attemptId: "" })).toBe(false);
     expect(isAgentChatTurn({ ...base, message: "" })).toBe(false);
+  });
+
+  it("strips only transport-materialized leading system instructions from durable model history", () => {
+    expect(withoutLeadingSystemMessages([
+      { role: "system", content: "agent instructions" },
+      { role: "user", content: "first" },
+      { role: "assistant", content: [{ type: "text", text: "answer" }] }
+    ])).toEqual([
+      { role: "user", content: "first" },
+      { role: "assistant", content: [{ type: "text", text: "answer" }] }
+    ]);
+    expect(withoutLeadingSystemMessages([{ role: "user", content: "first" }])).toEqual([{ role: "user", content: "first" }]);
   });
 
   it("maps model finish outcomes into the narrow mobile terminal contract", () => {

@@ -100,7 +100,7 @@ function latestAssistantText(messages: WorkflowModelMessage[]): string {
 }
 
 
-function withoutLeadingSystemMessages(messages: WorkflowModelMessage[]): WorkflowModelMessage[] {
+export function withoutLeadingSystemMessages(messages: WorkflowModelMessage[]): WorkflowModelMessage[] {
   let index = 0;
   while (messages[index]?.role === "system") index += 1;
   return messages.slice(index);
