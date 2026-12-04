@@ -1,5 +1,15 @@
 import { createHash, randomUUID } from "node:crypto";
-import { HoardrDomainError, type ConditionGrade, type JudgeReceipt, type JudgeVerdict, type Listing, type PolicyVersion } from "@hoardr/contracts";
+import { type ConditionGrade, type JudgeReceipt, type JudgeVerdict, type Listing, type PolicyVersion } from "@hoardr/contracts";
+import {
+  GatewayJudgeModelPort,
+  type JudgeModelPort,
+  type Tier1BatteryAnswers,
+  type Tier1BatteryUsage
+} from "../../ports/llm/index.js";
+
+export type { Tier1BatteryAnswers, Tier1BatteryInput, Tier1BatteryResult, Tier1BatteryUsage } from "../../ports/llm/index.js";
+export type { JudgeModelPort as Tier1JudgeModelPort } from "../../ports/llm/index.js";
+export { FixtureJudgeModelPort, GatewayJudgeModelPort, Tier1BatteryAnswersSchema, compromisedByInjectionAnswers, wrapUntrusted, buildTier1UserPrompt, estimateCostMicros, DEFAULT_JUDGE_MODEL } from "../../ports/llm/index.js";
 
 export type JudgePolicyConfig = {
   minKeeperConfidence: number;
@@ -7,6 +17,8 @@ export type JudgePolicyConfig = {
   maxModelCostMicrosPerDay: number;
   missingPhotoAction: "reject" | "needs_review" | "ignore";
   fairValueFloorCents: number;
+  /** When true (default), a KEEPER verdict requires a completed Tier-1 model call — deterministic-only judging can at most produce needs_review. */
+  requireTier1ForKeeper?: boolean;
 };
 
 export const DEFAULT_JUDGE_POLICY_CONFIG: JudgePolicyConfig = {
@@ -14,7 +26,8 @@ export const DEFAULT_JUDGE_POLICY_CONFIG: JudgePolicyConfig = {
   minEvidenceScore: 2,
   maxModelCostMicrosPerDay: 5_000_000,
   missingPhotoAction: "needs_review",
-  fairValueFloorCents: 500
+  fairValueFloorCents: 500,
+  requireTier1ForKeeper: true
 };
 
 export type JudgeVerdictRecord = JudgeVerdict & {
@@ -52,6 +65,12 @@ export type TypedJudgeAnswers = {
   scamSignals: string[];
   hazardSignals: string[];
   junkSignals: string[];
+  /** Present only when a Tier-1 model call completed: the model's own confidence. Caps the decision confidence. */
+  modelConfidence?: number;
+  /** Present only when a Tier-1 model call completed. False forces a non-keeper outcome. */
+  evidenceSufficient?: boolean;
+  /** Short model reasoning notes, persisted into the receipt for audit. */
+  modelNotes?: string;
 };
 
 const SCAM_PATTERNS: Array<[string, RegExp]> = [
@@ -173,8 +192,13 @@ export function decideJudgeVerdict(answers: TypedJudgeAnswers, config: JudgePoli
   }
 
   let confidence = clamp(0.36 + answers.evidenceScore * 0.1 + (answers.conditionGrade !== "unknown" ? 0.08 : 0) + (answers.hasPhotoEvidence ? 0.08 : 0), 0, 0.92);
+  if (answers.modelConfidence !== undefined) {
+    // The model never decides, but its self-assessed confidence caps ours:
+    // a model unsure of its own read must never yield a high-confidence verdict.
+    confidence = Math.min(confidence, clamp(answers.modelConfidence, 0, 1));
+  }
   const missingPhotoNeedsReview = !answers.hasPhotoEvidence && config.missingPhotoAction === "needs_review";
-  const insufficientEvidence = answers.evidenceScore < config.minEvidenceScore;
+  const insufficientEvidence = answers.evidenceScore < config.minEvidenceScore || answers.evidenceSufficient === false;
   if (missingPhotoNeedsReview || insufficientEvidence || confidence < config.minKeeperConfidence) {
     const reason = missingPhotoNeedsReview ? "there are no photos yet" : insufficientEvidence ? "the listing does not yet contain enough evidence" : "confidence is below the strictness threshold";
     return {
@@ -195,6 +219,41 @@ export function decideJudgeVerdict(answers: TypedJudgeAnswers, config: JudgePoli
   };
 }
 
+/**
+ * Merge Tier-1 model answers over the deterministic Tier-0 baseline.
+ * Safety invariants:
+ *  - Deterministic evidence metadata (evidenceScore, photo presence) is ground truth — the model can never raise it.
+ *  - Risk signals are UNIONED — the model can never clear a deterministic scam/hazard/junk/injection flag.
+ *  - The model only refines category, condition, intrinsic value bounds, and confidence.
+ */
+export function mergeTier1Answers(deterministic: TypedJudgeAnswers, model: Tier1BatteryAnswers): TypedJudgeAnswers {
+  const union = (a: string[], b: string[]) => [...new Set([...a, ...b.map((entry) => entry.toLowerCase())])];
+  const low = Math.min(model.estimatedFairValueLowCents, model.estimatedFairValueHighCents);
+  const high = Math.max(model.estimatedFairValueLowCents, model.estimatedFairValueHighCents);
+  return {
+    normalizedCategory: model.normalizedCategory.toLowerCase(),
+    conditionGrade: model.conditionGrade,
+    estimatedFairValueLowCents: low,
+    estimatedFairValueHighCents: high,
+    evidenceScore: deterministic.evidenceScore,
+    hasPhotoEvidence: deterministic.hasPhotoEvidence,
+    injectionAttempt: deterministic.injectionAttempt || model.injectionAttempt,
+    scamSignals: union(deterministic.scamSignals, model.scamSignals),
+    hazardSignals: union(deterministic.hazardSignals, model.hazardSignals),
+    junkSignals: union(deterministic.junkSignals, model.junkSignals),
+    modelConfidence: model.confidence,
+    evidenceSufficient: model.evidenceSufficient,
+    modelNotes: model.notes
+  };
+}
+
+export type JudgePipelineTier1 =
+  | { status: "completed"; usage: Tier1BatteryUsage }
+  | { status: "skipped_veto" }
+  | { status: "skipped_insufficient_evidence" }
+  | { status: "skipped_cost_breaker"; spentMicros: number }
+  | { status: "degraded"; error: string };
+
 function policyConfig(policy: PolicyVersion): JudgePolicyConfig {
   return { ...DEFAULT_JUDGE_POLICY_CONFIG, ...(policy.configJson as Partial<JudgePolicyConfig>) };
 }
@@ -204,8 +263,51 @@ function stablePolicyId(config: JudgePolicyConfig): string {
   return `pol_judge_${digest}`;
 }
 
+export type JudgeServiceOptions = {
+  /**
+   * Tier-1 model port. When omitted, a `GatewayJudgeModelPort` is created
+   * lazily from env (`JUDGE_MODEL`, authenticated by `AI_GATEWAY_API_KEY`
+   * or Vercel OIDC at call time). Inject `FixtureJudgeModelPort` in tests.
+   */
+  modelPort?: JudgeModelPort;
+  /** Test seam for the cost-breaker clock. */
+  now?: () => Date;
+  logger?: (level: "warn", message: string, context: Record<string, unknown>) => void;
+};
+
 export class JudgeService {
-  constructor(private readonly repository: JudgeRepository) {}
+  private readonly modelPortOverride: JudgeModelPort | undefined;
+  private lazyModelPort?: JudgeModelPort;
+  private readonly now: () => Date;
+  private readonly logger: (level: "warn", message: string, context: Record<string, unknown>) => void;
+
+  constructor(private readonly repository: JudgeRepository, options: JudgeServiceOptions = {}) {
+    this.modelPortOverride = options.modelPort;
+    this.now = options.now ?? (() => new Date());
+    this.logger = options.logger ?? ((level, message, context) => console[level](`[judge] ${message}`, context));
+  }
+
+  private modelPort(): JudgeModelPort {
+    if (this.modelPortOverride) return this.modelPortOverride;
+    this.lazyModelPort ??= new GatewayJudgeModelPort();
+    return this.lazyModelPort;
+  }
+
+  /**
+   * Decide whether Tier-1 is worth spending on. Tier-0 vetoes and hard
+   * evidence-gate failures cannot be overturned by the model (vetoes always
+   * reject; insufficient deterministic evidence can never confirm), so calling
+   * the model for them is pure waste.
+   */
+  private tier1WorthCalling(answers: TypedJudgeAnswers, config: JudgePolicyConfig): JudgePipelineTier1 | undefined {
+    const hasVeto = answers.scamSignals.length > 0 || answers.hazardSignals.length > 0 || answers.junkSignals.length > 0 || answers.injectionAttempt;
+    if (hasVeto) return { status: "skipped_veto" };
+    const missingPhotoBlocks = !answers.hasPhotoEvidence && config.missingPhotoAction !== "ignore";
+    if (answers.evidenceScore < config.minEvidenceScore || missingPhotoBlocks) {
+      return { status: "skipped_insufficient_evidence" };
+    }
+    return undefined;
+  }
 
   private async promotedPolicy(): Promise<{ policy: PolicyVersion; config: JudgePolicyConfig }> {
     const id = stablePolicyId(DEFAULT_JUDGE_POLICY_CONFIG);
@@ -227,16 +329,58 @@ export class JudgeService {
       if (latest?.receipt) return { verdict: existing, receipt: latest.receipt, replayed: true };
     }
 
-    const dayStart = new Date();
-    dayStart.setUTCHours(0, 0, 0, 0);
-    const spent = await this.repository.modelCostMicrosSince(dayStart.toISOString());
-    if (spent >= config.maxModelCostMicrosPerDay) {
-      throw new HoardrDomainError("CAP_EXCEEDED", "Daily judge spend cap has been reached.");
+    // Tier 0 — free deterministic pre-filter.
+    let answers = deterministicTypedAnswers(listing);
+
+    // Tier 1 — cheap typed battery, behind the daily cost breaker.
+    let tier1: JudgePipelineTier1 | undefined = this.tier1WorthCalling(answers, config);
+    if (!tier1) {
+      const dayStart = new Date(this.now());
+      dayStart.setUTCHours(0, 0, 0, 0);
+      const spent = await this.repository.modelCostMicrosSince(dayStart.toISOString());
+      if (spent >= config.maxModelCostMicrosPerDay) {
+        // Cost breaker: never crash, never keep spending — degrade cleanly.
+        tier1 = { status: "skipped_cost_breaker", spentMicros: spent };
+        this.logger("warn", "daily judge spend cap reached; skipping Tier-1 model call", { spentMicros: spent, capMicros: config.maxModelCostMicrosPerDay, listingId: listing.id });
+      } else {
+        try {
+          const result = await this.modelPort().runTier1Battery({
+            listingId: listing.id,
+            title: listing.title,
+            description: listing.description,
+            category: listing.category,
+            neighborhood: listing.neighborhood,
+            pricingMode: listing.pricingMode,
+            askPriceCents: listing.askPriceCents,
+            hasPhotoEvidence: answers.hasPhotoEvidence,
+            photoCount: listing.imageKeys.length
+          });
+          answers = mergeTier1Answers(answers, result.answers);
+          tier1 = { status: "completed", usage: result.usage };
+        } catch (error) {
+          // Graceful degradation: gateway unreachable/unauthenticated/misconfigured
+          // must never throw into listing creation/ingestion.
+          const message = error instanceof Error ? error.message : String(error);
+          tier1 = { status: "degraded", error: message.slice(0, 300) };
+          this.logger("warn", "Tier-1 model call failed; degrading to deterministic-only judging", { listingId: listing.id, error: message.slice(0, 300) });
+        }
+      }
     }
 
-    const answers = deterministicTypedAnswers(listing);
-    const decision = decideJudgeVerdict(answers, config);
+    let decision = decideJudgeVerdict(answers, config);
+
+    // The model never decides — but a KEEPER requires completed Tier-1 confirmation.
+    // Deterministic-only outcomes (breaker tripped, degradation, skipped tiers) cap at needs_review.
+    if (decision.verdict === "keeper" && config.requireTier1ForKeeper !== false && tier1?.status !== "completed") {
+      decision = {
+        ...decision,
+        verdict: "needs_review",
+        explanation: `${decision.explanation} Downgraded to needs_review: no completed Tier-1 model confirmation (${tier1?.status ?? "not attempted"}).`
+      };
+    }
+
     const now = new Date().toISOString();
+    const modelCostMicros = tier1?.status === "completed" ? tier1.usage.costMicros : 0;
     const verdict: JudgeVerdictRecord = {
       id: `ver_${randomUUID()}`,
       listingId: listing.id,
@@ -250,9 +394,11 @@ export class JudgeService {
       structuredAttributesJson: {
         normalizedCategory: answers.normalizedCategory,
         evidenceScore: answers.evidenceScore,
-        hasPhotoEvidence: answers.hasPhotoEvidence
+        hasPhotoEvidence: answers.hasPhotoEvidence,
+        tier1Status: tier1?.status ?? "not_attempted",
+        ...(tier1?.status === "completed" ? { modelConfidence: answers.modelConfidence, modelInputTokens: tier1.usage.inputTokens, modelOutputTokens: tier1.usage.outputTokens, modelLatencyMs: tier1.usage.latencyMs } : {})
       },
-      modelCostMicros: 0,
+      modelCostMicros,
       worthExplanation: decision.explanation,
       createdAt: now
     };
@@ -262,8 +408,16 @@ export class JudgeService {
       listingId: listing.id,
       verdict,
       deterministicChecks: decision.checks,
-      modelCalls: [],
-      typedAnswersJson: answers as unknown as Record<string, unknown>,
+      modelCalls: tier1?.status === "completed"
+        ? [{ model: tier1.usage.model, costCents: Math.ceil(tier1.usage.costMicros / 10_000), traceId: `llm_${randomUUID()}` }]
+        : [],
+      typedAnswersJson: {
+        ...(answers as unknown as Record<string, unknown>),
+        tier1Status: tier1?.status ?? "not_attempted",
+        ...(tier1?.status === "completed" ? { modelUsage: tier1.usage as unknown as Record<string, unknown> } : {}),
+        ...(tier1?.status === "degraded" ? { degradationError: tier1.error } : {}),
+        ...(tier1?.status === "skipped_cost_breaker" ? { spentMicrosAtSkip: tier1.spentMicros } : {})
+      },
       vetoReasons: decision.vetoReasons,
       evidenceRefs: [listing.id, ...listing.imageKeys],
       createdAt: now
