@@ -20,6 +20,22 @@
     {
       "path": "/v1/ledger/outbox/sweep?limit=25",
       "schedule": "*/5 * * * *"
+    },
+    {
+      "path": "/v1/supply/internal/ingest-poll",
+      "schedule": "*/10 * * * *"
+    },
+    {
+      "path": "/v1/supply/internal/stale-sweep",
+      "schedule": "*/15 * * * *"
+    },
+    {
+      "path": "/v1/supply/internal/revalidation-sweep",
+      "schedule": "7 * * * *"
+    },
+    {
+      "path": "/v1/transactions/commands/sweep-expired-claims",
+      "schedule": "*/10 * * * *"
     }
   ]
 }

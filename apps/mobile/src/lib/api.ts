@@ -203,14 +203,6 @@ export async function createWant(token: string, input: {
   longitude?: number;
   radiusKm?: number;
 }): Promise<{ want: Want; matches: MatchWithContext[] }> {
-  // The declare-want schema has no first-class lat/lng/radius fields. Location
-  // intent travels inside mandateJson: `maxDistanceMeters` is a first-class
-  // mandate key and the mandate schema is a documented catchall, so latitude /
-  // longitude ride along as additional keys the server persists verbatim.
-  const mandateJson: Record<string, unknown> = {};
-  if (input.radiusKm !== undefined) mandateJson.maxDistanceMeters = Math.round(input.radiusKm * 1000);
-  if (input.latitude !== undefined) mandateJson.latitude = input.latitude;
-  if (input.longitude !== undefined) mandateJson.longitude = input.longitude;
   return request<{ want: Want; matches: MatchWithContext[] }>("/v1/demand/commands/declare-want", {
     method: "POST",
     token,
@@ -218,7 +210,9 @@ export async function createWant(token: string, input: {
     body: {
       query: input.query,
       ...(input.category ? { category: input.category } : {}),
-      ...(Object.keys(mandateJson).length > 0 ? { mandateJson } : {})
+      ...(input.latitude !== undefined ? { latitude: input.latitude } : {}),
+      ...(input.longitude !== undefined ? { longitude: input.longitude } : {}),
+      ...(input.radiusKm !== undefined ? { radiusKm: input.radiusKm } : {})
     }
   });
 }
