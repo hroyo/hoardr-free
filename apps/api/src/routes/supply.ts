@@ -2,12 +2,21 @@ import { createHash, randomUUID } from "node:crypto";
 import { Hono, type Context } from "hono";
 import { z, ZodError } from "zod";
 import { IngestListingInputSchema, type Listing } from "@hoardr/contracts";
-import type { IngestExternalListingsResult } from "@hoardr/core";
-import { supplyAutomationConfigFromEnv, ingestMaxPerHourForSource, type SupplyAutomationConfig } from "@hoardr/core/domains/supply/config.js";
-import { evaluateIngestCircuit } from "@hoardr/core/domains/supply/circuit-breaker.js";
-import { redactListingForPublic } from "@hoardr/core/domains/supply/pii.js";
-import { fetchAndStoreExternalImages } from "@hoardr/core/domains/supply/external-images.js";
-import { CRAIGSLIST_SFBAY_FREE_SOURCE_ID, CRAIGSLIST_SFBAY_FREE_URL, inferCraigslistCategory, parseCraigslistDetailHtml, parseCraigslistSearchHtml, selectCraigslistDetailFetches } from "@hoardr/core/domains/supply/craigslist-poll.js";
+import {
+  CRAIGSLIST_SFBAY_FREE_SOURCE_ID,
+  CRAIGSLIST_SFBAY_FREE_URL,
+  evaluateIngestCircuit,
+  fetchAndStoreExternalImages,
+  inferCraigslistCategory,
+  ingestMaxPerHourForSource,
+  parseCraigslistDetailHtml,
+  parseCraigslistSearchHtml,
+  redactListingForPublic,
+  selectCraigslistDetailFetches,
+  supplyAutomationConfigFromEnv,
+  type IngestExternalListingsResult,
+  type SupplyAutomationConfig
+} from "@hoardr/core";
 import type { ListingPhoto } from "@hoardr/core";
 import { processListingImage } from "../realtime/image-processor.js";
 import type { AuthVariables } from "../middleware/auth.js";
@@ -352,6 +361,193 @@ async function staleSweepHandler(c: ApiContext): Promise<Response> {
   return c.json({ status: "completed", ...(result.response as Record<string, unknown>), verifiedAt: new Date().toISOString() }, 200);
 }
 
+type CraigslistExistingRow = {
+  external_key: string;
+  title: string;
+  description: string;
+  category: string | null;
+  neighborhood: string | null;
+  latitude: number | null;
+  longitude: number | null;
+  attributes_json: Record<string, unknown> | string;
+};
+
+type CraigslistPollCandidate = IngestExternalListingsBody["listings"][number];
+
+function jsonObject(value: Record<string, unknown> | string): Record<string, unknown> {
+  return typeof value === "string" ? JSON.parse(value) as Record<string, unknown> : value;
+}
+
+async function fetchCraigslistText(url: string): Promise<string> {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 8_000);
+  try {
+    const response = await fetch(url, {
+      signal: controller.signal,
+      headers: { "user-agent": "HoardrSupplyCron/1.0", accept: "text/html,application/xhtml+xml" }
+    });
+    if (!response.ok) throw new Error(`Craigslist fetch returned ${response.status} for ${url}`);
+    return await response.text();
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+function sha256(value: string): string {
+  return createHash("sha256").update(value).digest("hex");
+}
+
+function delay(milliseconds: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, milliseconds));
+}
+
+async function existingCraigslistRows(keys: string[]): Promise<Map<string, CraigslistExistingRow & { attributes: Record<string, unknown> }>> {
+  const indexed = new Map<string, CraigslistExistingRow & { attributes: Record<string, unknown> }>();
+  if (keys.length === 0) return indexed;
+  const rows = await getApiServices().client.sql<CraigslistExistingRow[]>`
+    select external_key, title, description, category, neighborhood, latitude, longitude, attributes_json
+    from listings
+    where source_id = ${CRAIGSLIST_SFBAY_FREE_SOURCE_ID}
+      and (
+        external_key = any(${keys})
+        or attributes_json->>'sourceToken' = any(${keys})
+        or attributes_json->>'craigslistPostId' = any(${keys})
+      )
+  `;
+  for (const row of rows) {
+    const attributes = jsonObject(row.attributes_json);
+    const indexedRow = { ...row, attributes };
+    if (row.external_key) indexed.set(row.external_key, indexedRow);
+    if (typeof attributes.sourceToken === "string") indexed.set(attributes.sourceToken, indexedRow);
+    if (typeof attributes.craigslistPostId === "string") indexed.set(attributes.craigslistPostId, indexedRow);
+  }
+  return indexed;
+}
+
+async function craigslistIngestPollHandler(c: ApiContext): Promise<Response> {
+  const denied = internalWorkerOnly(c);
+  if (denied) return denied;
+  const config = automationConfig();
+  const maxListings = numericLimit(c, config.craigslistPollBatchLimit, 50);
+  const now = new Date();
+  const nowIso = now.toISOString();
+  const searchHtml = await fetchCraigslistText(CRAIGSLIST_SFBAY_FREE_URL);
+  const searchHash = sha256(searchHtml);
+  const prefix = `raw/craigslist/sfbay-free/${nowIso.slice(0, 10)}`;
+  const searchObjectKey = `${prefix}/${searchHash}-search.html`;
+  await getApiServices().storage.putObject({
+    key: searchObjectKey,
+    body: searchHtml,
+    contentType: "text/html; charset=utf-8",
+    metadata: { source: "craigslist", surface: "sfbay-free", kind: "search" }
+  });
+
+  const summaries = parseCraigslistSearchHtml(searchHtml).slice(0, maxListings);
+  if (summaries.length === 0) {
+    console.error(JSON.stringify({ level: "error", message: "Craigslist poll parsed zero listings; refusing ingestion", searchObjectKey, searchHash }));
+    return c.json({ type: "source_parse_failure", code: "CRAWL_PARSE_EMPTY", message: "Craigslist search page parsed zero listings; ingestion refused closed." }, 502);
+  }
+
+  const existing = await existingCraigslistRows(summaries.map((summary) => summary.externalKey));
+  const entries = [...new Map(existing).values()].map((row) => ({
+    externalKey: row.external_key,
+    ...(typeof row.attributes.sourceToken === "string" ? { sourceToken: row.attributes.sourceToken } : {}),
+    ...(typeof row.attributes.searchSummaryHash === "string" ? { summaryHash: row.attributes.searchSummaryHash } : {})
+  }));
+  const diff = selectCraigslistDetailFetches(summaries, entries);
+  const fetchKeys = new Set(diff.fetchDetails.map((summary) => summary.externalKey));
+  const candidates: CraigslistPollCandidate[] = [];
+  let detailFetchFailureCount = 0;
+
+  for (const [index, summary] of summaries.entries()) {
+    const existingRow = existing.get(summary.externalKey);
+    const summaryHash = diff.summaryHashes.get(summary.externalKey)!;
+    let detail: ReturnType<typeof parseCraigslistDetailHtml> = { imageUrls: [] };
+    let detailObjectKey: string | undefined;
+    let detailHash: string | undefined;
+    if (fetchKeys.has(summary.externalKey)) {
+      try {
+        if (index > 0) await delay(125);
+        const detailHtml = await fetchCraigslistText(summary.url);
+        detailHash = sha256(detailHtml);
+        detailObjectKey = `${prefix}/${detailHash}-detail-${summary.externalKey}.html`;
+        await getApiServices().storage.putObject({
+          key: detailObjectKey,
+          body: detailHtml,
+          contentType: "text/html; charset=utf-8",
+          metadata: { source: "craigslist", surface: "sfbay-free", kind: "detail", externalkey: summary.externalKey }
+        });
+        detail = parseCraigslistDetailHtml(detailHtml);
+      } catch (error) {
+        detailFetchFailureCount += 1;
+        console.warn(JSON.stringify({ level: "warn", message: "Craigslist detail fetch failed during poll", url: summary.url, error: error instanceof Error ? error.message : String(error) }));
+      }
+    }
+
+    const externalKey = existingRow?.external_key ?? detail.postId ?? summary.externalKey;
+    const description = detail.description ?? existingRow?.description ?? "";
+    const category = inferCraigslistCategory(summary.title, description) ?? existingRow?.category ?? undefined;
+    const existingImageUrls = existingRow && Array.isArray(existingRow.attributes.externalImageUrls)
+      ? existingRow.attributes.externalImageUrls.filter((url): url is string => typeof url === "string")
+      : [];
+    const imageUrls = detail.imageUrls.length > 0 ? detail.imageUrls : existingImageUrls;
+    candidates.push({
+      idempotencyKey: `craigslist-poll-${externalKey}`.slice(0, 240) as CraigslistPollCandidate["idempotencyKey"],
+      sourceId: CRAIGSLIST_SFBAY_FREE_SOURCE_ID,
+      externalKey,
+      url: summary.url as CraigslistPollCandidate["url"],
+      title: summary.title.slice(0, 160),
+      description,
+      ...(category ? { category } : {}),
+      pricingMode: "free",
+      askPriceCents: 0,
+      quantity: 1,
+      ...(summary.location ? { neighborhood: summary.location.slice(0, 120) } : existingRow?.neighborhood ? { neighborhood: existingRow.neighborhood } : {}),
+      ...(detail.latitude !== undefined ? { latitude: detail.latitude } : existingRow?.latitude !== null && existingRow?.latitude !== undefined ? { latitude: existingRow.latitude } : {}),
+      ...(detail.longitude !== undefined ? { longitude: detail.longitude } : existingRow?.longitude !== null && existingRow?.longitude !== undefined ? { longitude: existingRow.longitude } : {}),
+      imageKeys: [],
+      attributesJson: {
+        sourceName: "Craigslist SF Bay free",
+        sourcePostedAt: detail.postedAt ?? (typeof existingRow?.attributes.sourcePostedAt === "string" ? existingRow.attributes.sourcePostedAt : nowIso),
+        sourceToken: summary.externalKey,
+        searchSummaryHash: summaryHash,
+        ...(detail.postId ? { craigslistPostId: detail.postId } : {}),
+        ...(detail.mapAddress ? { mapAddress: detail.mapAddress } : {}),
+        ...(imageUrls.length > 0 ? { externalImageUrls: imageUrls } : {}),
+        searchCaptureObjectKey: searchObjectKey,
+        searchCapturePayloadHash: searchHash,
+        rawCaptureObjectKey: detailObjectKey ?? searchObjectKey,
+        rawCapturePayloadHash: detailHash ?? searchHash,
+        rawCaptureCapturedAt: nowIso,
+        pollDiff: fetchKeys.has(summary.externalKey) ? "detail_refetched" : "summary_unchanged"
+      },
+      observedAt: nowIso
+    });
+  }
+
+  const input: IngestExternalListingsBody = {
+    source: { id: CRAIGSLIST_SFBAY_FREE_SOURCE_ID, kind: "craigslist", externalKey: "sfbay-free", url: CRAIGSLIST_SFBAY_FREE_URL },
+    listings: candidates
+  };
+  const circuitResponse = await guardIngestCircuit(c, input, config);
+  if (circuitResponse) return circuitResponse;
+  const idempotencyKey = c.req.header("idempotency-key") ?? `craigslist-poll-${searchHash}-${nowIso.slice(0, 16)}`;
+  const result = await runExternalIngestionCommand(c, input, idempotencyKey);
+  return c.json({
+    status: "completed",
+    poll: {
+      searchedCount: summaries.length,
+      detailFetchCount: diff.fetchDetails.length,
+      unchangedSummaryCount: diff.unchanged.length,
+      detailFetchFailureCount,
+      searchCaptureObjectKey: searchObjectKey,
+      searchCapturePayloadHash: searchHash
+    },
+    ...(result.response as Record<string, unknown>),
+    verifiedAt: new Date().toISOString()
+  }, 200);
+}
+
 async function revalidationSweepHandler(c: ApiContext): Promise<Response> {
   const denied = internalWorkerOnly(c);
   if (denied) return denied;
@@ -523,6 +719,8 @@ export const supplyRoutes = new Hono<{ Variables: Variables }>()
     });
     return c.json({ status: "completed", listing: (result.response as { listing: unknown }).listing, verifiedAt: new Date().toISOString() }, 200);
   })
+  .post("/internal/ingest-poll", craigslistIngestPollHandler)
+  .get("/internal/ingest-poll", craigslistIngestPollHandler)
   .post("/internal/stale-sweep", staleSweepHandler)
   .get("/internal/stale-sweep", staleSweepHandler)
   .post("/internal/revalidation-sweep", revalidationSweepHandler)

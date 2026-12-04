@@ -23,6 +23,7 @@ export type SupplyAutomationConfig = {
   revalidationIntervalHours: number;
   revalidationBatchLimit: number;
   staleSweepBatchLimit: number;
+  craigslistPollBatchLimit: number;
   ingestMaxPerHourBySourceKind: Partial<Record<SourceKind, number>>;
   defaultIngestMaxPerHour: number;
   image: {
@@ -75,6 +76,7 @@ export function supplyAutomationConfigFromEnv(env: NodeJS.ProcessEnv = process.e
     revalidationIntervalHours: positiveNumber(env, "SUPPLY_REVALIDATION_INTERVAL_HOURS", 12, 24 * 14),
     revalidationBatchLimit: positiveInt(env, "SUPPLY_REVALIDATION_BATCH_LIMIT", 20, 100),
     staleSweepBatchLimit: positiveInt(env, "SUPPLY_STALE_SWEEP_BATCH_LIMIT", 200, 1000),
+    craigslistPollBatchLimit: positiveInt(env, "SUPPLY_CRAIGSLIST_POLL_BATCH_LIMIT", 30, 50),
     ingestMaxPerHourBySourceKind: {
       craigslist: positiveInt(env, "SUPPLY_CRAIGSLIST_INGEST_MAX_PER_HOUR", 300, 100_000)
     },

@@ -4,6 +4,14 @@ import { freshnessHoursForSource, supplyAutomationConfigFromEnv, type SupplyAuto
 import { chooseBestTier2Duplicate, dedupeFactsFromIngestCandidate, dedupeFactsFromListing } from "./dedupe.js";
 import { createHttpListingRevalidator, type ListingRevalidator } from "./revalidation.js";
 
+export * from "./config.js";
+export * from "./circuit-breaker.js";
+export * from "./dedupe.js";
+export * from "./external-images.js";
+export * from "./pii.js";
+export * from "./revalidation.js";
+export * from "./craigslist-poll.js";
+
 export type CreateFirstPartyListingInput = {
   title: string;
   description?: string;
