@@ -15,9 +15,10 @@ const scanRoots = ["apps/web/src", "apps/mobile/src"];
 const scannedExtensions = new Set([".ts", ".tsx", ".css", ".js", ".jsx", ".mjs"]);
 const allowMarker = "tokens:allow";
 // Procedural marketing-machine files are artwork/physical-material illustration,
-// not product UI tokens. Keep this exemption caged to that dedicated directory;
-// page chrome, forms, copy, and product screens still use brand tokens.
-const artworkExemptPrefixes = ["apps/web/src/components/machine/"];
+// not product UI tokens. Keep this exemption caged to the machine directory and
+// its full-page collage stylesheet; page chrome, forms, copy, and product screens
+// still use brand tokens.
+const artworkExemptPrefixes = ["apps/web/src/components/machine/", "apps/web/src/app/(marketing)/marketing-v2.css"];
 
 const rules: { name: string; re: RegExp; hint: string }[] = [
   {

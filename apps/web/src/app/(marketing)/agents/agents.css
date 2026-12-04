@@ -74,7 +74,7 @@
 }
 
 .agt-panel {
-  border-radius: 28px;
+  border-radius: var(--hoardr-radius-sheet);
   padding: 22px;
   min-width: 0;
 }
@@ -113,7 +113,7 @@
   gap: 10px;
   min-width: 0;
   padding: 8px 8px 8px 14px;
-  border-radius: 18px;
+  border-radius: var(--hoardr-radius-card);
   background: rgba(0, 0, 0, 0.28);
   /* tokens:allow */
   border: 1px solid rgba(255, 255, 255, 0.12);
@@ -162,7 +162,7 @@
 .agt-config {
   margin: 0;
   overflow-x: auto;
-  border-radius: 18px;
+  border-radius: var(--hoardr-radius-card);
   padding: 16px;
   background: rgba(0, 0, 0, 0.34);
   /* tokens:allow */
@@ -177,7 +177,7 @@
 
 .agt-command {
   overflow-x: auto;
-  border-radius: 18px;
+  border-radius: var(--hoardr-radius-card);
   padding: 14px 16px;
   background: rgba(0, 0, 0, 0.34);
   /* tokens:allow */
@@ -215,7 +215,7 @@
 }
 
 .agt-authcard {
-  border-radius: 28px;
+  border-radius: var(--hoardr-radius-sheet);
   padding: 24px;
 }
 
@@ -262,7 +262,7 @@
 }
 
 .agt-capabilities article {
-  border-radius: 22px;
+  border-radius: var(--hoardr-radius-card);
   padding: 18px;
   min-height: 154px;
 }
@@ -296,7 +296,7 @@
   z-index: 10;
   width: min(1120px, calc(100% - 48px));
   margin: 22px auto 72px;
-  border-radius: 20px;
+  border-radius: var(--hoardr-radius-card);
   padding: 16px 20px;
   text-align: center;
 }

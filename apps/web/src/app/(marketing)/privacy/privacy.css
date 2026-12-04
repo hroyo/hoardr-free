@@ -2,8 +2,8 @@
    public web pages render dark regardless of system preference */
 .priv {
   min-height: 100vh;
-  background: #000000;
-  color: #ffffff;
+  background: var(--hoardr-color-background);
+  color: var(--hoardr-color-ink);
   font-family: var(--font-hoardr-sans), system-ui, sans-serif;
 }
 
@@ -14,7 +14,7 @@
 .priv-nav .mkt2-wordmark {
   font-weight: 800;
   font-size: 22px;
-  color: #ffffff;
+  color: var(--hoardr-color-ink);
   text-decoration: none;
   letter-spacing: -0.02em;
 }
@@ -33,7 +33,7 @@
 }
 
 .priv-meta {
-  color: rgba(255, 255, 255, 0.6);
+  color: var(--hoardr-color-ink-muted);
   font-size: 14px;
   margin: 0 0 32px;
 }
@@ -48,7 +48,7 @@
 .priv-body li {
   font-size: 15px;
   line-height: 1.65;
-  color: rgba(255, 255, 255, 0.85);
+  color: color-mix(in srgb, var(--hoardr-color-ink) 85%, transparent);
 }
 
 .priv-body p {
@@ -65,5 +65,5 @@
 }
 
 .priv-body a {
-  color: #38d6f6;
+  color: var(--hoardr-color-scan-cyan);
 }
