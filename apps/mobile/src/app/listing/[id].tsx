@@ -3,7 +3,7 @@ import { ActivityIndicator, Image, Linking, Pressable, ScrollView, Text, View } 
 import { useLocalSearchParams, useRouter } from "expo-router";
 import type { Listing } from "@hoardr/contracts";
 import { colorTokens, radiusTokens } from "@hoardr/brand";
-import { claimListing, fetchClaims, fetchListing, getSessionToken, photoUrl, type ListingWithPhotos } from "../../lib/api";
+import { claimListing, fetchClaims, fetchListing, fetchPublicListing, getSessionToken, photoUrl, type ListingWithPhotos, type PublicListingView } from "../../lib/api";
 import { externalListingMetadata } from "../../lib/listing-source";
 
 export default function ListingDetailScreen() {
@@ -16,10 +16,21 @@ export default function ListingDetailScreen() {
   const [claimed, setClaimed] = useState(false);
   const [claimId, setClaimId] = useState<string>();
   const [error, setError] = useState<string>();
+  const [publicView, setPublicView] = useState<PublicListingView>();
 
   const load = useCallback(async () => {
     const token = getSessionToken();
-    if (!token || !id) {
+    if (!token) {
+      try {
+        setPublicView(await fetchPublicListing(id));
+      } catch {
+        setError("Listing not found or no longer available.");
+      } finally {
+        setLoading(false);
+      }
+      return;
+    }
+    if (!id) {
       setLoading(false);
       return;
     }
@@ -118,7 +129,49 @@ export default function ListingDetailScreen() {
             )}
           </View>
         ) : null}
-        {!loading && !listing ? <Text style={{ color: colorTokens.dangerRed }}>{error ?? "Listing not found."}</Text> : null}
+        {!listing && publicView ? (
+          <View style={{ backgroundColor: colorTokens.surface, borderColor: colorTokens.borderSubtle, borderWidth: 1, borderRadius: radiusTokens.card, padding: 22, gap: 14 }}>
+            <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 12 }}>
+              <Text style={{ color: colorTokens.ink, fontSize: 28, lineHeight: 34, fontWeight: "800", flex: 1 }}>{publicView.title}</Text>
+              <Text style={{ color: colorTokens.freeGreen, fontWeight: "800" }}>FREE</Text>
+            </View>
+            <Text style={{ color: colorTokens.scanCyan, fontSize: 13 }}>
+              {[publicView.neighborhood, publicView.category, `qty ${publicView.quantityRemaining}`].filter(Boolean).join(" · ")}
+            </Text>
+            {(publicView.photos ?? []).length > 0 ? (
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 10 }}>
+                {(publicView.photos ?? []).map((photo) => (
+                  <Image key={photo.id} source={{ uri: photoUrl(photo, "full") }} style={{ width: 280, height: 210, borderRadius: radiusTokens.control, backgroundColor: photo.dominantHex ?? colorTokens.surfaceRaised }} resizeMode="cover" />
+                ))}
+              </ScrollView>
+            ) : null}
+            {publicView.verdict?.verdict === "keeper" ? (
+              <View style={{ backgroundColor: colorTokens.surfaceRaised, borderRadius: radiusTokens.control, padding: 12, gap: 4 }}>
+                <Text style={{ color: colorTokens.freeGreen, fontWeight: "800" }}>Verified keeper</Text>
+                <Text style={{ color: colorTokens.inkMuted, fontSize: 13 }}>{publicView.verdict.worthExplanation}</Text>
+                {publicView.verdict.fairValueHighCents > 0 ? (
+                  <Text style={{ color: colorTokens.inkMuted, fontSize: 13 }}>Estimated value ${Math.round(publicView.verdict.fairValueLowCents / 100)}–${Math.round(publicView.verdict.fairValueHighCents / 100)} — free.</Text>
+                ) : null}
+              </View>
+            ) : null}
+            {publicView.external ? (
+              <View style={{ backgroundColor: colorTokens.surfaceRaised, borderRadius: radiusTokens.control, padding: 12, gap: 4 }}>
+                <Text style={{ color: colorTokens.scanCyan, fontWeight: "800" }}>External · {publicView.external.sourceName} · unverified</Text>
+                <Text style={{ color: colorTokens.inkMuted, fontSize: 13 }}>Hoardr archived this public listing, but pickup and availability are controlled by the original source.</Text>
+              </View>
+            ) : null}
+            {publicView.description ? <Text style={{ color: colorTokens.inkMuted, fontSize: 16, lineHeight: 24 }}>{publicView.description}</Text> : null}
+            <Pressable onPress={() => router.push({ pathname: "/sign-in", params: { mode: "sign-up" } })} style={{ backgroundColor: colorTokens.freeGreen, borderRadius: radiusTokens.control, paddingVertical: 14, alignItems: "center" }}>
+              <Text style={{ color: colorTokens.background, fontWeight: "800", fontSize: 16 }}>Sign up to claim this find</Text>
+            </Pressable>
+            {publicView.external?.sourceUrl ? (
+              <Pressable onPress={() => void Linking.openURL(publicView.external!.sourceUrl!)} style={{ borderColor: colorTokens.borderSubtle, borderWidth: 1, borderRadius: radiusTokens.control, paddingVertical: 12, alignItems: "center" }}>
+                <Text style={{ color: colorTokens.scanCyan, fontWeight: "700" }}>Open original listing</Text>
+              </Pressable>
+            ) : null}
+          </View>
+        ) : null}
+        {!loading && !listing && !publicView ? <Text style={{ color: colorTokens.dangerRed }}>{error ?? "Listing not found."}</Text> : null}
       </ScrollView>
     </View>
   );

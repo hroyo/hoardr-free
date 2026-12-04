@@ -64,6 +64,7 @@ export default function AgentsPage() {
           mcpUrl={mcpUrl}
           openapiUrl={openapiUrl}
           oauthMetadataUrl={oauthMetadataUrl}
+          demoKey={process.env.NEXT_PUBLIC_DEMO_MCP_KEY}
         />
 
         <aside className="agt-authcard" aria-label="Authority boundary">
@@ -95,16 +96,17 @@ export default function AgentsPage() {
           <p><code>GET /v1/demand/matches</code></p>
         </article>
         <article>
-          <span>mcp · rolling out</span>
+          <span>mcp · live</span>
           <h2>native tools</h2>
-          <p>transport and auth are live; domain tools are being exposed next.</p>
+          <p>search_free_stuff and get_scan_stats are live now — want, receipt, and claim tools next.</p>
         </article>
       </section>
 
       <section className="agt-note" aria-label="Agent access status">
         <p>
-          honest status: rest is the broadest v0 agent surface today. mcp speaks authenticated
-          protocol plumbing now; hoardr-native want, supply, receipt, and claim tools are next.
+          honest status: mcp search + scan stats are live with a publishable read-only demo key —
+          paste the block into your agent and it works in one shot. write access (declaring wants,
+          claiming) rides per-user oauth, which is the next milestone.
         </p>
       </section>
     </main>

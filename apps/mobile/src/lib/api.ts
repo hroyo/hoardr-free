@@ -157,6 +157,38 @@ export async function fetchListings(token: string, query?: string): Promise<List
   return data.listings;
 }
 
+export type PublicListingView = {
+  id: string;
+  title: string;
+  description: string;
+  category?: string;
+  neighborhood?: string;
+  status: string;
+  pricingMode: string;
+  quantityTotal: number;
+  quantityRemaining: number;
+  photos?: ListingPhotoView[];
+  verdict?: {
+    verdict: string;
+    worthExplanation: string;
+    conditionGrade: string;
+    fairValueLowCents: number;
+    fairValueHighCents: number;
+  };
+  external?: {
+    sourceKind: string;
+    sourceName: string;
+    sourceUrl?: string;
+    verification: string;
+  };
+};
+
+/** Anonymous read shape behind agent-handed URLs — no token required. */
+export async function fetchPublicListing(id: string): Promise<PublicListingView> {
+  const data = await request<{ listing: PublicListingView }>(`/v1/supply/public/listings/${encodeURIComponent(id)}`);
+  return data.listing;
+}
+
 export async function fetchListing(token: string, id: string): Promise<ListingWithPhotos & { version?: number }> {
   const data = await request<{ listing: ListingWithPhotos & { version?: number } }>(`/v1/supply/listings/${encodeURIComponent(id)}`, { token });
   return data.listing;

@@ -22,6 +22,7 @@ import { processListingImage } from "../realtime/image-processor.js";
 import type { AuthVariables } from "../middleware/auth.js";
 import type { TraceVariables } from "../middleware/trace.js";
 import { getApiServices } from "../realtime/composition.js";
+import { latestVerdictsForListings } from "../realtime/agent-reads.js";
 
 type Variables = AuthVariables & TraceVariables;
 type ApiContext = Context<{ Variables: Variables }>;
@@ -591,6 +592,51 @@ export const supplyRoutes = new Hono<{ Variables: Variables }>()
     const grouped = await photosByListingId(listings.map((listing) => listing.id));
     const withPhotoMetadata = listings.map((listing) => withPhotos(publicListing(listing), grouped));
     return c.json({ listings: withPhotoMetadata, count: withPhotoMetadata.length }, 200);
+  })
+  .get("/public/listings/:id", async (c) => {
+    // Deliberately unauthenticated: the public read shape behind agent-handed URLs.
+    // Curated fields only — never owner identity, precise coordinates, or raw attributes.
+    const listing = await getApiServices().supply.getListing(c.req.param("id"));
+    if (!listing || !publiclyVisible(listing)) return c.json({ type: "domain", code: "LISTING_GONE", message: "Listing not found." }, 404);
+    const redacted = publicListing(listing);
+    const grouped = await photosByListingId([listing.id]);
+    const withPhotoMetadata = withPhotos(redacted, grouped);
+    const verdicts = await latestVerdictsForListings(getApiServices().client, [listing.id]);
+    const verdict = verdicts.get(listing.id);
+    const attributes = listing.attributesJson as Record<string, unknown>;
+    const sourceKind = typeof attributes.sourceKind === "string" ? attributes.sourceKind : undefined;
+    const external = sourceKind && sourceKind !== "first_party"
+      ? {
+          sourceKind,
+          sourceName: typeof attributes.sourceName === "string" ? attributes.sourceName : sourceKind,
+          ...(typeof attributes.sourceUrl === "string" ? { sourceUrl: attributes.sourceUrl } : {}),
+          verification: typeof attributes.verification === "string" ? attributes.verification : "unverified_external"
+        }
+      : undefined;
+    return c.json({
+      listing: {
+        id: listing.id,
+        title: redacted.title,
+        description: redacted.description,
+        category: listing.category ?? undefined,
+        neighborhood: listing.neighborhood ?? undefined,
+        status: listing.status,
+        pricingMode: listing.pricingMode,
+        quantityTotal: listing.quantityTotal,
+        quantityRemaining: listing.quantityRemaining,
+        photos: withPhotoMetadata.photos,
+        ...(verdict ? {
+          verdict: {
+            verdict: verdict.verdict,
+            worthExplanation: verdict.worthExplanation,
+            conditionGrade: verdict.conditionGrade,
+            fairValueLowCents: verdict.fairValueLowCents,
+            fairValueHighCents: verdict.fairValueHighCents
+          }
+        } : {}),
+        ...(external ? { external } : {})
+      }
+    }, 200);
   })
   .get("/listings/:id", async (c) => {
     if (!hasScope(c, "supply:read")) return forbidden(c, "supply:read");

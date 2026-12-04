@@ -22,28 +22,54 @@ export function AgentConnectPanel({
   apiBaseUrl,
   mcpUrl,
   openapiUrl,
-  oauthMetadataUrl
+  oauthMetadataUrl,
+  demoKey
 }: {
   apiBaseUrl: string;
   mcpUrl: string;
   openapiUrl: string;
   oauthMetadataUrl: string;
+  demoKey?: string | undefined;
 }) {
   const clientConfig = JSON.stringify(
     {
       mcpServers: {
         hoardr: {
-          url: mcpUrl
+          url: mcpUrl,
+          ...(demoKey ? { headers: { "x-hoardr-api-key": demoKey } } : {})
         }
       }
     },
     null,
     2
   );
-  const claudeCommand = `claude mcp add --transport http hoardr ${mcpUrl}`;
+  const claudeCommand = demoKey
+    ? `claude mcp add --transport http hoardr ${mcpUrl} --header "x-hoardr-api-key: ${demoKey}"`
+    : `claude mcp add --transport http hoardr ${mcpUrl}`;
+  const pitchBlock = demoKey
+    ? `Connect to the Hoardr MCP server and search verified free stuff for me.
+
+Server: ${mcpUrl}
+Auth header: x-hoardr-api-key: ${demoKey}
+
+Once connected: use get_scan_stats to show me what Hoardr's agent
+pipeline has been doing, then use search_free_stuff to find me a
+mid-century dresser. Always give me the hoardr links for anything
+worth grabbing.`
+    : undefined;
 
   return (
     <div className="agt-panel">
+      {pitchBlock ? (
+        <>
+          <div className="agt-confighead">
+            <span>fastest path — paste this into claude, chatgpt, or devin</span>
+            <CopyButton value={pitchBlock} label="copy instructions" copiedLabel="copied — now paste into your agent" />
+          </div>
+          <pre className="agt-config">{pitchBlock}</pre>
+        </>
+      ) : null}
+
       <div className="agt-panelhead">
         <span>streamable http</span>
         <b>mcp endpoint</b>
