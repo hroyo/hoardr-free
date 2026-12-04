@@ -7,30 +7,18 @@ Each file is self-contained and designed to be handed directly to a separate hum
 
 ## Execution Order (3 Waves)
 
-```mermaid
-flowchart TB
-    W0["Wave 0 (Sequential Gate)<br/>00-foundation-spine.md"]
+```text
+Wave 0–2: ARCHIVED — merged reality or formally closed. See archive/README.md
+          for the disposition table (what was incomplete and where it went).
 
-    subgraph W1["Wave 1 — Parallel Fan-Out (Zero Shared Write Paths)"]
-        P1["01-identity-ledger-realtime"]
-        P2["02-supply-actors"]
-        P3["03-judge-evals"]
-        P4["04-demand-matching"]
-        P5["05-transactions-billing"]
-        P6["06-mobile-expo"]
-        P7["07-web-gtm"]
-    end
-
-    W2["Wave 2 — CLOSED/absorbed<br/>08-integration-e2e.md"]
-
-    W3["Wave 3 — Agent Harness (active)<br/>10-agent-harness-wave.md"]
-
-    W0 --> P1 & P2 & P3 & P4 & P5 & P6 & P7 --> W2 --> W3
+Active forward plans:
+  09-scan-sift-scene.md     — deferred visual track, gated on event stream
+  10-agent-harness-wave.md  — THE active wave: full handoff document with
+                              subagent orchestration (BYO-agent access,
+                              Workflow SDK, first-party conversational agent)
 ```
 
-1. **Wave 0 (`00-foundation-spine.md`)** runs first with **1 agent** and merges to `main`. It freezes all shared interfaces (`packages/contracts/*`), installs pinned dependencies, and creates stubbed barrel exports so parallel agents never touch shared root or index files.
-2. **Wave 1 (`01`–`07`)** runs up to **7 agents in parallel** on separate branches. Every track owns strictly disjoint paths.
-3. **Wave 2 (`08-integration-e2e.md`)** runs after Wave 1 merges, generating the unified SQL migration, wiring the full Vercel Workflows master sagas, and proving the end-to-end system (including the 8-task canonical agent suite in Vercel Sandbox).
+Historical wave ordering (0→1→2) is preserved in `archive/`. Execution now starts from `10-agent-harness-wave.md`.
 
 ---
 
