@@ -56,6 +56,33 @@ describe("AgentChatSseAdapter", () => {
     ]);
   });
 
+
+  it("preserves the pending durable read across heartbeat frames", async () => {
+    const stream = new ReadableStream({
+      start(controller) {
+        setTimeout(() => {
+          controller.enqueue(control({ kind: "turn-start", turnId: "attempt-1", assistantMessageId: "assistant-1" }));
+          controller.enqueue({ type: "text-delta", id: "text-1", text: "survived heartbeat" });
+          controller.enqueue(control({ kind: "turn-complete", turnId: "attempt-1", finishReason: "stop", usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2, costMicros: 1, model: "test" } }));
+          controller.close();
+        }, 15);
+      }
+    });
+    const items = [];
+    for await (const item of adaptAgentChatRunStream(stream, {
+      turnId: "attempt-1",
+      threadId: "thread-1",
+      assistantMessageId: "assistant-1",
+      heartbeatMs: 2,
+      idleTimeoutMs: 100
+    })) {
+      items.push(item);
+    }
+    expect(items.some((item) => item.kind === "heartbeat")).toBe(true);
+    expect(items).toContainEqual({ kind: "event", event: { type: "text_delta", delta: "survived heartbeat" } });
+    expect(items.at(-1)).toEqual({ kind: "event", event: { type: "done", threadId: "thread-1", assistantMessageId: "assistant-1", finishReason: "stop" } });
+  });
+
   it("emits a terminal error if the durable stream closes before the turn completes", async () => {
     const items = [];
     for await (const item of adaptAgentChatRunStream(streamOf([]), {

@@ -79,6 +79,9 @@ export async function buildWorkflowRuntime({ apiRoot, repoRoot }) {
       const files = await super.getInputFiles();
       return files.filter((file) => {
         const normalized = normalizeSlashes(file);
+        if (normalized.includes("/agent-chat/")) {
+          return /\/agent-chat\/(workflow|tools|steps)\.ts$/.test(normalized);
+        }
         return !normalized.endsWith(".integration.ts")
           && !normalized.endsWith("/workflow-test-setup.ts")
           && !normalized.endsWith("/routes.ts");
@@ -123,7 +126,7 @@ export async function buildWorkflowRuntime({ apiRoot, repoRoot }) {
     // `workingDir` is also the compiler's workflow-ID base. Use src (not the
     // package root) so @workflow/vitest can scan only source files and never
     // reprocess generated dist bundles, while both builds emit the same IDs.
-    dirs: ["workflows"],
+    dirs: ["workflows", "agent-chat"],
     workingDir: path.join(apiRoot, "src"),
     // Workflow steps may import sibling workspace packages. Keep transform and
     // module-specifier authority at the workspace root while discovery remains

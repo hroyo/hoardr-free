@@ -125,10 +125,13 @@ export async function* adaptAgentChatRunStream(
   let lastActivity = now();
   let finished = false;
 
+  const readNext = () => reader.read().then((result) => ({ type: "read" as const, result }));
+  let pendingRead = readNext();
+
   try {
     while (!finished && !adapter.isTerminal) {
       const outcome = await Promise.race([
-        reader.read().then((result) => ({ type: "read" as const, result })),
+        pendingRead,
         delay(heartbeatMs).then(() => ({ type: "heartbeat" as const }))
       ]);
 
@@ -144,6 +147,7 @@ export async function* adaptAgentChatRunStream(
         continue;
       }
 
+      pendingRead = readNext();
       lastActivity = now();
       if (outcome.result.done) {
         if (!adapter.isTerminal) {
