@@ -99,6 +99,13 @@ function latestAssistantText(messages: WorkflowModelMessage[]): string {
   return "";
 }
 
+
+function withoutLeadingSystemMessages(messages: WorkflowModelMessage[]): WorkflowModelMessage[] {
+  let index = 0;
+  while (messages[index]?.role === "system") index += 1;
+  return messages.slice(index);
+}
+
 function errorMessage(error: unknown): string {
   if (error instanceof Error) return error.message;
   if (typeof error === "string") return error;
@@ -180,7 +187,7 @@ export async function agentChatWorkflow(input: AgentChatWorkflowInput): Promise<
         throw new Error(`Model stream finished with ${result.finishReason}.`);
       }
 
-      messages = result.messages as unknown as WorkflowModelMessage[];
+      messages = withoutLeadingSystemMessages(result.messages as unknown as WorkflowModelMessage[]);
       let assistantText = latestAssistantText(messages);
       if (!assistantText) {
         assistantText = result.finishReason === "length" || result.finishReason === "tool-calls"
