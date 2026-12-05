@@ -103,3 +103,23 @@ Running log of judgment calls made without a human available. Canonical docs win
 - Personal agent keys are user-owned, revocable credentials with explicit `mcp:read`/`mcp:write` scope separation. MCP write capability is limited to the recipient want/match substrate (`declare_want`, `list_wants`, `update_want`, `withdraw_want`, `check_matches` plus read tools); claims, payments, exchange, metering, and billing remain human-product or future-wave boundaries.
 - Vercel Workflow SDK is introduced narrowly for durable first-party agent conversations: one run per thread, hook-resumed turns, step-backed domain tools, and project-scoped Vercel World state. The supply cron+queue pipeline is deliberately not migrated in this wave.
 - The in-app agent uses the same seven domain capabilities exposed over MCP. Conversational streaming, thread history, and mobile presentation are first-party transport/product surfaces rather than additional domain authority; no parity exception currently grants the in-app agent a domain mutation unavailable to MCP.
+## 2026-12-06 — Mobile onboarding: thonk model, deterministic funnel owns first-run
+
+**Decision (founder):** the mobile app follows thonk's onboarding and architecture. Concretely: the deterministic raccoon dialogue funnel (plan 11 §5, adapted from thonk's STEPS-as-data funnel) IS the onboarding — first launch, 60-second first-want capture, zero LLM cost. The wave-3 conversational agent interview is NOT onboarding; it is post-onboarding depth inside the `/chat` surface. The funnel-vs-interview fork recorded as open in plan 11 §5 is closed: §5 executes as written, and funnel completion hands the user into the app, not into a second interrogation. Voice coherence rule stands: the funnel raccoon and the chat agent are the same character.
+
+**Why:** the funnel is deterministic, latency-free, offline-degradable, and costs nothing per user — the right shape for first-run. The agent interview's open-endedness is value that compounds AFTER the user has a want in the system, not a gate before it. Running both as competing onboardings was the incoherence; the resolution is sequencing, not deletion.
+
+**Consequences:**
+- Plan 11 §5 execution step 5 is unblocked; the "open founder decision" note there is superseded by this entry.
+- The wave-3 interview prompt logic in the agent system prompt becomes a chat-surface behavior for want refinement, not a first-run gate; a user who completed the funnel never gets re-interviewed as if wantless.
+- Funnel completion may seed the first chat thread context (artifact handoff) — implementation detail, plan 11 owns it.
+## 2026-12-06 — Reverse-domain callback schemes: decided, execute in plan 11
+
+**Decision (founder):** native auth callback schemes migrate to reverse-domain form now, inside plan 11's guard-refactor step: `com.hoardr.app.dev` (dev lane) / `com.hoardr.app` (prod lane), matching the bundle identifiers. The old-style `hoardr-dev://` / `hoardr://` schemes are retired in the same pass — no dual-support window, since no released app exists in the wild.
+
+**Why:** the reverse-domain form is collision-proof, matches the bundle-ID lane split exactly (scheme == bundle id means lane confusion is structurally impossible), and the migration is trivial only while nothing depends on the old schemes — every week of delay adds dependents. The dev-client rebuild cost is already being paid in plan 11 step 0.
+
+**Consequences:**
+- `NATIVE_APP_SCHEMES` in lane env files becomes `com.hoardr.app.dev` / `com.hoardr.app` when the guard refactor lands; `app.config.ts` `scheme` fields update in the same commit — env and config must never disagree.
+- GCP/console OAuth redirect config updates in the same pass (declared `apps/api`-adjacent scope, same pattern as the expo() plugin).
+- Plan 11's A2/A4 text is superseded where it specifies old-style schemes; the re-evaluation note in A4 is resolved — migration happens, not re-evaluated.

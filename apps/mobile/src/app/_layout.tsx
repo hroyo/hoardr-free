@@ -7,6 +7,7 @@ import { colorTokens } from "@hoardr/brand";
 import { hydrateLegacySession } from "@/lib/auth-actions";
 import { preloadGate } from "@/lib/preload";
 import { hydrateOnboardedFlag } from "@/lib/onboarding-persist";
+import { hydrateOfflineCache } from "@/lib/app-cache";
 
 void SplashScreen.preventAutoHideAsync().catch(() => undefined);
 
@@ -47,7 +48,13 @@ export default function RootLayout() {
         // it keys on only exists once the SecureStore mirror lands. Signed-out
         // boots skip it entirely and the gate opens immediately.
         if (signedIn) {
-          void preloadGate().finally(() => setPreloadReady(true));
+          // Layer-0 (§4c-O4): sqlite hydration is fast/local and completes
+          // well inside the font window — the first frame renders last-known
+          // data even before the network answers, and preload becomes
+          // revalidation rather than the only source.
+          void hydrateOfflineCache()
+            .then(() => preloadGate())
+            .finally(() => setPreloadReady(true));
         } else {
           setPreloadReady(true);
         }
