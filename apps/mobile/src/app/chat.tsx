@@ -129,7 +129,7 @@ export default function AgentChatScreen() {
       setLoadingWants(false);
       return;
     }
-    fetchWants(storedToken)
+    fetchWants()
       .then((wants) => {
         if (mountedRef.current) setWantsCount(wants.length);
       })
