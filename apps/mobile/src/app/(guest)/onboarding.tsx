@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Image, KeyboardAvoidingView, Pressable, ScrollView, Text, TextInput, View } from "react-native";
-import { useRouter } from "expo-router";
+import { Stack, useRouter } from "expo-router";
 import { colorTokens, fontFamilyTokens, typeScaleTokens } from "@hoardr/brand";
 import { markOnboarded, stashPendingWant } from "@/lib/onboarding";
 
@@ -95,7 +95,8 @@ export default function OnboardingScreen() {
   if (!step) return null;
 
   return (
-    <KeyboardAvoidingView
+    <>
+      <KeyboardAvoidingView
       style={{ flex: 1, backgroundColor: colorTokens.background }}
       behavior="padding"
     >
@@ -138,21 +139,7 @@ export default function OnboardingScreen() {
                 fontSize: 17
               }}
             />
-            <Pressable
-              onPress={submitAnswer}
-              disabled={!input.trim()}
-              style={({ pressed }) => ({
-                backgroundColor: input.trim() ? colorTokens.freeGreen : colorTokens.surfaceRaised,
-                borderRadius: 14,
-                paddingVertical: 15,
-                alignItems: "center",
-                opacity: pressed ? 0.85 : 1
-              })}
-            >
-              <Text style={{ color: input.trim() ? "#06270F" : colorTokens.inkMuted, fontFamily: fontFamilyTokens.brandSans, fontWeight: "800", fontSize: 16 }}>
-                that's the one
-              </Text>
-            </Pressable>
+
           </View>
         ) : null}
 
@@ -180,7 +167,23 @@ export default function OnboardingScreen() {
             </Text>
           </Pressable>
         ) : null}
-      </ScrollView>
-    </KeyboardAvoidingView>
+        </ScrollView>
+      </KeyboardAvoidingView>
+      {step.kind === "ask" && lineReady ? (
+        <Stack.Toolbar placement="bottom">
+          <Stack.Toolbar.Spacer />
+          <Stack.Toolbar.Button
+            variant="prominent"
+            tintColor={colorTokens.freeGreen}
+            disabled={!input.trim()}
+            onPress={submitAnswer}
+            accessibilityLabel="Save this answer and continue"
+          >
+            {"that's the one"}
+          </Stack.Toolbar.Button>
+          <Stack.Toolbar.Spacer />
+        </Stack.Toolbar>
+      ) : null}
+    </>
   );
 }
