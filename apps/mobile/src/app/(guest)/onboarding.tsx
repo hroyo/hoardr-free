@@ -27,25 +27,31 @@ const STEPS: Step[] = [
 function TypewriterLine({ text, onDone }: { text: string; onDone: () => void }) {
   const [shown, setShown] = useState(0);
   const doneRef = useRef(false);
+  const onDoneRef = useRef(onDone);
 
   useEffect(() => {
+    onDoneRef.current = onDone;
+  }, [onDone]);
+
+  useEffect(() => {
+    let current = 0;
     setShown(0);
     doneRef.current = false;
     const interval = setInterval(() => {
-      setShown((current) => {
-        if (current >= text.length) {
-          clearInterval(interval);
-          if (!doneRef.current) {
-            doneRef.current = true;
-            onDone();
-          }
-          return current;
+      current += 2;
+      if (current >= text.length) {
+        setShown(text.length);
+        clearInterval(interval);
+        if (!doneRef.current) {
+          doneRef.current = true;
+          onDoneRef.current();
         }
-        return current + 2;
-      });
+        return;
+      }
+      setShown(current);
     }, 24);
     return () => clearInterval(interval);
-  }, [text, onDone]);
+  }, [text]);
 
   return (
     <Text style={{ color: colorTokens.ink, fontFamily: fontFamilyTokens.brandSans, fontSize: 22, lineHeight: 30, fontWeight: "700", letterSpacing: -0.4 }}>
