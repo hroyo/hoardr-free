@@ -82,7 +82,7 @@ export default function HomeFeed() {
           <KeeperCard tone="surface" accent="free" padding={5}>
             <View style={{ gap: 18 }}>
               <View style={{ flexDirection: "row", alignItems: "center", gap: 14 }}>
-                <Image source={require("../../../assets/images/raccoon-pawsup-520.webp")} style={{ width: 74, height: 74 }} resizeMode="contain" accessibilityIgnoresInvertColors />
+                <Image source={require("../../../../../assets/images/raccoon-pawsup-520.webp")} style={{ width: 74, height: 74 }} resizeMode="contain" accessibilityIgnoresInvertColors />
                 <View style={{ flex: 1, gap: 4 }}>
                   <Text style={{ color: colorTokens.ink, fontFamily: fontFamilyTokens.brandSans, fontSize: typeScaleTokens.title.size, lineHeight: typeScaleTokens.title.lineHeight, fontWeight: "800", letterSpacing: -0.4 }}>
                     free stuff, filtered first.
