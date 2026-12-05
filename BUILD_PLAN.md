@@ -67,7 +67,7 @@ Every external dependency lives behind a thin port in `packages/core/src/ports/`
 
 The original Wave 0–2 decomposition is archived in [`plans/archive/`](./plans/archive/README.md). Wave 2 never ran as written; its remaining useful items were dispositioned into Wave 3 or formally deferred. Do not reopen those master-saga/migration items without a new human-approved wave.
 
-**Wave 3 — agent harness — is complete** ([`plans/10-agent-harness-wave.md`](./plans/10-agent-harness-wave.md)). It shipped:
+**Wave 3 — agent harness — is complete** ([`plans/archive/10-agent-harness-wave.md`](./plans/archive/10-agent-harness-wave.md)). It shipped:
 
 - user-owned revocable personal agent keys and the `/agent-keys` product screen;
 - write-capable MCP access to exactly seven want/match substrate tools;

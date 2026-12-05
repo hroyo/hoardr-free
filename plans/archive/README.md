@@ -15,7 +15,7 @@ historical spec value — git history plus these files. Active forward plans liv
 | 05-transactions-billing | Transactions complete; billing formally postponed | Exchange/claims live. Stripe/metering/campaigns/vouchers postponed per founder free-MVP decision (DECISIONS.md 2026-12-06) — returns as its own wave when monetization does. |
 | 06-mobile-expo | Web client complete; native pending | Expo web is the live product client. Native pass (Apple sign-in, secure-store, reverse-domain callbacks, EAS device testing) → future native wave, gated on the beta shape decision. |
 | 07-web-gtm | Complete | Marketing surfaces live including /agents; marketing iteration is continuous maintainer work, not plan scope. |
-| 08-integration-e2e | CLOSED — never ran as written | Full absorption ledger at the top of `../10-agent-harness-wave.md`: workflow orchestration absorbed reshaped, suite tasks 1–3 became MCP verification, 4–5 deferred with billing, unified-migration artifact obsolete, Sandbox harness dropped. |
+| 08-integration-e2e | CLOSED — never ran as written | Full absorption ledger at the top of `10-agent-harness-wave.md`: workflow orchestration absorbed reshaped, suite tasks 1–3 became MCP verification, 4–5 deferred with billing, unified-migration artifact obsolete, Sandbox harness dropped. |
 
 ## Reading these files
 

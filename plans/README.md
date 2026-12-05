@@ -11,8 +11,8 @@ Completed plans are historical specs, not current marching orders. For as-built 
 Waves 0–2: ARCHIVED — merged reality or formally closed. See archive/README.md
           for the disposition table.
 
-Wave 3:    COMPLETED — 10-agent-harness-wave.md is retained in place as the
-          completed handoff/verification record.
+Wave 3:    COMPLETED and ARCHIVED — see archive/10-agent-harness-wave.md
+          for the full handoff/verification record.
 
 Forward:   11-mobile-native-app.md — ACTIVE forward plan: auth hardening collapse
           (better-auth expo client), guest/authed guard restructure, preload
