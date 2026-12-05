@@ -7,17 +7,17 @@ import { Chip, KeeperCard } from "@hoardr/ui";
 import { fetchListings, fetchNotifications, photoUrl, type ListingWithPhotos, type NotificationView } from "@/lib/api";
 import { signOut as signOutAction, useAuthSession } from "@/lib/auth-session";
 import { externalSourceLabel } from "@/lib/listing-source";
-import { readCache, writeCache } from "@/lib/app-cache";
+import { useCacheValues, writeCache } from "@/lib/app-cache";
 import { ActionButton, ErrorText } from "@/components/controls";
 import { NativeEmptyState } from "@/components/native-empty-state";
 
 export default function HomeFeed() {
   const router = useRouter();
   const token = "authed";
-  const [listings, setListings] = useState<ListingWithPhotos[]>(() => readCache("listings") ?? []);
-  const [notifications, setNotifications] = useState<NotificationView[]>(() => readCache("notifications") ?? []);
+  const listings = useCacheValues("listings") ?? [];
+  const notifications = useCacheValues("notifications") ?? [];
   const [query, setQuery] = useState("");
-  const [loading, setLoading] = useState(() => !(readCache("listings")?.length));
+  const [loading, setLoading] = useState(() => listings.length === 0);
   const [error, setError] = useState<string>();
   const { user } = useAuthSession();
   const unreadCount = notifications.filter((notification) => notification.status === "unread").length;
@@ -26,8 +26,6 @@ export default function HomeFeed() {
     setError(undefined);
     try {
       const [nextListings, nextNotifications] = await Promise.all([fetchListings(search), fetchNotifications().catch(() => [] as NotificationView[])]);
-      setListings(nextListings);
-      setNotifications(nextNotifications);
       if (!search) {
         writeCache("listings", nextListings);
         writeCache("notifications", nextNotifications);

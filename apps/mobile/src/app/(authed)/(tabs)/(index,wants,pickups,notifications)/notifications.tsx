@@ -4,7 +4,7 @@ import { useFocusEffect, useRouter } from "expo-router";
 import { colorTokens, fontFamilyTokens, radiusTokens, typeScaleTokens } from "@hoardr/brand";
 import { KeeperCard } from "@hoardr/ui";
 import { fetchNotifications, markNotificationRead, type NotificationView } from "@/lib/api";
-import { readCache, writeCache } from "@/lib/app-cache";
+import { useCacheValues, writeCache } from "@/lib/app-cache";
 import { ErrorText } from "@/components/controls";
 import { NativeEmptyState } from "@/components/native-empty-state";
 
@@ -40,15 +40,14 @@ function targetFor(notification: NotificationView): NotificationTarget | undefin
 
 export default function NotificationsScreen() {
   const router = useRouter();
-  const [notifications, setNotifications] = useState<NotificationView[]>(() => readCache("notifications") ?? []);
-  const [loading, setLoading] = useState(() => readCache("notifications") === undefined);
+  const notifications = useCacheValues("notifications") ?? [];
+  const [loading, setLoading] = useState(() => notifications.length === 0);
   const [error, setError] = useState<string>();
 
   const load = useCallback(async () => {
     setError(undefined);
     try {
       const next = await fetchNotifications();
-      setNotifications(next);
       writeCache("notifications", next);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not load notifications.");
@@ -65,11 +64,7 @@ export default function NotificationsScreen() {
 
   const open = async (notification: NotificationView) => {
     if (notification.status === "unread") {
-      setNotifications((current) => {
-        const next = current.map((entry) => entry.id === notification.id ? { ...entry, status: "read" as const } : entry);
-        writeCache("notifications", next);
-        return next;
-      });
+      writeCache("notifications", notifications.map((entry) => entry.id === notification.id ? { ...entry, status: "read" as const } : entry));
       markNotificationRead(notification.id).catch(() => {
         // Read state is additive; the next refresh reconciles if the call fails.
       });

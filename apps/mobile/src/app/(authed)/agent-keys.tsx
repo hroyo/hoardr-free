@@ -8,6 +8,7 @@ import {
   buildAgentInstructionBlock,
   clearAgentKeyRecord,
   getAgentKeyRecord,
+  hydrateAgentKeyRecord,
   mintAgentKey,
   revokeAgentKey,
   type AgentKeyRecord
@@ -30,7 +31,7 @@ export default function AgentKeysScreen() {
   const [error, setError] = useState<string>();
 
   useEffect(() => {
-    setRecord(getAgentKeyRecord());
+    void hydrateAgentKeyRecord().then(() => setRecord(getAgentKeyRecord()));
   }, []);
 
   const copyBlock = useCallback(async (value: string) => {

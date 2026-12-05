@@ -1,5 +1,5 @@
-import { getStoredValue, removeStoredValue, setStoredValue } from "./session-storage";
 import { postAuthed } from "./api";
+import { clearAgentKeyRecord, saveAgentKeyRecord } from "./agent-key-record";
 
 /**
  * Agent-key helpers for the personal MCP key screen.
@@ -11,7 +11,6 @@ import { postAuthed } from "./api";
  */
 
 const AGENT_KEY_SCOPES = ["mcp:read", "mcp:write"] as const;
-const recordStorageKey = "hoardr.agentKeyRecord";
 
 export type AgentKeyRecord = {
   id: string;
@@ -34,24 +33,6 @@ function idempotencyKey(prefix: string): string {
   return `mobile-${prefix}-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 }
 
-export function getAgentKeyRecord(): AgentKeyRecord | undefined {
-  const raw = getStoredValue(recordStorageKey);
-  if (!raw) return undefined;
-  try {
-    const parsed = JSON.parse(raw) as AgentKeyRecord;
-    return typeof parsed.id === "string" ? parsed : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-function saveAgentKeyRecord(record: AgentKeyRecord): void {
-  setStoredValue(recordStorageKey, JSON.stringify(record));
-}
-
-export function clearAgentKeyRecord(): void {
-  removeStoredValue(recordStorageKey);
-}
 
 /**
  * Mints a user-owned key with the MCP scopes. The secret is returned to the
@@ -97,3 +78,5 @@ worth grabbing.`;
 export function buildAgentConnectionFacts(): string {
   return `Server: ${mcpServerUrl()}\nAuth header: x-hoardr-api-key: <your key — shown once at mint>`;
 }
+
+export { getAgentKeyRecord, clearAgentKeyRecord, hydrateAgentKeyRecord } from "./agent-key-record";

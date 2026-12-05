@@ -4,9 +4,9 @@ import { useFocusEffect, useRouter } from "expo-router";
 import type { Want } from "@hoardr/contracts";
 import { colorTokens, fontFamilyTokens, radiusTokens, typeScaleTokens } from "@hoardr/brand";
 import { Chip, KeeperCard } from "@hoardr/ui";
-import { createWant, fetchMatches, fetchWants, passMatch, updateWantStatus, type MatchWithContext } from "@/lib/api";
+import { createWant, fetchMatches, fetchWants, passMatch, updateWantStatus } from "@/lib/api";
 import { ActionButton, ErrorText, FormField } from "@/components/controls";
-import { readCache, writeCache } from "@/lib/app-cache";
+import { useCacheValues, writeCache } from "@/lib/app-cache";
 import { NativeEmptyState } from "@/components/native-empty-state";
 
 function parseCoordinate(value: string, min: number, max: number): number | undefined {
@@ -24,9 +24,9 @@ export default function WantsScreen() {
   const [latitude, setLatitude] = useState("");
   const [longitude, setLongitude] = useState("");
   const [radiusKm, setRadiusKm] = useState("");
-  const [wants, setWants] = useState<Want[]>(() => readCache("wants") ?? []);
-  const [matches, setMatches] = useState<MatchWithContext[]>(() => readCache("matches") ?? []);
-  const [loading, setLoading] = useState(() => readCache("wants") === undefined);
+  const wants = useCacheValues("wants") ?? [];
+  const matches = useCacheValues("matches") ?? [];
+  const [loading, setLoading] = useState(() => wants.length === 0);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string>();
 
@@ -34,8 +34,6 @@ export default function WantsScreen() {
     setError(undefined);
     try {
       const [nextWants, nextMatches] = await Promise.all([fetchWants(), fetchMatches()]);
-      setWants(nextWants);
-      setMatches(nextMatches);
       writeCache("wants", nextWants);
       writeCache("matches", nextMatches);
     } catch (cause) {
@@ -88,7 +86,7 @@ export default function WantsScreen() {
   const pass = async (matchId: string) => {
     try {
       await passMatch(matchId);
-      setMatches((current) => current.filter((entry) => entry.match.id !== matchId));
+      writeCache("matches", matches.filter((entry) => entry.match.id !== matchId));
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not pass match.");
     }

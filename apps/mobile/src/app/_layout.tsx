@@ -3,8 +3,7 @@ import { DarkTheme, Slot, ThemeProvider } from "expo-router";
 import { useFonts } from "expo-font";
 import * as SplashScreen from "expo-splash-screen";
 import { colorTokens } from "@hoardr/brand";
-import { hydrateOnboardedFlag } from "@/lib/onboarding-persist";
-import { hydrateOfflineCache } from "@/lib/app-cache";
+import { hydrateOnboardingState } from "@/lib/onboarding";
 
 void SplashScreen.preventAutoHideAsync().catch(() => undefined);
 
@@ -30,7 +29,7 @@ export default function RootLayout() {
   });
 
   useEffect(() => {
-    void Promise.all([hydrateOnboardedFlag(), hydrateOfflineCache()])
+    void hydrateOnboardingState()
       .catch(() => undefined)
       .finally(() => setBootstrapHydrated(true));
   }, []);

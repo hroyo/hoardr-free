@@ -3,21 +3,31 @@ import { colorTokens, fontFamilyTokens } from "@hoardr/brand";
 import { useAuthSession } from "@/lib/auth-session";
 import { hasOnboarded } from "@/lib/onboarding";
 import { preloadGate } from "@/lib/preload";
-import { useEffect } from "react";
+import { hydrateOfflineCache } from "@/lib/app-cache";
+import { useEffect, useState } from "react";
 
 /** Authed group boundary. Every product surface lives beneath this layout;
  * auth resolution renders nothing, and the declarative guard redirects a
  * guest to the funnel entry appropriate for their onboarding state. */
 export default function AuthedLayout() {
-  const { status } = useAuthSession();
+  const { status, user } = useAuthSession();
   const signedIn = status === "signed-in";
+  const [hydratedUserId, setHydratedUserId] = useState<string>();
 
   useEffect(() => {
-    if (signedIn) void preloadGate();
-  }, [signedIn]);
+    if (!signedIn || !user?.id) return;
+    let cancelled = false;
+    void hydrateOfflineCache(user.id).then(() => {
+      if (cancelled) return;
+      setHydratedUserId(user.id);
+      void preloadGate();
+    });
+    return () => { cancelled = true; };
+  }, [signedIn, user?.id]);
 
   if (status === "pending") return null;
   if (!signedIn) return <Redirect href={hasOnboarded() ? "/sign-in" : "/onboarding"} />;
+  if (user?.id && hydratedUserId !== user.id) return null;
 
   return (
     <Stack

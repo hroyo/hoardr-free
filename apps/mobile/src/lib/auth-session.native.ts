@@ -1,5 +1,5 @@
 import { authClient } from "./auth-client";
-import { resetPreloadForSignOut, startAppPreload } from "./preload";
+import { resetPreloadForSignOut } from "./preload";
 
 export type AuthSessionUser = {
   id: string;
@@ -31,13 +31,11 @@ function throwIfAuthError(result: { error?: { message?: string } | null }, fallb
 export async function signInEmail(input: { email: string; password: string }): Promise<void> {
   const result = await authClient.signIn.email({ email: input.email, password: input.password });
   throwIfAuthError(result, "Sign in failed.");
-  void startAppPreload();
 }
 
 export async function signUpEmail(input: { email: string; password: string; name: string }): Promise<void> {
   const result = await authClient.signUp.email({ email: input.email, password: input.password, name: input.name });
   throwIfAuthError(result, "Could not create account.");
-  void startAppPreload();
 }
 
 export async function signInGoogle(): Promise<void> {

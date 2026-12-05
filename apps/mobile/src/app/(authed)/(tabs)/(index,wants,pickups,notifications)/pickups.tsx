@@ -3,8 +3,8 @@ import { ActivityIndicator, Pressable, RefreshControl, ScrollView, Text, View } 
 import { useFocusEffect, useRouter } from "expo-router";
 import { colorTokens, fontFamilyTokens, radiusTokens, typeScaleTokens } from "@hoardr/brand";
 import { Chip, KeeperCard } from "@hoardr/ui";
-import { fetchClaims, type ParticipantClaimView } from "@/lib/api";
-import { readCache, writeCache } from "@/lib/app-cache";
+import { fetchClaims } from "@/lib/api";
+import { useCacheValues, writeCache } from "@/lib/app-cache";
 import { ErrorText } from "@/components/controls";
 import { NativeEmptyState } from "@/components/native-empty-state";
 
@@ -17,15 +17,14 @@ function claimTone(status: string): "free" | "scan" | "danger" | "muted" {
 
 export default function PickupsScreen() {
   const router = useRouter();
-  const [claims, setClaims] = useState<ParticipantClaimView[]>(() => readCache("claims") ?? []);
-  const [loading, setLoading] = useState(() => readCache("claims") === undefined);
+  const claims = useCacheValues("claims") ?? [];
+  const [loading, setLoading] = useState(() => claims.length === 0);
   const [error, setError] = useState<string>();
 
   const load = useCallback(async () => {
     setError(undefined);
     try {
       const next = await fetchClaims();
-      setClaims(next);
       writeCache("claims", next);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not load pickups.");

@@ -3,7 +3,6 @@ import { Image, KeyboardAvoidingView, Pressable, ScrollView, Text, TextInput, Vi
 import { useRouter } from "expo-router";
 import { colorTokens, fontFamilyTokens, typeScaleTokens } from "@hoardr/brand";
 import { markOnboarded, stashPendingWant } from "@/lib/onboarding";
-import { persistOnboardedFlag } from "@/lib/onboarding-persist";
 
 /** The raccoon onboarding funnel (plan 11 §5). Declared once as data — lines
  *  are tap-to-advance dialogue, asks collect answers that interpolate into
@@ -81,7 +80,6 @@ export default function OnboardingScreen() {
 
   const finish = () => {
     markOnboarded();
-    void persistOnboardedFlag();
     if (answers.what?.trim()) {
       stashPendingWant({ what: answers.what.trim(), where: answers.where?.trim() ?? "" });
     }
