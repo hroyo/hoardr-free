@@ -441,7 +441,13 @@ Mandatory reading was completed in the required order before the offline edits: 
 
 ### Founder commands and device-test script
 
-The tree is dependency/config ready for a new dev client. Agents did not start a build. Founder command:
+The tree is dependency/config ready for a new dev client **if one is needed**, but a rebuild is not automatically required: this pass added no new dependencies, and the relevant native modules were already declared. First try the existing physical-device dev client against the lane Metro server:
+
+```bash
+node scripts/lane/run.js dev start:mobile
+```
+
+If that dev client loads the bundle cleanly, the required native code is already present and no rebuild is necessary. If it fails with missing native modules/config (for example SecureStore/SQLite), rebuild personally:
 
 ```bash
 pnpm build:mobile:dev
@@ -449,7 +455,7 @@ pnpm build:mobile:dev
 node scripts/lane/run.js dev build:mobile --profile development --platform ios
 ```
 
-After installing that dev client on a physical device, run this matrix and record results in this file before closing the plan:
+After the app is running on a physical device — whether via the existing dev client or a fresh build — run this matrix and record results in this file before closing the plan:
 
 1. Fresh install cold start → lands in raccoon funnel, not feed/sign-in.
 2. Complete funnel → sign in/up → exactly one real want exists in the API and the app lands on `/wants`.
