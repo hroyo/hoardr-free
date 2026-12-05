@@ -41,8 +41,6 @@ const RACCOON_WIRE_BURIAL = 0.3;
 const TOP_BELT_Y = 148;
 const TOP_SPEED = 128;
 const TOP_SCALE = 0.64;
-/* edge-to-edge stream spacing: visual card width minus 1 unit overlap */
-const STREAM_SPACING = CARD_W * TOP_SCALE - 1;
 const BOT_BELT_Y = 486;
 const BOT_SPEED = 26;
 const BOT_SCALE = 2.0;
@@ -50,6 +48,59 @@ const BOT_SCALE = 2.0;
 const HOVER_LEN = 12;
 const GRAB_LEN = 28;
 const GRAVITY = 1550;
+
+const BOOT_MS = 800;
+const BOOT_LIFT = -860;
+const SCROLL_RANGE_PX = 1100;
+const SCROLL_LIFT = -520;
+
+const clamp01 = (n: number) => Math.max(0, Math.min(1, n));
+
+/* cubic-bezier solver matching the CSS timing-function math exactly. The
+   poster animates its entrances in pure CSS and the live machine drives the
+   same motion through --m2-machine-power in JS — the two curves must be
+   identical or the hydration handoff ghosts. */
+const cubicBezier = (x1: number, y1: number, x2: number, y2: number) => {
+  const cx = 3 * x1;
+  const bx = 3 * (x2 - x1) - cx;
+  const ax = 1 - cx - bx;
+  const cy = 3 * y1;
+  const by = 3 * (y2 - y1) - cy;
+  const ay = 1 - cy - by;
+  const sampleX = (t: number) => ((ax * t + bx) * t + cx) * t;
+  const sampleY = (t: number) => ((ay * t + by) * t + cy) * t;
+  const sampleDerivX = (t: number) => (3 * ax * t + 2 * bx) * t + cx;
+  return (x: number) => {
+    if (x <= 0) return 0;
+    if (x >= 1) return 1;
+    let t = x;
+    for (let i = 0; i < 8; i++) {
+      const err = sampleX(t) - x;
+      if (Math.abs(err) < 1e-6) return sampleY(t);
+      const d = sampleDerivX(t);
+      if (Math.abs(d) < 1e-6) break;
+      t -= err / d;
+    }
+    let lo = 0;
+    let hi = 1;
+    t = x;
+    while (hi - lo > 1e-6) {
+      if (sampleX(t) < x) lo = t;
+      else hi = t;
+      t = (lo + hi) / 2;
+    }
+    return sampleY(t);
+  };
+};
+
+/* CSS ease-in-out = cubic-bezier(0.42, 0, 0.58, 1): the machine assembly
+   eases in and settles softly instead of slamming into place linearly.
+   BOOT_SPLIT must match the hold percentage in the poster keyframes. */
+const easeInOutCSS = cubicBezier(0.42, 0, 0.58, 1);
+const BOOT_SPLIT = 0.45;
+const bootMachinePower = (introT: number) =>
+  easeInOutCSS(clamp01((introT - BOOT_SPLIT) / (1 - BOOT_SPLIT)));
+const easeOutCubic = (t: number) => 1 - Math.pow(1 - t, 3);
 
 interface Spec {
   id: number;
@@ -183,7 +234,10 @@ function cardInnerHTML(s: Spec, judgedGem: boolean): string {
   const footer = judgedGem
     ? `<span class="m2-card-label m2-card-label-gem"><b>${s.shortLabel}</b><i>${s.estValue}</i></span>`
     : `<span class="m2-card-label"><b>${s.shortLabel}</b></span>`;
-  return `<img class="m2-card-img" src="${s.img}" alt="" draggable="false" loading="lazy"/>
+  /* eager by design: boot-choreography cards enter within the first second,
+     so lazy loading would defer the fetch until they slide in — photos would
+     pop into blank frames mid-sequence. these are tiny above-fold assets. */
+  return `<img class="m2-card-img" src="${s.img}" alt="" draggable="false" fetchpriority="high"/>
     <span class="m2-card-free">FREE</span>
     ${badge}
     ${footer}`;
@@ -249,10 +303,12 @@ type Phase =
   | { name: "carry"; targetX: number; until: number }
   | { name: "fling" }
   | { name: "release"; until: number }
+  | { name: "frenzy"; until: number; nextFling: number }
   | { name: "retract"; until: number };
 
 export default function RaccoonMachineV2() {
   const wrapRef = useRef<HTMLDivElement>(null);
+  const posterRef = useRef<HTMLDivElement>(null);
   const machineRef = useRef<HTMLDivElement>(null);
   const [reduced, setReduced] = useState(true);
 
@@ -269,19 +325,22 @@ export default function RaccoonMachineV2() {
     };
   }, []);
 
-  /* Responsive scaling for the static reduced-motion poster too */
+  /* The server-rendered poster is the zero-latency first frame; keep it scaled
+     even after the live machine takes over so the handoff never exposes an
+     empty or wrongly-sized scene. */
   useEffect(() => {
-    if (!reduced) return;
     const wrap = wrapRef.current;
-    const machine = machineRef.current;
-    if (!wrap || !machine) return;
+    const poster = posterRef.current;
+    if (!wrap || !poster) return;
     const resize = () => {
-      machine.style.transform = `scale(${wrap.clientWidth / W})`;
-      const rect = machine.getBoundingClientRect();
+      poster.style.transform = `scale(${wrap.clientWidth / W})`;
+      const rect = poster.getBoundingClientRect();
       const scale = rect.width / W;
-      const rootStyle = document.documentElement.style;
-      rootStyle.setProperty("--crane-x", `${rect.left + window.scrollX + 560 * scale}px`);
-      rootStyle.setProperty("--crane-wire-h", `${Math.max(0, rect.top + window.scrollY - 6)}px`);
+      if (!document.documentElement.classList.contains("m2-crane-live")) {
+        const rootStyle = document.documentElement.style;
+        rootStyle.setProperty("--crane-x", `${rect.left + window.scrollX + 560 * scale}px`);
+        rootStyle.setProperty("--crane-wire-h", `${Math.max(0, rect.top + window.scrollY - 6)}px`);
+      }
     };
     resize();
     const ro = new ResizeObserver(resize);
@@ -290,7 +349,7 @@ export default function RaccoonMachineV2() {
       ro.disconnect();
       document.documentElement.style.setProperty("--crane-x", "-100px");
     };
-  }, [reduced]);
+  }, []);
 
   useEffect(() => {
     const wrap = wrapRef.current;
@@ -299,17 +358,64 @@ export default function RaccoonMachineV2() {
 
     machine.innerHTML = "";
     machine.style.pointerEvents = "auto";
+    machine.classList.remove("m2-live-ready");
+    document.documentElement.classList.add("m2-crane-live");
+    const poster = posterRef.current;
+    poster?.classList.remove("m2-poster-ceded");
 
+    let scrollYNow = window.scrollY;
+    const onScroll = () => {
+      scrollYNow = window.scrollY;
+    };
+    window.addEventListener("scroll", onScroll, { passive: true });
+
+    /* noir wave structure: the overlay grayscale is a saturation blend layer —
+       backdrop-filter cannot be clipped in WebKit, so the widening circle only
+       works cross-browser as a blend. blending is confined by any ancestor
+       stacking context, so the wrapper carries no z-index/clip/transform; the
+       overlay and vignette wear their own z-indexes and share one per-frame
+       evenodd clip path (circle + intersected card hole) computed in the tick. */
+    const noirClip = document.createElement("div");
+    noirClip.className = "m2-noir-clip";
     const noirOverlay = document.createElement("div");
     noirOverlay.className = "m2-noir-overlay";
-    document.body.appendChild(noirOverlay);
+    const noirVignette = document.createElement("div");
+    noirVignette.className = "m2-noir-vignette";
+    noirClip.appendChild(noirOverlay);
+    noirClip.appendChild(noirVignette);
+    document.body.appendChild(noirClip);
 
-    const resize = () => {
-      machine.style.transform = `scale(${wrap.clientWidth / W})`;
+    /* Machine document geometry is scroll-invariant: scrolling changes the
+       viewport rect but `rect.top + scrollY` stays constant. Cache it instead
+       of forcing layout inside every animation frame. */
+    let machineScale = 1;
+    let machineDocLeft = 0;
+    let machineDocTop = 0;
+    const measure = () => {
+      machineScale = wrap.clientWidth / W;
+      machine.style.transform = `scale(${machineScale})`;
+      const rect = machine.getBoundingClientRect();
+      machineDocLeft = rect.left + window.scrollX;
+      machineDocTop = rect.top + window.scrollY;
     };
-    resize();
-    const ro = new ResizeObserver(resize);
+    measure();
+    const ro = new ResizeObserver(measure);
     ro.observe(wrap);
+    document.fonts?.ready.then(measure).catch(() => undefined);
+
+    /* Boot and scroll are two ends of the same crane/power system:
+       power up when the live machine first appears, power down as the
+       visitor scrolls away. These are render offsets/multipliers only — the
+       raccoon's behavioral `len` remains owned by the state machine. */
+    const playBoot = scrollYNow < 24;
+    const posterBootAnimation = poster?.querySelector<HTMLElement>(".m2-pendulum")?.getAnimations()[0];
+    const bootStart = typeof posterBootAnimation?.startTime === "number" ? posterBootAnimation.startTime : 0;
+    const initialIntroT = playBoot ? clamp01((performance.now() - bootStart) / BOOT_MS) : 1;
+    const initialIntroPower = easeOutCubic(initialIntroT);
+    machine.style.setProperty("--m2-machine-power", bootMachinePower(initialIntroT).toFixed(3));
+    let craneLift = (1 - initialIntroPower) * BOOT_LIFT;
+    let beltTimeTop = 0;
+    let beltTimeBottom = 0;
 
     /* ----- architectural floor guides ----- */
     const floor = document.createElement("div");
@@ -325,11 +431,11 @@ export default function RaccoonMachineV2() {
     machine.appendChild(floor);
 
     /* ----- belts ----- */
-    const rollers: { el: HTMLDivElement; r: number; speed: number }[] = [];
+    const rollers: { el: HTMLDivElement; r: number; speed: number; channel: "top" | "bottom" }[] = [];
     const beltConfs = [
-      { cls: "m2-bt", h: 16, speed: TOP_SPEED, ends: [] as number[] },
-      { cls: "m2-bb1", h: 18, speed: BOT_SPEED, ends: [1] as number[] },
-      { cls: "m2-bb2", h: 18, speed: -BOT_SPEED, ends: [0, 1] as number[] },
+      { cls: "m2-bt", h: 16, speed: TOP_SPEED, ends: [] as number[], channel: "top" as const },
+      { cls: "m2-bb1", h: 18, speed: BOT_SPEED, ends: [1] as number[], channel: "bottom" as const },
+      { cls: "m2-bb2", h: 18, speed: -BOT_SPEED, ends: [0, 1] as number[], channel: "bottom" as const },
     ];
     for (const conf of beltConfs) {
       const zone = document.createElement("div");
@@ -348,7 +454,7 @@ export default function RaccoonMachineV2() {
         roll.style.right = side === 1 ? "3px" : "";
         roll.style.marginTop = `${-d / 2}px`;
         zone.appendChild(roll);
-        rollers.push({ el: roll, r: d / 2, speed: conf.speed });
+        rollers.push({ el: roll, r: d / 2, speed: conf.speed, channel: conf.channel });
       }
     }
     const treadTop = machine.querySelector<HTMLDivElement>(".m2-bt .m2-belt-tread")!;
@@ -393,12 +499,12 @@ export default function RaccoonMachineV2() {
 
     /* ----- central phone (authentic Hoardr keeper card) ----- */
     const phone = document.createElement("div");
-    phone.className = "m2-phone";
+    phone.className = "m2-phone m2-phone-empty";
     phone.innerHTML = `
       <div class="m2-phone-screen">
         <div class="m2-phone-island"></div>
+        <div class="m2-phone-idle"><i></i><span>scanning the stream…</span></div>
         <div class="m2-phone-header">
-          <span class="m2-phone-brand">hoardr</span>
           <span class="m2-phone-ratio"><span class="m2-pr-text">94 scanned · 3 worth it</span><i></i></span>
         </div>
         <div class="m2-keeper-card" role="button" tabindex="0" aria-label="Inspect keeper in bullet time">
@@ -425,6 +531,7 @@ export default function RaccoonMachineV2() {
 
     const prText = phone.querySelector<HTMLSpanElement>(".m2-pr-text")!;
     const keeperCardEl = phone.querySelector<HTMLDivElement>(".m2-keeper-card")!;
+    const kcActions = phone.querySelector<HTMLDivElement>(".m2-kc-actions")!;
     const kcThumb = phone.querySelector<HTMLDivElement>(".m2-kc-thumb")!;
     const kcQuality = phone.querySelector<HTMLSpanElement>(".m2-kc-quality")!;
     const kcQualityFill = phone.querySelector<SVGPathElement>(".m2-kc-quality-fill")!;
@@ -473,13 +580,14 @@ export default function RaccoonMachineV2() {
     };
 
     /* ----- state ----- */
+    let spawnCount = 0;
     const itemsTop: Item[] = [];
     const itemsBot: Item[] = [];
     const falling: Falling[] = [];
     const particles: Particle[] = [];
     const absorbing: Absorbing[] = [];
-    let scanned = 94;
-    let gems = 3;
+    let scanned = 0;
+    let gems = 0;
     let inspectOpen = false;
 
     let activeSpec: Spec = GEMS[1];
@@ -512,22 +620,40 @@ export default function RaccoonMachineV2() {
 
     /* ----- bullet-time inspection mode ----- */
     let colorHoleSource: HTMLElement | null = null;
-    let colorHoleProbes: HTMLDivElement[] = [];
+
+    const NOIR_REST_CLIP = "circle(0px at 50% 50%)";
 
     const removeColorHole = () => {
-      for (const probe of colorHoleProbes) probe.remove();
-      colorHoleProbes = [];
       colorHoleSource = null;
-      noirOverlay.style.clipPath = "";
+      /* rest state must be a fully closed clip, never "" — an unclipped
+         overlay would gray the whole page */
+      noirOverlay.style.clipPath = NOIR_REST_CLIP;
+      noirVignette.style.clipPath = NOIR_REST_CLIP;
     };
 
-    const probeCenter = (el: HTMLElement) => {
-      const r = el.getBoundingClientRect();
-      return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
-    };
+    /* noir wave animation state: progress is unitless (radius derives from the
+       live max radius each frame), so resize/scroll never breaks the wave.
+       the easing matches the original CSS transition curve. */
+    const NOIR_MS = 520;
+    const noirEase = cubicBezier(0.22, 0.9, 0.26, 1);
+    let noirProgress = 0;
+    let noirAnim: { from: number; dir: 1 | -1; start: number } | null = null;
 
     const syncColorHole = () => {
-      if (!colorHoleSource || colorHoleProbes.length !== 3) return;
+      if (noirAnim) {
+        const t = noirEase(clamp01((performance.now() - noirAnim.start) / NOIR_MS));
+        noirProgress =
+          noirAnim.dir === 1 ? noirAnim.from + (1 - noirAnim.from) * t : noirAnim.from * (1 - t);
+        if (t >= 1) {
+          const closing = noirAnim.dir === -1;
+          noirAnim = null;
+          if (closing) {
+            removeColorHole();
+            return;
+          }
+        }
+      }
+      if (!colorHoleSource) return;
       if (!colorHoleSource.isConnected) {
         removeColorHole();
         return;
@@ -537,41 +663,66 @@ export default function RaccoonMachineV2() {
          (the probe-matrix approach anchored to the wrong origin because the
          card isn't a positioned element) */
       const r = colorHoleSource.getBoundingClientRect();
-      const pt = (x: number, y: number) => `${x.toFixed(2)} ${y.toFixed(2)}`;
-      const vw = window.innerWidth.toFixed(2);
-      const vh = window.innerHeight.toFixed(2);
-      noirOverlay.style.clipPath = `path(evenodd, "M0 0L${vw} 0L${vw} ${vh}L0 ${vh}Z M${pt(r.left, r.top)}L${pt(r.right, r.top)}L${pt(r.right, r.bottom)}L${pt(r.left, r.bottom)}Z")`;
+      /* the card deliberately bleeds below its interactive content; the color
+         hole must not inherit that dead tail, or bullet time punches a colored
+         rectangle into the paper section below the phone */
+      const holeBottom = Math.min(r.bottom, kcActions.getBoundingClientRect().bottom);
+
+      const cx = r.left + r.width / 2;
+      const cy = r.top + (holeBottom - r.top) / 2;
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      const maxR =
+        Math.ceil(
+          Math.max(Math.hypot(cx, cy), Math.hypot(vw - cx, cy), Math.hypot(cx, vh - cy), Math.hypot(vw - cx, vh - cy))
+        ) + 2;
+      const rad = noirProgress * maxR;
+      const f = (n: number) => n.toFixed(2);
+
+      /* circle as two arcs + the card hole as a rect, in one evenodd path.
+         the hole is intersected with the circle's inscribed square, so it can
+         never extend beyond the circle — the boolean circle-minus-rect stays
+         exact at every radius and the wave's colored center grows out of the
+         card rather than the card ever being caught in the noir. */
+      let d = `M ${f(cx - rad)} ${f(cy)} A ${f(rad)} ${f(rad)} 0 1 0 ${f(cx + rad)} ${f(cy)} A ${f(rad)} ${f(rad)} 0 1 0 ${f(cx - rad)} ${f(cy)} Z`;
+      const half = rad / Math.SQRT2;
+      const hx1 = Math.max(r.left, cx - half);
+      const hx2 = Math.min(r.right, cx + half);
+      const hy1 = Math.max(r.top, cy - half);
+      const hy2 = Math.min(holeBottom, cy + half);
+      if (hx2 > hx1 && hy2 > hy1) {
+        d += ` M ${f(hx1)} ${f(hy1)} L ${f(hx2)} ${f(hy1)} L ${f(hx2)} ${f(hy2)} L ${f(hx1)} ${f(hy2)} Z`;
+      }
+      const clip = `path(evenodd, "${d}")`;
+      noirOverlay.style.clipPath = clip;
+      noirVignette.style.clipPath = clip;
     };
 
     const attachColorHole = (el: HTMLElement) => {
       removeColorHole();
-      const source = el;
-      colorHoleSource = source;
-      const makeProbe = (x: number, y: number) => {
-        const probe = document.createElement("div");
-        probe.style.cssText = `position:absolute;left:${x - 0.5}px;top:${y - 0.5}px;width:1px;height:1px;opacity:0;pointer-events:none;`;
-        source.appendChild(probe);
-        return probe;
-      };
-      colorHoleProbes = [makeProbe(0, 0), makeProbe(1, 0), makeProbe(0, 1)];
+      colorHoleSource = el;
       syncColorHole();
     };
 
     const dismissInspection = () => {
       machine.classList.remove("m2-bullet-time");
-      noirOverlay.classList.remove("m2-noir-on");
-      removeColorHole();
       inspectOpen = false;
       keeperCardEl.setAttribute("aria-pressed", "false");
+      if (colorHoleSource) {
+        /* shrink the wave back into the card; the color hole stays punched
+           until the circle has fully closed, then releases (in the tick) */
+        noirAnim = { from: noirProgress, dir: -1, start: performance.now() };
+      }
     };
 
     const openInspection = () => {
-      dismissInspection();
+      /* reopening mid-close interpolates from the current radius — the wave
+         just re-expands from wherever it had shrunk to */
       inspectOpen = true;
       machine.classList.add("m2-bullet-time");
-      noirOverlay.classList.add("m2-noir-on");
       keeperCardEl.setAttribute("aria-pressed", "true");
       attachColorHole(keeperCardEl);
+      noirAnim = { from: noirProgress, dir: 1, start: performance.now() };
       showCaption("bullet time — click the phone again or press esc");
     };
 
@@ -673,6 +824,7 @@ export default function RaccoonMachineV2() {
       bodyRot: 0,
       recoil: 0,
     };
+    const visualLen = () => raccoon.len + craneLift;
 
     /* Held card lives in unclipped foreground so it cleanly clears the top belt */
     const held = makeCard(GEMS[0], false, false);
@@ -683,27 +835,16 @@ export default function RaccoonMachineV2() {
     held.appendChild(scanline);
     machine.appendChild(held);
 
-    let heldSpec: Spec | null = JUNK[1];
-    setCardContent(held, JUNK[1], false);
-    held.appendChild(scanline);
-    held.style.display = "block";
-    held.classList.add("m2-scanning");
+    let heldSpec: Spec | null = null;
 
-    let phase: Phase = {
-      name: "inspect",
-      item: { el: held, spec: JUNK[1], x: 560, grabbed: true },
-      until: 0.75,
-    };
+    let phase: Phase = { name: "patrol", until: 0.8 };
 
     const publishCrane = () => {
-      const rect = machine.getBoundingClientRect();
-      const scale = rect.width / W;
-      const docX = rect.left + window.scrollX + raccoon.x * scale;
-      const machineTop = rect.top + window.scrollY;
+      const docX = machineDocLeft + raccoon.x * machineScale;
       const rootStyle = document.documentElement.style;
       rootStyle.setProperty("--crane-x", `${docX}px`);
-      const raccoonTop = machineTop + (raccoon.len - RACCOON_LIFT) * scale;
-      const burial = RACCOON_RENDER_W * RACCOON_IMG_RATIO * RACCOON_WIRE_BURIAL * scale;
+      const raccoonTop = machineDocTop + (visualLen() - RACCOON_LIFT) * machineScale;
+      const burial = RACCOON_RENDER_W * RACCOON_IMG_RATIO * RACCOON_WIRE_BURIAL * machineScale;
       rootStyle.setProperty("--crane-wire-h", `${Math.max(0, raccoonTop - 8 + burial)}px`);
       rootStyle.setProperty("--crane-sway", `${raccoon.sway}deg`);
     };
@@ -711,51 +852,85 @@ export default function RaccoonMachineV2() {
     const setRigTransform = () => {
       publishCrane();
       rig.style.transform = `translate3d(${raccoon.x}px, 0px, 0)`;
-      const rect = machine.getBoundingClientRect();
-      const scale = rect.width / W;
       /* trolley pivot: the car hangs ~12px below the top rail in document
          space — express it in machine units above the machine's top edge */
-      const pivotY = (12 - (rect.top + window.scrollY)) / scale;
+      const pivotY = (12 - machineDocTop) / machineScale;
       pendulum.style.transformOrigin = `0px ${pivotY}px`;
       pendulum.style.transform = `rotate(${raccoon.sway}deg)`;
-      wire.style.height = `${Math.max(0, raccoon.len - RACCOON_LIFT + 4)}px`;
-      rac.style.transform = `translate3d(${-RACCOON_RENDER_W * RACCOON_GRIP_X}px, ${raccoon.len - RACCOON_LIFT}px, 0) rotate(${raccoon.bodyRot + raccoon.recoil}deg)`;
+      wire.style.height = `${Math.max(0, visualLen() - RACCOON_LIFT + 4)}px`;
+      rac.style.transform = `translate3d(${-RACCOON_RENDER_W * RACCOON_GRIP_X}px, ${visualLen() - RACCOON_LIFT}px, 0) rotate(${raccoon.bodyRot + raccoon.recoil}deg)`;
       if (heldSpec) {
-        const holdY = raccoon.len + 74;
+        const holdY = visualLen() + 74;
         held.style.transform = `translate3d(${raccoon.x - CARD_W / 2}px, ${holdY}px, 0) rotate(${raccoon.sway * 1.4}deg) scale(0.76)`;
       }
     };
 
-    const fling = (s: Spec) => {
+    const fling = (s: Spec, ox?: number, oy?: number, frenzy = false) => {
       const el = makeCard(s, false, false);
       const dir = Math.random() < 0.5 ? -1 : 1;
       const toward = Math.random() < 0.45;
       el.style.zIndex = toward ? "29" : "14";
       el.style.transformOrigin = "50% 50%";
-      el.style.transform = `translate3d(${raccoon.x - CARD_W / 2}px, ${raccoon.len + 80}px, 0) scale(0.74)`;
+      const x0 = ox ?? raccoon.x;
+      const y0 = oy ?? visualLen() + 80;
+      el.style.transform = `translate3d(${x0 - CARD_W / 2}px, ${y0}px, 0) scale(0.74)`;
       machine.appendChild(el);
       particles.push({
         el,
-        x: raccoon.x,
-        y: raccoon.len + 80,
-        vx: dir * (260 + Math.random() * 240),
-        vy: -(390 + Math.random() * 220),
+        x: x0,
+        y: y0,
+        vx: dir * ((frenzy ? 380 : 330) + Math.random() * (frenzy ? 420 : 300)),
+        vy: -((frenzy ? 540 : 480) + Math.random() * (frenzy ? 380 : 260)),
         rot: 0,
-        vr: dir * (500 + Math.random() * 640),
+        vr: dir * ((frenzy ? 760 : 640) + Math.random() * (frenzy ? 900 : 760)),
         s0: 0.74,
         s1: toward ? 1.45 : 0.3,
         t: 0,
       });
     };
 
+    /* thrifting sweep: rather than random-access picks, he chooses a stretch of
+       belt and works through the pile ONE CARD AT A TIME — small methodical
+       hops downstream until the window runs out, then he turns and sweeps back
+       upstream through the fresh inventory flowing toward him. gems are simply
+       whatever the sweep reaches: a dozen rejections, then a keeper — the
+       product's own math. occasionally a visible gem pulls him out of sequence
+       (he spotted something shiny two cards ahead). */
+    let sweepDir: 1 | -1 = Math.random() < 0.5 ? 1 : -1;
+    let preferGemOnce = false;
+    let lastFrenzy = -999;
+    let tossStreak = 0;
     const pickCandidate = (): Item | null => {
       const window_ = itemsTop.filter((i) => !i.grabbed && i.x > 210 && i.x < 900);
       if (!window_.length) return null;
+
+      /* rare out-of-sequence grab: a gem in the window catches his eye —
+         guaranteed right after a frenzy (the dig unearths the keeper) */
       const gemsAvail = window_.filter((i) => i.spec.gem);
-      if (gemsAvail.length && Math.random() < 0.78) {
+      if (gemsAvail.length && (preferGemOnce || Math.random() < 0.15)) {
+        preferGemOnce = false;
         return gemsAvail[Math.floor(Math.random() * gemsAvail.length)];
       }
-      return window_[Math.floor(Math.random() * window_.length)];
+      preferGemOnce = false;
+
+      /* nearest card in the sweep direction — cards are densely packed, so
+         this is almost always a short hop to the adjacent listing */
+      const nextInDir = () =>
+        window_
+          .filter((i) => (sweepDir > 0 ? i.x >= raccoon.x - 20 : i.x <= raccoon.x + 20))
+          .sort((a, b) => (sweepDir > 0 ? a.x - b.x : b.x - a.x))[0];
+      const inDir = nextInDir();
+      if (inDir) return inDir;
+
+      /* end of the stretch: turn around and sweep back through what flowed in */
+      sweepDir = sweepDir === 1 ? -1 : 1;
+      const inFlip = nextInDir();
+      if (inFlip) return inFlip;
+
+      /* nothing in the window at all — restart nearest, direction toward it */
+      const nearest = [...window_].sort((a, b) => Math.abs(a.x - raccoon.x) - Math.abs(b.x - raccoon.x))[0] ?? null;
+      if (nearest) sweepDir = nearest.x >= raccoon.x ? 1 : -1;
+      return nearest;
     };
 
     /* stream clip: top-belt cards render inside a layer cut off mid-belt,
@@ -771,38 +946,24 @@ export default function RaccoonMachineV2() {
     streamClip.style.zIndex = "19";
     machine.appendChild(streamClip);
 
-    /* ----- choreographed opening frame ----- */
-    {
-      let sx = 42;
-      while (sx < W + CARD_W) {
-        const sp = drawSpec();
-        const el = makeCard(sp, false, true);
-        const v = streamVariant();
-        applyVariant(el, v);
-        streamClip.appendChild(el);
-        itemsTop.push({ el, spec: sp, x: sx, grabbed: false, w: v.w, h: v.h, rot: v.rot, sink: v.sink, sc: v.sc });
-        /* spacing tighter than the card width — cards overlap like a jumbled pile */
-        sx += v.w * TOP_SCALE * (0.3 + Math.random() * 0.18);
-      }
-    }
-    /* One gem actively riding in on left bottom belt */
-    {
-      const g = GEMS[4];
-      const el = makeCard(g, true, true);
-      el.style.zIndex = "22";
-      machine.appendChild(el);
-      itemsBot.push({ el, spec: g, x: 295, grabbed: false, dir: 1, landedAt: -1 });
-    }
-    /* One gem actively falling cleanly down the right drop chute */
-    {
-      const g = GEMS[3];
-      const el = makeCard(g, true, true);
-      el.style.zIndex = "22";
-      machine.appendChild(el);
-      falling.push({ el, spec: g, x: 900, y: 270, y0: 150, vy: 210, rot: -5 });
-    }
+    /* ----- empty opening frame -----
+       the machine powers on bare: no stream cards, no gems, nothing in the
+       phone. the belts slide in empty and the natural spawner fills them from
+       offstage left — the conveyor startup IS the entrance, and the first
+       keeper reaching the phone is an earned moment instead of a given. this
+       also makes the hydration handoff trivially clean: there is no card
+       arrangement to replicate, so nothing can double-expose. */
 
     /* ----- main animation loop ----- */
+    /* The machine sleeps when fully scrolled out of view: the rAF heartbeat
+       continues (microseconds) but no physics, spawning, or style writes run
+       for a machine nobody can see. Bullet time forces it awake since its
+       overlay is fixed full-screen. */
+    let machineOnScreen = true;
+    const io = new IntersectionObserver((entries) => {
+      machineOnScreen = entries[entries.length - 1].isIntersecting;
+    });
+    io.observe(machine);
     let last = performance.now();
     let time = 0;
     let timeScale = 1;
@@ -813,18 +974,45 @@ export default function RaccoonMachineV2() {
       let dt = (now - last) / 1000;
       last = now;
       if (dt > 0.05) dt = 0.05;
+      if (!machineOnScreen && !inspectOpen) return;
       const targetTimeScale = inspectOpen ? 0.14 : 1;
       timeScale += (targetTimeScale - timeScale) * Math.min(1, dt * 7);
       dt *= timeScale;
       time += dt;
+
+      /* The poster runs the same timed descent in CSS before hydration, so
+         the live boot continues from that animation's document-timeline start
+         rather than the moment React happened to finish hydrating. Slow
+         hydration therefore skips the cinematic instead of restarting it with
+         a visible jump. */
+      const introT = playBoot ? clamp01((now - bootStart) / BOOT_MS) : 1;
+      const introPower = easeOutCubic(introT);
+      /* Scroll is direct manipulation: keep the crane/belt response linear so
+         the machine never accelerates away from the visitor's gesture. */
+      const scrollOut = clamp01(scrollYNow / SCROLL_RANGE_PX);
+      const machinePower = playBoot ? bootMachinePower(introT) : 1;
+      machine.style.setProperty("--m2-machine-power", machinePower.toFixed(3));
+      const beltPower = introPower * (1 - scrollOut);
+      const topBeltPower = beltPower;
+      const bottomBeltPower = Math.sqrt(beltPower);
+      craneLift = (1 - introPower) * BOOT_LIFT + scrollOut * SCROLL_LIFT;
+      const topBeltDt = dt * topBeltPower;
+      const bottomBeltDt = dt * bottomBeltPower;
+      beltTimeTop += topBeltDt;
+      beltTimeBottom += bottomBeltDt;
 
       /* Spawn continuous stream on top belt — each card exactly adjacent to the last */
       const newest = itemsTop.length
         ? itemsTop.reduce((a, b) => (a.x < b.x ? a : b))
         : null;
       const newestEdge = newest ? newest.x + ((newest.w ?? CARD_W) * TOP_SCALE) / 2 : 9999;
-      if (newestEdge > 0) {
-        const s = drawSpec();
+      /* boot theater: no cards materialize before the belts have slid in —
+         the stream starts flowing in from offstage left only as the conveyor
+         arrives, so the belt's entrance and the first listings chase each
+         other onto the stage instead of fading in over empty machinery */
+      if (newestEdge > 0 && machinePower > 0) {
+        spawnCount += 1;
+        const s = spawnCount === 3 ? drawNextGem() : drawSpec();
         const el = makeCard(s, false, true);
         const v = streamVariant();
         applyVariant(el, v);
@@ -844,15 +1032,20 @@ export default function RaccoonMachineV2() {
         });
       }
 
-      /* Move top belt items */
+      /* Move top belt items — during boot the cards physically ride the belt's
+         slide-in offset (they sit ON the conveyor), which also keeps them
+         pixel-aligned with the poster's slide-in entrance at handoff */
+      const topEntryX = (1 - machinePower) * -1300;
+      const botEntryL = (1 - machinePower) * -450;
+      const botEntryR = (1 - machinePower) * 450;
       for (let i = itemsTop.length - 1; i >= 0; i--) {
         const it = itemsTop[i];
         if (it.grabbed) continue;
-        it.x += TOP_SPEED * dt;
+        it.x += TOP_SPEED * topBeltDt;
         const cw = it.w ?? CARD_W;
         const ch = it.h ?? CARD_H;
         const ty = TOP_BELT_Y - ch + (it.sink ?? 0);
-        it.el.style.transform = `translate3d(${it.x - cw / 2}px, ${ty}px, 0) rotate(${it.rot ?? 0}deg) scale(${it.sc ?? TOP_SCALE})`;
+        it.el.style.transform = `translate3d(${it.x - cw / 2 + topEntryX}px, ${ty}px, 0) rotate(${it.rot ?? 0}deg) scale(${it.sc ?? TOP_SCALE})`;
         if (it.x > W + CARD_W) {
           scanned++;
           syncCounters();
@@ -865,7 +1058,7 @@ export default function RaccoonMachineV2() {
       for (let i = itemsBot.length - 1; i >= 0; i--) {
         const it = itemsBot[i];
         const dir = it.dir ?? 1;
-        it.x += BOT_SPEED * dt * dir;
+        it.x += BOT_SPEED * bottomBeltDt * dir;
         const ty = BOT_BELT_Y - CARD_H;
         let sqx = 1;
         let sqy = 1;
@@ -878,7 +1071,7 @@ export default function RaccoonMachineV2() {
           }
         }
         it.el.style.transformOrigin = "50% 100%";
-        it.el.style.transform = `translate3d(${it.x - CARD_W / 2}px, ${ty}px, 0) scale(${BOT_SCALE * sqx}, ${BOT_SCALE * sqy})`;
+        it.el.style.transform = `translate3d(${it.x - CARD_W / 2 + (it.x < 600 ? botEntryL : botEntryR)}px, ${ty}px, 0) scale(${BOT_SCALE * sqx}, ${BOT_SCALE * sqy})`;
         const arrived = dir > 0 ? it.x >= 372 : it.x <= 824;
         if (arrived) {
           absorbing.push({ el: it.el, spec: it.spec, x: it.x, t: 0, dir });
@@ -894,12 +1087,13 @@ export default function RaccoonMachineV2() {
         const ty = BOT_BELT_Y - CARD_H;
         a.el.style.transformOrigin = "50% 50%";
         a.el.style.transform = `translate3d(${a.x - CARD_W / 2 + a.dir * k * 56}px, ${ty - k * 48}px, 0) scale(${BOT_SCALE * (1 - k * 0.88)})`;
-        a.el.style.opacity = String(1 - k);
+        a.el.style.setProperty("--m2-card-alpha", String(1 - k));
         if (k >= 1) {
           a.el.remove();
           absorbing.splice(i, 1);
           activeSpec = a.spec;
           renderPhone(true);
+          phone.classList.remove("m2-phone-empty");
           phone.classList.remove("m2-flash");
           void phone.offsetWidth;
           phone.classList.add("m2-flash");
@@ -949,11 +1143,12 @@ export default function RaccoonMachineV2() {
       }
 
       /* Belt tread & roller rotation */
-      treadTop.style.backgroundPosition = `${time * TOP_SPEED}px 50%`;
-      treadBotL.style.backgroundPosition = `${time * BOT_SPEED}px 50%`;
-      treadBotR.style.backgroundPosition = `${-time * BOT_SPEED}px 50%`;
+      treadTop.style.backgroundPosition = `${beltTimeTop * TOP_SPEED}px 50%`;
+      treadBotL.style.backgroundPosition = `${beltTimeBottom * BOT_SPEED}px 50%`;
+      treadBotR.style.backgroundPosition = `${-beltTimeBottom * BOT_SPEED}px 50%`;
       for (const roll of rollers) {
-        roll.el.style.transform = `rotate(${((time * roll.speed) / roll.r) * (180 / Math.PI)}deg)`;
+        const beltTime = roll.channel === "top" ? beltTimeTop : beltTimeBottom;
+        roll.el.style.transform = `rotate(${((beltTime * roll.speed) / roll.r) * (180 / Math.PI)}deg)`;
       }
 
       /* Raccoon brain */
@@ -965,22 +1160,48 @@ export default function RaccoonMachineV2() {
 
       switch (phase.name) {
         case "patrol": {
-          targetX = 560 + Math.sin(time * 0.65) * 160;
-          speed = 150;
-          if (time >= phase.until) {
-            const cand = pickCandidate();
-            if (cand) {
-              cand.grabbed = true;
-              phase = { name: "track", item: cand };
-            } else {
-              phase = { name: "patrol", until: time + 0.7 };
+          if (introT < 1) {
+            targetX = 560;
+            speed = 180;
+          } else if (scrollOut > 0.15) {
+            /* The crane is leaving the floor: finish any card already in hand,
+               but do not start new inspections while the belts power down. */
+            targetX = 560;
+            speed = 260;
+          } else {
+            targetX = 560 + Math.sin(time * 0.65) * 160;
+            speed = 150;
+            if (time >= phase.until) {
+              const nearbyJunk = itemsTop.filter((i) => !i.grabbed && Math.abs(i.x - raccoon.x) < 280);
+              /* the frenzy IS the punctuation of the one-by-one tossing: after
+                 each single rejection the odds of him snapping ramp (10% after
+                 none, 30% after one, 60% after two, 90% after three) — never a
+                 countable 1-2-3 pattern, but the audience never waits through
+                 more than three singles for the payoff either */
+              const frenzyOdds = [0.1, 0.3, 0.6, 0.9][Math.min(tossStreak, 3)];
+              if (nearbyJunk.length >= 5 && time - lastFrenzy > 4 && Math.random() < frenzyOdds) {
+                lastFrenzy = time;
+                tossStreak = 0;
+                /* cartoon dig: he plants himself in the pile and windmills —
+                   a dozen listings go flying in half a second before he
+                   settles on the one worth keeping */
+                phase = { name: "frenzy", until: time + 0.6 + Math.random() * 0.2, nextFling: time };
+              } else {
+                const cand = pickCandidate();
+                if (cand) {
+                  cand.grabbed = true;
+                  phase = { name: "track", item: cand };
+                } else {
+                  phase = { name: "patrol", until: time + 0.45 };
+                }
+              }
             }
           }
           break;
         }
         case "track": {
           targetX = phase.item.x;
-          speed = 540;
+          speed = 640;
           if (Math.abs(raccoon.x - targetX) < 14) {
             phase = { name: "dive", item: phase.item };
           }
@@ -991,7 +1212,7 @@ export default function RaccoonMachineV2() {
         }
         case "dive": {
           targetX = phase.item.x;
-          speed = 480;
+          speed = 580;
           if (Math.abs(raccoon.len - GRAB_LEN) < 3) {
             const idx = itemsTop.indexOf(phase.item);
             if (idx >= 0) {
@@ -1003,14 +1224,17 @@ export default function RaccoonMachineV2() {
             setCardContent(held, heldSpec, false);
             held.appendChild(scanline);
             held.style.display = "block";
-            phase = { name: "hoist", item: phase.item, until: time + 0.3 };
+            phase = { name: "hoist", item: phase.item, until: time + (heldSpec?.gem ? 0.3 : 0.18) };
           }
           break;
         }
         case "hoist": {
           if (time >= phase.until) {
             held.classList.add("m2-scanning");
-            phase = { name: "inspect", item: phase.item, until: time + 0.52 };
+            /* thrifting asymmetry: junk is recognized almost at a glance and
+               tossed, gems earn a long careful scan — the rejection rhythm is
+               quickfire, the keeper moments slow and deliberate */
+            phase = { name: "inspect", item: phase.item, until: time + (heldSpec?.gem ? 0.72 : 0.22) };
           }
           break;
         }
@@ -1042,16 +1266,17 @@ export default function RaccoonMachineV2() {
         case "fling": {
           raccoon.recoil = raccoon.vx >= 0 ? -8 : 8;
           if (heldSpec) fling(heldSpec);
+          tossStreak += 1;
           held.style.display = "none";
           heldSpec = null;
-          phase = { name: "retract", until: time + 0.85 + Math.random() * 0.7 };
+          phase = { name: "retract", until: time + 0.24 + Math.random() * 0.24 };
           break;
         }
         case "release": {
           if (time >= phase.until && heldSpec) {
             const el = makeCard(heldSpec, true, true);
             el.style.zIndex = "22";
-            const startCY = raccoon.len + 108;
+            const startCY = visualLen() + 108;
             el.style.transformOrigin = "50% 50%";
             el.style.transform = `translate3d(${raccoon.x - CARD_W / 2}px, ${startCY - CARD_H / 2}px, 0) rotate(${raccoon.sway * 1.2}deg) scale(0.78)`;
             machine.appendChild(el);
@@ -1069,7 +1294,36 @@ export default function RaccoonMachineV2() {
             heldSpec = null;
             gems++;
             syncCounters();
-            phase = { name: "retract", until: time + 1.0 + Math.random() * 0.8 };
+            phase = { name: "retract", until: time + 0.8 + Math.random() * 0.6 };
+          }
+          break;
+        }
+        case "frenzy": {
+          targetX = raccoon.x;
+          speed = 0;
+          if (time >= phase.nextFling) {
+            const near = itemsTop
+              .filter((i) => !i.grabbed && Math.abs(i.x - raccoon.x) < 280)
+              .sort((a, b) => Math.abs(a.x - raccoon.x) - Math.abs(b.x - raccoon.x))[0];
+            if (near) {
+              const idx = itemsTop.indexOf(near);
+              if (idx >= 0) {
+                itemsTop.splice(idx, 1);
+                const beltY = TOP_BELT_Y - (near.h ?? CARD_H) + (near.sink ?? 0);
+                near.el.remove();
+                scanned++;
+                syncCounters();
+                fling(near.spec, near.x, beltY, true);
+                raccoon.recoil = (Math.random() < 0.5 ? -1 : 1) * 9;
+              }
+            }
+            phase.nextFling = time + 0.048 + Math.random() * 0.03;
+          }
+          if (time >= phase.until) {
+            /* the punchline after the chaos: the very next thing he touches
+               should be a keeper if one is anywhere in reach */
+            preferGemOnce = true;
+            phase = { name: "retract", until: time + 0.3 };
           }
           break;
         }
@@ -1099,7 +1353,13 @@ export default function RaccoonMachineV2() {
           : phase.name === "inspect"
             ? 5
             : 0;
-      raccoon.bodyRot += (leanTarget - raccoon.bodyRot) * Math.min(1, dt * 6);
+      if (phase.name === "frenzy") {
+        /* cartoon windmill: the whole body blur-rocking side to side while
+           listings fountain out of the pile */
+        raccoon.bodyRot = Math.sin(time * 34) * 11;
+      } else {
+        raccoon.bodyRot += (leanTarget - raccoon.bodyRot) * Math.min(1, dt * 6);
+      }
       raccoon.recoil *= 1 - 6 * dt;
 
       setRigTransform();
@@ -1109,129 +1369,135 @@ export default function RaccoonMachineV2() {
     setRigTransform();
     syncColorHole();
     raf = requestAnimationFrame(tick);
+    requestAnimationFrame(() => {
+      machine.classList.add("m2-live-ready");
+      poster?.classList.add("m2-poster-ceded");
+    });
 
     return () => {
       dismissInspection();
-      noirOverlay.remove();
+      noirClip.remove();
       cancelAnimationFrame(raf);
+      io.disconnect();
       ro.disconnect();
       window.removeEventListener("keydown", onKey);
+      window.removeEventListener("scroll", onScroll);
       window.clearTimeout(captionTimer);
+      machine.classList.remove("m2-live-ready");
+      poster?.classList.remove("m2-poster-ceded");
+      document.documentElement.classList.remove("m2-crane-live");
       document.documentElement.style.setProperty("--crane-x", "-100px");
     };
   }, [reduced]);
 
-  if (reduced) {
-    const beltTy = TOP_BELT_Y - CARD_H;
-    const botTy = BOT_BELT_Y - CARD_H;
-    const staticCard = (
-      sp: Spec,
-      x: number,
-      y: number,
-      scale: number,
-      judgedGem: boolean,
-      extra?: CSSProperties
-    ) => (
-      <div
-        key={`${sp.id}-${x}-${y}`}
-        className={judgedGem ? "m2-card m2-gem" : "m2-card"}
-        style={{
-          transform: `translate3d(${x - CARD_W / 2}px, ${y}px, 0) scale(${scale})`,
-          transformOrigin: "50% 100%",
-          ...extra,
-        }}
-        dangerouslySetInnerHTML={{ __html: cardInnerHTML(sp, judgedGem) }}
-      />
-    );
+  const beltTy = TOP_BELT_Y - CARD_H;
+  const botTy = BOT_BELT_Y - CARD_H;
+  const staticCard = (
+    sp: Spec,
+    x: number,
+    y: number,
+    scale: number,
+    judgedGem: boolean,
+    extra?: CSSProperties
+  ) => (
+    <div
+      key={`${sp.id}-${x}-${y}`}
+      className={judgedGem ? "m2-card m2-gem" : "m2-card"}
+      style={{
+        transform: `translate3d(${x - CARD_W / 2}px, ${y}px, 0) scale(${scale})`,
+        transformOrigin: "50% 100%",
+        ...extra,
+      }}
+      dangerouslySetInnerHTML={{ __html: cardInnerHTML(sp, judgedGem) }}
+    />
+  );
 
-    return (
-      <div className="m2-wrap" ref={wrapRef}>
-        <div className="m2-machine" key="poster" ref={machineRef}>
-          <div className="m2-floor">
-            <div className="m2-chute m2-chute-l"><div className="m2-chute-label">↓ keepers</div></div>
-            <div className="m2-chute m2-chute-r"><div className="m2-chute-label">↓ keepers</div></div>
-            <div className="m2-rail-marks">
-              <span>01 // watch</span>
-              <span>02 // judge</span>
-              <span>03 // alert</span>
-            </div>
+  return (
+    <div className="m2-wrap" ref={wrapRef}>
+      <div className="m2-machine m2-poster-machine" key="poster" ref={posterRef} aria-hidden={!reduced}>
+        <div className="m2-floor">
+          <div className="m2-chute m2-chute-l"><div className="m2-chute-label">↓ keepers</div></div>
+          <div className="m2-chute m2-chute-r"><div className="m2-chute-label">↓ keepers</div></div>
+          <div className="m2-rail-marks">
+            <span>01 // watch</span>
+            <span>02 // judge</span>
+            <span>03 // alert</span>
           </div>
-          <div className="m2-belt m2-bt"><div className="m2-belt-tread" /></div>
-          <div className="m2-belt m2-bb1"><div className="m2-belt-tread" /></div>
-          <div className="m2-belt m2-bb2"><div className="m2-belt-tread" /></div>
+        </div>
+        <div className="m2-belt m2-bt"><div className="m2-belt-tread" /></div>
+        <div className="m2-belt m2-bb1"><div className="m2-belt-tread" /></div>
+        <div className="m2-belt m2-bb2"><div className="m2-belt-tread" /></div>
 
-          <div className="m2-rig-clip">
-            <div className="m2-rig" style={{ transform: "translate3d(560px, 0, 0)" }}>
-              <div className="m2-pendulum">
-                <div className="m2-wire" style={{ height: 18 }} />
-                <div
-                  className="m2-raccoon"
-                  style={{ width: RACCOON_RENDER_W, transform: `translate3d(${-RACCOON_RENDER_W * RACCOON_GRIP_X}px, ${12 - RACCOON_LIFT}px, 0)` }}
-                >
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src="/mascot/raccoon-pawsup-520.webp" alt="Raccoon reaching up with both paws to inspect free listings" />
-                </div>
+        <div className="m2-rig-clip">
+          <div className="m2-rig" style={{ transform: "translate3d(560px, 0, 0)" }}>
+            <div className="m2-pendulum">
+              <div className="m2-wire" style={{ height: 18 }} />
+              <div
+                className="m2-raccoon"
+                style={{ width: RACCOON_RENDER_W, transform: `translate3d(${-RACCOON_RENDER_W * RACCOON_GRIP_X}px, ${12 - RACCOON_LIFT}px, 0)` }}
+              >
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src="/mascot/raccoon-pawsup-520.webp" alt="Raccoon reaching up with both paws to inspect free listings" />
               </div>
             </div>
           </div>
+        </div>
 
-          {[54, 146, 238, 330, 422, 698, 790, 882, 974, 1066].map((x, i) =>
-            staticCard(JUNK[i % JUNK.length], x, beltTy, TOP_SCALE, false)
-          )}
-          {staticCard(GEMS[3], 900, 260, 0.92, true, { transformOrigin: "50% 50%", zIndex: 22 })}
-          {staticCard(GEMS[4], 295, botTy, BOT_SCALE, true, { zIndex: 22 })}
+        {/* boot entrance: the poster's cards ride in on their belts — the top
+            stream sweeps in from the left with the top belt, the bottom gem
+            converges from its belt's outer edge. distances match the belts so
+            cards look placed on the arriving conveyor. */}
+        {[54, 146, 238, 330, 422, 698, 790, 882, 974, 1066].map((x, i) =>
+          staticCard(JUNK[i % JUNK.length], x, beltTy, TOP_SCALE, false, { "--m2-entry-x": "-1300px" } as CSSProperties)
+        )}
+        {staticCard(GEMS[3], 900, 260, 0.92, true, { transformOrigin: "50% 50%", zIndex: 22, "--m2-entry-x": "-1300px" } as CSSProperties)}
+        {staticCard(GEMS[4], 295, botTy, BOT_SCALE, true, { zIndex: 22, "--m2-entry-x": "-450px" } as CSSProperties)}
 
-          {/* counter hidden — redundant with the phone UI, kept for possible return
-          <div className="m2-counter">
-            <div className="m2-counter-live"><span className="m2-live-dot" /><span>live</span></div>
-            <div className="m2-counter-group">
-              <span className="m2-counter-label">scanned</span>
-              <span className="m2-counter-val m2-scan">094</span>
-            </div>
-            <div className="m2-counter-group">
-              <span className="m2-counter-label">worth your time</span>
-              <span className="m2-counter-val m2-gems">03</span>
-            </div>
+        {/* counter hidden — redundant with the phone UI, kept for possible return
+        <div className="m2-counter">
+          <div className="m2-counter-live"><span className="m2-live-dot" /><span>live</span></div>
+          <div className="m2-counter-group">
+            <span className="m2-counter-label">scanned</span>
+            <span className="m2-counter-val m2-scan">094</span>
           </div>
-          */}
+          <div className="m2-counter-group">
+            <span className="m2-counter-label">worth your time</span>
+            <span className="m2-counter-val m2-gems">03</span>
+          </div>
+        </div>
+        */}
 
 
-          <div className="m2-phone">
-            <div className="m2-phone-screen">
-              <div className="m2-phone-island" />
-              <div className="m2-phone-header">
-                <span className="m2-phone-brand">hoardr</span>
-                <span className="m2-phone-ratio"><span>94 scanned · 3 worth it</span><i /></span>
+        <div className="m2-phone">
+          <div className="m2-phone-screen">
+            <div className="m2-phone-island" />
+            <div className="m2-phone-idle"><i /><span>scanning the stream…</span></div>
+            <div className="m2-phone-header">
+              <span className="m2-phone-ratio"><span>94 scanned · 3 worth it</span><i /></span>
+            </div>
+            <div className="m2-keeper-card">
+              <div className="m2-kc-thumb" style={{ backgroundImage: `url("${GEMS[1].img}")` }}>
+                <QualityMeter score={GEMS[1].score} />
               </div>
-              <div className="m2-keeper-card">
-                <div className="m2-kc-thumb" style={{ backgroundImage: `url("${GEMS[1].img}")` }}>
-                  <QualityMeter score={GEMS[1].score} />
+              <div className="m2-kc-body">
+                <div className="m2-kc-heading">
+                  <div className="m2-kc-title">{GEMS[1].title}</div>
+                  <span className="m2-kc-value">FREE</span>
                 </div>
-                <div className="m2-kc-body">
-                  <div className="m2-kc-heading">
-                    <div className="m2-kc-title">{GEMS[1].title}</div>
-                    <span className="m2-kc-value">FREE</span>
-                  </div>
-                  <div className="m2-kc-meta"><i /><span>{GEMS[1].distance} · verified 40s ago</span></div>
-                  <div className="m2-kc-receipt">
-                    <span className="m2-kc-receipt-label">worth it because</span>
-                    <div className="m2-kc-verdict">{GEMS[1].verdict}</div>
-                  </div>
+                <div className="m2-kc-meta"><i /><span>{GEMS[1].distance} · verified 40s ago</span></div>
+                <div className="m2-kc-receipt">
+                  <span className="m2-kc-receipt-label">worth it because</span>
+                  <div className="m2-kc-verdict">{GEMS[1].verdict}</div>
                 </div>
-                <div className="m2-kc-actions">
-                  <span className="m2-kc-btn m2-kc-btn-claim">Claim it</span>
-                </div>
+              </div>
+              <div className="m2-kc-actions">
+                <span className="m2-kc-btn m2-kc-btn-claim">Claim it</span>
               </div>
             </div>
           </div>
         </div>
       </div>
-    );
-  }
-
-  return (
-    <div className="m2-wrap" ref={wrapRef}>
-      <div className="m2-machine" key="anim" ref={machineRef} />
+      <div className="m2-machine m2-live-machine" key="anim" ref={machineRef} />
     </div>
   );
 }

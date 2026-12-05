@@ -66,161 +66,104 @@ export default function LandingPage() {
       </section>
 
       <div className="mkt2-paper">
-        <section className="mkt2-problem" aria-label="The problem with free stuff">
-          <p className="mkt2-problem-line">
-            free stuff is <em>everywhere.</em>
-          </p>
-          <p className="mkt2-problem-line">
-            most of it is <em>junk.</em>
-          </p>
-          <p className="mkt2-problem-line">
-            the gems are gone in <em>20 minutes.</em>
-          </p>
-        </section>
+        <section className="mkt2-featurestory" id="receipt" aria-label="How Hoardr filters free stuff">
+          <h2 className="mkt2-sectitle mkt2-exchangetitle">the exchange for a world where everything is free.</h2>
+          <p className="mkt2-exchange-sub">free stuff you actually want, without digging through junk.</p>
 
-        <section className="mkt2-receiptsec" id="receipt" aria-label="Anatomy of a keeper alert">
-          <h2 className="mkt2-sectitle">every alert arrives with the receipts.</h2>
-          <div className="mkt2-receiptgrid">
-            <div className="mkt2-alertphone mkt2-iosui">
-              {/* eslint-disable-next-line @next/next/no-img-element -- mascot cutout, decorative collage pose */}
-              <img className="mkt2-receipt-raccoon" src="/mascot/raccoon-dangle-640.webp" alt="" aria-hidden="true" />
-              <div className="mkt2-aph-status" aria-hidden="true">
-                <span>6:28</span>
-                <span className="mkt2-aph-icons"><i /><i /><i /></span>
-              </div>
-              <div className="mkt2-aph-topbar">
-                <span className="mkt2-aph-wordmark">hoardr</span>
-                <span className="mkt2-aph-count mkt2-liquid">94 scanned · 3 worth it</span>
-              </div>
-              <div className="mkt2-keepercard">
-                <div className="mkt2-keeper-media">
-                  <img src="/listings/belt/hUjxbxvW9gbSRPbLAMSz6S.jpg" alt="" width="420" height="315" loading="lazy" />
-                  <span className="mkt2-freebadge mkt2-liquid mkt2-liquid-clear">free</span>
-                  <span className="mkt2-scorebadge mkt2-liquid mkt2-liquid-green">95</span>
+          <div className="mkt2-demogrid">
+            <article className="mkt2-demo">
+              <div className="mkt2-demovisual mkt2-scanvisual" aria-hidden="true">
+                <div className="mkt2-streammeta">
+                  <span>live stream</span>
+                  <b>94 scanned · 3 worth it</b>
                 </div>
-                <div className="mkt2-keeper-body">
-                  <div className="mkt2-keeper-kicker">keeper · worth it</div>
-                  <div className="mkt2-keeper-title">mid-century tufted sofa</div>
-                  <div className="mkt2-keeper-meta"><span>0.8 mi</span><span>verified 40s ago</span></div>
-                  <p className="mkt2-keeper-reason">
-                    clean lines, no stains, real tweed. comp value ~$650. you wanted
-                    a reading corner that feels permanent.
-                  </p>
-                  <div className="mkt2-keeper-actions">
-                    <span className="mkt2-br-claim mkt2-liquid mkt2-liquid-green">claim it</span>
-                    <span className="mkt2-br-pass mkt2-liquid">pass</span>
+                <div className="mkt2-streamcards">
+                  <span className="mkt2-streamcard">lamp</span>
+                  <span className="mkt2-streamcard mkt2-streamjunk">broken chair</span>
+                  <span className="mkt2-streamcard">crib</span>
+                  <span className="mkt2-streamcard mkt2-streamgem">sofa <b>95</b></span>
+                </div>
+                <div className="mkt2-verdictrow">
+                  <span>junk filtered</span>
+                  <b>proof attached</b>
+                </div>
+              </div>
+              <h3>the pile, scanned.</h3>
+              <p>every free listing, filtered before it reaches you.</p>
+            </article>
+
+            <article className="mkt2-demo">
+              <div className="mkt2-demovisual mkt2-alertvisual" aria-hidden="true">
+                <div className="mkt2-alertcard">
+                  <span className="mkt2-alertkicker">keeper · verified 40s ago</span>
+                  <b>mid-century sofa</b>
+                  <p>0.8 mi · comp $650 · fits your reading corner</p>
+                  <div className="mkt2-alertactions">
+                    <span className="mkt2-alertclaim">claim</span>
+                    <span className="mkt2-alertpass">pass</span>
                   </div>
                 </div>
+                <div className="mkt2-strictchip">picky · 🐾🐾</div>
               </div>
-              <div className="mkt2-aph-receiptrows" role="group" aria-label="Receipt facts">
-                <div><span>neighborhood</span><b>hayes valley</b></div>
-                <div><span>posted</span><b>6 min ago</b></div>
-                <div><span>freshness</span><b className="mkt2-fresh">verified still there</b></div>
-                <div><span>est. value</span><b>$650 comp · free</b></div>
-              </div>
-            </div>
-            <ul className="mkt2-callouts">
-              <li>
-                <b>&ldquo;verified still there 40s ago&rdquo;</b>
-                re-checked before we bug you. stale supply is a bug, not a caveat.
-              </li>
-              <li>
-                <b>the reason line</b>
-                every verdict explains itself — the evidence, the comp, why it&rsquo;s
-                worth <i>your</i> time specifically.
-              </li>
-              <li>
-                <b>pass teaches the judge</b>
-                every pass makes it pickier in the right direction. never the same couch twice.
-              </li>
-            </ul>
+              <h3>only the gems reach you.</h3>
+              <p>freshness, fit, and proof in every alert.</p>
+            </article>
           </div>
         </section>
 
-        <section className="mkt2-tiers" id="tiers" aria-label="Strictness tiers">
-          <h2 className="mkt2-sectitle">you control how picky.</h2>
-          <div className="mkt2-tiershell mkt2-iosui">
-            <div className="mkt2-tiertop" aria-hidden="true">
-              <span>strictness</span>
-              <b>picky</b>
-            </div>
-            <div className="mkt2-tiergrid">
-              <div className="mkt2-tier mkt2-liquid">
-                <div className="mkt2-tiercheck" aria-hidden="true" />
-                <div className="mkt2-tier-paws" aria-label="one paw out of three">🐾</div>
-                <div className="mkt2-tier-name">chill</div>
-                <p>send the decent stuff. i contain multitudes.</p>
-              </div>
-              <div className="mkt2-tier mkt2-tier-on mkt2-liquid">
-                <div className="mkt2-tiercheck" aria-hidden="true">✓</div>
-                <div className="mkt2-tier-paws" aria-label="two paws out of three">🐾🐾</div>
-                <div className="mkt2-tier-name">picky</div>
-                <p>free is good. good is better.</p>
-              </div>
-              <div className="mkt2-tier mkt2-liquid">
-                <div className="mkt2-tiercheck" aria-hidden="true" />
-                <div className="mkt2-tier-paws" aria-label="three paws out of three">🐾🐾🐾</div>
-                <div className="mkt2-tier-name">full raccoon</div>
-                <p>i&rsquo;d rather have nothing than almost anything.</p>
-              </div>
-            </div>
-          </div>
-          <p className="mkt2-tiercap">change it any time. the raccoon doesn&rsquo;t judge you — only the stuff.</p>
-        </section>
-
-        <section className="mkt2-proof" aria-label="Product proof">
-          <h2 className="mkt2-sectitle">a filter, not another feed.</h2>
-          <div className="mkt2-proofgrid">
-            <article className="mkt2-proofcard">
-              <div className="mkt2-proofvisual mkt2-proofnotify mkt2-iosui" aria-hidden="true">
-                <div className="mkt2-locktime">6:28</div>
-                <div className="mkt2-lockdate">friday, december 4</div>
-                <div className="mkt2-locknotice mkt2-liquid">
-                  <span className="mkt2-lockapp">hoardr · now</span>
-                  <b>verified before it pinged you</b>
-                  <p>still there 40s ago · 0.8 mi · comp $650</p>
-                </div>
-              </div>
-              <h3>verified before it pings you</h3>
-              <p>re-checked moments before the alert. no dead links, no already-gone.</p>
-            </article>
-
-            <article className="mkt2-proofcard">
-              <div className="mkt2-proofvisual mkt2-proofdupes mkt2-iosui" aria-hidden="true">
-                <div className="mkt2-dupestack">
+        <section className="mkt2-play" id="play" aria-label="Ways to play Hoardr">
+          <h2 className="mkt2-sectitle">ways to play.</h2>
+          <div className="mkt2-playgrid">
+            <article className="mkt2-playcard">
+              <div className="mkt2-miniui" aria-hidden="true">
+                <span className="mkt2-mini-label">today</span>
+                <b>3 gems</b>
+                <div className="mkt2-slotrow">
                   <span />
                   <span />
                   <span />
                 </div>
-                <div className="mkt2-dupearrow">→</div>
-                <div className="mkt2-dupekeeper"><b>1 keeper</b><span>3 duplicate posts collapsed</span></div>
               </div>
-              <h3>never the same couch twice</h3>
-              <p>duplicates across every feed collapse into one listing.</p>
+              <h3>daily drop</h3>
+              <p>today’s best finds. zero scrolling.</p>
             </article>
 
-            <article className="mkt2-proofcard">
-              <div className="mkt2-proofvisual mkt2-proofdigital mkt2-iosui" aria-hidden="true">
-                <div className="mkt2-digitalcard">
-                  <span>digital loot</span>
-                  <b>$25 compute credit</b>
-                  <p>redeemed instantly · no pickup</p>
+            <article className="mkt2-playcard">
+              <div className="mkt2-miniui" aria-hidden="true">
+                <span className="mkt2-mini-label">standing want</span>
+                <b>mid-century sofa</b>
+                <div className="mkt2-minichips">
+                  <span>within 5 mi</span>
+                  <span>picky 🐾🐾</span>
                 </div>
-                <div className="mkt2-digitalcheck">✓</div>
               </div>
-              <h3>digital loot, instant</h3>
-              <p>promo credits, compute grants, coupons — no pickup required.</p>
+              <h3>limit hoardrs</h3>
+              <p>name it once. hoardr keeps watching.</p>
             </article>
 
-            <article className="mkt2-proofcard">
-              <div className="mkt2-proofvisual mkt2-proofaudit mkt2-iosui" aria-hidden="true">
-                <div><span>photos</span><b>sufficient</b></div>
-                <div><span>condition</span><b>good</b></div>
-                <div><span>veto flags</span><b>none</b></div>
-                <div><span>outcome</span><b className="mkt2-auditgem">keeper</b></div>
+            <article className="mkt2-playcard">
+              <div className="mkt2-miniui" aria-hidden="true">
+                <span className="mkt2-mini-label">move to sf</span>
+                <div className="mkt2-minichecks">
+                  <span><i />sofa</span>
+                  <span><i />desk</span>
+                  <span><i />lamp</span>
+                </div>
               </div>
-              <h3>receipts for everything</h3>
-              <p>every verdict: the evidence, the reasoning, the outcome.</p>
+              <h3>projects</h3>
+              <p>one mission. many wants. zero chaos.</p>
+            </article>
+
+            <article className="mkt2-playcard">
+              <div className="mkt2-miniui" aria-hidden="true">
+                <div className="mkt2-minibubbles">
+                  <p>found a kayak you’ll love.</p>
+                  <p>pickup saturday?</p>
+                </div>
+                <span className="mkt2-mini-agentfoot">agent coordinates</span>
+              </div>
+              <h3>personal agent</h3>
+              <p>your agent handles the search, strangers, and pickup.</p>
             </article>
           </div>
         </section>
@@ -243,8 +186,8 @@ export default function LandingPage() {
         <div className="mkt2-footer-mark" aria-hidden="true">hoardr</div>
         <nav className="mkt2-footer-links" aria-label="Footer">
           <a href={`${appUrl}/sign-in`}>sign in</a>
-          <a href="#receipt">the receipts</a>
-          <a href="#tiers">strictness</a>
+          <a href="#receipt">how it works</a>
+          <a href="#play">ways to play</a>
           <Link href="/agents">agents</Link>
         </nav>
         <p className="mkt2-colophon">

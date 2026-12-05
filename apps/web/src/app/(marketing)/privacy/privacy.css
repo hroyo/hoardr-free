@@ -1,0 +1,69 @@
+/* privacy / legal content page — quiet dark canvas per UI_GUIDELINES:
+   public web pages render dark regardless of system preference */
+.priv {
+  min-height: 100vh;
+  background: #000000;
+  color: #ffffff;
+  font-family: var(--font-hoardr-sans), system-ui, sans-serif;
+}
+
+.priv-nav {
+  padding: 20px 24px;
+}
+
+.priv-nav .mkt2-wordmark {
+  font-weight: 800;
+  font-size: 22px;
+  color: #ffffff;
+  text-decoration: none;
+  letter-spacing: -0.02em;
+}
+
+.priv-body {
+  max-width: 680px;
+  margin: 0 auto;
+  padding: 24px 24px 96px;
+}
+
+.priv-body h1 {
+  font-size: 34px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  margin: 24px 0 4px;
+}
+
+.priv-meta {
+  color: rgba(255, 255, 255, 0.6);
+  font-size: 14px;
+  margin: 0 0 32px;
+}
+
+.priv-body h2 {
+  font-size: 18px;
+  font-weight: 700;
+  margin: 32px 0 8px;
+}
+
+.priv-body p,
+.priv-body li {
+  font-size: 15px;
+  line-height: 1.65;
+  color: rgba(255, 255, 255, 0.85);
+}
+
+.priv-body p {
+  margin: 8px 0;
+}
+
+.priv-body ul {
+  margin: 8px 0;
+  padding-left: 22px;
+}
+
+.priv-body li {
+  margin: 6px 0;
+}
+
+.priv-body a {
+  color: #38d6f6;
+}

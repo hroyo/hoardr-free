@@ -9,7 +9,12 @@
   margin: 0 auto;
   aspect-ratio: 1200 / 660;
   overflow: visible;
-  clip-path: inset(-420px 0 0 0);
+  /* the upward allowance must exceed the full boot drop (860 machine px,
+     scaled — up to ~1550 page px at the widest wrap) so the descending
+     raccoon enters from the viewport top intact instead of being sliced
+     flat at the clip line */
+  clip-path: inset(-1800px 0 0 0);
+  container-type: inline-size;
 }
 
 .m2-machine {
@@ -18,9 +23,135 @@
   left: 0;
   width: 1200px;
   height: 660px;
+  transform: scale(calc(100cqw / 1200px));
   transform-origin: top left;
   user-select: none;
   -webkit-user-select: none;
+}
+
+/* The poster is the immediate server-rendered first frame. The live machine
+   is built over it and crossfades in only after its first frame exists, so
+   hydration can never expose an empty machine. */
+.m2-poster-machine {
+  z-index: 0;
+  transition: opacity 120ms ease-out;
+}
+
+.m2-poster-machine.m2-poster-ceded {
+  opacity: 0;
+}
+
+.m2-live-machine {
+  z-index: 1;
+  opacity: 0;
+  transition: opacity 120ms ease-out;
+}
+
+.m2-live-machine.m2-live-ready {
+  opacity: 1;
+}
+
+/* During boot the machine is only blue stage + descending raccoon. JS drives
+   this custom property on the same 500ms timeline as the poster — but nothing
+   fades: every piece slides into place during the final 45%, each from the
+   direction its role suggests. belts enter horizontally along their own axis
+   (top belt from the left where its stream flows in, bottom belts converging
+   on the phone from their outer edges, rollers riding along as children), and
+   the phone elevators up from below the stage — the floor is the stage itself
+   and exists from first paint. the `translate` property composes with positioning
+   transforms instead of clobbering them. same linear power ramp as the poster
+   so the hydration handoff continues the motion without a jump. */
+.m2-live-machine .m2-belt,
+.m2-live-machine .m2-phone {
+  translate: calc((1 - var(--m2-machine-power, 1)) * var(--m2-entry-x, 0px)) calc((1 - var(--m2-machine-power, 1)) * var(--m2-entry-y, 0px));
+}
+
+/* cards need no entrance effect in the live machine: spawning is gated on the
+   belts arriving, so the stream simply starts flowing in from offstage left —
+     the conveyor startup IS the entrance. --m2-card-alpha remains for per-card
+   grab/fade events. */
+.m2-live-machine .m2-card {
+  opacity: var(--m2-card-alpha, 1);
+}
+
+
+/* Pre-hydration boot hint: the server-rendered poster can begin the raccoon
+   descent before React arrives. The live boot uses the same 500ms document-
+   timeline curve, so the handoff continues the motion instead of restarting it.
+   Reduced-motion and narrow static-poster users get the final frame at once. */
+@media (min-width: 761px) and (prefers-reduced-motion: no-preference) {
+  .m2-poster-machine .m2-pendulum {
+    animation: m2-poster-boot-drop 800ms cubic-bezier(0.215, 0.61, 0.355, 1) both;
+  }
+
+  /* theatrical boot: nothing fades — every piece of the machine slides into
+     place during the final 45% of the 500ms timeline. the `translate` property
+     is animated rather than `transform` so the entrance composes with each
+     element's own positioning transform (card placement, phone scale). entry
+     offsets arrive per-element through --m2-entry-x/--m2-entry-y. */
+  .m2-poster-machine .m2-phone,
+  .m2-poster-machine .m2-belt {
+    animation: m2-poster-slide-in 800ms linear both;
+  }
+
+  /* empty-boot theater: the poster's stream cards never appear in the animated
+     boot world — the machinery assembles bare and the live machine fills the
+     belts naturally after hydration. the phone waits in its idle scanning
+     state. (static fallback users still get the fully populated machine —
+     these rules exist only inside the animated-boot media query.) */
+  .m2-poster-machine .m2-card {
+    display: none;
+  }
+
+  .m2-poster-machine .m2-keeper-card {
+    visibility: hidden;
+  }
+
+  .m2-poster-machine .m2-phone-idle {
+    display: flex;
+  }
+}
+
+@keyframes m2-poster-slide-in {
+
+  0%,
+  45% {
+    translate: var(--m2-entry-x, 0px) var(--m2-entry-y, 0px);
+    /* the slide interval eases exactly like the live machine's JS power ramp
+       (CSS ease-in-out) so the hydration handoff continues the same curve */
+    animation-timing-function: cubic-bezier(0.42, 0, 0.58, 1);
+  }
+
+  100% {
+    translate: 0 0;
+  }
+}
+
+@keyframes m2-poster-boot-drop {
+  from {
+    transform: translateY(-860px);
+  }
+
+  to {
+    transform: translateY(0);
+  }
+}
+
+/* bullet-time reveal: the noir wave widens as a circle from the keeper card.
+   the grayscale is a neutral-gray layer with mix-blend-mode: saturation rather
+   than backdrop-filter — backdrop-filter is killed by ANY clipping (clip-path
+   or mask, on the element or an ancestor) in WebKit, so the widening circle
+   and the black-and-white change could not coexist there. blending survives
+   clipping, but only if no ANCESTOR creates a stacking context — so this
+   wrapper carries no z-index/clip/transform of its own, and each layer wears
+   its own z-index. the clip path (circle + card hole in one evenodd path) is
+   computed every frame in JS: the hole rect is intersected with the circle's
+   inscribed square, so the hole never extends beyond the circle and the
+   boolean stays exact at every radius. */
+.m2-noir-clip {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
 }
 
 .m2-noir-overlay {
@@ -28,22 +159,25 @@
   inset: 0;
   z-index: 9000;
   pointer-events: none;
-  opacity: 0;
-  visibility: hidden;
-  background: radial-gradient(ellipse at center, rgba(0, 0, 0, 0) 42%, rgba(0, 0, 0, 0.34) 100%), rgba(0, 0, 0, 0.08);
+  background: #808080;
   /* tokens:allow */
-  -webkit-backdrop-filter: grayscale(1) contrast(1.12) brightness(0.94);
-  backdrop-filter: grayscale(1) contrast(1.12) brightness(0.94);
-  transition: opacity 180ms ease-out, visibility 0s linear 180ms;
+  mix-blend-mode: saturation;
+  clip-path: circle(0px at 50% 50%);
 }
 
-.m2-noir-overlay.m2-noir-on {
-  opacity: 1;
-  visibility: visible;
-  transition: opacity 180ms ease-out;
+.m2-noir-vignette {
+  position: fixed;
+  inset: 0;
+  z-index: 9001;
+  pointer-events: none;
+  background: radial-gradient(ellipse at center, rgba(0, 0, 0, 0) 42%, rgba(0, 0, 0, 0.34) 100%), rgba(0, 0, 0, 0.08);
+  /* tokens:allow */
+  clip-path: circle(0px at 50% 50%);
 }
 
 /* ---------- subtle architectural floor markings ---------- */
+/* the floor is the stage itself, not a prop — it exists from the first paint
+   and plays no part in the boot entrance choreography */
 .m2-floor {
   position: absolute;
   inset: 0;
@@ -202,7 +336,9 @@
      collides with it */
   height: 470px;
   overflow: visible;
-  clip-path: inset(-360px 0 0 0);
+  /* upward allowance covers the 860px boot drop with margin: the raccoon
+     descends the crane wire whole rather than getting sliced mid-drop */
+  clip-path: inset(-1000px 0 0 0);
   pointer-events: none;
   z-index: 25;
   /* in front of the card stream — the raccoon is the main character */
@@ -270,6 +406,8 @@
   width: 1240px;
   top: 148px;
   height: 16px;
+  /* boot slide-in starts fully offstage left — the side its stream flows in from */
+  --m2-entry-x: -1300px;
 }
 
 .m2-belt.m2-bb1 {
@@ -277,6 +415,7 @@
   width: 390px;
   top: 486px;
   height: 18px;
+  --m2-entry-x: -450px;
 }
 
 .m2-belt.m2-bb2 {
@@ -284,6 +423,7 @@
   width: 398px;
   top: 486px;
   height: 18px;
+  --m2-entry-x: 450px;
 }
 
 .m2-belt-tread {
@@ -518,6 +658,9 @@
   height: 408px;
   transform: scale(1.42);
   transform-origin: top left;
+  /* boot entrance: the phone elevators up from below the stage — 600px puts
+     its top edge fully past the machine's clipped bottom (660 - top 96) */
+  --m2-entry-y: 600px;
   /* duo-style generic phone: thin black bezel, soft corners, hairline metal rim */
   background: #141519;
   /* tokens:allow — flat black bezel */
@@ -570,6 +713,54 @@
   flex-direction: column;
 }
 
+/* empty boot state: the machine powers on bare and the phone waits for its
+   first keeper. the idle pulse is the only thing on screen until a gem is
+   absorbed — then .m2-phone-empty lifts off with the phone flash. */
+.m2-phone-idle {
+  display: none;
+  position: absolute;
+  inset: 0;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.4);
+  /* tokens:allow */
+  z-index: 1;
+}
+
+.m2-phone-idle i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #4cf38a;
+  /* tokens:allow */
+  animation: m2-phone-idle-pulse 1.6s ease-in-out infinite;
+}
+
+@keyframes m2-phone-idle-pulse {
+  0%, 100% {
+    opacity: 0.25;
+    transform: scale(0.8);
+  }
+
+  50% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.m2-phone-empty .m2-phone-idle {
+  display: flex;
+}
+
+.m2-phone-empty .m2-keeper-card {
+  visibility: hidden;
+}
+
 .m2-phone-island {
   display: none;
   /* stylized frame — no iphone references */
@@ -588,17 +779,9 @@
 .m2-phone-header {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-end;
   gap: 8px;
   padding: 10px 12px 6px;
-}
-
-.m2-phone-brand {
-  flex-shrink: 0;
-  font-weight: 900;
-  font-size: 13px;
-  letter-spacing: -0.03em;
-  color: var(--hoardr-color-ink);
 }
 
 .m2-phone-ratio {
@@ -611,10 +794,6 @@
   font-size: 7.2px;
   line-height: 1;
   color: var(--hoardr-color-ink-muted);
-  background: var(--hoardr-color-surface);
-  border: 1px solid var(--hoardr-color-border-subtle);
-  padding: 4px 6px;
-  border-radius: var(--hoardr-radius-chip);
   white-space: nowrap;
 }
 
