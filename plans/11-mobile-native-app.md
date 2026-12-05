@@ -321,7 +321,7 @@ Expo ships breaking changes every SDK; better-auth and Legend evolve fast. Imple
 
 **Expo SDK 58 (pin docs to v58.0.0 paths — `/versions/latest/` drifts):**
 - Router (guards/Protected, NativeTabs, groups): https://docs.expo.dev/versions/v58.0.0/sdk/router/ — guard semantics verified there; do not trust memory for `Stack.Protected` polarity.
-- expo-sqlite: https://docs.expo.dev/versions/v58.0.0/sdk/sqlite/
+- expo-sqlite: https://docs.expo.dev/versions/v58.0.0/sdk/sqlite/ — **the offline layer's foundation module; read fully, not skimmed.** Distinctions that decide §4c-O2's shape: the full SQL API (`openDatabaseSync`/`execAsync`/prepared statements, per-row upserts — the entity-dataset path) vs `expo-sqlite/kv-store` (whole-value JSON blobs — acceptable ONLY for the small-branches tier, and the write-amplification trap if used for entity data); sync vs async API choice per call-site criticality; `enableChangeListener` for store-sync wiring if used. Web lane: the wasm/worker requirements are why §4c mandates the platform-variant shim — verify what the v58 docs say about web before assuming the shim boundaries. (User-shared reference: https://docs.expo.dev/versions/latest/sdk/sqlite/ — same page, but implement against the v58 pin: /latest drifts forward and will document APIs the installed 58.0.18 does not have.)
 - expo-notifications: https://docs.expo.dev/versions/v58.0.0/sdk/notifications/
 - expo-secure-store: https://docs.expo.dev/versions/v58.0.0/sdk/securestore/
 - expo-location / haptics / clipboard / file-system / apple-authentication / store-review / application: same base path + module name.
