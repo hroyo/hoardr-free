@@ -10,6 +10,8 @@ import { requireScope } from "./middleware/auth.js";
 import { createProtectedResourceMetadataHandler, createWave0McpHandler } from "./mcp/registry.js";
 import { assertApiLaneConfig, laneRuntimeIdentity } from "./config.js";
 import { consentPage, loginPage } from "./routes/oauth-pages.js";
+import { createWorkflowRoutes } from "./workflows/routes.js";
+import { createAgentChatRoutes } from "./agent-chat/routes.js";
 
 export function createApp(options: { mcpHandler?: (request: Request) => Response | Promise<Response> } = {}) {
   const lane = process.env.NODE_ENV === "test" ? process.env.HOARDR_LANE ?? "test" : assertApiLaneConfig().lane;
@@ -60,6 +62,8 @@ export function createApp(options: { mcpHandler?: (request: Request) => Response
     }, 200);
   });
   app.route("/", createApiRoutes());
+  app.route("/v1/workflows", createWorkflowRoutes());
+  app.route("/v1/agent/chat", createAgentChatRoutes());
 
   app.doc("/openapi.json", {
     openapi: "3.1.0",

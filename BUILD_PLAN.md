@@ -20,7 +20,7 @@ Every external dependency lives behind a thin port in `packages/core/src/ports/`
 | **API & Web hosting** | Vercel Functions (Fluid Compute, `pdx1`/`iad1`) + Next.js (`apps/web`) | Standard Web `Request`/`Response` Hono app; zero SSH, preview deployments, instant rollback (ADR-1). **Lane-duplicated (ADR-2):** separate Vercel projects per lane (`hoardr-dev` / `hoardr` prod) — identical code and deploy mechanics in both, distinct env files, domains, and resources |
 | **Mobile** | Expo (`apps/mobile`) | Native iOS/Android client (camera, Expo Push, widgets); TanStack Query + Expo Push + foreground refetch (no persistent mobile SSE; ADR-3) |
 | **Database** | Neon Postgres (`pgvector` + `PostGIS`, `pdx1`/`iad1`) + Drizzle ORM | **Lane architecture (ADR-2):** separate Neon dev vs. prod projects — dev lane covers local dev, CI (ephemeral branch-per-run), and previews. No Docker/local container harness anywhere. Lane selection explicit in scripts, never ambient env |
-| **Orchestration** | Vercel Workflows (`workflow` SDK) + Vercel Queues + Cron (`apps/worker`) | Durable workflows (`'use workflow'`, `sleep`, approval hooks, `auto-delete`) for claims/approvals/settlements; batched Cron/Queues for outbox + ingest. Portable via Postgres World. **Lane-duplicated (ADR-2):** two completely distinct workflow runtime instances — dev-lane workflows/queues/crons never share state with prod, each reading its own lane env |
+| **Orchestration** | Vercel Workflows (`workflow` SDK, currently embedded in `apps/api` deployment) + Vercel Queues + Cron | Durable workflow runtime is live for first-party agent conversations (one run per thread, hook-resumed turns); batched Cron/Queues remain the outbox + ingest pipeline. Future claim/approval/settlement sagas may use the same workflow substrate, but the supply pipeline was deliberately not migrated in Wave 3. Portable via Postgres World. **Lane-duplicated (ADR-2):** two completely distinct workflow runtime instances — dev-lane workflows/queues/crons never share state with prod, each reading its own lane env |
 | **Bootstrap scraping & Evals sandbox** | Batched HTTP Cron/Function (`impit`) + **Vercel Sandbox** (bursty Patchright & CI agent evals) | Tier-1 index diffs every 10–15 min (~$0.10/mo); Sandbox Active CPU pricing for bursty browser runs & isolated evals; decoupled behind `supply.ingest` so scraping fades out as exclusive supply grows (ADR-5) |
 | **Judge** | Vercel AI SDK (`generateObject` + Zod) via AI Gateway | 0% token markup; deterministic pre-filter → typed intrinsic-value battery on small model → vision/frontier escalation on promise |
 | **Metering & billing** | Atomic Postgres ledger + Stripe (behind `MeterPort`) | `SELECT ... FOR UPDATE` on `budget_pools`/`charges`; `Principal` splits `apiSpendCapCents` vs. `commerceSpendCapCents` for future paid goods/escrow (ADR-4) |
@@ -65,18 +65,17 @@ Every external dependency lives behind a thin port in `packages/core/src/ports/`
 
 ## 3. Execution Workstreams
 
-All implementation work is decomposed into **9 non-overlapping sub-plans** across 3 waves (see [`plans/README.md`](./plans/README.md) for ownership globs and anti-conflict rules):
+The original Wave 0–2 decomposition is archived in [`plans/archive/`](./plans/archive/README.md). Wave 2 never ran as written; its remaining useful items were dispositioned into Wave 3 or formally deferred. Do not reopen those master-saga/migration items without a new human-approved wave.
 
-- **Wave 0 (Sequential Gate):** [`00-foundation-spine.md`](./plans/00-foundation-spine.md) — monorepo, boundary-lint, frozen contracts (price/mandate/typed-turn ready), `mcp-handler@2`, port stubs.
-- **Wave 1 (7 Parallel Tracks — Zero File Overlap):**
-  - [`01-identity-ledger-realtime.md`](./plans/01-identity-ledger-realtime.md) — Auth (Better Auth + OAuth 2.1 MCP + API keys), split-cap `Principal`, ledger, Vercel Queues outbox drainer, Expo Push + webhooks.
-  - [`02-supply-actors.md`](./plans/02-supply-actors.md) — Price/quantity-ready supply domain, 3-tier dedupe, freshness/takedown, R2, transitional Tier-1 HTTP scrapers + Vercel Sandbox browser runner.
-  - [`03-judge-evals.md`](./plans/03-judge-evals.md) — Spend-ladder intrinsic-value judge, AI SDK port, `policy_versions`, `packages/evals` gate.
-  - [`04-demand-matching.md`](./plans/04-demand-matching.md) — Resting-order wants (`max_price_cents`, `mandate_json`, `bundle_id`), PostGIS + pgvector match search, worth explanations.
-  - [`05-transactions-billing.md`](./plans/05-transactions-billing.md) — Quantity-aware CAS claims + leases, typed exchange rooms, deep-link bridge + DMs, digital redemptions, Stripe/Postgres metering.
-  - [`06-mobile-expo.md`](./plans/06-mobile-expo.md) — Thin Expo app, keeper cards, receipts, claim/approval flows, typed exchange inbox, giver composer.
-  - [`07-web-gtm.md`](./plans/07-web-gtm.md) — GTM domain, zero-PII SEO heatmaps, thin Next.js web app + OAuth/MCP onboarding + MCP App card view.
-- **Wave 2 (Integration Gate):** [`08-integration-e2e.md`](./plans/08-integration-e2e.md) — unified Drizzle migration, master Vercel Workflows sagas, canonical 8-task agent suite (including two-sided & prompt-injection tests in Vercel Sandbox), full CI sign-off.
+**Wave 3 — agent harness — is complete** ([`plans/10-agent-harness-wave.md`](./plans/10-agent-harness-wave.md)). It shipped:
+
+- user-owned revocable personal agent keys and the `/agent-keys` product screen;
+- write-capable MCP access to exactly seven want/match substrate tools;
+- the first-party `/chat` conversational agent with durable `WorkflowAgent` sessions;
+- Workflow SDK execution inside the API lane project with `WORKFLOW_VM=quickjs`;
+- exact MCP/in-app substrate parity, fail-closed gateway behavior, cost observability, live MCP/client proofs, browser proofs, and a conversation surviving an API redeploy.
+
+The only remaining forward plan file is [`plans/09-scan-sift-scene.md`](./plans/09-scan-sift-scene.md), a deferred visual track gated on a real scan/judge event stream. Current implementation status and remaining gaps are maintained in [`plans/README.md`](./plans/README.md); operational provisioning truth is maintained in [`docs/PROVISIONING.md`](./docs/PROVISIONING.md).
 
 ---
 
@@ -84,7 +83,7 @@ All implementation work is decomposed into **9 non-overlapping sub-plans** acros
 
 - **Verification sets ship speed.** Every sub-plan ships runnable proof artifacts, not verbal claims.
 - **Nothing self-edits live.** Poll cadences, strictness, match weights, and judge thresholds read from `policy_versions` and promote only via held-out eval gates with `why_memory` records.
-- **Official stack skills installed before scaffolding.** Wave 0 (`plans/00-foundation-spine.md`) installs verified first-party skills (`expo/skills`, `vercel-labs/agent-skills`, `vercel-labs/openreview`, `vercel/turborepo`, `vercel/vercel`, `vercel/workflow`, `vercel/vercel-plugin`, `vercel/ai`, `vercel/sandbox`, `neondatabase/agent-skills`, `better-auth/skills`, `stripe/ai`, `yusukebe/hono-skill`, `resend/resend-skills`, `posthog`) into `skills-lock.json` before any code is scaffolded. Repo-specific operational skills are added incrementally in Wave 2.
+- **Official stack skills installed before scaffolding.** Wave 0 (`plans/archive/00-foundation-spine.md`) installs verified first-party skills (`expo/skills`, `vercel-labs/agent-skills`, `vercel-labs/openreview`, `vercel/turborepo`, `vercel/vercel`, `vercel/workflow`, `vercel/vercel-plugin`, `vercel/ai`, `vercel/sandbox`, `neondatabase/agent-skills`, `better-auth/skills`, `stripe/ai`, `yusukebe/hono-skill`, `resend/resend-skills`, `posthog`) into `skills-lock.json` before any code is scaffolded. Repo-specific operational skills are added incrementally as new waves require them.
 
 Every PR runs the same deterministic verification loop with **zero production credentials** — unit-level proofs stay fully offline; database contract tests run against ephemeral dev-lane Neon branches per ADR-2 (dev lane credentials only, never prod). Lane selection is always explicit (`:dev`/`:prod` scripts); ambiguous commands refuse to run:
 

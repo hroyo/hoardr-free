@@ -1,6 +1,6 @@
 # LANDING_REVIEW — brutally honest review of the marketing landing page
 
-**Status:** directional review, not canonical. `UI_GUIDELINES.md`, `docs/LANDING.md`, and `plans/07-web-gtm.md` remain the authorities.
+**Status:** directional review, not canonical. `UI_GUIDELINES.md` and `docs/LANDING.md` remain the authorities; `plans/archive/07-web-gtm.md` is historical implementation context.
 
 **Reviewed object:** draft PR [#23 — “Add the marketing raccoon machine landing page”](https://github.com/hroyo/hoardr-free/pull/23), branch `feature/marketing-landing`, tip `c28dec295e33438082f7a5de81603b64c357ce66` (`c28dec2`).
 
@@ -372,7 +372,7 @@ Measured from the protected preview deployment with `vercel curl`:
 | VT323 TTF | 153,116 | 44,702 |
 | Font total | 518,120 | 242,701 |
 
-`plans/07-web-gtm.md:51` targets total custom font payload under 100KB on marketing routes. The current compressed font total is about **242.7KB**, before considering whether all three need to be render-critical.
+`plans/archive/07-web-gtm.md:51` targeted total custom font payload under 100KB on marketing routes. The current compressed font total is about **242.7KB**, before considering whether all three need to be render-critical.
 
 `docs/LANDING.md:217-219` also sets a total hero-blocking JS budget under 100KB. Measured compressed initial JS is about **182.5KB**. Some of that is framework cost rather than machine code, but the budget is still missed.
 

@@ -14,6 +14,7 @@
     "build": "node ../../scripts/lane/assert-child.js && node scripts/build.mjs"
   },
   "dependencies": {
+    "@ai-sdk/workflow": "2.0.115",
     "@better-auth/oauth-provider": "1.7.29",
     "@hoardr/contracts": "workspace:*",
     "@hoardr/core": "workspace:*",
@@ -30,10 +31,12 @@
     "mcp-handler": "2.5.0",
     "sharp": "0.34.5",
     "thumbhash": "0.1.1",
+    "workflow": "5.8.0",
     "zod": "4.6.7"
   },
   "devDependencies": {
     "@types/node": "24.19.4",
+    "@workflow/vitest": "5.0.15",
     "esbuild": "0.28.2",
     "typescript": "5.9.3"
   }

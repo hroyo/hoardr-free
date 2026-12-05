@@ -10,7 +10,7 @@ This repository uses a three-tier documentation system. Placement is deliberate 
 |---|---|---|---|
 | **Canonical contract** | repo root | Normative, enforced in CI/review. When conflict exists, these win. | [`PRODUCT.md`](./PRODUCT.md) — product & eval spec · [`ARCHITECTURE.md`](./ARCHITECTURE.md) — system design, boundaries, ADRs · [`BUILD_PLAN.md`](./BUILD_PLAN.md) — pinned v0 stack, cost & verification contract · [`UI_GUIDELINES.md`](./UI_GUIDELINES.md) — brand tokens, voice, mascot, UI review checklist · [`AGENTS.md`](./AGENTS.md) — coding-agent operating rules |
 | **Narrative & strategy** | `docs/` | Directional context. Informative, not enforced. | [`docs/VISION.md`](./docs/VISION.md) — long-term roadmap · [`docs/GTM.md`](./docs/GTM.md) — go-to-market playbook · [`docs/PITCH.md`](./docs/PITCH.md) — investor narrative · [`docs/FACTORY.md`](./docs/FACTORY.md) — company software & agent factory · [`docs/LANDING.md`](./docs/LANDING.md) — landing page UI/UX spec |
-| **Execution** | `plans/` | Owned, verifiable implementation tracks handed to agents. | [`plans/README.md`](./plans/README.md) — wave ordering & ownership matrix, then `00`–`08` |
+| **Execution** | `plans/` | Owned, verifiable implementation tracks handed to agents. | [`plans/README.md`](./plans/README.md) — current wave status, ownership history, and forward execution |
 
 Rules:
 

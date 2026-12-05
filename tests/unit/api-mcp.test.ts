@@ -7,7 +7,7 @@ async function verifyTestToken(_req: Request, bearerToken?: string) {
     return {
       token: bearerToken,
       clientId: "wave0-test-client",
-      scopes: ["mcp:smoke"],
+      scopes: ["*"],
       extra: { principal: { actorId: "internal-worker", actorType: "system", scopes: ["*"], trustTier: 5 } }
     };
   }
@@ -31,11 +31,25 @@ async function mcpRpc(body: Record<string, unknown>, token = "test-internal-toke
   }));
   const text = await response.text();
   const dataLine = text.split("\n").find((line) => line.startsWith("data: "));
-  return { response, text, payload: dataLine ? JSON.parse(dataLine.slice(6)) : undefined };
+  let payload: unknown;
+  if (dataLine) payload = JSON.parse(dataLine.slice(6));
+  else if (text) {
+    try { payload = JSON.parse(text); } catch { payload = undefined; }
+  }
+  return { response, text, payload: payload as Record<string, unknown> | undefined };
 }
 
-describe("Wave 0 MCP Streamable HTTP adapter", () => {
-  it("requires OAuth bearer authentication and sufficient scope", async () => {
+async function initialize() {
+  return mcpRpc({
+    jsonrpc: "2.0",
+    id: 1,
+    method: "initialize",
+    params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "vitest", version: "0" } }
+  });
+}
+
+describe("MCP Streamable HTTP adapter", () => {
+  it("requires authentication and at least one MCP surface scope", async () => {
     const unauthenticated = await createTestApp().fetch(new Request("http://test/mcp", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" }));
     expect(unauthenticated.status).toBe(401);
 
@@ -43,45 +57,34 @@ describe("Wave 0 MCP Streamable HTTP adapter", () => {
     expect(insufficient.response.status).toBe(403);
   });
 
-  it("serves the same smoke contract through an authenticated tool invocation", async () => {
-    await mcpRpc({
-      jsonrpc: "2.0",
-      id: 1,
-      method: "initialize",
-      params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "vitest", version: "0" } }
-    });
-
+  it("lists the live agent substrate tools rather than the retired wave0 smoke tool", async () => {
+    await initialize();
     const listed = await mcpRpc({ jsonrpc: "2.0", id: 2, method: "tools/list", params: {} });
-    expect(listed.payload.result.tools[0]).toMatchObject({
-      name: "wave0_smoke",
-      annotations: { readOnlyHint: true, idempotentHint: true }
-    });
-    expect(listed.payload.result.tools[0].inputSchema.required).toEqual(["idempotencyKey", "text"]);
-    expect(listed.payload.result.tools[0]._meta.ui.resourceUri).toBe("ui://hoardr/wave0-smoke.html");
+    expect(listed.response.status).toBe(200);
+    const tools = (listed.payload?.result as { tools?: Array<{ name: string; annotations?: Record<string, unknown> }> } | undefined)?.tools ?? [];
+    expect(tools.map((tool) => tool.name).sort()).toEqual([
+      "check_matches",
+      "declare_want",
+      "get_scan_stats",
+      "list_wants",
+      "search_free_stuff",
+      "update_want",
+      "withdraw_want"
+    ]);
+    expect(tools.find((tool) => tool.name === "search_free_stuff")?.annotations).toMatchObject({ readOnlyHint: true, idempotentHint: true });
+    expect(tools.some((tool) => /claim|payment|exchange/.test(tool.name))).toBe(false);
+  });
 
+  it("rejects invalid tool input through the MCP schema boundary", async () => {
+    await initialize();
     const called = await mcpRpc({
       jsonrpc: "2.0",
       id: 3,
       method: "tools/call",
-      params: { name: "wave0_smoke", arguments: { idempotencyKey: "mcp-smoke-1", text: "hello mcp" } }
+      params: { name: "declare_want", arguments: { query: "" } }
     });
     expect(called.response.status).toBe(200);
-    expect(called.payload.result.structuredContent).toMatchObject({
-      status: "completed",
-      echo: "hello mcp",
-      principalActorId: "internal-worker"
-    });
-  });
-
-  it("rejects invalid tool input through the shared Zod contract", async () => {
-    const called = await mcpRpc({
-      jsonrpc: "2.0",
-      id: 4,
-      method: "tools/call",
-      params: { name: "wave0_smoke", arguments: { idempotencyKey: "mcp-smoke-1", text: "" } }
-    });
-    expect(called.response.status).toBe(200);
-    expect(called.payload.error ?? called.payload.result).toBeTruthy();
+    expect(called.payload?.error ?? called.payload?.result).toBeTruthy();
     expect(called.text).toContain("error");
   });
 });

@@ -267,9 +267,9 @@ User requirement (2026-12-03): the design system must serve **OpenUI** (Thesys g
 
 All open questions resolved — see "Where we are" above for live status. Execution order, in dependency sequence:
 
-- **Phase A — Landing page** (`apps/web`, `docs/LANDING.md`, `plans/07-web-gtm`): owned by the plan 07 agent; our tokens/CSS vars/spec shipped ahead of it.
+- **Phase A — Landing page** (`apps/web`, `docs/LANDING.md`, `plans/archive/07-web-gtm`): owned by the plan 07 agent; our tokens/CSS vars/spec shipped ahead of it.
 - **Phase B — Token-bound primitives** (DS-15, `packages/ui`): shipped ahead of schedule — designed abstractly rather than against real screens; expect refinement as Wave 1 adopts.
-- **Phase C — Agent-composed UI** (OpenUI): spec layer + off-DOM render proof shipped (`genui.ts`, `genui-render.test.ts` — the `adapt()` wrapper is the app-side reference). What remains: `createLibrary` + `spec.json` in whichever app owns the first assistant surface (plans 06/07).
+- **Phase C — Agent-composed UI** (OpenUI): spec layer + off-DOM render proof shipped (`genui.ts`, `genui-render.test.ts` — the `adapt()` wrapper is the app-side reference). What remains: `createLibrary` + `spec.json` in whichever app owns the first assistant surface (archived plans 06/07).
 - **Landing token port — SUPERSEDED:** PR #23 (`feature/marketing-landing`) ported `marketing.css` onto `--hoardr-*` vars itself (including `--hoardr-radius-chip` — that var exists ✓) and annotated machine-scene raws with `/* tokens:allow */` (66 sites — a token gate with an allow-pragma exists in their lane; convention worth adopting repo-wide). **PR #23 hard-depends on this branch:** its vars have no fallbacks, so the landing renders broken colors if it merges before #20.
 - **Phase D — The sift** (DS-14, Wave 2+): `plans/09-scan-sift-scene.md` spec'd; gated on the scan pipeline emitting real events.
 

@@ -1,0 +1,10 @@
+/** Scope contract for every tool exposed on the agent-facing MCP surface. */
+export const MCP_TOOL_REQUIRED_SCOPES = {
+  search_free_stuff: ["mcp:read"],
+  get_scan_stats: ["mcp:read"],
+  declare_want: ["mcp:write"],
+  list_wants: ["mcp:read"],
+  update_want: ["mcp:write"],
+  withdraw_want: ["mcp:write"],
+  check_matches: ["mcp:read"]
+} as const;

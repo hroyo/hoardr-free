@@ -14,8 +14,29 @@
           "maxDeliveries": 8
         }
       ]
+    },
+    "api/workflow/v1/flow.js": {
+      "maxDuration": "max",
+      "experimentalTriggers": [
+        {
+          "type": "queue/v2beta",
+          "topic": "__wkf_workflow_*",
+          "retryAfterSeconds": 5,
+          "initialDelaySeconds": 0
+        }
+      ]
     }
   },
+  "rewrites": [
+    {
+      "source": "/.well-known/workflow/v1/flow",
+      "destination": "/api/workflow/v1/flow"
+    },
+    {
+      "source": "/.well-known/workflow/v1/webhook/:token",
+      "destination": "/api/workflow/v1/webhook/:token"
+    }
+  ],
   "crons": [
     {
       "path": "/v1/ledger/outbox/sweep?limit=25",

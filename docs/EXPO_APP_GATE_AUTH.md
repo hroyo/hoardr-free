@@ -27,7 +27,7 @@ These are facts in the current tree, not criticism of the walking skeleton:
 2. **Native sessions are currently volatile.** `apps/mobile/src/lib/session-storage.tsx` and `.native.tsx` use an in-memory `Map`; a native app restart loses the session. Web uses `window.localStorage` in `session-storage.web.tsx`.
 3. **The current API client uses an explicit session header.** `apps/mobile/src/lib/api.ts` sends `x-hoardr-session-token`, a deliberate decision recorded in `DECISIONS.md` (2026-12-04 entry beginning "Chose an explicit `x-hoardr-session-token` header"). This avoids depending on cross-site browser cookies in the client-only Expo web artifact.
 4. **The API already enforces the real boundary.** `apps/api/src/middleware/auth.ts` accepts the signed Better Auth session cookie or the explicit session-token header, resolves a principal, and rejects untrusted senders. CORS is fail-closed to origins listed in `WEB_APP_ORIGINS` in `apps/api/src/app.ts`.
-5. **Better Auth Expo integration is planned but not implemented.** `plans/06-mobile-expo.md` calls for `@better-auth/expo` plus `expo-secure-store`; neither the server-side Expo plugin nor the client plugin is wired yet.
+5. **Better Auth Expo integration is planned but not implemented.** `plans/archive/06-mobile-expo.md` calls for `@better-auth/expo` plus `expo-secure-store`; neither the server-side Expo plugin nor the client plugin is wired yet.
 6. **The product web export is intentionally client-only.** `apps/mobile/app.json` uses `web.output: "single"`. ADR-7 in `ARCHITECTURE.md` says Expo is the entire product UI, the web export is client-only, and API routes/server functions in `apps/mobile` are forbidden because `apps/api` is the only backend authority.
 7. **The prod domain split is already decided.** `DECISIONS.md` records `app.hoardr.free` for the Expo web app, `hoardr.free` plus `www.hoardr.free` for the Next.js marketing surface, and no custom dev-lane domains. The API host is still undecided, with `api.hoardr.free` only the natural candidate.
 8. **No universal-link infrastructure exists yet.** There is no iOS `associatedDomains`, no Android App Links intent filter, no `public/.well-known/apple-app-site-association`, and no `assetlinks.json` in the mobile app today.
@@ -214,8 +214,8 @@ Internal references:
 
 - `ARCHITECTURE.md` — ADR-1, ADR-2, ADR-7; especially the product-surface decision.
 - `DECISIONS.md` — 2026-12-04 entries for domain split, web output, EAS Hosting, and explicit session-token transport.
-- `plans/06-mobile-expo.md` — intended Better Auth Expo, SecureStore, Expo Linking, and typed-client direction.
-- `plans/07-web-gtm.md` — Next.js marketing-only scope.
+- `plans/archive/06-mobile-expo.md` — intended Better Auth Expo, SecureStore, Expo Linking, and typed-client direction.
+- `plans/archive/07-web-gtm.md` — Next.js marketing-only scope.
 - `apps/mobile/src/app/_layout.tsx` — current unguarded root navigator.
 - `apps/mobile/src/lib/api.ts` — current explicit-token API client.
 - `apps/mobile/src/lib/session-storage.tsx` and `session-storage.web.tsx` — current volatile/web storage split.

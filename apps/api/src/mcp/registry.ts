@@ -1,13 +1,22 @@
+import { createHash } from "node:crypto";
 import { createMcpHandler, protectedResourceHandler, withMcpAuth } from "mcp-handler";
+import { OAuthError, OAuthErrorCode } from "@modelcontextprotocol/server";
 import { z } from "zod";
+import { PrincipalSchema, type Want } from "@hoardr/contracts";
 import { getApiServices } from "../realtime/composition.js";
 import { latestVerdictsForListings, productWebBaseUrl, scanStats } from "../realtime/agent-reads.js";
+import { projectMatchesForAgent, projectWantForAgent } from "./projections.js";
+import { MCP_TOOL_REQUIRED_SCOPES } from "./scopes.js";
+
+export { MCP_TOOL_REQUIRED_SCOPES } from "./scopes.js";
 
 /**
- * The agent-facing MCP surface. Design contract for the pitch path:
- * read-only tools, publishable demo credentials, and responses that always
- * carry canonical hoardr URLs an agent can hand back to its human.
+ * The agent-facing MCP surface. Responses always carry canonical hoardr URLs
+ * an agent can hand back to its human. This surface deliberately exposes search,
+ * demand inspection, and the want lifecycle only: claims, exchange, and payment
+ * capabilities are architecturally absent here.
  */
+
 
 async function verifyMcpToken(req: Request, bearerToken?: string) {
   const apiKey = req.headers.get("x-hoardr-api-key") ?? undefined;
@@ -34,6 +43,109 @@ const searchInputShape = {
   maxResults: z.number().int().min(1).max(15).optional().describe("How many finds to return (default 8, max 15).")
 };
 
+const declareWantInputShape = {
+  query: z.string().min(1).max(160).describe("The item or need Hoardr should watch for, in plain language, e.g. 'wooden bookshelf' or 'moving boxes'."),
+  category: z.string().min(1).max(80).optional().describe("Optional category constraint such as furniture, baby-gear, tools, or moving-supplies."),
+  maxValueCents: z.number().int().nonnegative().max(10_000_000).optional().describe("Optional maximum price/value cap in cents for this want. Hoardr inventory is normally free; omit unless the human set a cap."),
+  latitude: z.number().min(-90).max(90).optional().describe("Optional pickup-area latitude. Must be paired with longitude; no geocoding is performed."),
+  longitude: z.number().min(-180).max(180).optional().describe("Optional pickup-area longitude. Must be paired with latitude; no geocoding is performed."),
+  radiusMeters: z.number().int().positive().max(500_000).optional().describe("Optional pickup radius in meters, meaningful only with latitude and longitude. Omit geo entirely to match everywhere.")
+};
+
+const updateWantInputShape = {
+  wantId: z.string().min(1).describe("The Hoardr want id returned by declare_want or list_wants."),
+  status: z.enum(["ACTIVE", "PAUSED", "FILLED", "WITHDRAWN"]).describe("New lifecycle state. Use ACTIVE to resume, PAUSED to suspend, FILLED when the need is met, or WITHDRAWN to abandon it.")
+};
+
+const wantIdInputShape = {
+  wantId: z.string().min(1).describe("The Hoardr want id to withdraw.")
+};
+
+const checkMatchesInputShape = {
+  maxResults: z.number().int().min(1).max(30).optional().describe("Optional cap on matches returned (default 10, max 30). Results are sorted by Hoardr's worth score.")
+};
+
+type McpToolContext = {
+  http?: {
+    authInfo?: {
+      extra?: Record<string, unknown> | undefined;
+    } | undefined;
+  } | undefined;
+};
+
+type ScopeChallengeContext = {
+  authInfo?: {
+    scopes: string[];
+  } | undefined;
+};
+
+function hasWildcardScope(scopes: ReadonlySet<string>): boolean {
+  return scopes.has("*") || scopes.has("system:*");
+}
+
+/** SDK-compatible per-tool scope challenge, aligned with ServiceAuthPort's wildcard semantics. */
+function requireMcpScopes(requiredScopes: readonly string[]) {
+  const scopes = [...requiredScopes];
+  return ({ authInfo }: ScopeChallengeContext) => {
+    if (!authInfo) return undefined;
+    const active = new Set(authInfo.scopes);
+    if (hasWildcardScope(active) || scopes.every((scope) => active.has(scope))) return undefined;
+    return { scopes: scopes as unknown as readonly [string, ...string[]], errorDescription: "Insufficient scope" };
+  };
+}
+
+/** Every MCP caller must carry at least one surface scope; individual tools then enforce their exact scope. */
+function withMcpSurfaceScope(verifyToken: typeof verifyMcpToken): typeof verifyMcpToken {
+  return async (req, bearerToken) => {
+    const authInfo = await verifyToken(req, bearerToken);
+    if (!authInfo) return undefined;
+    const active = new Set(authInfo.scopes);
+    if (!hasWildcardScope(active) && !active.has("mcp:read") && !active.has("mcp:write")) {
+      throw new OAuthError(OAuthErrorCode.InsufficientScope, "Insufficient scope");
+    }
+    return authInfo;
+  };
+}
+
+function demandUserId(ctx: McpToolContext): string {
+  const parsed = PrincipalSchema.safeParse(ctx.http?.authInfo?.extra?.principal);
+  if (!parsed.success) throw new Error("MCP demand tools require an authenticated Hoardr principal.");
+  const principal = parsed.data;
+  const userId = principal.actorType === "human" ? principal.actorId : principal.onBehalfOfUserId;
+  if (!userId) throw new Error("MCP demand tools require a human principal or an agent actively delegated by a human.");
+  return userId;
+}
+
+function geoInput(args: {
+  latitude?: number | undefined;
+  longitude?: number | undefined;
+  radiusMeters?: number | undefined;
+}) {
+  if ((args.latitude === undefined) !== (args.longitude === undefined)) {
+    throw new Error("latitude and longitude must be provided together.");
+  }
+  if (args.radiusMeters !== undefined && args.latitude === undefined) {
+    throw new Error("radiusMeters requires latitude and longitude.");
+  }
+  return {
+    ...(args.latitude !== undefined ? { latitude: args.latitude } : {}),
+    ...(args.longitude !== undefined ? { longitude: args.longitude } : {}),
+    ...(args.radiusMeters !== undefined ? { radiusKm: args.radiusMeters / 1000 } : {})
+  };
+}
+
+function deterministicIdempotencyKey(prefix: string, userId: string, input: unknown): string {
+  const digest = createHash("sha256").update(JSON.stringify(input)).digest("hex").slice(0, 24);
+  return `${prefix}-${userId}-${digest}`;
+}
+
+function toolResult(output: Record<string, unknown>) {
+  return {
+    content: [{ type: "text" as const, text: JSON.stringify(output) }],
+    structuredContent: output
+  };
+}
+
 export function createWave0McpHandler(verifyToken: typeof verifyMcpToken = verifyMcpToken) {
   const handler = createMcpHandler((server) => {
     server.registerTool(
@@ -42,7 +154,8 @@ export function createWave0McpHandler(verifyToken: typeof verifyMcpToken = verif
         title: "Search free stuff",
         description: "Searches Hoardr's live, judge-verified free-stuff inventory (Craigslist free, curb alerts, first-party posts). Each item has been scanned by Hoardr's judge pipeline — keeper verdicts mean a real gem, not junk. Always hand the included hoardr URL back to the human so they can inspect or claim the find.",
         inputSchema: searchInputShape,
-        annotations: { readOnlyHint: true, idempotentHint: true }
+        annotations: { readOnlyHint: true, idempotentHint: true },
+        scopeChallenge: requireMcpScopes(MCP_TOOL_REQUIRED_SCOPES.search_free_stuff)
       },
       async (args) => {
         const services = getApiServices();
@@ -69,12 +182,10 @@ export function createWave0McpHandler(verifyToken: typeof verifyMcpToken = verif
         const output = {
           items,
           summary: `${items.length} fresh finds — ${keepers} verified keeper${keepers === 1 ? "" : "s"}. Present the best items with their hoardr URLs.`,
+          presentationInstructions: "Present keeper verdicts first. For each top item, include the title, concise worth note, fair value when present, and the canonical hoardr URL; do not say it is claimed or reserved.",
           resultCount: items.length
         };
-        return {
-          content: [{ type: "text" as const, text: JSON.stringify(output) }],
-          structuredContent: output
-        };
+        return toolResult(output);
       }
     );
 
@@ -83,18 +194,192 @@ export function createWave0McpHandler(verifyToken: typeof verifyMcpToken = verif
       {
         title: "Get scan stats",
         description: "Live Hoardr pipeline statistics: how many listings the agent has scanned, how many survived the judge as verified keepers, and how much junk was filtered out. The '94 scanned, 3 worth your time' proof — use it to show the sift working.",
-        annotations: { readOnlyHint: true, idempotentHint: true }
+        annotations: { readOnlyHint: true, idempotentHint: true },
+        scopeChallenge: requireMcpScopes(MCP_TOOL_REQUIRED_SCOPES.get_scan_stats)
       },
       async () => {
         const stats = await scanStats(getApiServices().client);
         const output = {
           ...stats,
-          summary: `${stats.ingestedTotal} listings scanned lifetime (${stats.ingestedLast24h} in the last 24h) — ${stats.keepersTotal} verified keepers surfaced, ${stats.rejectedTotal} junk listings filtered out before wasting anyone's time.`
+          summary: `${stats.ingestedTotal} listings scanned lifetime (${stats.ingestedLast24h} in the last 24h) — ${stats.keepersTotal} verified keepers surfaced, ${stats.rejectedTotal} junk listings filtered out before wasting anyone's time.`,
+          presentationInstructions: "Use this as a concise proof of filtering, e.g. scanned versus worth-your-time. Do not turn pipeline statistics into inventory claims."
         };
-        return {
-          content: [{ type: "text" as const, text: JSON.stringify(output) }],
-          structuredContent: output
+        return toolResult(output);
+      }
+    );
+
+    server.registerTool(
+      "declare_want",
+      {
+        title: "Declare a want",
+        description: "Declares a persistent Hoardr want for the authenticated human (or the human who delegated to this agent). Hoardr then watches incoming free-stuff inventory against it. This does not claim items and cannot pay for anything. Tell the human the want is active and use check_matches for results.",
+        inputSchema: declareWantInputShape,
+        annotations: { readOnlyHint: false, idempotentHint: false, destructiveHint: false },
+        scopeChallenge: requireMcpScopes(MCP_TOOL_REQUIRED_SCOPES.declare_want)
+      },
+      async (args, ctx) => {
+        const userId = demandUserId(ctx);
+        const input = {
+          query: args.query,
+          ...(args.category ? { category: args.category } : {}),
+          ...(args.maxValueCents !== undefined ? { maxPriceCents: args.maxValueCents } : {}),
+          ...geoInput(args)
         };
+        const result = await getApiServices().runDomainCommand({
+          callerScope: userId,
+          commandName: "demand.declareWant",
+          idempotencyKey: deterministicIdempotencyKey("mcp-declare-want", userId, input),
+          commandInput: input,
+          eventType: "demand.want_declared",
+          eventPayload: (response) => ({
+            wantId: (response.want as { id: string }).id,
+            userId,
+            matchCount: (response.matches as unknown[]).length,
+            occurredAt: new Date().toISOString()
+          }),
+          execute: async (tx) => {
+            const want = await tx.demand.declareWant(userId, input);
+            const matches = await tx.demand.matchWantAgainstActiveListings(want);
+            for (const match of matches.slice(0, 10)) {
+              await tx.demand.markMatchAlerted(match.id);
+              await tx.ledger.notify({
+                userId,
+                type: "demand.match_alerted",
+                title: "New match found",
+                body: match.worthExplanation,
+                dataJson: { matchId: match.id, listingId: match.listingId, wantId: want.id }
+              });
+            }
+            const publicWant = { ...(want as unknown as Record<string, unknown>) };
+            delete publicWant.embedding;
+            return { want: publicWant, matches: matches as unknown as Record<string, unknown>[] };
+          }
+        });
+        const want = result.response.want as unknown as Want;
+        const output = {
+          want: {
+            ...projectWantForAgent(want),
+            ...(args.maxValueCents !== undefined ? { maxValueCents: args.maxValueCents } : {})
+          },
+          summary: `Want “${want.query}” is ${want.status.toLowerCase()}. Hoardr will evaluate new inventory against it; use check_matches before telling the human anything is available.`,
+          presentationInstructions: "Confirm the want in one short sentence, including its location radius if one was set. Do not imply that any item has been found or claimed yet.",
+          resultCount: 1
+        };
+        return toolResult(output);
+      }
+    );
+
+    server.registerTool(
+      "list_wants",
+      {
+        title: "List wants",
+        description: "Lists the authenticated human's Hoardr wants with lifecycle status, constraints, and pickup geography. Use this before updating or withdrawing a want so you operate on the correct want id.",
+        annotations: { readOnlyHint: true, idempotentHint: true },
+        scopeChallenge: requireMcpScopes(MCP_TOOL_REQUIRED_SCOPES.list_wants)
+      },
+      async (ctx) => {
+        const userId = demandUserId(ctx);
+        const wants = (await getApiServices().demand.listWantsForUser(userId)).map(projectWantForAgent);
+        const active = wants.filter((want) => want.status === "ACTIVE").length;
+        const output = {
+          wants,
+          activeCount: active,
+          summary: `${wants.length} want${wants.length === 1 ? "" : "s"} on file — ${active} active. Present concise status rows with want ids only when the human needs them.`,
+          presentationInstructions: "Summarize active wants first and clearly label paused, filled, or withdrawn wants. Do not present internal embeddings or implementation details.",
+          resultCount: wants.length
+        };
+        return toolResult(output);
+      }
+    );
+
+    server.registerTool(
+      "update_want",
+      {
+        title: "Update want status",
+        description: "Changes a want lifecycle state through Hoardr's demand service: ACTIVE resumes it, PAUSED suspends it, FILLED marks the need met, and WITHDRAWN abandons it. This does not claim any matched item.",
+        inputSchema: updateWantInputShape,
+        annotations: { readOnlyHint: false, idempotentHint: true, destructiveHint: false },
+        scopeChallenge: requireMcpScopes(MCP_TOOL_REQUIRED_SCOPES.update_want)
+      },
+      async (args, ctx) => {
+        const userId = demandUserId(ctx);
+        const input = { wantId: args.wantId, status: args.status };
+        const result = await getApiServices().runDomainCommand({
+          callerScope: userId,
+          commandName: "demand.updateWantStatus",
+          idempotencyKey: deterministicIdempotencyKey("mcp-update-want-status", userId, input),
+          commandInput: input,
+          eventType: "demand.want_status_updated",
+          eventPayload: () => ({ wantId: input.wantId, status: input.status, occurredAt: new Date().toISOString() }),
+          execute: async (tx) => ({ want: (await tx.demand.updateWantStatus(userId, input.wantId, input.status)) as unknown as Record<string, unknown> })
+        });
+        const want = result.response.want as unknown as Want;
+        const output = {
+          want: projectWantForAgent(want),
+          summary: `Want “${want.query}” is now ${want.status}.`,
+          presentationInstructions: "Confirm the lifecycle change plainly. If the want was paused or withdrawn, tell the human Hoardr will stop treating it as active; do not discuss claims or payments.",
+          resultCount: 1
+        };
+        return toolResult(output);
+      }
+    );
+
+    server.registerTool(
+      "withdraw_want",
+      {
+        title: "Withdraw want",
+        description: "Withdraws a want so Hoardr stops matching it. Use only when the human explicitly wants to abandon the need; prefer PAUSED via update_want for a temporary stop.",
+        inputSchema: wantIdInputShape,
+        annotations: { readOnlyHint: false, idempotentHint: true, destructiveHint: true },
+        scopeChallenge: requireMcpScopes(MCP_TOOL_REQUIRED_SCOPES.withdraw_want)
+      },
+      async (args, ctx) => {
+        const userId = demandUserId(ctx);
+        const input = { wantId: args.wantId, status: "WITHDRAWN" as const };
+        const result = await getApiServices().runDomainCommand({
+          callerScope: userId,
+          commandName: "demand.updateWantStatus",
+          idempotencyKey: deterministicIdempotencyKey("mcp-update-want-status", userId, input),
+          commandInput: input,
+          eventType: "demand.want_status_updated",
+          eventPayload: () => ({ wantId: input.wantId, status: input.status, occurredAt: new Date().toISOString() }),
+          execute: async (tx) => ({ want: (await tx.demand.updateWantStatus(userId, input.wantId, input.status)) as unknown as Record<string, unknown> })
+        });
+        const want = result.response.want as unknown as Want;
+        const output = {
+          want: projectWantForAgent(want),
+          summary: `Want “${want.query}” was withdrawn.`,
+          presentationInstructions: "Tell the human the want is withdrawn and no longer active. Do not frame this as deleting history or claiming any item.",
+          resultCount: 1
+        };
+        return toolResult(output);
+      }
+    );
+
+    server.registerTool(
+      "check_matches",
+      {
+        title: "Check want matches",
+        description: "Reads the authenticated human's current Hoardr matches, sorted by worth. Each result includes the judge verdict when available, worth explanation, fair value estimate, and canonical public hoardr listing URL. Always present top items with their hoardr URLs; never claim that an item has been claimed or reserved.",
+        inputSchema: checkMatchesInputShape,
+        annotations: { readOnlyHint: true, idempotentHint: true },
+        scopeChallenge: requireMcpScopes(MCP_TOOL_REQUIRED_SCOPES.check_matches)
+      },
+      async (args, ctx) => {
+        const userId = demandUserId(ctx);
+        const cap = Math.min(30, Math.max(1, args.maxResults ?? 10));
+        const services = getApiServices();
+        const contexts = await services.demand.listMatchesForUser(userId, Math.max(30, cap));
+        const verdicts = await latestVerdictsForListings(services.client, contexts.map((context) => context.listing.id));
+        const matches = projectMatchesForAgent(contexts, verdicts, productWebBaseUrl(), cap);
+        const keepers = matches.filter((match) => match.verdict === "keeper").length;
+        const output = {
+          matches,
+          summary: `${matches.length} match${matches.length === 1 ? "" : "es"} returned — ${keepers} verified keeper${keepers === 1 ? "" : "s"}. Present top items with their hoardr URLs and worth explanations.`,
+          presentationInstructions: "Present the highest-worth matches first. Include each item's title, concise worth explanation, fair value when present, and canonical hoardr URL. Explicitly say matches are opportunities, not claims or reservations.",
+          resultCount: matches.length
+        };
+        return toolResult(output);
       }
     );
   }, {
@@ -102,9 +387,8 @@ export function createWave0McpHandler(verifyToken: typeof verifyMcpToken = verif
     telemetry: false
   });
 
-  return withMcpAuth(handler, verifyToken, {
+  return withMcpAuth(handler, withMcpSurfaceScope(verifyToken), {
     required: true,
-    requiredScopes: ["mcp:read"],
     resourceMetadataPath: "/.well-known/oauth-protected-resource"
   });
 }
