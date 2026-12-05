@@ -66,7 +66,7 @@ Native modules bake into the dev-client at build time; every addition after the 
 
 ## 2. Current-state inventory (what exists today)
 
-Verified against the working tree 2026-12-06, **re-verified 2026-12-06 in the audit pass — parts of the A-track have already landed piecemeal.** The inventory is now three lists: landed, landed-but-incoherent, missing. **Before any execution step, re-verify — this tree is moving daily.**
+**Re-verified 2026-12-06 against the reconciled tree.** Wave 3 (plan 10) is **done** — durable workflow runtime, `apps/api/src/agent-chat/`, write-capable MCP tools, and the `chat.tsx`/`agent-keys.tsx` screens are on origin/main. The native iOS pass (previously uncommitted WIP) is now committed on `feature/machine-boot-scroll-power` and **merged with wave-3 main, typecheck green (11/11 tasks)** — zero overlapping edits existed (wave 3 never touched the moved flat screens). The merged tree is the baseline this plan executes against. Before any execution step, re-verify — this tree is moving daily.
 
 **Already landed (do not rebuild — integrate or finish):**
 
@@ -77,10 +77,12 @@ Verified against the working tree 2026-12-06, **re-verified 2026-12-06 in the au
 - `src/lib/preload.ts`, `src/lib/onboarding-persist.{native,web}.ts`, `src/lib/onboarding.ts` exist — §4b/§5 groundwork present in unknown completeness.
 - Routes `sign-in.tsx` and `onboarding.tsx` already exist **inside the array group** (wrong home — they belong to `(guest)/`).
 - Public unauthenticated listing read path (`/v1/supply/public/listings/:id`) exists on the API — agent-handed URLs are the signup funnel and must stay reachable by guests.
+- **Wave-3 mobile surfaces (from the merge): `chat.tsx` and `agent-keys.tsx` exist at the app root** — outside the array group, outside any guard — with `chat-stream*.tsx`/`chat-config.ts`/`chat-contract.ts`/`agent-keys*` libs. The chat screen already consumes `fetchWants()` correctly (one merge adaptation landed: token-internal API client). These are real product surfaces that must be *placed* by the guard refactor, not rewritten.
 
 **Landed but incoherent (the actual problem this plan solves):**
 
-- **Three parallel auth file families coexist** in `src/lib`: `auth-client.*` (the future), `auth-actions.*` + `session-storage.*` + `auth-credentials.*` (the hand-rolled present), `google-sign-in.*` (hand-rolled social). A4 must name each file's disposition explicitly — delete, gut, or keep — before writing new code. **No parallel implementations may survive the refactor.**
+- **Three parallel auth file families coexist** in `src/lib`: `auth-client.*` (the future), `auth-actions.*` + `session-storage.*` + `auth-credentials.*` (the hand-rolled present), `google-sign-in.*` (hand-rolled social — note wave 3 renamed these to `.tsx`; the A4 disposition covers them regardless). A4 must name each file's disposition explicitly — delete, gut, or keep — before writing new code. **No parallel implementations may survive the refactor.**
+- **The wave-3 chat/agent-keys screens hand-check `getSessionToken()` exactly like the tab screens** — they are consumers to migrate in A4, not exceptions.
 - `session-storage.native.tsx` in-memory `Map` cold-start bug and the per-screen `getSessionToken()` hand-checks persist **where the old family is still wired** — audit every consumer, not just the tab screens.
 - `x-hoardr-session-token` manual plumbing + the iOS-only `Origin` header fix exist but are unproven on device; whether they survive depends on the A4 verification (below).
 - No guards anywhere; no canonical auth authority in use even though `useSession()` is available in the tree.
@@ -105,7 +107,17 @@ src/app/
     (tabs)/
       (index)/  (wants)/  (pickups)/  (notifications)/
       post.tsx  exchange/[claimId].tsx
+    chat.tsx                     ← wave-3 agent surface, moved — authed-only (the
+                                   personal agent acts on your wants/matches; there is
+                                   no guest-useful version. If a guest teaser is ever
+                                   wanted it is a marketing decision, not this plan)
+    agent-keys.tsx               ← wave-3 key screen, moved — authed-only by construction
+  (scan)/                        ← RESERVED: plan-09 sift theater lands here inside
+                                   (authed) when the event stream ships — recorded now
+                                   so no future surface improvises its own placement
 ```
+
+Future surfaces rule: any new screen in any plan is declared authed or guest **in the plan that introduces it** and lands in the matching group. Screens are never added at the app root.
 
 **Guard model (the core decision):** `Stack.Protected` is the *only* auth gate. **Semantics, verified against the installed expo-router 58 types (`build/views/Protected.d.ts`) and Thonk's production usage: `guard: true` = screens accessible; `guard: false` = redirected away to `redirectTo` (or the navigator anchor).** Therefore: `(authed)` is wrapped in `guard={isAuthenticated}` — never the inverse. Signin/onboarding are wrapped in `guard={!isAuthenticated}` with `redirectTo` pointing at the feed, so authed users can't navigate back into them. **Do not bake resolution state into the guard expression** (`!authResolved || …` is racy in both directions — guards evaluate at render time, and while auth is unresolved `isAuthenticated` is false, so a redirect would fire before resolution completes). The correct pattern is Thonk's: the layout **renders `null` while auth/flag contexts are unresolved, so the navigator — and its guards — never evaluates unresolved state at all**; when it does render, `isAuthenticated` is already truth. Individual screens **never** branch on auth again — inside `(authed)` a token is guaranteed to exist, which deletes the whole class of half-rendered screens.
 
@@ -144,6 +156,8 @@ src/app/
 **P5. Screen simplification.** Once guards (§3) and this pipeline exist, feed/wants/pickups/notifications render first-frame from cache with zero loading flash; their existing fetch logic becomes revalidation. This is where the landed "land loaded" feel actually comes from — the preload alone only warms, the cache-first render is what shows it.
 
 ## 5. Onboarding track — the raccoon dialogue funnel
+
+**Coexistence note (added post-wave-3):** the conversational agent's onboarding interview is **shipped code** (wave 3 — `/chat` elicits wants conversationally), not a hypothetical. The §5 funnel is the challenger, not the incumbent. The deliberate distinction: the funnel is a 60-second deterministic first-want capture at first launch (zero LLM cost, zero latency variance, works offline-degraded); the agent interview is open-ended depth inside the chat surface. **Open founder decision:** does the funnel still earn its place as specified, does funnel completion hand off into the chat thread as its first context, or is §5 descoped in favor of routing fresh users directly into the interview? Until resolved, §5 is the only onboarding plan-11 executes — but step 5 of the execution order must not start before this decision is recorded in DECISIONS.md. Voice coherence matters either way: the funnel's first-person raccoon and the chat agent's voice must read as the same character, not two mascots.
 
 **Design principle:** onboarding *is* creating the first want. The funnel produces a real artifact in the system, not a disposable tutorial — Hoardr's "proof before action" voice applied to the first-run experience.
 
@@ -193,7 +207,7 @@ Sequenced for independent verification; A-track first because everything depends
 
 0. **Re-inventory + dependency batch (do first, same day):** verify what of A2/A3 actually landed (§2 warns: the tree moves daily), then install the four remaining native modules (`expo-notifications expo-apple-authentication expo-location expo-haptics`) and **trigger the EAS dev-client rebuild immediately** — it is wall-clock and everything downstream tests against it. Lane wrapper: `pnpm build:mobile:dev` / `development-simulator` variant.
 1. **A2 + A4** server `expo()` plugin + collapse the hand-rolled families into the already-present `auth-client` (one PR-sized unit — the disposition table is the deliverable, not just working code). A1's remaining install rides step 0.
-2. **§3 guard refactor** — route restructure into `(guest)/(authed)` with the corrected guard polarity (§3), screens simplified; `sign-in.tsx`/`onboarding.tsx` move out of the array group into `(guest)/`
+2. **§3 guard refactor** — route restructure into `(guest)/(authed)` with the corrected guard polarity (§3), screens simplified; `sign-in.tsx`/`onboarding.tsx` move out of the array group into `(guest)/`; **the wave-3 `chat.tsx`/`agent-keys.tsx` move into `(authed)` here** — they are already-guarded-by-hand screens becoming guard-protected surfaces, and their `getSessionToken()` checks die in this step, not later
 3. **§4b preload pipeline** — depends on guards (needs the authed shell seam) and auth authority; screens go cache-first here, and this is the step after which the app *feels* landed. Audit the already-existing `preload.ts` first — finish it, don't rewrite it blind.
 4. **A5** device auth proof: sign-in, cold-start persistence, sign-out, Google round-trip
 5. **§5 onboarding funnel** — biggest single piece; can parallelize with N-track after step 2; funnel completion feeds the preload pipeline (first want + first cache warm in one motion)

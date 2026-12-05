@@ -14,8 +14,15 @@ Waves 0–2: ARCHIVED — merged reality or formally closed. See archive/README.
 Wave 3:    COMPLETED — 10-agent-harness-wave.md is retained in place as the
           completed handoff/verification record.
 
-Forward:   09-scan-sift-scene.md — deferred visual track, still gated on a real
-          scan/judge event stream. It is the only remaining forward plan file.
+Forward:   11-mobile-native-app.md — ACTIVE forward plan: auth hardening collapse
+          (better-auth expo client), guest/authed guard restructure, preload
+          pipeline, onboarding funnel, NativeTabs completion. Audited 2026-12-06
+          against the wave-3-merged tree; executes after the wave-3 merge branch
+          lands on main. Wave-3 surfaces chat.tsx/agent-keys.tsx are placed into
+          (authed) by this plan — read its §2/§3 before touching apps/mobile.
+
+           09-scan-sift-scene.md — deferred visual track, still gated on a real
+          scan/judge event stream.
 ```
 
 Historical wave ordering (0→1→2) is preserved in `archive/`. Do not reopen archived Wave 2 master-saga/migration items unless a human explicitly starts a new wave.
@@ -70,7 +77,7 @@ Historical wave ordering (0→1→2) is preserved in `archive/`. Do not reopen a
 | Scan event stream | Plan 09 remains gated because the scan pipeline does not yet expose the real event stream needed for honest sift theater. |
 | GTM | Waitlist persistence/analytics unresolved. |
 | Payments/buyers | Formally postponed with the free-MVP decision; no Stripe, metering, campaigns, vouchers, or agent commerce authority. |
-| Native mobile | Expo web is live; the native hardening/pass (Apple sign-in, secure-store, reverse-domain callbacks, device testing) is future work. |
+| Native mobile | Expo web is live; the native hardening/pass (Apple sign-in, secure-store, reverse-domain callbacks, device testing) is owned by `11-mobile-native-app.md`. |
 
 ---
 
