@@ -24,10 +24,12 @@ Keep three runtime roles strictly separate, consolidated onto **one compute plat
 
 **Every role below exists twice — once per lane (ADR-2).** Dev and prod are parallel deployment lanes of the same system: each lane is a complete duplicate deployment (separate Vercel project, Neon project, workflow runtime instance, R2 bucket/namespace, env files, secrets, data). Lane-agnostic code promotes unchanged; data never migrates between lanes. Nothing in the runtime roles may assume a singleton instance — all configuration arrives via the lane env, never hardcoded endpoints:
 
-1. **API & Boundary Host (`apps/api` on Vercel Functions / Fluid Compute)** — Single write authority and composition root. Hosts standard Hono (`Request`/`Response`) REST routes, Streamable HTTP MCP server (`mcp-handler@2` with OAuth 2.1 + MCP Apps), signed webhook emitters, and transactional outbox enqueueing.
-2. **Orchestrator (`apps/worker` on Vercel Workflows + Queues + Cron)** — Multi-domain durable workflows (`claim → approve → lease → settle → redeem`, GTM city launches, drift backchecks) via the open-source `workflow` SDK (`'use workflow'`, `'use step'`, `sleep`, hooks), plus **batched** Cron/Queue jobs for outbox draining, stale TTL sweeps, and Tier-1 HTTP index polling. Calls `apps/api` internal authenticated commands; **never writes domain tables directly**.
+1. **API & Boundary Host (`apps/api` on Vercel Functions / Fluid Compute)** — Single write authority and composition root. Hosts standard Hono (`Request`/`Response`) REST routes, Streamable HTTP MCP server (`mcp-handler@2` with OAuth 2.1 + MCP Apps), signed webhook emitters, transactional outbox enqueueing, and the first-party agent-chat SSE boundary.
+2. **Orchestrator (Vercel Workflows + Queues + Cron)** — Multi-domain durable workflows (`claim → approve → lease → settle → redeem`, GTM city launches, drift backchecks) via the open-source `workflow` SDK (`'use workflow'`, `'use step'`, `sleep`, hooks), plus **batched** Cron/Queue jobs for outbox draining, stale TTL sweeps, and Tier-1 HTTP index polling. Calls `apps/api` internal authenticated commands; **never writes domain tables directly**.
    - **Cost guardrail:** Never spawn 1 Workflow per raw scraped listing — batch raw ingest and pre-filtering in Cron/Queue jobs, and start Workflows only for durable, long-lived state (claims, human approvals, leases, settlements) with `auto-delete` enabled on short-lived runs.
 3. **Disposable Bootstrap Executors (`apps/actors` — HTTP Functions + Vercel Sandbox)** — Transitional scrapers completely decoupled from Postgres and `packages/core`. Tier-1 HTTP index diffs (`impit`) run in fast batched Vercel Cron/Function invocations; bursty Tier-2 browser scrapes (Patchright) and isolated canonical agent evals run on demand in **Vercel Sandbox** (Firecracker microVMs, Active CPU pricing). Write raw payloads to R2 and submit normalized candidates exclusively through `apps/api`'s `supply.ingest` command. As exclusive first-party and agent-posted supply grows, `apps/actors` can be throttled or retired with zero core code changes.
+
+**Post-Wave 3 implementation note:** the first production Workflow SDK use is intentionally narrower than the original master-saga picture. Durable agent-chat workflows are bundled as queue-triggered functions inside the `hoardr-api-dev` Vercel project (`apps/api/src/agent-chat` plus the `apps/api/src/workflows` scaffold); the legacy outbox/cron/queue supply pipeline remains unmigrated. `apps/worker` is still the dependency-constrained worker package boundary, but there is currently no separate worker deployment hosting the agent runtime. Treat this as the as-built topology until a future wave deliberately migrates additional orchestration.
 
 ```mermaid
 flowchart LR
@@ -43,7 +45,7 @@ flowchart LR
         OUT["Outbox Enqueue + Vercel Queues Consumer"]
     end
 
-    subgraph WORKER["Orchestrator (apps/worker — Vercel Workflows + Queues + Cron)"]
+    subgraph WORKER["Orchestrator (Vercel Workflows + Queues + Cron — currently embedded in apps/api deployment)"]
         SAGA["Durable Workflows & Crons"]
         WAIT["Durable Hooks (human approval & claim leases)"]
     end
@@ -83,7 +85,7 @@ hoardr/
 │   ├── contracts/               # Zero-runtime-DB Zod schemas, branded IDs, Principal,
 │   │                            #   command/query specs, typed exchange turns, DomainError codes, webhooks
 │   ├── db/                      # Drizzle client, per-domain schema files, migrations,
-│   │                            #   read-only SQL views, transactional outbox table
+│   │                            #   read-only SQL views, transactional outbox + agent conversation tables
 │   ├── core/                    # Modular monolith (enforced folder isolation):
 │   │   ├── domains/             #   1 folder = 1 writer slice (NO cross-domain imports):
 │   │   │   ├── identity/        #     users, agents, delegations, OAuth clients, keys, scopes, trust tiers
@@ -106,8 +108,10 @@ hoardr/
 │                                #   mascot asset pipeline. Zero domain logic; the ONLY non-contract
 │                                #   package apps/web and apps/mobile may import
 ├── apps/
-│   ├── api/                     # Hono on Vercel Functions: REST + OpenAPI + mcp-handler@2 + MCP Apps + Queue consumers
-│   ├── worker/                  # Vercel Workflows (workflow SDK), Queues, Crons, durable hooks
+│   ├── api/                     # Hono on Vercel Functions: REST + OpenAPI + MCP + agent-chat SSE,
+│   │                            #   workflow queue consumer shims, outbox/cron internal endpoints
+│   ├── worker/                  # Worker task/package boundary (contracts-only); current Workflow SDK
+│   │                            #   agent runtime is embedded in apps/api, not a separate deployment
 │   ├── actors/                  # Disposable HTTP (impit) + bursty Patchright (Vercel Sandbox) scrapers
 │   ├── mobile/                  # THE product UI (ADR-7): one Expo Router codebase on iOS/Android/web
 │   │                            #   + widgets, platform divergence via .web/.native file variants,
@@ -235,6 +239,7 @@ One domain owns writes to each table. Cross-domain reads live in `packages/core/
 | `supply` | `sources`, `raw_captures`, `listing_clusters`, `listings` *(includes `pricing_mode`, `ask_price_cents`, `quantity_total`, `quantity_remaining`, `owner_user_id`)* | `INGESTED → PREFILTERED_OUT \| JUDGING → ACTIVE \| REJECTED → STALE \| GONE \| CLAIMED \| EXPIRED` |
 | `judge` | `policy_versions`, `verdicts` *(intrinsic `fair_value_low/high_cents`, `condition_grade`, `structured_attributes_json`)*, `judge_receipts` | Policy: `DRAFT → EVALUATING → PROMOTED \| REJECTED \| ROLLED_BACK` |
 | `demand` | `wants` *(includes `max_price_cents`, `mandate_json`, `bundle_id`)*, `taste_profiles`, `matches` | Want: `ACTIVE → PAUSED \| FILLED \| WITHDRAWN` · Match: `CANDIDATE → REVALIDATING → ALERTED \| DROPPED_STALE → CLAIM_PENDING \| PASSED \| EXPIRED` |
+| `conversation` | `agent_threads`, `agent_messages` | User-owned durable chat history; append-only messages with idempotent client-message identity and server attempt ids |
 | `transactions` | `settlements`, `claims` *(includes `settlement_id`, `lease_expires_at`)*, `redemptions`, `contact_threads`, `contact_messages` *(typed turns)*, `campaigns`, `budget_pools`, `charges` *(metering kept separate from future commerce escrow)* | Claim: `PROPOSED → AWAITING_APPROVAL → RESERVED → CONTACTING → FULFILLED \| RELEASED \| FAILED \| DISPUTED` |
 | `ledger` | `outbox_events`, `command_receipts`, `trajectories`, `outcome_events`, `why_memory` | Append-only (outbox: `PENDING → PUBLISHED → DEAD_LETTER`) |
 | `gtm` | `city_zones`, `waitlist_entries`, `leads`, `outreach_runs` | Zone: `SEEDING → THRESHOLD_MET → ACTIVE → PAUSED` |

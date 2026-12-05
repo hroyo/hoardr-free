@@ -1,8 +1,14 @@
 # Plan 10 — Agent Harness Wave (Wave 3) — FULL HANDOFF DOCUMENT
 
+> **STATUS: COMPLETED — verified in the dev lane on 2026-12-05; implementation pushed to `main` at `b35da72`.**
+>
+> Completion evidence: live MCP loop with the real client SDK; durable in-app conversation surviving an API redeploy; fresh-user interview → database want → later canonical match URLs; headless browser proofs for `/agent-keys` and `/chat`; fresh-Devin-agent MCP reality check; substrate parity locked by test; root gates green (types 11/11, boundaries 0 errors, unit 148 passed / 1 skipped). Approximate onboarding cost measured at 8,045 tokens / 1,246 costMicros using the repo's static observational cost table.
+>
+> This file is now the completed handoff and verification record, not an active work order. The remaining forward plan is `09-scan-sift-scene.md`.
+
 **This document is self-contained. It is designed to be handed to an orchestrating agent with zero prior context, which may spawn subagents for parallel workstreams. Everything needed is either in this file or at the exact paths referenced inside the repo.**
 
-- **Wave:** 3 — the single active forward wave. Wave 2 is CLOSED (see absorption ledger, §3).
+- **Wave:** 3 — completed. Wave 2 is CLOSED (see absorption ledger, §3).
 - **Depends on:** merged Wave 1 reality — demand/identity/judge/match pipeline is LIVE in dev. Nothing in this wave builds pipeline capability; it exposes and orchestrates what exists.
 - **Canonical reading order before writing any code:** `AGENTS.md` (lane rules + engineering principles — non-negotiable), then this file, then the specific files referenced per workstream.
 
@@ -227,16 +233,16 @@ blockers, and anything you deliberately did NOT do.
 
 ## 8. Orchestrator-level verification gate (the wave is done when ALL pass)
 
-- [ ] `pnpm check:types`, `pnpm check:boundaries`, `pnpm test:unit` green on merged main
-- [ ] **Live dev-lane MCP proof** with real `@modelcontextprotocol/client`: mint personal key → declare want → list wants → check matches → revoke → confirm 401. Negative: demo read-only key rejected on every write tool
-- [ ] **Durable-session money shot:** an in-app conversation that survives a redeploy mid-thread
-- [ ] **In-app end-to-end:** fresh user → interview → want verifiable in DB → matches surface in a later turn with correct URLs
-- [ ] **Headless browser proof** of both new screens (key screen: sign in → block renders → revoke → dead; chat: interview starts)
-- [ ] **Cost measurement:** tokens per onboarding conversation, reported honestly
-- [ ] **Failure modes:** gateway down → fail-closed user-facing state, never broken chat
-- [ ] **Substrate parity audit:** in-app capabilities either exist in MCP or are documented first-party-only with reasons
-- [ ] **Paste-into-fresh-agent reality check** with the personal block in a real client
-- [ ] Lane inventory workflow row updated; DECISIONS.md entries for scope model, workflow introduction, and any parity asymmetries
+- [x] `pnpm check:types`, `pnpm check:boundaries`, `pnpm test:unit` green on merged main
+- [x] **Live dev-lane MCP proof** with real `@modelcontextprotocol/client`: mint personal key → declare want → list wants → check matches → revoke → confirm 401. Negative: demo read-only key rejected on every write tool
+- [x] **Durable-session money shot:** an in-app conversation that survives a redeploy mid-thread
+- [x] **In-app end-to-end:** fresh user → interview → want verifiable in DB → matches surface in a later turn with correct URLs
+- [x] **Headless browser proof** of both new screens (key screen: sign in → block renders → revoke → dead; chat: interview starts)
+- [x] **Cost measurement:** tokens per onboarding conversation, reported honestly
+- [x] **Failure modes:** gateway down → fail-closed user-facing state, never broken chat
+- [x] **Substrate parity audit:** in-app capabilities either exist in MCP or are documented first-party-only with reasons
+- [x] **Paste-into-fresh-agent reality check** with the personal block in a real client
+- [x] Lane inventory workflow row updated; DECISIONS.md entries for scope model, workflow introduction, and any parity asymmetries
 
 ## Explicitly out of scope (do not expand)
 

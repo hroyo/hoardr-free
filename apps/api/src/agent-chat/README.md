@@ -1,55 +1,86 @@
-# Agent chat orchestration integration notes
+# Agent chat orchestration
 
-This directory is intentionally self-contained for Wave 3 ownership. The API composition root is not edited here.
+This module is the first-party conversational agent runtime. It is live in the dev lane as part of Wave 3 and is intentionally a client of the same want/match substrate exposed to external MCP agents.
 
-## Required route mount
+## Mounted API surface
 
-In `apps/api/src/app.ts`, after the existing workflow scaffold mount, the orchestrator needs exactly:
+`apps/api/src/app.ts` mounts:
 
 ```ts
 app.route("/v1/agent/chat", createAgentChatRoutes());
 ```
 
-with:
+The only client endpoint is `POST /v1/agent/chat/stream`. It requires:
 
-```ts
-import { createAgentChatRoutes } from "./agent-chat/routes.js";
-```
+- `accept` containing `text/event-stream`
+- JSON body `{ threadId?, clientMessageId, message, context: { surface: "mobile_chat" } }`
+- `x-hoardr-session-token` resolving to a human Better Auth session principal
+- `idempotency-key` exactly equal to `clientMessageId`
 
-This exposes `POST /v1/agent/chat/stream` because the owned module defines `/stream`.
+OAuth bearer tokens, API keys, internal-worker credentials, and missing principals fail closed. The response is the narrow mobile SSE contract: `thread`, `status`, `text_delta`, `match`, `done`, or `error`. Internal token/cost control chunks are deliberately stripped before the client boundary.
 
-## Required workflow-builder discovery adjustment
+## Durable execution model
 
-`apps/api/scripts/workflow-build.mjs` currently constructs the production builder with `dirs: ["workflows"]`. That scan does not include `apps/api/src/agent-chat/workflow.ts`, so the Hono bundle would contain a `start()` reference whose workflow is missing from the workflow-runtime manifest.
+- One durable `agentChatWorkflow` run per conversation thread.
+- User follow-up turns arrive through Workflow hooks (`createHook`/`resumeHook`).
+- Hook tokens are deterministic HMAC capabilities derived from the internal thread id. They are not the client-visible thread id.
+- Application history lives in `agent_threads` and `agent_messages`; model/context history lives inside the durable Workflow run.
+- Every client message has stable application message ids for idempotent retry, while every execution attempt has a fresh server-generated attempt id so stale chunks in the flat durable stream cannot terminate a retry.
+- The workflow stream carries internal `data-agent-chat-event` control chunks for turn boundaries, match cards, and usage. The SSE adapter only maps chunks for the requested attempt.
 
-The smallest production-safe integration is a discovery shim inside the workflow-owned directory, for example `apps/api/src/workflows/agent-chat.ts`:
+## Workflow-builder integration
 
-```ts
-export { agentChatWorkflow } from "../agent-chat/workflow.js";
-```
+`apps/api/scripts/workflow-build.mjs` discovers both `src/workflows` and `src/agent-chat`. For this directory, only these production inputs are included:
 
-The shim must be added by the orchestrator/workflow owner; it is deliberately not created here because `apps/api/src/workflows/**` is outside this subagent's write ownership. An equivalent alternative is changing builder discovery/filters to include `agent-chat/workflow.ts` while excluding `*.test.ts`, but do **not** blindly add all of `agent-chat/**` without excluding tests.
+- `workflow.ts` — sandboxed durable orchestration
+- `tools.ts` — step-backed domain tools
+- `steps.ts` — steps that touch Node.js, databases, domain services, or stream writers
 
-The workflow IDs are pinned to `apps/api/src` as the working directory. Do not change that base or the IDs will diverge between the application transform, workflow-runtime manifest, and workflow-vitest artifact.
+Tests, routes, store fixtures, and adapters are excluded from the workflow runtime bundle. The workflow IDs are pinned to `apps/api/src` as the working directory; do not change that base or application transform IDs, workflow-runtime manifest IDs, and workflow-vitest IDs will diverge.
 
 ## Runtime configuration
 
-- Model: `AGENT_CHAT_MODEL`, falling back to `JUDGE_MODEL`, then `DEFAULT_JUDGE_MODEL` (`google/gemini-2.5-flash-lite`). The model remains a plain AI Gateway `provider/model` string; no provider instance is constructed here.
-- Gateway fail-closed check: `AI_GATEWAY_API_KEY` or `VERCEL_OIDC_TOKEN` must be present and not a placeholder.
-- Hook token secret: `AGENT_CHAT_HOOK_SECRET`, falling back to `BETTER_AUTH_SECRET`. Tokens are deterministic HMAC capabilities derived from the internal thread id; they are not the client-visible thread id. Rotating the secret deliberately strands in-flight runs while persisted application history remains in `agent_threads`/`agent_messages`.
-- Workflow runtime: the Wave 3 workflow integration must use `WORKFLOW_VM=quickjs` for long-running hook-driven sessions, as documented by the workflow owner.
-- Auth: this route requires the `x-hoardr-session-token` credential to resolve as a human `better_auth_session` principal. OAuth bearer tokens, API keys, internal worker credentials, and missing principals fail closed.
+- `AGENT_CHAT_MODEL` → `JUDGE_MODEL` → `google/gemini-2.5-flash`. The model remains a plain AI Gateway `provider/model` string; never construct direct provider instances here.
+- `AGENT_CHAT_HOOK_SECRET` is required and must be independent of `BETTER_AUTH_SECRET`. Missing configuration returns 503 before workflow admission. Rotating it deliberately strands in-flight runs while persisted application history remains in Postgres.
+- `AI_GATEWAY_API_KEY` or `VERCEL_OIDC_TOKEN` must be present and not a placeholder. Missing gateway configuration returns 503 before workflow admission.
+- `WORKFLOW_VM=quickjs` is required for the long-running hook-driven sessions in hosted lanes, as documented in `docs/WORKFLOWS.md`.
 
-## Stream and cost measurement hook
+## Failure contract
 
-The workflow writes internal `data-agent-chat-event` control chunks into the durable run stream. `turn-complete` carries `{ inputTokens, outputTokens, totalTokens, costMicros, model }`; `costMicros` uses the judge's approximate static `estimateCostMicros` table and is observational, never billing-grade.
+- Gateway/model/timeout/abort errors map to: "The agent model is temporarily unavailable. Your message is saved; try again in a moment."
+- Other runtime errors map to: "The agent hit a temporary error. Your message is saved; try again in a moment."
+- Early stream termination, idle timeout, and workflow errors all become retryable terminal SSE `error` frames. The user message remains persisted; internal error details are logged but not leaked to the client.
 
-The route adapter deliberately drops token/cost data before the mobile SSE contract. Measure onboarding cost from workflow-run stream events / workflow observability, or consume the same control chunk in a future internal read model. Do not add cost data to the mobile contract without a product decision.
+## Capability boundary
 
-## Boundaries deliberately enforced here
+The workflow tools intentionally mirror the seven MCP tools exactly:
 
-- No claim, payment, exchange, notification, geocoding, memory-framework, or multi-agent capability exists in the tool surface.
-- User text is wrapped as untrusted data before entering model context.
-- Structured wants are the only persistent agent memory; taste changes must go through demand domain tools.
-- Hook metadata is checked for `agentChat: true`, exact `userId`, exact `threadId`, and `surface: "mobile_chat"` before hook resumption.
-- Client message retries reuse stable application message ids, while every server-side execution attempt has a fresh internal attempt id so stale chunks in the flat durable stream cannot terminate a retry.
+```text
+search_free_stuff
+get_scan_stats
+declare_want
+list_wants
+update_want
+withdraw_want
+check_matches
+```
+
+No claim, payment, exchange, notification, geocoding, hidden-memory, metering, billing, or multi-agent capability exists in this surface. User text is wrapped as untrusted data before entering model context. Structured wants are the only persistent agent memory; taste changes must go through demand-domain tools.
+
+`apps/api/src/agent-chat/workflow.test.ts` locks the tool-name parity against `MCP_TOOL_REQUIRED_SCOPES`, so adding a first-party-only domain mutation without updating MCP/test documentation fails in unit tests.
+
+## Cost measurement
+
+`turn-complete` control chunks carry `{ inputTokens, outputTokens, totalTokens, costMicros, model }`. `costMicros` uses the judge's approximate static `estimateCostMicros` table and is observational, never billing-grade. Measure onboarding cost from workflow-run streams or workflow observability. Do not expose cost data in the mobile contract without a product decision.
+
+## Live verification evidence
+
+Wave 3 live proof in dev showed:
+
+- a conversation surviving an API redeploy mid-thread;
+- an interview-declared want persisted in Postgres;
+- a follow-up turn returning three canonical match cards/listing URLs;
+- two user plus two assistant messages persisted for the thread;
+- approximate successful onboarding cost of 8,045 tokens / 1,246 costMicros.
+
+Use `scripts/lane/prove-agent-chat.mjs` for the lane-guarded repeatable proof. Browser surface proof lives in `scripts/lane/prove-wave3-browser.mjs`.

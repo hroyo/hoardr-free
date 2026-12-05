@@ -1,8 +1,35 @@
 # Hoardr lane provisioning runbook
 
-This runbook records the Wave 0 lane state and the account-level steps that still require a human owner. It is operational documentation, not a second architecture source; `AGENTS.md`, `ARCHITECTURE.md`, and `plans/00-foundation-spine.md` remain canonical.
+This runbook records the lane state and the account-level steps that still require a human owner. It is operational documentation, not a second architecture source; `AGENTS.md`, `ARCHITECTURE.md`, and `BUILD_PLAN.md` remain canonical, while archived plan files are historical context.
 
-## Current implementation snapshot (2026-12-05 — post "Real Loop" wave, domains+auth updated)
+## Current implementation snapshot (2026-12-05 — post Wave 3 agent harness)
+
+Wave 3 is complete in the dev lane; its implementation was pushed to `main` at `b35da72`. It added the agent access and conversational harness on top of the real-loop baseline below.
+
+### Agent access — live
+
+- Personal agent keys are user-owned revocable credentials with `mcp:read`/`mcp:write` scope separation. The Expo `/agent-keys` screen mints a key once, renders the copyable MCP connection block, and revokes the key.
+- The MCP surface exposes exactly seven substrate tools: `search_free_stuff`, `get_scan_stats`, `declare_want`, `list_wants`, `update_want`, `withdraw_want`, and `check_matches`. Claims, payments, exchange mutation, metering, billing, and geocoding remain absent by design.
+- Live proof with the real `@modelcontextprotocol/client`: fresh user → mint read/write and read-only keys → declare want → list wants → check matches → read-only key rejected on write tools → revoke → initialize returns 401.
+- Fresh-agent reality check: a fresh Devin agent connected to `https://api.dev.hoardr.free/mcp` using the personal block, called scan/search tools, returned canonical Hoardr listing links, did not leak the secret in output, and the key was revoked afterward (dead-key 401).
+
+### First-party agent chat — live
+
+- Expo `/chat` streams from `POST /v1/agent/chat/stream`; native uses incremental XHR and web uses `ReadableStream`, both parsing the same narrow SSE contract.
+- Conversation state persists in `agent_threads`/`agent_messages`; client messages are idempotent, while each execution attempt has a server-generated attempt id.
+- One durable `WorkflowAgent` run per thread uses hook-resumed follow-up turns and step-backed domain tools. The in-app agent has exactly the same seven domain capabilities as MCP; streaming/history/presentation are transport surfaces, not extra authority.
+- Hosted prerequisites verified in `hoardr-api-dev`: `WORKFLOW_VM=quickjs`, independent `AGENT_CHAT_HOOK_SECRET`, `AGENT_CHAT_MODEL`, and `AI_GATEWAY_API_KEY`.
+- Money shot: a conversation survived an API redeploy mid-thread. The follow-up emitted three canonical match cards and the thread persisted two user plus two assistant messages.
+- Failure behavior: missing gateway config returns 503 before workflow admission; gateway/model/runtime failures map to retryable saved-message SSE states rather than broken chat.
+- Cost measurement for the successful onboarding conversation: 8,045 tokens and 1,246 estimated costMicros (about $0.001246) using the repo's observational static cost table, not billing-grade metering.
+
+### Wave 3 verification state
+
+- Final root gates: `pnpm check:types` 11/11, `pnpm check:boundaries` 0 errors, `pnpm test:unit` 148 passed / 1 skipped.
+- Browser proof: sign-up → key instruction block → revoke → dead key 401; chat prompt → real assistant response in the deployed Expo web lane.
+- Repeatable lane proofs live in `scripts/lane/prove-mcp-loop.mjs`, `scripts/lane/prove-agent-chat.mjs`, and `scripts/lane/prove-wave3-browser.mjs`.
+
+## Real-loop implementation snapshot (2026-12-05 — domains+auth updated)
 
 The "Real Loop" wave (merged to `main` at `80a5718`, deployed and live-proven) completed the four remaining Wave 1 tracks plus mobile UX. State of the system now:
 
@@ -50,13 +77,12 @@ All dev-lane surfaces run on first-party subdomains of `hoardr.free`, so browser
 - `pnpm check:types` 11/11, `pnpm test:unit` 116 passed / 1 skipped, contract tests 5/5 + demand matcher contract 1/1 against ephemeral Neon, `pnpm eval:regression` 35/35, boundaries pass.
 - Dev schema pushed additively (`db:push:dev --force`): vector columns + HNSW indexes, `listing_embeddings`, circuit-breaker columns, pickup-detail columns, lease index, cluster-unique match constraint. Normal future evolution still needs the deliberate migration workflow.
 
-### Remaining honest gaps (pre-Wave-2)
-2. Push/email notification delivery — notifications are durable in-app rows only.
-3. Session transport hardening — `x-hoardr-session-token` localStorage model is interim; open founder decisions in DECISIONS.md (session model, link host, callback schemes, API domain).
-4. Strictness auto-retune unwired; judge policy promotion manual; no Tier-2 escalation.
-5. First-party location capture missing; one scrape source only.
-6. Waitlist persistence/analytics unresolved on the marketing surface; payments/buyers entirely out of scope.
-7. `main` checkout divergence: the primary working tree carried parallel marketing work on `feature/wave1-completion` while this wave landed; reconcile deliberately.
+### Gaps recorded in that snapshot
+1. Push/email notification delivery — notifications were durable in-app rows only.
+2. Session transport hardening — `x-hoardr-session-token` localStorage model remained interim; open founder decisions in DECISIONS.md covered the session model, link host, callback schemes, and API domain.
+3. Strictness auto-retune was unwired; judge policy promotion was manual; no Tier-2 escalation existed.
+4. Device location capture was missing; only one scrape source existed.
+5. Waitlist persistence/analytics were unresolved on the marketing surface; payments/buyers remained out of scope.
 
 ## Provisioned dev lane (2026-12-03)
 
@@ -139,7 +165,7 @@ Neon is on the Launch plan. Prod scale-to-zero is disabled (`suspend_timeout_sec
 - Git repository: intentionally not connected yet; prod deployment linkage should be reviewed separately.
 - No production deployment has been performed.
 
-Vercel Workflows, Queues, and Cron do not have separate manually provisioned projects; their lane isolation boundary is the separate Vercel project plus lane-specific env/secrets. In the dev lane, the outbox queue topic, private queue-triggered consumer, and legacy cron job have now been invoked once as part of the Wave 1 smoke proof. Vercel Workflows have not been introduced yet.
+Vercel Workflows, Queues, and Cron do not have separate manually provisioned projects; their lane isolation boundary is the separate Vercel project plus lane-specific env/secrets. In the dev lane, the outbox queue topic, private queue-triggered consumer, and legacy cron jobs are invoked and verified. Wave 3 introduced Workflow SDK execution inside `hoardr-api-dev` for durable agent-chat sessions only; the supply cron+queue pipeline was deliberately not migrated.
 
 ## Env and secrets
 
@@ -154,7 +180,7 @@ Vercel Workflows, Queues, and Cron do not have separate manually provisioned pro
 1. ~~Neon paid-plan decision~~ — **DONE** (2026-12-04): org upgraded to Launch; prod scale-to-zero disabled (`suspend_timeout_seconds=-1`), dev intentionally keeps 5-minute autosuspend. Weekly manual prod compute restart required for Neon image updates.
 2. ~~API deployment proof~~ — **DONE** (2026-12-04): `pnpm deploy:dev` completed the serialized web+API prebuilt deploys and immutable `/health` lane/version/revision proofs. Create `hoardr-api-prod` only after the prod Git/deployment policy is decided.
 3. **Prod Git connection/deployment policy**: decide whether `hoardr-prod` connects to GitHub, which branch/settings it uses, and how production secrets are protected.
-4. **Production secrets**: create protected production-lane secret storage before any prod deployment or CI use. `CRON_SECRET` is required for the API outbox cron in addition to the existing auth/worker/webhook secrets.
+4. **Production secrets**: create protected production-lane secret storage before any prod deployment or CI use. `CRON_SECRET` is required for the API outbox cron in addition to the existing auth/worker/webhook secrets. When `hoardr-api-prod` is created, also provision the Wave 3 workflow/agent settings documented in `docs/WORKFLOWS.md` (`WORKFLOW_VM=quickjs`, independent `AGENT_CHAT_HOOK_SECRET`, agent model, and gateway credential).
 
 ## Command discipline
 

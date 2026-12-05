@@ -5,7 +5,7 @@ Recipient-side marketing one-pager. Design language and lessons adapted from the
 Related docs:
 - Go-to-market playbook: [`GTM.md`](./GTM.md)
 - Product & eval spec: [`../PRODUCT.md`](../PRODUCT.md)
-- Web/GTM implementation track: [`../plans/07-web-gtm.md`](../plans/07-web-gtm.md)
+- Web/GTM implementation track: [`../plans/archive/07-web-gtm.md`](../plans/archive/07-web-gtm.md)
 
 ---
 

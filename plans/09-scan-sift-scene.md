@@ -1,7 +1,7 @@
 # Plan 09 — Live-Scan Scene ("the sift") (Wave 2+)
 
 - **Wave:** 2+ (post-integration — gated on the scan pipeline emitting real events)
-- **Depends on:** `01-identity-ledger-realtime.md`, `06-mobile-expo.md`, `08-integration-e2e.md`
+- **Depends on:** merged Wave 1 + Wave 3 reality. The historical Wave 2 integration plan is closed; do not reopen it.
 - **References:** `docs/DESIGN_RESEARCH.md` (DS-14 architecture decision), `UI_GUIDELINES.md` (§5 canvas budgets, §8 motion, §12 Never list), `packages/brand/assets/mascot/sprites/README.md` (sprite pipeline spec)
 
 ---
