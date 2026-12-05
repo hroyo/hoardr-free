@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm";
 import { doublePrecision, index, integer, jsonb, pgTable, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
 import { listings } from "./supply.js";
 
@@ -12,6 +13,7 @@ export const policyVersions = pgTable("policy_versions", {
     promotedAt: timestamp("promoted_at", { withTimezone: true })
 }, (table) => [
     uniqueIndex("policy_versions_domain_version_unique").on(table.domain, table.version),
+    uniqueIndex("policy_versions_one_promoted_per_domain").on(table.domain).where(sql`status = 'PROMOTED'`),
     index("policy_versions_domain_status_idx").on(table.domain, table.status)
 ]);
 

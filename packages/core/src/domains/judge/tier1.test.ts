@@ -8,6 +8,8 @@ import {
   JudgeService,
   mergeTier1Answers,
   compromisedByInjectionAnswers,
+  seedJudgePolicyConfigJson,
+  seedJudgePolicyVersionId,
   wrapUntrusted,
   buildTier1UserPrompt,
   estimateCostMicros,
@@ -61,10 +63,22 @@ function goodTier1Answers(overrides: Partial<Tier1BatteryAnswers> = {}): Tier1Ba
   };
 }
 
+function testPolicy(overrides: Record<string, unknown> = {}): PolicyVersion {
+  return {
+    id: "pol_test",
+    domain: "judge",
+    status: "PROMOTED",
+    configJson: seedJudgePolicyConfigJson(),
+    createdAt: "2026-01-01T00:00:00.000Z",
+    ...overrides
+  } as PolicyVersion;
+}
+
 class InMemoryJudgeRepository implements JudgeRepository {
   verdicts: JudgeVerdictRecord[] = [];
   receipts: JudgeReceiptRecord[] = [];
   spentMicros = 0;
+  policies: PolicyVersion[] = [testPolicy()];
 
   async ensurePolicyVersion(input: { domain: string; version: number; status: PolicyVersion["status"]; configJson: Record<string, unknown> }): Promise<PolicyVersion> {
     return {
@@ -93,7 +107,7 @@ class InMemoryJudgeRepository implements JudgeRepository {
   }
 
   async listPolicies(): Promise<PolicyVersion[]> {
-    return [];
+    return this.policies;
   }
 
   async modelCostMicrosSince(): Promise<number> {
@@ -101,9 +115,10 @@ class InMemoryJudgeRepository implements JudgeRepository {
   }
 }
 
-function serviceWith(port: FixtureJudgeModelPort, spentMicros = 0) {
+function serviceWith(port: FixtureJudgeModelPort, spentMicros = 0, policies?: PolicyVersion[]) {
   const repository = new InMemoryJudgeRepository();
   repository.spentMicros = spentMicros;
+  if (policies) repository.policies = policies;
   const warnings: Array<{ message: string; context: Record<string, unknown> }> = [];
   const service = new JudgeService(repository, {
     modelPort: port,
@@ -126,6 +141,38 @@ describe("Tier-1 spend-ladder judge pipeline", () => {
     expect(usage.latencyMs).toBeGreaterThan(0);
     expect(result.verdict.structuredAttributesJson.modelInputTokens).toBeGreaterThan(0);
     expect(result.receipt.typedAnswersJson.normalizedCategory).toBe("bookshelf");
+  });
+
+  it("reads decision thresholds from the promoted row instead of compiled constants", async () => {
+    const strictPolicy = testPolicy({
+      configJson: seedJudgePolicyConfigJson({ ...DEFAULT_JUDGE_POLICY_CONFIG, minKeeperConfidence: 0.99 })
+    });
+    const port = new FixtureJudgeModelPort({ fixtures: { lst_test: goodTier1Answers() } });
+    const { service } = serviceWith(port, 0, [strictPolicy]);
+    const result = await service.judgeListing(listing({}));
+    expect(result.verdict.verdict).toBe("needs_review");
+    expect(result.receipt.typedAnswersJson.tier1Status).toBe("completed");
+    expect(port.calls).toHaveLength(1);
+  });
+
+  it("fails closed deterministic-only for zero, ambiguous, or invalid promoted policy state", async () => {
+    const seedId = seedJudgePolicyVersionId();
+    const emergencyAnchor = testPolicy({ id: seedId, status: "ROLLED_BACK" });
+    const scenarios: Array<[string, PolicyVersion[]]> = [
+      ["zero promoted", [emergencyAnchor]],
+      ["ambiguous promoted", [testPolicy({ id: seedId }), testPolicy({ id: "pol_test_2" })]],
+      ["invalid promoted config", [testPolicy({ id: seedId, configJson: { configVersion: 1 } })]]
+    ];
+    for (const [name, policies] of scenarios) {
+      const port = new FixtureJudgeModelPort({ fixtures: { lst_test: goodTier1Answers() } });
+      const { service } = serviceWith(port, 0, policies);
+      const result = await service.judgeListing(listing({}));
+      expect(result.verdict.verdict, name).toBe("needs_review");
+      expect(result.verdict.policyVersionId, name).toBe(seedId);
+      expect(port.calls, name).toHaveLength(0);
+      expect(result.receipt.typedAnswersJson.tier1Status, name).toBe("degraded");
+      expect(String(result.receipt.typedAnswersJson.degradationError), name).toContain("policy resolution failed closed");
+    }
   });
 
   it("never spends on Tier-0 vetoed listings (zero model cost)", async () => {

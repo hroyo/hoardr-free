@@ -3,12 +3,21 @@ import {
   compromisedByInjectionAnswers,
   FixtureJudgeModelPort,
   JudgeService,
+  seedJudgePolicyConfigJson,
   Tier1BatteryAnswersSchema,
   type JudgeRepository,
   type JudgeReceiptRecord,
   type JudgeVerdictRecord
 } from "@hoardr/core";
 import { buildListing, GOLDEN_FIXTURES, INJECTION_SANITIZED_DESCRIPTIONS, type GoldenCategory, type GoldenFixture } from "./fixtures.js";
+
+const EVAL_PROMOTED_POLICY = {
+  id: "pol_eval",
+  domain: "judge",
+  status: "PROMOTED",
+  configJson: seedJudgePolicyConfigJson(),
+  createdAt: "2026-01-01T00:00:00.000Z"
+} as PolicyVersion;
 
 class EvalJudgeRepository implements JudgeRepository {
   readonly inserted: Array<{ verdict: JudgeVerdictRecord; receipt: JudgeReceiptRecord }> = [];
@@ -30,7 +39,7 @@ class EvalJudgeRepository implements JudgeRepository {
   }
 
   async listPolicies(): Promise<PolicyVersion[]> {
-    return [];
+    return [EVAL_PROMOTED_POLICY];
   }
 
   async modelCostMicrosSince(): Promise<number> {
@@ -70,7 +79,7 @@ export type EvalMetrics = {
   schemaFailures: string[];
 };
 
-const SILENT_LOGGER = () => {};
+const SILENT_LOGGER = () => { };
 
 export async function replayFixture(fixture: GoldenFixture, options: { compromised?: boolean } = {}): Promise<{ verdict: JudgeVerdictRecord; receipt: JudgeReceiptRecord }> {
   const listing = buildListing(fixture);

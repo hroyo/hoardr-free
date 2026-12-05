@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { type ConditionGrade, type JudgeReceipt, type JudgeVerdict, type Listing, type PolicyVersion } from "@hoardr/contracts";
+import { z } from "zod";
 import {
   GatewayJudgeModelPort,
   type JudgeModelPort,
@@ -29,6 +30,72 @@ export const DEFAULT_JUDGE_POLICY_CONFIG: JudgePolicyConfig = {
   fairValueFloorCents: 500,
   requireTier1ForKeeper: true
 };
+
+export const JUDGE_POLICY_CONFIG_VERSION = 1;
+
+export const JudgePolicyConfigJsonSchema = z.strictObject({
+  configVersion: z.literal(JUDGE_POLICY_CONFIG_VERSION),
+  minKeeperConfidence: z.number().min(0).max(1),
+  minEvidenceScore: z.number().nonnegative(),
+  maxModelCostMicrosPerDay: z.number().int().nonnegative(),
+  missingPhotoAction: z.enum(["reject", "needs_review", "ignore"]),
+  fairValueFloorCents: z.number().int().nonnegative(),
+  requireTier1ForKeeper: z.boolean()
+});
+
+function decisionConfigJson(config: JudgePolicyConfig): Record<string, unknown> {
+  return {
+    minKeeperConfidence: config.minKeeperConfidence,
+    minEvidenceScore: config.minEvidenceScore,
+    maxModelCostMicrosPerDay: config.maxModelCostMicrosPerDay,
+    missingPhotoAction: config.missingPhotoAction,
+    fairValueFloorCents: config.fairValueFloorCents,
+    requireTier1ForKeeper: config.requireTier1ForKeeper ?? true
+  };
+}
+
+export function seedJudgePolicyConfigJson(config: JudgePolicyConfig = DEFAULT_JUDGE_POLICY_CONFIG): Record<string, unknown> {
+  return {
+    configVersion: JUDGE_POLICY_CONFIG_VERSION,
+    ...decisionConfigJson(config)
+  };
+}
+
+export function seedJudgePolicyVersionId(config: JudgePolicyConfig = DEFAULT_JUDGE_POLICY_CONFIG): string {
+  const digest = createHash("sha256").update(JSON.stringify(["judge", 1, seedJudgePolicyConfigJson(config)])).digest("hex").slice(0, 16);
+  return `pol_${digest}`;
+}
+
+function stableJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(stableJson).join(",")}]`;
+  if (value && typeof value === "object") {
+    return `{${Object.entries(value as Record<string, unknown>).sort(([a], [b]) => a.localeCompare(b)).map(([key, entry]) => `${JSON.stringify(key)}:${stableJson(entry)}`).join(",")}}`;
+  }
+  return JSON.stringify(value);
+}
+
+export function isSeedJudgePolicyDecisionConfig(configJson: Record<string, unknown>): boolean {
+  const withoutVersion = { ...configJson };
+  delete withoutVersion.configVersion;
+  return stableJson(withoutVersion) === stableJson(decisionConfigJson(DEFAULT_JUDGE_POLICY_CONFIG));
+}
+
+export function parseJudgePolicyConfigJson(configJson: Record<string, unknown>): { config: JudgePolicyConfig } | { error: string } {
+  const parsed = JudgePolicyConfigJsonSchema.safeParse(configJson);
+  if (!parsed.success) {
+    return { error: parsed.error.issues.map((issue) => `${issue.path.join(".") || "root"}: ${issue.message}`).join("; ") };
+  }
+  return {
+    config: {
+      minKeeperConfidence: parsed.data.minKeeperConfidence,
+      minEvidenceScore: parsed.data.minEvidenceScore,
+      maxModelCostMicrosPerDay: parsed.data.maxModelCostMicrosPerDay,
+      missingPhotoAction: parsed.data.missingPhotoAction,
+      fairValueFloorCents: parsed.data.fairValueFloorCents,
+      requireTier1ForKeeper: parsed.data.requireTier1ForKeeper
+    }
+  };
+}
 
 export type JudgeVerdictRecord = JudgeVerdict & {
   id: string;
@@ -254,14 +321,11 @@ export type JudgePipelineTier1 =
   | { status: "skipped_cost_breaker"; spentMicros: number }
   | { status: "degraded"; error: string };
 
-function policyConfig(policy: PolicyVersion): JudgePolicyConfig {
-  return { ...DEFAULT_JUDGE_POLICY_CONFIG, ...(policy.configJson as Partial<JudgePolicyConfig>) };
-}
-
-function stablePolicyId(config: JudgePolicyConfig): string {
-  const digest = createHash("sha256").update(JSON.stringify(config)).digest("hex").slice(0, 16);
-  return `pol_judge_${digest}`;
-}
+type ProductionPolicyResolution = {
+  policy: PolicyVersion;
+  config: JudgePolicyConfig;
+  failure?: string;
+};
 
 export type JudgeServiceOptions = {
   /**
@@ -309,19 +373,32 @@ export class JudgeService {
     return undefined;
   }
 
-  private async promotedPolicy(): Promise<{ policy: PolicyVersion; config: JudgePolicyConfig }> {
-    const id = stablePolicyId(DEFAULT_JUDGE_POLICY_CONFIG);
-    const policy = await this.repository.ensurePolicyVersion({
-      domain: "judge",
-      version: 1,
-      status: "PROMOTED",
-      configJson: DEFAULT_JUDGE_POLICY_CONFIG as unknown as Record<string, unknown>
-    });
-    return { policy: policy.id === id ? policy : { ...policy, id: policy.id }, config: policyConfig(policy) };
+  private async resolveProductionPolicy(): Promise<ProductionPolicyResolution> {
+    const policies = await this.repository.listPolicies("judge");
+    const promoted = policies.filter((policy) => policy.status === "PROMOTED");
+    let failure: string;
+    if (promoted.length === 1) {
+      const candidate = promoted[0]!;
+      const parsed = parseJudgePolicyConfigJson(candidate.configJson);
+      if (!("error" in parsed)) return { policy: candidate, config: parsed.config };
+      failure = `invalid PROMOTED judge policy config: ${parsed.error}`;
+    } else {
+      failure = `expected exactly one PROMOTED judge policy, found ${promoted.length}`;
+    }
+
+    const emergencyAnchor = policies.find((policy) => isSeedJudgePolicyDecisionConfig(policy.configJson)) ?? (promoted.length === 1 ? promoted[0] : undefined);
+    if (!emergencyAnchor) {
+      throw new Error("Judge policy storage is uninitialized or missing the seeded emergency anchor; run the lane-guarded schema push and judge policy seed before judging.");
+    }
+    return {
+      policy: emergencyAnchor,
+      config: { ...DEFAULT_JUDGE_POLICY_CONFIG },
+      failure
+    };
   }
 
   async judgeListing(listing: Listing, input: { policyVersionId?: string } = {}): Promise<{ verdict: JudgeVerdictRecord; receipt: JudgeReceiptRecord; replayed: boolean }> {
-    const { policy, config } = await this.promotedPolicy();
+    const { policy, config, failure } = await this.resolveProductionPolicy();
     const policyVersionId = input.policyVersionId ?? policy.id;
     const existing = await this.repository.findVerdict(listing.id, policyVersionId);
     if (existing) {
@@ -333,7 +410,13 @@ export class JudgeService {
     let answers = deterministicTypedAnswers(listing);
 
     // Tier 1 — cheap typed battery, behind the daily cost breaker.
-    let tier1: JudgePipelineTier1 | undefined = this.tier1WorthCalling(answers, config);
+    let tier1: JudgePipelineTier1 | undefined;
+    if (failure) {
+      tier1 = { status: "degraded", error: `policy resolution failed closed: ${failure}` };
+      this.logger("warn", "judge policy resolution failed closed; skipping Tier-1 model call", { listingId: listing.id, error: failure, policyVersionId: policy.id });
+    } else {
+      tier1 = this.tier1WorthCalling(answers, config);
+    }
     if (!tier1) {
       const dayStart = new Date(this.now());
       dayStart.setUTCHours(0, 0, 0, 0);
