@@ -1,9 +1,3 @@
-// Base/native clipboard implementation. Uses React Native's bundled Clipboard
-// because expo-clipboard is not yet a declared dependency — when the
-// orchestrator adds it via `npx @expo/agent-cli install expo-clipboard`, this
-// file should switch to `expo-clipboard`'s setStringAsync.
-import { Clipboard } from "react-native";
-
-export async function copyTextToClipboard(value: string): Promise<void> {
-  Clipboard.setString(value);
-}
+// Resolution shim — Metro resolves the platform variant directly; this file
+// exists only so tsc/eslint can resolve the bare import. Do not add code here.
+export * from "./agent-keys-clipboard.native";
