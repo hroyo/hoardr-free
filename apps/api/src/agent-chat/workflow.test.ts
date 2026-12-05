@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { MCP_TOOL_REQUIRED_SCOPES } from "../mcp/scopes.js";
 import { agentChatToolNames } from "./tools.js";
 import {
   agentChatInstructions,
@@ -64,6 +65,7 @@ describe("agent chat workflow orchestration contract", () => {
       "update_want",
       "withdraw_want"
     ].sort());
+    expect(agentChatToolNames.sort()).toEqual(Object.keys(MCP_TOOL_REQUIRED_SCOPES).sort());
     for (const forbidden of ["claim", "pay", "payment", "exchange", "geocode"]) {
       expect(agentChatToolNames.some((name) => name.includes(forbidden))).toBe(false);
     }
