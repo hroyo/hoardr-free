@@ -1,3 +1,10 @@
 packages:
   - "packages/*"
   - "apps/*"
+
+peerDependencyRules:
+  allowedVersions:
+    # @legendapp/state@3.0.0-beta.48 declares a stale expo-sqlite@^15 peer range
+    # (SDK-52-era versioning); thonk runs beta.48 against expo-sqlite 58.x in
+    # production, so the SDK-58 line is the proven-compatible one.
+    expo-sqlite: "*"

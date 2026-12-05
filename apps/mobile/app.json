@@ -57,7 +57,8 @@
         {
           "color": "#17C964"
         }
-      ]
+      ],
+      "expo-sqlite"
     ],
     "experiments": {
       "typedRoutes": true,

@@ -45,6 +45,8 @@ Three tiers: root = canonical contract (normative, enforced — win on conflict)
 
 All Expo and mobile builds run exclusively on **EAS Cloud**. Never run local Xcode builds, `simctl`, `adb`, local simulator verification, or local Expo dev builds. Mobile verification must use EAS Build/EAS Simulator artifacts.
 
+**Agents never start EAS builds.** The human maintainer starts every build personally from their own terminal (e.g. `pnpm build:mobile:dev` / `node scripts/lane/run.js dev build:mobile --profile development --platform ios`). This applies to interactive and non-interactive builds alike — credentials prompts, capability regeneration, and build spend are founder decisions, never agent-initiated side effects. An agent's job ends at preparing the build: dependencies installed, config plugins written, typecheck/lint green, and the exact command handed to the maintainer. If a build fails with credential/capability errors, the agent diagnoses and reports — it does not retry, regenerate credentials, or drive interactive credential prompts.
+
 ## Lane Architecture (Non-Negotiable)
 
 Dev and prod are **parallel deployment lanes of the same system** — complete duplicate infrastructure, not different architectures (ADR-2). Rules for every agent:
