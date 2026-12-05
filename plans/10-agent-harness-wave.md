@@ -4,7 +4,7 @@
 >
 > Completion evidence: live MCP loop with the real client SDK; durable in-app conversation surviving an API redeploy; fresh-user interview → database want → later canonical match URLs; headless browser proofs for `/agent-keys` and `/chat`; fresh-Devin-agent MCP reality check; substrate parity locked by test; root gates green (types 11/11, boundaries 0 errors, unit 148 passed / 1 skipped). Approximate onboarding cost measured at 8,045 tokens / 1,246 costMicros using the repo's static observational cost table.
 >
-> This file is now the completed handoff and verification record, not an active work order. The remaining forward plan is `09-scan-sift-scene.md`.
+> This file is now the completed handoff and verification record, not an active work order. The remaining forward plan is `09-scan-sift-scene.md`. Hadrien's manual product checklist lives in [`docs/WAVE3_HUMAN_TEST.md`](../docs/WAVE3_HUMAN_TEST.md).
 
 **This document is self-contained. It is designed to be handed to an orchestrating agent with zero prior context, which may spawn subagents for parallel workstreams. Everything needed is either in this file or at the exact paths referenced inside the repo.**
 
