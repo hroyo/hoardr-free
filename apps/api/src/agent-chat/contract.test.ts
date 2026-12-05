@@ -4,7 +4,8 @@ import {
   agentChatMessageIds,
   agentChatStreamRequestSchema,
   agentChatThreadId,
-  sseFrame
+  sseFrame,
+  userSafeAgentError
 } from "./contract.js";
 
 describe("agent chat contract", () => {
@@ -35,6 +36,12 @@ describe("agent chat contract", () => {
     expect(token).not.toContain("agt_visible_thread");
     expect(token).not.toBe(agentChatHookToken("agt_visible_thread", "other-secret"));
     expect(token).toMatch(/^aghk_[a-f0-9]{48}$/);
+  });
+
+  it("maps gateway and model failures to a saved-message user-safe state", () => {
+    expect(userSafeAgentError("AI gateway upstream timeout")).toBe("The agent model is temporarily unavailable. Your message is saved; try again in a moment.");
+    expect(userSafeAgentError("model stream failed")).toBe("The agent model is temporarily unavailable. Your message is saved; try again in a moment.");
+    expect(userSafeAgentError("database constraint failed")).toBe("The agent hit a temporary error. Your message is saved; try again in a moment.");
   });
 
   it("serializes SSE frames with the event name outside the JSON data", () => {

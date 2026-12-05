@@ -18,6 +18,7 @@ env/prod.env
 *.tsbuildinfo
 .playwright/
 test-results/
+artifacts/
 
 # OAuth client secret downloads (Google Cloud Console) — never commit
 client_secret*.json
