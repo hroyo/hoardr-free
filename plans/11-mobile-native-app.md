@@ -300,7 +300,11 @@ This plan is the execution authority for the mobile native pass. It deliberately
 Expo ships breaking changes every SDK; better-auth and Legend evolve fast. Implementers read the linked versioned docs for the exact installed versions — never memory. Repo rule (apps/mobile/AGENTS.md): `https://docs.expo.dev/llms.txt` is the index; append `.md` to any docs.expo.dev URL for the agent-readable form.
 
 **State/persistence layer:**
-- Legend State v3 docs: https://legendapp.com/open-source/state/v3/intro/introduction/ — the installed pin is **3.0.0-beta.48** (thonk's production-proven version; there is no stable v3 — verify current status before assuming). Key pages: persistence/observable patterns, sync configuration, `when()` hydration gating.
+- Legend State v3 docs: https://legendapp.com/open-source/state/v3/intro/introduction/ — the installed pin is **3.0.0-beta.48** (thonk's production-proven version; there is no stable v3 — verify current status before assuming). Key pages, required before writing §4c code:
+  - https://legendapp.com/open-source/state/v3/guides/performance/ — the granularity rules that make O1's entity-map observables actually perform (memoization, selective subscription, avoiding unnecessary renders — the thonk LegendList-prop-stabilization scar lives here)
+  - https://legendapp.com/open-source/state/v3/guides/patterns/ — canonical store shapes and composition patterns; the §4c store authority follows these rather than inventing local idiom
+  - https://legendapp.com/open-source/state/v3/sync/crud/ — the sync/crud layer: evaluate seriously for the entity datasets before hand-rolling the revalidation merge — if the official sync layer covers REST-backed CRUD cleanly at beta.48, it replaces custom merge logic; if it's immature at this pin, that verdict gets recorded in the plan rather than discovered mid-implementation. Either way the verdict is written down, not improvised.
+  - `when()` hydration gating — O4's hydration-before-write gate is built on this primitive exactly.
 - Legend List: https://legendapp.com/open-source/list/ — prop-stabilization discipline per thonk reference §9.
 
 **Auth:**
