@@ -17,7 +17,7 @@ if (!["dev", "prod"].includes(lane) || !command || !(command in laneCommandMatri
 }
 
 function commandNodeEnv(selectedCommand) {
-  return selectedCommand === "start" ? "development" : "production";
+  return selectedCommand.startsWith("start") ? "development" : "production";
 }
 
 let cachedRuntimeIdentity;
@@ -76,18 +76,32 @@ function assertMobileProfile(selectedLane, args) {
   if (selectedLane === "prod" && profile !== "production") {
     throw new Error(`Prod lane mobile builds must use the production profile, not '${profile}'.`);
   }
-  if (selectedLane === "dev" && profile !== "development") {
-    throw new Error(`Dev lane mobile builds must use the development profile, not '${profile}'.`);
+  if (selectedLane === "dev" && !["development", "development-simulator"].includes(profile)) {
+    throw new Error(`Dev lane mobile builds must use the development profile or its development-simulator target variant, not '${profile}'.`);
   }
   return profile;
+}
+
+function nativeProfileForBuildProfile(profile) {
+  return profile === "development-simulator" ? "development" : profile;
 }
 
 function assertEasProfileMatchesLane(selectedLane, profile, values) {
   const easPath = join(mobileRoot, "eas.json");
   const eas = JSON.parse(readFileSync(easPath, "utf8"));
-  const profileEnv = eas.build?.[profile]?.env ?? {};
-  if (profileEnv.HOARDR_NATIVE_PROFILE !== profile) {
-    throw new Error(`eas.json profile '${profile}' must set HOARDR_NATIVE_PROFILE=${profile}.`);
+  const buildProfile = eas.build?.[profile] ?? {};
+  const profileEnv = buildProfile.env ?? {};
+  const nativeProfile = nativeProfileForBuildProfile(profile);
+  if (profileEnv.HOARDR_NATIVE_PROFILE !== nativeProfile) {
+    throw new Error(`eas.json profile '${profile}' must set HOARDR_NATIVE_PROFILE=${nativeProfile}.`);
+  }
+
+  const isSimulatorVariant = buildProfile.ios?.simulator === true;
+  if (profile === "development-simulator" && !isSimulatorVariant) {
+    throw new Error("eas.json profile 'development-simulator' must set ios.simulator=true.");
+  }
+  if (profile !== "development-simulator" && isSimulatorVariant) {
+    throw new Error(`eas.json profile '${profile}' must not set ios.simulator=true; use development-simulator for simulator artifacts.`);
   }
 
   for (const key of ["EXPO_PUBLIC_HOARDR_LANE", "EXPO_PUBLIC_API_BASE_URL", "EXPO_PUBLIC_EXPECTED_API_HOST"]) {
@@ -175,6 +189,7 @@ try {
 
   const required = {
     start: ["DATABASE_URL", "NEON_DATABASE_HOST", "API_BASE_URL", "EXPO_PUBLIC_API_BASE_URL", "EXPO_PUBLIC_EXPECTED_API_HOST", "NEXT_PUBLIC_WEB_APP_URL"],
+    "start:mobile": ["EAS_PROJECT_ID", "EXPO_PUBLIC_HOARDR_LANE", "EXPO_PUBLIC_API_BASE_URL", "EXPO_PUBLIC_EXPECTED_API_HOST"],
     build: ["EXPO_PUBLIC_API_BASE_URL", "EXPO_PUBLIC_EXPECTED_API_HOST", "NEXT_PUBLIC_WEB_APP_URL"],
     deploy: ["DATABASE_URL", "NEON_DATABASE_HOST", "VERCEL_PROJECT_NAME", "VERCEL_API_PROJECT_NAME", "VERCEL_SCOPE", "VERCEL_REGIONS", "API_BASE_URL", "EXPO_PUBLIC_API_BASE_URL", "EXPO_PUBLIC_EXPECTED_API_HOST", "NEXT_PUBLIC_WEB_APP_URL"],
     "deploy:api": ["DATABASE_URL", "NEON_DATABASE_HOST", "VERCEL_API_PROJECT_NAME", "VERCEL_SCOPE", "VERCEL_REGIONS", "API_BASE_URL", "EXPO_PUBLIC_API_BASE_URL", "EXPO_PUBLIC_EXPECTED_API_HOST"],
@@ -192,12 +207,22 @@ try {
     "--env", `HOARDR_VERSION=${identity.HOARDR_VERSION}`,
     "--env", `HOARDR_REVISION=${identity.HOARDR_REVISION}`
   ];
+  const mobileStartEnv = mobileChildEnv(values, lane, files, command);
+  if (passthrough.includes("--tunnel")) {
+    mobileStartEnv.EXPO_UNSTABLE_TUNNEL_V2 = "1";
+  }
   const commands = {
     start: {
       bin: "pnpm",
       args: ["turbo", "run", "dev", "--parallel", "--filter=@hoardr/api", "--filter=@hoardr/web", "--filter=@hoardr/mobile", ...passthrough],
       cwd: root,
       env: baseChildEnv(values, lane, files, command)
+    },
+    "start:mobile": {
+      bin: "npx",
+      args: ["--yes", "@expo/agent-cli@latest", "start", ...passthrough],
+      cwd: mobileRoot,
+      env: mobileStartEnv
     },
     build: {
       bin: "pnpm",

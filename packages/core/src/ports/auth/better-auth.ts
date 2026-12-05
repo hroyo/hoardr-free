@@ -1,5 +1,6 @@
 import { betterAuth } from "better-auth";
 import { bearer, jwt } from "better-auth/plugins";
+import { expo } from "@better-auth/expo";
 import { mcp } from "@better-auth/mcp";
 import { cimd } from "@better-auth/cimd";
 import { fetchClientMetadataResource } from "@better-auth/cimd/node";
@@ -58,6 +59,7 @@ export function createBetterAuth(config: BetterAuthConfig) {
       useSecureCookies: config.baseURL.startsWith("https://")
     },
     plugins: [
+      expo(),
       bearer(),
       jwt({
         disableSettingJwtHeader: true

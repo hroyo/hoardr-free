@@ -153,6 +153,10 @@ function isDotenvFile(name) {
   return name === ".env" || name.startsWith(".env.");
 }
 
+const allowedEphemeralDotenvFiles = new Set([
+  ".env.eas-simulator"
+]);
+
 export function assertNoImplicitDotenv(root) {
   const offenders = [];
   const skippedDirectories = new Set([
@@ -177,7 +181,7 @@ export function assertNoImplicitDotenv(root) {
         if (!skippedDirectories.has(entry.name)) visit(path);
         continue;
       }
-      if (entry.isFile() && isDotenvFile(entry.name)) offenders.push(path);
+      if (entry.isFile() && isDotenvFile(entry.name) && !allowedEphemeralDotenvFiles.has(entry.name)) offenders.push(path);
     }
   }
 

@@ -80,7 +80,7 @@ export function getApiServices(): ApiServices {
     baseURL: apiBaseUrl,
     basePath: "/v1/identity/auth",
     secret: required("BETTER_AUTH_SECRET"),
-    trustedOrigins: [apiBaseUrl, process.env.BETTER_AUTH_URL ?? apiBaseUrl, ...(process.env.WEB_APP_ORIGINS ?? "").split(",").map((value) => value.trim()).filter(Boolean)],
+    trustedOrigins: [apiBaseUrl, process.env.BETTER_AUTH_URL ?? apiBaseUrl, ...(process.env.WEB_APP_ORIGINS ?? "").split(",").map((value) => value.trim()).filter(Boolean), ...(process.env.NATIVE_APP_SCHEMES ?? "").split(",").map((value) => value.trim()).filter(Boolean)],
     database: drizzleAdapter(client.db, {
       provider: "pg",
       schema: identityTables,

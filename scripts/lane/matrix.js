@@ -4,6 +4,11 @@ export const laneCommandMatrix = {
     dev: "pnpm start:dev",
     prod: "pnpm start:prod"
   },
+  "start:mobile": {
+    description: "run only the Expo mobile dev server with the selected lane public config",
+    dev: "node scripts/lane/run.js dev start:mobile",
+    prod: "node scripts/lane/run.js prod start:mobile"
+  },
   build: {
     description: "build lane-agnostic artifacts with the selected lane env",
     dev: "pnpm build:dev",
