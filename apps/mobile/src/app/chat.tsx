@@ -302,6 +302,7 @@ export default function AgentChatScreen() {
           {messages.map((message) => (
             <View
               key={message.id}
+              testID={message.role === "assistant" ? "agent-chat-assistant-message" : "agent-chat-user-message"}
               style={{
                 alignSelf: message.role === "user" ? "flex-end" : "flex-start",
                 width: message.role === "assistant" ? "100%" : "88%",

@@ -71,9 +71,16 @@ try {
   await input.fill("I need a wooden bookshelf near San Francisco. Good condition only; I can pick up within 10 km.");
   await shot(page, "chat-before-send");
   await page.locator('[data-testid="agent-chat-send"], button:has-text("Send")').first().click();
-  await page.waitForFunction(() => document.body.innerText.match(/want|pickup|bookshelf|condition|saved|watch|matches|temporarily unavailable/i), undefined, { timeout: 90_000 });
+  const assistant = page.locator('[data-testid="agent-chat-assistant-message"]').last();
+  await page.waitForFunction(() => {
+    const nodes = [...document.querySelectorAll('[data-testid="agent-chat-assistant-message"]')];
+    const text = nodes.at(-1)?.textContent ?? "";
+    return !text.includes("Thinking…") && text.replace(/^\s*hoardr\s*/, "").trim().length > 0;
+  }, undefined, { timeout: 90_000 });
+  const assistantText = await assistant.textContent() ?? "";
+  must(!/temporary error|could not be loaded|message is saved|try again in a moment/i.test(assistantText), `chat surface rendered a failure state: ${assistantText.slice(-500)}`);
   await shot(page, "chat-interview-started");
-  console.log("chat proof interview-start ok");
+  console.log("chat proof interview-start completed-assistant-turn ok");
   console.log(`wave3-browser-proof passed lane=${lane} base=${new URL(base).host}`);
 } finally {
   await browser.close().catch(() => {});
