@@ -295,6 +295,30 @@ This plan is the execution authority for the mobile native pass. It deliberately
 - **Verification division of labor:** delegates verify to `pnpm --filter @hoardr/mobile check:types` + `lint` + `pnpm export:web:dev` (catches route-structure regressions tsc misses). All device proof belongs to the founder's physical-device pass — delegates never claim device verification.
 - **Rollback discipline:** work in verified increments — the tree stays green (typecheck+export) at every commit. The guard restructure especially: land it behind small commits so the revert unit is one commit, never the whole pass.
 
+## 7d. Official documentation index — read these, not training data
+
+Expo ships breaking changes every SDK; better-auth and Legend evolve fast. Implementers read the linked versioned docs for the exact installed versions — never memory. Repo rule (apps/mobile/AGENTS.md): `https://docs.expo.dev/llms.txt` is the index; append `.md` to any docs.expo.dev URL for the agent-readable form.
+
+**State/persistence layer:**
+- Legend State v3 docs: https://legendapp.com/open-source/state/v3/intro/introduction/ — the installed pin is **3.0.0-beta.48** (thonk's production-proven version; there is no stable v3 — verify current status before assuming). Key pages: persistence/observable patterns, sync configuration, `when()` hydration gating.
+- Legend List: https://legendapp.com/open-source/list/ — prop-stabilization discipline per thonk reference §9.
+
+**Auth:**
+- better-auth Expo integration: https://www.better-auth.com/docs/integrations/expo — installed 1.7.29; expoClient API, SecureStore wiring, social sign-in flow.
+- better-auth core: https://www.better-auth.com/docs — session management, plugins (expo/bearer/jwt/mcp as wired in `packages/core/src/ports/auth/better-auth.ts`).
+
+**Expo SDK 58 (pin docs to v58.0.0 paths — `/versions/latest/` drifts):**
+- Router (guards/Protected, NativeTabs, groups): https://docs.expo.dev/versions/v58.0.0/sdk/router/ — guard semantics verified there; do not trust memory for `Stack.Protected` polarity.
+- expo-sqlite: https://docs.expo.dev/versions/v58.0.0/sdk/sqlite/
+- expo-notifications: https://docs.expo.dev/versions/v58.0.0/sdk/notifications/
+- expo-secure-store: https://docs.expo.dev/versions/v58.0.0/sdk/securestore/
+- expo-location / haptics / clipboard / file-system / apple-authentication / store-review / application: same base path + module name.
+- `expo/fetch` streaming (chat SSE): https://docs.expo.dev/versions/v58.0.0/sdk/expo/
+- @expo/ui SwiftUI: https://docs.expo.dev/versions/v58.0.0/sdk/ui/
+- **Local docs preferred:** `npx @expo/agent-cli docs:sync` downloads this SDK's docs locally; grep those (apps/mobile/AGENTS.md rule).
+
+**Workflow/agent (wave-3 hardening cross-refs):** bundled `node_modules/workflow/docs/**/*.mdx` is authoritative for the installed version — the workflow skill's standing rule.
+
 ## 8. Verification gate
 
 - `pnpm --filter @hoardr/mobile check:types`, `lint` — every step.
