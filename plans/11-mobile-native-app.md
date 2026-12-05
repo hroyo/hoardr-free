@@ -325,6 +325,7 @@ Expo ships breaking changes every SDK; better-auth and Legend evolve fast. Imple
 - expo-notifications: https://docs.expo.dev/versions/v58.0.0/sdk/notifications/
 - expo-secure-store: https://docs.expo.dev/versions/v58.0.0/sdk/securestore/
 - expo-location / haptics / clipboard / file-system / apple-authentication / store-review / application: same base path + module name.
+  - **exception — location has a next-generation API:** https://docs.expo.dev/versions/latest/sdk/location-next/ (user-flagged). No location code exists yet, so there is no migration cost: evaluate `location-next` FIRST for the funnel geocoding work and prefer it if it covers forward-geocoding at SDK 58 — adopting the legacy API now means inheriting a migration. Whichever is chosen, record the verdict in the plan; do not mix both APIs. (Also verify whether location-next is a separate package from `expo-location` — if it is, it joins the dependency batch before any location code is written, and the geocoding question of whether the existing wants-form path makes client-side geocoding unnecessary still stands per §2.)
 - `expo/fetch` streaming (chat SSE): https://docs.expo.dev/versions/v58.0.0/sdk/expo/
 - @expo/ui SwiftUI: https://docs.expo.dev/versions/v58.0.0/sdk/ui/
 - **Local docs preferred:** `npx @expo/agent-cli docs:sync` downloads this SDK's docs locally; grep those (apps/mobile/AGENTS.md rule).
