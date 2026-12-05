@@ -297,6 +297,8 @@ This plan is the execution authority for the mobile native pass. It deliberately
 
 ## 7d. Official documentation index — read these, not training data
 
+**Mandate (founder, 2026-12-06): implementation follows the official docs' best practices, not thonk's workarounds and not agent intuition.** Where thonk prior art and official guidance conflict, official wins and the deviation is recorded in the plan with the reason. Thonk remains prior art for *what can go wrong* — the scars — not for how to write the code.
+
 Expo ships breaking changes every SDK; better-auth and Legend evolve fast. Implementers read the linked versioned docs for the exact installed versions — never memory. Repo rule (apps/mobile/AGENTS.md): `https://docs.expo.dev/llms.txt` is the index; append `.md` to any docs.expo.dev URL for the agent-readable form.
 
 **State/persistence layer:**
