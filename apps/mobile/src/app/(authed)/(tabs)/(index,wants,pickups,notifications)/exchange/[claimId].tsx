@@ -2,11 +2,10 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { ActivityIndicator, Pressable, ScrollView, Text, TextInput, View } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { colorTokens, radiusTokens } from "@hoardr/brand";
+import { useAuthSession } from "@/lib/auth-session";
 import {
   cancelClaim,
   fetchExchange,
-  getSessionToken,
-  getSessionUser,
   postExchangeTurn,
   updatePickupDetails,
   type ClientExchangeTurnPayload,
@@ -86,7 +85,7 @@ export default function ExchangeScreen() {
   const router = useRouter();
   const params = useLocalSearchParams<{ claimId: string }>();
   const claimId = typeof params.claimId === "string" ? params.claimId : "";
-  const user = getSessionUser();
+  const { user } = useAuthSession();
   const [exchange, setExchange] = useState<ExchangeView>();
   const [message, setMessage] = useState("");
   const [loading, setLoading] = useState(true);
@@ -100,8 +99,7 @@ export default function ExchangeScreen() {
   const [reportConfirming, setReportConfirming] = useState(false);
 
   const load = useCallback(async () => {
-    const token = getSessionToken();
-    if (!token || !claimId) {
+    if (!claimId) {
       setLoading(false);
       return;
     }
@@ -119,8 +117,7 @@ export default function ExchangeScreen() {
   }, [load]);
 
   const send = async (payload: ClientExchangeTurnPayload) => {
-    const token = getSessionToken();
-    if (!token || !claimId) return;
+    if (!claimId) return;
     setBusy(true);
     setError(undefined);
     try {
@@ -135,8 +132,7 @@ export default function ExchangeScreen() {
   };
 
   const savePickupDetails = async () => {
-    const token = getSessionToken();
-    if (!token || !claimId) return;
+    if (!claimId) return;
     setBusy(true);
     setError(undefined);
     try {
@@ -317,8 +313,6 @@ export default function ExchangeScreen() {
                   ) : null}
                   {exchange.role === "claimant" && ["RESERVED", "CONTACTING"].includes(exchange.claim.status) ? (
                     <Pressable disabled={busy} onPress={() => void (async () => {
-                      const token = getSessionToken();
-                      if (!token) return;
                       setBusy(true);
                       try {
                         await cancelClaim(exchange.claim.id);

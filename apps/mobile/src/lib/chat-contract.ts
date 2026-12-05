@@ -12,7 +12,7 @@ import type { ListingPhotoView } from "./api";
  * Headers:
  * - accept: text/event-stream
  * - content-type: application/json
- * - x-hoardr-session-token: <user session token>
+ * - cookie (native) or x-hoardr-session-token (web interim), supplied by the canonical auth-credentials seam
  * - idempotency-key: <clientMessageId>
  *
  * Request JSON: AgentChatStreamRequest. `clientMessageId` is stable across a
@@ -61,7 +61,7 @@ export type AgentChatStreamEvent =
 
 export type StreamAgentChatInput = {
   apiBaseUrl: string;
-  token: string;
+  credentialHeaders: Record<string, string>;
   request: AgentChatStreamRequest;
   onEvent: (event: AgentChatStreamEvent) => void;
   signal?: AbortSignal;

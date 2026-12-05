@@ -3,7 +3,7 @@ import { ActivityIndicator, Pressable, RefreshControl, ScrollView, Text, View } 
 import { useFocusEffect, useRouter } from "expo-router";
 import { colorTokens, fontFamilyTokens, radiusTokens, typeScaleTokens } from "@hoardr/brand";
 import { KeeperCard } from "@hoardr/ui";
-import { fetchNotifications, getSessionToken, markNotificationRead, type NotificationView } from "@/lib/api";
+import { fetchNotifications, markNotificationRead, type NotificationView } from "@/lib/api";
 import { readCache, writeCache } from "@/lib/app-cache";
 import { ErrorText } from "@/components/controls";
 import { NativeEmptyState } from "@/components/native-empty-state";
@@ -45,11 +45,6 @@ export default function NotificationsScreen() {
   const [error, setError] = useState<string>();
 
   const load = useCallback(async () => {
-    const token = getSessionToken();
-    if (!token) {
-      setLoading(false);
-      return;
-    }
     setError(undefined);
     try {
       const next = await fetchNotifications();
@@ -69,8 +64,7 @@ export default function NotificationsScreen() {
   );
 
   const open = async (notification: NotificationView) => {
-    const token = getSessionToken();
-    if (token && notification.status === "unread") {
+    if (notification.status === "unread") {
       setNotifications((current) => {
         const next = current.map((entry) => entry.id === notification.id ? { ...entry, status: "read" as const } : entry);
         writeCache("notifications", next);

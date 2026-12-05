@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { ActivityIndicator, Pressable, ScrollView, Text, View } from "react-native";
 import { useRouter } from "expo-router";
 import { colorTokens, radiusTokens } from "@hoardr/brand";
-import { getSessionToken, getSessionUser } from "../lib/api";
+import { useAuthSession } from "@/lib/auth-session";
 import {
   buildAgentConnectionFacts,
   buildAgentInstructionBlock,
@@ -11,8 +11,8 @@ import {
   mintAgentKey,
   revokeAgentKey,
   type AgentKeyRecord
-} from "../lib/agent-keys";
-import { copyTextToClipboard } from "../lib/agent-keys-clipboard";
+} from "@/lib/agent-keys";
+import { copyTextToClipboard } from "@/lib/agent-keys-clipboard";
 
 function formatMintedAt(value: string): string {
   return new Date(value).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
@@ -20,7 +20,8 @@ function formatMintedAt(value: string): string {
 
 export default function AgentKeysScreen() {
   const router = useRouter();
-  const [token, setToken] = useState<string>();
+  const token = "authed";
+  const { user } = useAuthSession();
   const [record, setRecord] = useState<AgentKeyRecord>();
   const [freshSecret, setFreshSecret] = useState<string>();
   const [copied, setCopied] = useState(false);
@@ -29,7 +30,6 @@ export default function AgentKeysScreen() {
   const [error, setError] = useState<string>();
 
   useEffect(() => {
-    setToken(getSessionToken());
     setRecord(getAgentKeyRecord());
   }, []);
 
@@ -44,10 +44,8 @@ export default function AgentKeysScreen() {
   }, []);
 
   const mint = useCallback(async (mode: "mint" | "rotate") => {
-    const sessionToken = getSessionToken();
-    const user = getSessionUser();
-    if (!sessionToken || !user) {
-      setError("Sign in first — keys are minted for your account.");
+    if (!user) {
+      setError("Your account is still loading — try again in a moment.");
       return;
     }
     setBusy(mode);
@@ -58,10 +56,10 @@ export default function AgentKeysScreen() {
         if (existing) {
           // Rotation revokes before minting: if the revoke fails we stop here
           // rather than leave two live keys unaccounted for.
-          await revokeAgentKey(sessionToken, existing.id);
+          await revokeAgentKey(existing.id);
         }
       }
-      const minted = await mintAgentKey(sessionToken, user.id);
+      const minted = await mintAgentKey(user.id);
       setFreshSecret(minted.secret);
       setRecord(getAgentKeyRecord());
       setConfirmRevoke(false);
@@ -74,9 +72,8 @@ export default function AgentKeysScreen() {
   }, []);
 
   const revoke = useCallback(async () => {
-    const sessionToken = getSessionToken();
     const existing = getAgentKeyRecord();
-    if (!sessionToken || !existing) return;
+    if (!existing) return;
     if (!confirmRevoke) {
       setConfirmRevoke(true);
       return;
@@ -84,7 +81,7 @@ export default function AgentKeysScreen() {
     setBusy("revoke");
     setError(undefined);
     try {
-      await revokeAgentKey(sessionToken, existing.id);
+      await revokeAgentKey(existing.id);
       setRecord(undefined);
       setFreshSecret(undefined);
     } catch (cause) {

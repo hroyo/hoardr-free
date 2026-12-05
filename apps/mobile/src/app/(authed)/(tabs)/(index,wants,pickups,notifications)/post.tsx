@@ -4,7 +4,7 @@ import { useRouter } from "expo-router";
 import { colorTokens } from "@hoardr/brand";
 import * as ImagePicker from "expo-image-picker";
 import { manipulateAsync, SaveFormat } from "expo-image-manipulator";
-import { createListing, getSessionToken, uploadListingPhoto } from "@/lib/api";
+import { createListing, uploadListingPhoto } from "@/lib/api";
 import { PostForm, type PostPhoto } from "@/components/post-form";
 
 function parseCoordinate(raw: string, min: number, max: number): number | undefined {
@@ -58,11 +58,6 @@ export default function PostListingScreen() {
   };
 
   const submit = async () => {
-    const token = getSessionToken();
-    if (!token) {
-      router.replace("/sign-in");
-      return;
-    }
     const parsedLat = parseCoordinate(latitude, -90, 90);
     const parsedLng = parseCoordinate(longitude, -180, 180);
     if ((latitude.trim() || longitude.trim()) && (parsedLat === undefined || parsedLng === undefined)) {

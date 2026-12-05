@@ -8,7 +8,7 @@ export async function streamAgentChat(input: StreamAgentChatInput): Promise<Stre
     headers: {
       accept: "text/event-stream",
       "content-type": "application/json",
-      "x-hoardr-session-token": input.token,
+      ...input.credentialHeaders,
       "idempotency-key": input.request.clientMessageId
     },
     body: JSON.stringify(input.request),

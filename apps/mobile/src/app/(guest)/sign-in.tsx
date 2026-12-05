@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Image, Text, View } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { colorTokens, fontFamilyTokens, typeScaleTokens } from "@hoardr/brand";
-import { adoptReturningSession, signInEmail, signInGoogle, signUpEmail } from "@/lib/auth-actions";
+import { adoptReturningSession, signInEmail, signInGoogle, signUpEmail } from "@/lib/auth-session";
 import { createWant } from "@/lib/api";
 import { clearPendingWant, readPendingWant } from "@/lib/onboarding";
 import { SignInForm } from "@/components/sign-in-form";

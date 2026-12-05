@@ -51,7 +51,7 @@ export async function streamAgentChat(input: StreamAgentChatInput): Promise<Stre
     xhr.open("POST", `${input.apiBaseUrl}${agentChatStreamPath}`);
     xhr.setRequestHeader("accept", "text/event-stream");
     xhr.setRequestHeader("content-type", "application/json");
-    xhr.setRequestHeader("x-hoardr-session-token", input.token);
+    for (const [key, value] of Object.entries(input.credentialHeaders)) xhr.setRequestHeader(key, value);
     xhr.setRequestHeader("idempotency-key", input.request.clientMessageId);
 
     xhr.onprogress = consumeAvailableText;

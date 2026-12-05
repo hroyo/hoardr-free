@@ -4,8 +4,8 @@ import { Stack, useRouter } from "expo-router";
 import type { Listing } from "@hoardr/contracts";
 import { colorTokens, fontFamilyTokens, radiusTokens, typeScaleTokens } from "@hoardr/brand";
 import { Chip, KeeperCard } from "@hoardr/ui";
-import { fetchListings, fetchNotifications, getSessionToken, getSessionUser, photoUrl, type ListingWithPhotos, type NotificationView } from "@/lib/api";
-import { signOut as signOutAction } from "@/lib/auth-actions";
+import { fetchListings, fetchNotifications, photoUrl, type ListingWithPhotos, type NotificationView } from "@/lib/api";
+import { signOut as signOutAction, useAuthSession } from "@/lib/auth-session";
 import { externalSourceLabel } from "@/lib/listing-source";
 import { readCache, writeCache } from "@/lib/app-cache";
 import { ActionButton, ErrorText } from "@/components/controls";
@@ -13,13 +13,13 @@ import { NativeEmptyState } from "@/components/native-empty-state";
 
 export default function HomeFeed() {
   const router = useRouter();
-  const [token, setToken] = useState<string>();
+  const token = "authed";
   const [listings, setListings] = useState<ListingWithPhotos[]>(() => readCache("listings") ?? []);
   const [notifications, setNotifications] = useState<NotificationView[]>(() => readCache("notifications") ?? []);
   const [query, setQuery] = useState("");
   const [loading, setLoading] = useState(() => !(readCache("listings")?.length));
   const [error, setError] = useState<string>();
-  const user = getSessionUser();
+  const { user } = useAuthSession();
   const unreadCount = notifications.filter((notification) => notification.status === "unread").length;
 
   const load = useCallback(async (search?: string) => {
@@ -40,12 +40,6 @@ export default function HomeFeed() {
   }, []);
 
   useEffect(() => {
-    const stored = getSessionToken();
-    setToken(stored);
-    if (!stored) {
-      setLoading(false);
-      return;
-    }
     void load();
   }, [load]);
 
@@ -56,11 +50,7 @@ export default function HomeFeed() {
   };
 
   const signOut = () => {
-    signOutAction().finally(() => {
-      setToken(undefined);
-      setListings([]);
-      setNotifications([]);
-    });
+    void signOutAction();
   };
 
   return (

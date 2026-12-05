@@ -1,4 +1,5 @@
 import { getStoredValue, removeStoredValue, setStoredValue } from "./session-storage";
+import { postAuthed } from "./api";
 
 /**
  * Agent-key helpers for the personal MCP key screen.
@@ -33,24 +34,6 @@ function idempotencyKey(prefix: string): string {
   return `mobile-${prefix}-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 }
 
-async function post<T>(path: string, token: string, key: string, body: unknown): Promise<T> {
-  const response = await fetch(`${apiBaseUrl()}${path}`, {
-    method: "POST",
-    headers: {
-      "content-type": "application/json",
-      "x-hoardr-session-token": token,
-      "idempotency-key": key
-    },
-    body: JSON.stringify(body)
-  });
-  const text = await response.text();
-  const data = text ? JSON.parse(text) as Record<string, unknown> : {};
-  if (!response.ok) {
-    throw new Error(typeof data.message === "string" ? data.message : `Request failed with status ${response.status}.`);
-  }
-  return data as T;
-}
-
 export function getAgentKeyRecord(): AgentKeyRecord | undefined {
   const raw = getStoredValue(recordStorageKey);
   if (!raw) return undefined;
@@ -74,21 +57,21 @@ export function clearAgentKeyRecord(): void {
  * Mints a user-owned key with the MCP scopes. The secret is returned to the
  * caller exactly once and must be displayed, never persisted.
  */
-export async function mintAgentKey(token: string, userId: string): Promise<{ id: string; secret: string }> {
-  const data = await post<{ id: string; secret: string }>("/v1/identity/api-keys", token, idempotencyKey("agent-key-mint"), {
+export async function mintAgentKey(userId: string): Promise<{ id: string; secret: string }> {
+  const data = await postAuthed<{ id: string; secret: string }>("/v1/identity/api-keys", {
     idempotencyKey: idempotencyKey("agent-key-mint-body"),
     userId,
     scopes: [...AGENT_KEY_SCOPES]
-  });
+  }, idempotencyKey("agent-key-mint"));
   saveAgentKeyRecord({ id: data.id, mintedAt: new Date().toISOString(), scopes: [...AGENT_KEY_SCOPES] });
   return data;
 }
 
-export async function revokeAgentKey(token: string, id: string): Promise<void> {
-  await post("/v1/identity/api-keys/revoke", token, idempotencyKey("agent-key-revoke"), {
+export async function revokeAgentKey(id: string): Promise<void> {
+  await postAuthed("/v1/identity/api-keys/revoke", {
     id,
     idempotencyKey: idempotencyKey("agent-key-revoke-body")
-  });
+  }, idempotencyKey("agent-key-revoke"));
   clearAgentKeyRecord();
 }
 

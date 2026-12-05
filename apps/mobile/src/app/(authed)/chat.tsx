@@ -2,10 +2,11 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Image, Pressable, ScrollView, Text, TextInput, View, type ScrollViewInstance } from "react-native";
 import { useRouter } from "expo-router";
 import { colorTokens, radiusTokens, typeScaleTokens } from "@hoardr/brand";
-import { fetchWants, getSessionToken, photoUrl } from "../lib/api";
-import type { AgentChatMatchCard, AgentChatStreamEvent } from "../lib/chat-contract";
-import { agentChatApiBaseUrl } from "../lib/chat-config";
-import { streamAgentChat } from "../lib/chat-stream";
+import { fetchWants, photoUrl } from "@/lib/api";
+import { authCredentialHeaders } from "@/lib/auth-credentials";
+import type { AgentChatMatchCard, AgentChatStreamEvent } from "@/lib/chat-contract";
+import { agentChatApiBaseUrl } from "@/lib/chat-config";
+import { streamAgentChat } from "@/lib/chat-stream";
 
 type ChatMessageView = {
   id: string;
@@ -105,7 +106,7 @@ export default function AgentChatScreen() {
   const scrollRef = useRef<ScrollViewInstance | null>(null);
   const activeRequestRef = useRef<AbortController | undefined>(undefined);
   const mountedRef = useRef(true);
-  const [token, setToken] = useState<string>();
+  const token = "authed";
   const [wantsCount, setWantsCount] = useState<number>();
   const [threadId, setThreadId] = useState<string>();
   const [messages, setMessages] = useState<ChatMessageView[]>([]);
@@ -123,12 +124,6 @@ export default function AgentChatScreen() {
   }, []);
 
   useEffect(() => {
-    const storedToken = getSessionToken();
-    setToken(storedToken);
-    if (!storedToken) {
-      setLoadingWants(false);
-      return;
-    }
     fetchWants()
       .then((wants) => {
         if (mountedRef.current) setWantsCount(wants.length);
@@ -198,7 +193,7 @@ export default function AgentChatScreen() {
     try {
       await streamAgentChat({
         apiBaseUrl: agentChatApiBaseUrl(),
-        token,
+        credentialHeaders: await authCredentialHeaders(),
         signal: controller.signal,
         request: {
           ...(threadId ? { threadId } : {}),

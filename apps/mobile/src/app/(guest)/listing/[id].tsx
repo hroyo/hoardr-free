@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
 import { ActivityIndicator, Image, Linking, ScrollView, Text, View } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
+import { useAuthSession } from "@/lib/auth-session";
 import { colorTokens, fontFamilyTokens, radiusTokens, typeScaleTokens } from "@hoardr/brand";
 import { Chip, KeeperCard, ReceiptRow } from "@hoardr/ui";
-import { claimListing, fetchClaims, fetchListing, fetchPublicListing, getSessionToken, photoUrl, type ListingWithPhotos, type PublicListingView } from "@/lib/api";
+import { claimListing, fetchClaims, fetchListing, fetchPublicListing, photoUrl, type ListingWithPhotos, type PublicListingView } from "@/lib/api";
 import { externalListingMetadata } from "@/lib/listing-source";
 import { ActionButton, ErrorText } from "@/components/controls";
 
@@ -39,6 +40,7 @@ function ExternalNotice({ sourceName }: { sourceName: string }) {
 }
 
 export default function ListingDetailScreen() {
+  const { status } = useAuthSession();
   const router = useRouter();
   const params = useLocalSearchParams<{ id: string }>();
   const id = typeof params.id === "string" ? params.id : "";
@@ -51,8 +53,8 @@ export default function ListingDetailScreen() {
   const [publicView, setPublicView] = useState<PublicListingView>();
 
   const load = useCallback(async () => {
-    const token = getSessionToken();
-    if (!token) {
+    if (status === "pending") return;
+    if (status !== "signed-in") {
       try {
         setPublicView(await fetchPublicListing(id));
       } catch {
@@ -79,15 +81,14 @@ export default function ListingDetailScreen() {
     } finally {
       setLoading(false);
     }
-  }, [id]);
+  }, [id, status]);
 
   useEffect(() => {
     void load();
   }, [load]);
 
   const claim = async () => {
-    const token = getSessionToken();
-    if (!token || !listing) return;
+    if (status !== "signed-in" || !listing) return;
     setClaiming(true);
     setError(undefined);
     try {

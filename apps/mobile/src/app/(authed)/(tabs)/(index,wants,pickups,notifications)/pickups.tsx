@@ -3,7 +3,7 @@ import { ActivityIndicator, Pressable, RefreshControl, ScrollView, Text, View } 
 import { useFocusEffect, useRouter } from "expo-router";
 import { colorTokens, fontFamilyTokens, radiusTokens, typeScaleTokens } from "@hoardr/brand";
 import { Chip, KeeperCard } from "@hoardr/ui";
-import { fetchClaims, getSessionToken, type ParticipantClaimView } from "@/lib/api";
+import { fetchClaims, type ParticipantClaimView } from "@/lib/api";
 import { readCache, writeCache } from "@/lib/app-cache";
 import { ErrorText } from "@/components/controls";
 import { NativeEmptyState } from "@/components/native-empty-state";
@@ -22,11 +22,6 @@ export default function PickupsScreen() {
   const [error, setError] = useState<string>();
 
   const load = useCallback(async () => {
-    const token = getSessionToken();
-    if (!token) {
-      setLoading(false);
-      return;
-    }
     setError(undefined);
     try {
       const next = await fetchClaims();

@@ -4,7 +4,7 @@ import { useFocusEffect, useRouter } from "expo-router";
 import type { Want } from "@hoardr/contracts";
 import { colorTokens, fontFamilyTokens, radiusTokens, typeScaleTokens } from "@hoardr/brand";
 import { Chip, KeeperCard } from "@hoardr/ui";
-import { createWant, fetchMatches, fetchWants, getSessionToken, passMatch, updateWantStatus, type MatchWithContext } from "@/lib/api";
+import { createWant, fetchMatches, fetchWants, passMatch, updateWantStatus, type MatchWithContext } from "@/lib/api";
 import { ActionButton, ErrorText, FormField } from "@/components/controls";
 import { readCache, writeCache } from "@/lib/app-cache";
 import { NativeEmptyState } from "@/components/native-empty-state";
@@ -31,11 +31,6 @@ export default function WantsScreen() {
   const [error, setError] = useState<string>();
 
   const load = useCallback(async () => {
-    const token = getSessionToken();
-    if (!token) {
-      setLoading(false);
-      return;
-    }
     setError(undefined);
     try {
       const [nextWants, nextMatches] = await Promise.all([fetchWants(), fetchMatches()]);
@@ -57,11 +52,6 @@ export default function WantsScreen() {
   );
 
   const submit = async () => {
-    const token = getSessionToken();
-    if (!token) {
-      router.replace("/sign-in");
-      return;
-    }
     const parsedLat = parseCoordinate(latitude, -90, 90);
     const parsedLng = parseCoordinate(longitude, -180, 180);
     const parsedRadius = radiusKm.trim() ? Number(radiusKm.trim()) : undefined;
@@ -96,8 +86,6 @@ export default function WantsScreen() {
   };
 
   const pass = async (matchId: string) => {
-    const token = getSessionToken();
-    if (!token) return;
     try {
       await passMatch(matchId);
       setMatches((current) => current.filter((entry) => entry.match.id !== matchId));
@@ -107,8 +95,6 @@ export default function WantsScreen() {
   };
 
   const toggleWant = async (want: Want) => {
-    const token = getSessionToken();
-    if (!token) return;
     try {
       await updateWantStatus(want.id, want.status === "PAUSED" ? "ACTIVE" : "PAUSED");
       await load();

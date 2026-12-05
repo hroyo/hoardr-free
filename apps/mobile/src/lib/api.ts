@@ -1,12 +1,6 @@
 import type { Claim, ExchangeTurn, ExchangeTurnPayload, Listing, Match, Want } from "@hoardr/contracts";
-import { getStoredValue, removeStoredValue, setStoredValue } from "./session-storage";
 import { originHeaders } from "./origin-headers";
 import { authCredentialHeaders } from "./auth-credentials";
-
-const sessionKey = "hoardr.sessionToken";
-const userKey = "hoardr.user";
-
-
 
 export type NotificationView = {
   id: string;
@@ -85,72 +79,10 @@ async function request<T>(path: string, options: {
   return data as T;
 }
 
-function extractToken(data: Record<string, unknown>): string | undefined {
-  if (typeof data.token === "string") return data.token;
-  const session = data.session as Record<string, unknown> | undefined;
-  if (session && typeof session.token === "string") return session.token;
-  if (typeof data.sessionToken === "string") return data.sessionToken;
-  return undefined;
-}
 
-function extractUser(data: Record<string, unknown>): SessionUser | undefined {
-  const user = data.user as SessionUser | undefined;
-  return user?.id ? user : undefined;
-}
 
-export function getSessionToken(): string | undefined {
-  return getStoredValue(sessionKey);
-}
-
-export function getSessionUser(): SessionUser | undefined {
-  const raw = getStoredValue(userKey);
-  if (!raw) return undefined;
-  try {
-    return JSON.parse(raw) as SessionUser;
-  } catch {
-    return undefined;
-  }
-}
-
-export function clearSession(): void {
-  removeStoredValue(sessionKey);
-  removeStoredValue(userKey);
-}
-
-/** Signs out everywhere: the server-side session/cookies plus local state. */
-export async function endSession(): Promise<void> {
-  try {
-    await fetch(`${apiBaseUrl()}/v1/identity/auth/sign-out`, { method: "POST", credentials: "include" });
-  } catch {
-    // Local sign-out must succeed even when the network or server session is already gone.
-  }
-  clearSession();
-}
-
-export async function signInWithEmail(input: { email: string; password: string; name?: string; mode: "sign-in" | "sign-up" }): Promise<{ token: string; user?: SessionUser }> {
-  const authPath = input.mode === "sign-up" ? "/v1/identity/auth/sign-up/email" : "/v1/identity/auth/sign-in/email";
-  const first = await request<Record<string, unknown>>(authPath, {
-    method: "POST",
-    body: {
-      email: input.email,
-      password: input.password,
-      ...(input.mode === "sign-up" ? { name: input.name ?? input.email.split("@")[0] } : {})
-    }
-  });
-  let token = extractToken(first);
-  let user = extractUser(first);
-  if (!token && input.mode === "sign-up") {
-    const signin = await request<Record<string, unknown>>("/v1/identity/auth/sign-in/email", {
-      method: "POST",
-      body: { email: input.email, password: input.password }
-    });
-    token = extractToken(signin);
-    user = extractUser(signin) ?? user;
-  }
-  if (!token) throw new Error("The API did not return a session token.");
-  setStoredValue(sessionKey, token);
-  if (user) setStoredValue(userKey, JSON.stringify(user));
-  return { token, ...(user ? { user } : {}) };
+export async function postAuthed<T>(path: string, body: unknown, idempotencyKey: string): Promise<T> {
+  return request<T>(path, { method: "POST", body, idempotencyKey });
 }
 
 export async function fetchListings(query?: string): Promise<ListingWithPhotos[]> {
