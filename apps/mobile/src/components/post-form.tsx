@@ -1,40 +1,11 @@
-import { Image, ScrollView, Text, View } from "react-native";
+import { ScrollView, Text, View } from "react-native";
 import { colorTokens, fontFamilyTokens, radiusTokens } from "@hoardr/brand";
 import { KeeperCard } from "@hoardr/ui";
 import { ActionButton, ErrorText, FormField } from "./controls";
+import { PostPhotoStrip, type PostFormProps } from "./post-form-shared";
 
-export type PostPhoto = { uri: string; base64: string };
-
-export type PostFormProps = {
-  title: string;
-  description: string;
-  category: string;
-  neighborhood: string;
-  latitude: string;
-  longitude: string;
-  photos: PostPhoto[];
-  busy: boolean;
-  error?: string;
-  onTitleChange: (value: string) => void;
-  onDescriptionChange: (value: string) => void;
-  onCategoryChange: (value: string) => void;
-  onNeighborhoodChange: (value: string) => void;
-  onLatitudeChange: (value: string) => void;
-  onLongitudeChange: (value: string) => void;
-  onPickPhotos: () => void;
-  onSubmit: () => void;
-};
-
-export function PostPhotoStrip({ photos }: { photos: PostPhoto[] }) {
-  if (photos.length === 0) return null;
-  return (
-    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 10 }} style={{ height: 96 }}>
-      {photos.map((photo, index) => (
-        <Image key={`${photo.uri}-${index}`} source={{ uri: photo.uri }} accessibilityLabel={`Selected photo ${index + 1}`} style={{ width: 96, height: 96, borderRadius: radiusTokens.control, backgroundColor: colorTokens.surfaceRaised }} />
-      ))}
-    </ScrollView>
-  );
-}
+export type { PostPhoto, PostFormProps } from "./post-form-shared";
+export { PostPhotoStrip } from "./post-form-shared";
 
 export function PostForm({
   title,

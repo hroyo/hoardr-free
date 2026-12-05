@@ -15,7 +15,7 @@ import {
   tint
 } from "@expo/ui/swift-ui/modifiers";
 import { colorTokens } from "@hoardr/brand";
-import { PostPhotoStrip, type PostFormProps } from "./post-form";
+import { PostPhotoStrip, type PostFormProps } from "./post-form-shared";
 
 export function PostForm({
   title,
