@@ -123,3 +123,10 @@ Running log of judgment calls made without a human available. Canonical docs win
 - `NATIVE_APP_SCHEMES` in lane env files becomes `com.hoardr.app.dev` / `com.hoardr.app` when the guard refactor lands; `app.config.ts` `scheme` fields update in the same commit — env and config must never disagree.
 - GCP/console OAuth redirect config updates in the same pass (declared `apps/api`-adjacent scope, same pattern as the expo() plugin).
 - Plan 11's A2/A4 text is superseded where it specifies old-style schemes; the re-evaluation note in A4 is resolved — migration happens, not re-evaluated.
+## 2026-12-06 — Prod lane formally deferred: dev-only operation
+
+**Decision (founder):** prod is not touched. All work targets the dev lane until further notice; prod infrastructure (API, workflow runtime, domains, GCP OAuth, Neon prod) remains unprovisioned by intention, not neglect.
+
+**Why:** a prod lane without users is pure cost and doubles every operational surface. The MVP loop proves itself in dev; prod provisioning becomes urgent exactly when real external users do, not before.
+
+**Consequences:** the lane inventory's "prod pending" rows are resolved as deliberately deferred, not open work. No agent provisions prod resources. The prod lane decision reopens when the founder says so — the trigger is real-user readiness, not a date.
