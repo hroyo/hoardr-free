@@ -21,8 +21,17 @@ Forward:   11-mobile-native-app.md — ACTIVE forward plan: auth hardening colla
           lands on main. Wave-3 surfaces chat.tsx/agent-keys.tsx are placed into
           (authed) by this plan — read its §2/§3 before touching apps/mobile.
 
-           09-scan-sift-scene.md — deferred visual track, still gated on a real
-          scan/judge event stream.
+           09-scan-sift-scene.md — deferred visual track, gated on plan 12.
+
+           12-scan-event-stream.md — DRAFT, ungates 09: append-only scan_events
+          journal written in-transaction at every pipeline stage, cursor feed
+          endpoint, replay fixture instrument. Backend only, zero mobile overlap.
+
+           13-judge-catalog-machinery.md — DRAFT, SINGLE SOURCE OF TRUTH for the judge
+          workstream: policy lifecycle machinery (data-driven resolution, promotion
+          CLI, async shadow evaluation, drift backcheck, corpus growth) plus the
+          catalog substrate (taxonomy, five-dimension extraction, queryable
+          projections) shipped as the machinery's first policy evolution.
 ```
 
 Historical wave ordering (0→1→2) is preserved in `archive/`. Do not reopen archived Wave 2 master-saga/migration items unless a human explicitly starts a new wave.

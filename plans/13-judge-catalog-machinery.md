@@ -1,0 +1,298 @@
+# Plan 13 — Judge, Eval & Catalog Machinery: the cataloger that stays honest
+
+**Status:** draft — 2026-12-06/07, written interactively with the founder. Not yet started. **Sequencing (founder): this plan executes FIRST of the backend tracks** — before plan 12's scan stream and long before plan 09's theater. Truth machinery before the presentation of truth.
+**Single source of truth:** this file is the complete, self-contained specification for the judge/eval/catalog workstream. It merges and supersedes the earlier judge-eval-machinery draft (deleted) and absorbs the categorization/catalog track in full. If anything conflicts, this file wins; where this file is silent, `ARCHITECTURE.md`, `PRODUCT.md`, and `AGENTS.md` govern.
+**Ownership:** `packages/evals/**`, `packages/core/src/domains/judge/**`, `packages/core/src/ports/llm/**`, `apps/api/src/routes/judge.ts`, `apps/api/src/routes/supply.ts` (write-back call sites only), `packages/db/src/schema/{judge,supply}.ts` (additive), `packages/contracts/src/domains/**` (taxonomy + catalog types — declared contract-opening scope), `scripts/lane/` additions. **Zero overlap with plan 11** (no `apps/mobile/**`) and with plan 12 (scan journal instrumentation — this plan does not touch it; if both run concurrently, `judge/service.ts` coordination per §12).
+**Read-only references:** `PRODUCT.md` §1–3 (the exchange, spend ladder, eval principles), `ARCHITECTURE.md` (judge as sole decision authority), `docs/VISION.md` (feed-experience thesis), `plans/archive/03-judge-evals.md` (historical wave-1 brief).
+
+---
+
+## 1. Why this plan exists — the greater goal restated
+
+Hoardr's promise is not merely filtering. The canonical thesis (`docs/VISION.md`, `PRODUCT.md` §1): **"Doomscrolling, fixed."** — **"Free stuff you didn't know you ABSOLUTELY needed."** — **"The whole internet's curb, curated."** That is a *feed experience* promise: serendipity with the junk metabolism removed. And `PRODUCT.md` is explicit that the moat is **the judge** (auditable, evidence-backed verdicts) and the demand graph.
+
+Two structural gaps block that thesis today:
+
+1. **The judge is a bouncer, not a cataloger.** It answers one question — in/out — and throws the rest of what it learns into unqueried JSON blobs. But you cannot build "stuff you didn't know you needed" if the database doesn't know what things *are*. Serendipity, bundles ("4/5 sourced" project wants), collections, facets — all require inventory that is *composable*, and composability requires structured extraction projected into queryable shape.
+2. **There is no machinery for changing the judge safely.** `promotedPolicy()` (`packages/core/src/domains/judge/service.ts:312-321`) is a hardcoded fake: every judge run "ensures" a version-1 row with constants compiled into the binary. The `policy_versions` lifecycle (DRAFT → EVALUATING → PROMOTED) exists in schema and is completely unwired. Every judge improvement today is a blind code deploy with no comparison, no shadow evidence, no rollback short of revert.
+
+This plan fixes both as one coherent system: the **judge/eval machinery (JEV)** — the meta-system that keeps the judge honest — and the **catalog substrate** — the extraction/projection layer that makes inventory composable — shipped *through* the machinery as its first real policy evolution. The catalog is the payload; the machinery is what makes shipping it an experiment instead of a gamble.
+
+## 2. The production pipeline today — verified end-to-end trace
+
+Verified in code 2026-12-06. This is what the system actually does; the plan modifies it at marked points.
+
+```
+Craigslist post (or first-party post)
+   │
+   ▼
+1. INGEST POLL — cron → GET /internal/ingest-poll
+   scrapes sfbay free search HTML, then detail pages per result
+   raw HTML capture archived to private R2 (evidence)
+   │
+   ▼
+2. INGEST COMMAND — supply.ingestExternalListings (one big transaction)
+   EVERYTHING enters the database — no pre-DB filter exists.
+   Junk becomes rows deliberately: rejected listings are evidence.
+   Dedupe: exact external-key (update in place, refresh freshness TTL)
+   or Tier-2 near-duplicate clustering (title similarity + pHash/dhash)
+   │
+   ▼
+3. PHOTO PIPELINE (same transaction)
+   external images fetched → sharp re-encode → WebP thumb/card/full
+   variants in private R2 + thumbhash + perceptual hashes
+   │
+   ▼
+4. JUDGE — inline per listing (same transaction)          ◄── THIS PLAN
+   Tier-0: free deterministic regex scan (scam/hazard/junk/injection)
+           hard veto ends it here, zero LLM cost
+   Cost breaker: daily model spend cap — degrade, never crash
+   Tier-1: ONE cheap typed LLM battery (Vercel AI SDK generateObject,
+           zero tools, untrusted data wrapped in delimiters)
+           — TEXT ONLY. Photos contribute a boolean + count;
+             the model never sees the images.
+   Decision layer: deterministic code reads typed answers → verdict.
+           THE MODEL NEVER DECIDES — it refines category/condition/
+           value/confidence; risk signals union, never clear.
+   Verdict + full receipt written (every check, every signal)
+   │
+   ▼
+5. CONSEQUENCE (same transaction)
+   verdict=reject → status REJECTED, dead, never surfaces
+   otherwise      → demand matching runs immediately
+   │
+   ▼
+6. MATCHING — per active want: strict SQL filters (freshness, keeper
+   verdict, geo radius, takedown, cluster dedupe) + pgvector semantic
+   similarity + strictness threshold → match rows + worth explanations
+   │
+   ▼
+7. UI READ PATHS — clients see OUTCOMES, never process
+   feed:    GET /listings (ACTIVE search)
+   matches: personal curated inbox (the real product surface)
+   public:  /public/listings/:id redacted guest view (signup funnel)
+   photos:  signed R2 read URLs
+   │
+   ▼
+8. LIFECYCLE EXITS — crons: fresh_until expiry → STALE;
+   revalidation sweep re-fetches source page → GONE if removed
+```
+
+**Known holes this trace exposes (each verified):**
+
+- **H1. Extraction trapped in blobs.** `normalizedCategory` and everything else the judge learns lives in `verdicts.structured_attributes_json` / receipt jsonb. Nothing queries it. `listings.category` — the one queryable category column — is untrusted source noise the judge never corrects.
+- **H2. No taxonomy.** Category is a free-form string; the model can emit "couch"/"sofa"/"sectional" inconsistently. Flexible presentation is impossible over inconsistent strings regardless of model quality.
+- **H3. The judge is blind.** Tier-1 inputs are text-only (`judge/service.ts` battery input: title/description/category/neighborhood/price). Photos — the primary information carrier in free listings — contribute only `hasPhotoEvidence` and a count. Vision is the documented Tier-2 escalation in `PRODUCT.md`'s spend ladder; not this plan, but the schema must not obstruct it.
+- **H4. needs_review limbo.** `missingPhotoAction: "needs_review"` + `requireTier1ForKeeper` mean photo-less or unconfirmed listings pile into needs_review — still ACTIVE, still matched — and *nothing ever rescues or re-examines the pile*. Unowned hole; §7-C5 assigns it.
+- **H5. Policy is compiled constants.** See §1-2. No lifecycle, no shadow, no rollback.
+- **H6. Static thin corpus.** 37 hand-written fixtures, never growing. A frozen corpus fossilizes; the judge drifts past it.
+
+## 3. Target architecture — the spiral around the pipeline
+
+The pipeline is a straight line. The machinery is a spiral around it. It never sits *in* the request path except where marked.
+
+```
+                  ┌──────── OFFLINE, ZERO COST ────────┐
+                  │  GOLDEN CORPUS (37 → 100+ fixtures) │
+                  │  regression backcheck cron          │
+                  └───────▲──────────────┬─────────────┘
+                          │ hard cases   │ alarm if PROMOTED
+                          │ mined up     │ regresses
+   PRODUCTION             │              ▼
+   ─────────              │      ops notification (durable row)
+   ingest → judge ────────┤
+   under PROMOTED    ┌────┴─────────────────────────┐
+   policy (read      │ policy_versions              │
+   from DB, M1)      │  v1 PROMOTED   → production  │
+      │              │  v2 EVALUATING → shadow lane │
+      │              │  v3 DRAFT      → offline only│
+      │              └──────────────────────────────┘
+      ├─► verdict → REJECTED / matching / catalog write-back
+      │
+      └─► SHADOW LANE (post-commit async, deterministic ~15% sample)
+          same listings re-judged under EVALUATING candidate
+          zero user-visible effect, budget-capped, yields first
+                    │
+                    ▼
+   CONTINUOUS READ-BACK (cron, cheap SQL): drift signals —
+   keeper rate, confidence distribution, needs_review pile,
+   degraded frequency, category-mix shift
+                    │
+                    ▼
+   HUMAN DECISIONS (the only write access to policy):
+   compare golden+shadow evidence → promote / reject / rollback
+   label mined cases → corpus grows → evaluations sharpen
+```
+
+## 4. The catalog substrate — what the judge must extract
+
+The judge becomes a **cataloger**: every listing emerges as a structured catalog entry where the verdict is one bit of a richer record. Five extraction dimensions:
+
+**D1. Canonical category — taxonomy first.** The deep problem is consistency, not intelligence. Solution is structural: the taxonomy is a **zod enum in the battery output schema**, and because Tier-1 uses `generateObject`, the model *physically cannot* answer outside the vocabulary. Shallow two-level taxonomy, shaped by what free stuff actually is:
+
+```
+furniture.seating     sofa, chair, sectional, recliner, stool, bench
+furniture.sleeping    bed frame, mattress, crib, futon
+furniture.storage     dresser, bookshelf, wardrobe, cabinet, shelving
+furniture.surface     desk, dining table, coffee table, nightstand
+appliance             kitchen, laundry, climate, other
+electronics           computer, display, audio, camera, other
+baby-kids             gear, toys, clothing-lot
+outdoor               bike, garden, sports, patio, tools
+home-goods            decor, kitchenware, bedding, lamp, rug
+materials             moving boxes, lumber, soil, scrap, fixtures
+miscellaneous         ← the honesty valve: the model is REWARDED for
+                        using it rather than forcing false precision
+```
+
+Taxonomy lives in `packages/contracts` — it is consumer-facing (wants, feeds, filters reference it). Design notes: `miscellaneous` is load-bearing (a taxonomy without an honest exit manufactures confident garbage); `mattress` is deliberately visible because used-mattress hygiene tolerance is a *policy knob* the taxonomy must make expressible.
+
+**D2. Physical attributes.** Condition grade (exists) plus: size-class/dimensions when stated or inferable (**"fits in a car" vs "needs a truck"** — arguably the most decision-relevant fact about free furniture), material (solid wood vs particle board is a quality chasm), completeness (missing parts, disassembled), quantity shape (single item vs lot/bundle/pile — free stuff is often *piles* and a lot is a different product than an item).
+
+**D3. Logistics attributes — the free-stuff-specific dimension nobody models.** Curb alert vs coordinated pickup; "must go by Sunday" urgency deadlines (moving-out is *the* recurring pattern); carry difficulty/stairs. Logistics feasibility is half of "worth it" for a recipient — currently it is not data at all.
+
+**D4. Provenance signals.** Brand detection (IKEA vs Crate & Barrel vs no-name — deterministic dictionary in Tier-0 for free, model refines), era/style (mid-century — the recurring treasure pattern), original-price hints.
+
+**D5. Risk layer** — scam/hazard/junk/injection — unchanged in mechanism, now recorded into the richer record.
+
+Tier division of labor (spend-ladder faithful — `PRODUCT.md` §2):
+
+```
+Tier-0 free deterministic              Tier-1 one cheap typed call
+  brand dictionary                       canonical category (enum)
+  dimension/quantity patterns            attributes + completeness
+  "curb alert"/"must go" phrases         logistics extraction
+  scam/hazard/junk vetoes                condition + value + confidence
+  photo presence/count                   synthesis across ambiguity
+```
+
+Same cost shape: zero or one cheap call per listing — bigger output schema, marginal token increase.
+
+## 5. The projection layer — manipulation-ready inventory
+
+Extraction is worthless until projected. This is what "different ways to manipulate listings in our database" means concretely. Write-truth (listings/verdicts) is untouched; everything feed-facing is derived projections computed once at judge time so queries stay cheap forever:
+
+- **P1. Catalog write-back** — the production verdict's extraction projects onto the listing: `canonical_category`, `subcategory`, `attrs` jsonb (size-class, material, logistics flags, quantity shape), indexed (btree on category, gin on attrs). Which verdict projects? **The promoted policy's** — the catalog says whatever production believes; new verdicts re-project, history is never rewritten.
+- **P2. Value projections** — value density (estimated value ÷ logistics effort — the same $650 sofa is a different product 0.8mi-away-fits-in-car vs needs-truck), scarcity class (bikes/mid-century evaporate in minutes; moving boxes are eternal), freshness heat.
+- **P3. Composition hooks** — bundle affinity metadata (crib + changing table = nursery kit) so VISION's project-scale wants ("4/5 sourced") become expressible. v1 is the metadata shape only — bundle *assembly* is later product work.
+- **P4. Rejected listings keep full extraction** — rejection is a visibility decision, never evidence destruction. Rejected rows are corpus negative examples, drift baselines, shadow comparators.
+
+**Non-goal honesty:** feed experiences themselves (collections, rhythm, serendipity sequencing) are downstream product work, not this plan. This plan makes them *possible*; they are impossible every day the substrate doesn't exist.
+
+## 6. The machinery — five mechanisms
+
+### M1. Data-driven policy resolution (the keystone — do first, alone)
+
+`promotedPolicy()` → `resolveProductionPolicy()`: read the single PROMOTED row for domain `judge`; its validated `configJson` is the decision configuration.
+
+- **Exactly one PROMOTED per domain, enforced structurally**: partial unique index `WHERE status = 'PROMOTED'` on (domain). **Verify early whether drizzle-kit push expresses partial indexes**; if not, raw-SQL migration escape hatch is acceptable for this one index — decide at implementation, record the answer here.
+- **Seed compatibility**: migration seeds version 1 PROMOTED with today's exact `DEFAULT_JUDGE_POLICY_CONFIG` values — bit-identical behavior at cutover. The constant survives only as seed source + documented emergency shape, never runtime authority.
+- **Fail closed**: zero/ambiguous/invalid config → deterministic-only needs_review, never permissive guessing. `configJson` zod-validated at read time with a `configVersion` field for evolution.
+- **Verification**: bit-identical proof — same fixture inputs → byte-identical verdicts pre/post cutover.
+
+### M2. Promotion CLI (lifecycle as tooling)
+
+Lane-guarded scripts (default dev per AGENTS.md): `eval:policy create|evaluate|compare|promote|rollback`. Create = DRAFT copied from incumbent with validated key=value patches (never hand-written JSON). Evaluate = offline golden harness against the DRAFT (zero cost), metrics immutably written to `metrics_json`. Compare = per-category deltas, flipped fixtures by id, asymmetric cost highlighted (false keepers waste user time; false rejects silently lose inventory). **Promote hard-requires**: golden agreement ≥ incumbent, zero injection-outcome-improvements, zero schema failures, shadow divergence attached when present — then the atomic demote+promote transaction with audit line. Rollback repromotes a prior version in seconds because policy is data. Plain scripts for one operator — no wizardry.
+
+### M3. Shadow evaluation — async, sampled, expendable
+
+**Design refinement vs. naive inline shadowing:** Tier-1 calls already happen inside long ingest transactions (network calls holding DB transactions — existing pattern, already questionable). Inline shadowing would double that exposure for the *expendable* half of the system. Instead: **post-commit async shadow pass** — a sweep picks up recently-ingested listings, applies the deterministic sample (hash of listing id — same sample computable anywhere, zero coordination), judges sampled listings under the EVALUATING candidate in small separate transactions. Evidence arrives minutes late — irrelevant for policy comparison. Shadow counts against the same daily cost breaker but **yields first**: the breaker check becomes two-tiered, production-first; this is the only genuinely fiddly logic in the plan. Shadow verdicts write under the candidate's `policy_version_id` (schema already keys verdicts by it) with **zero user-visible effect** — no statuses, no matching, no projections. One EVALUATING candidate at a time. Divergence report = candidate-vs-incumbent disagreements on identical real listings — evidence golden fixtures cannot provide.
+
+### M4. Drift backcheck — continuous, never remembered
+
+New cron (same CRON_SECRET internal-worker pattern as the existing six): (a) **regression backcheck** — replay the golden corpus against current PROMOTED offline every tick, catching silent model/dependency drift; failure writes a durable ops notification row, **never auto-rolls-back** — machines alarm, humans decide; (b) **world-drift signals** — windowed SQL over verdict distributions: keeper/reject/needs_review rates, degraded frequency, confidence histograms, category-mix shift, cost/day. Configurable bands, same notification path. (If plan 12's journal exists when this lands, read it; window queries work fine meanwhile.)
+
+### M5. Corpus growth loop — production mines itself
+
+Mining query surfaces hard cases: low-confidence keepers (within 0.1 of threshold), unrescued needs_review older than N days, expired-unclaimed keepers (weak negative evidence), shadow divergences (strongest signal). `eval:corpus export` → fixture-shaped drafts; **human labeling stays human** — the judge never grades its own homework (twenty minutes of founder labeling beats any auto-label circularity); `eval:corpus ingest` validates into the corpus. Trajectory: 37 → 100+ with per-category minimums so rare categories don't starve. Volume honesty: dev-lane supply is thin — early growth comes mostly from shadow divergences and deliberate adversarial authoring, not mining.
+
+## 7. The catalog track — first real policy evolution
+
+Sequenced after M1/M2, exercising the machinery end-to-end on something real:
+
+- **C1. Taxonomy in contracts** (zod enums — `packages/contracts/src/domains/catalog.ts`): category tree, extraction types, projection types. This is the plan's declared contract-opening.
+- **C2. Battery schema extension**: Tier-1 output gains the §4 dimensions; enum-constrained category. Tier-0 gains the free deterministic extractors (brand dictionary, dimension/curb/deadline patterns). Corpus extended with fine-category fixtures.
+- **C3. Write-back + projections**: schema additions (§5-P1), projection logic in the verdict-consumption path, backfill for existing ACTIVE listings via re-judge through the new policy (natural — new policy version means new verdicts).
+- **C4. Ship through the machinery**: DRAFT → evaluate → compare → shadow → promote. The full cycle on real behavior change is the machinery's proof of life.
+- **C5. needs_review rescue sweep** (closes hole H4): periodic re-judge of needs_review listings — photo arrival, gateway recovery, and now richer extraction change outcomes. Sweep cadence rides existing cron pattern; rescue emits normal verdict flow.
+
+**Explicitly deferred — Tier-2 vision:** the spend ladder's escalation rung (`PRODUCT.md`) — photo understanding, frontier-model hard cases. Real design work justified only when shadow/drift data shows Tier-1 struggling. Hooks must not obstruct: battery schema versioning, cost-breaker shape. Mentioned here so nobody thinks it was forgotten.
+
+## 8. Execution order
+
+```
+1. M1 resolution + seed migration     ← keystone, alone, bit-identical proof
+2. M2 promotion CLI                   ← additive tooling, comparison machinery
+3. M4 regression backcheck cron       ← nearly free, guards everything after
+4. C1 taxonomy contracts              ← pure design, everything downstream reads it
+5. C2 battery + extraction upgrade    ← as DRAFT policy content + corpus fixtures
+6. M3 async shadow pass               ← now there's something worth shadowing
+7. C3 projections + write-back        ← extraction escapes the blob
+8. C4 promote the catalog policy      ← full machinery cycle, proof of life
+9. C5 needs_review rescue             ← limbo closes
+10. M4 world-drift + M5 corpus loop   ← continuous layer completes
+11. live dev transcript               ← full cycle artifacts, closing evidence
+```
+
+Steps 4–5 reorder after 3 deliberately: the catalog upgrade is the first content the machinery ships, so the machinery skeleton must exist first — but shadow engineering (6) benefits from watching the catalog candidate specifically, so it lands just before it.
+
+## 9. Verification gate
+
+- `pnpm check:types`, `pnpm check:boundaries`, `pnpm test:unit`, `pnpm eval:regression` green throughout — the harness is the instrument being extended; a broken instrument proves nothing.
+- **Bit-identical cutover**: production verdicts identical pre/post M1 for identical inputs.
+- **Refusal proof**: promotion mechanically refuses a regressed candidate — the negative test is the feature.
+- **Shadow isolation proof**: zero user-visible effect (statuses/matches/notifications unchanged) with an EVALUATING candidate live; cost-cap proof that shadow yields under budget pressure.
+- **Extraction quality proof**: per-category agreement on the extended corpus meets or exceeds incumbent; category enum conformance is structural (schema-invalid outputs cannot parse — test proves the battery rejects them).
+- **Projection correctness**: catalog write-back reflects promoted verdict extraction exactly; policy flip re-projects forward without rewriting history.
+- **Live dev transcript** (step 11): create → shadow → compare → promote → rollback → repromote with artifacts.
+
+## 10. Explicit non-goals
+
+- No Tier-2 vision/escalation implementation — hooks only.
+- No feed experiences (collections, serendipity sequencing, bundle assembly) — substrate only.
+- No auto-rollback, no auto-labeling — machines alarm and assemble evidence; humans decide and label.
+- No scan-journal instrumentation (plan 12), no theater (plan 09), nothing in `apps/mobile` (plan 11).
+- No changes to deterministic risk patterns themselves — that is policy *content* shipped through this machinery later.
+- No prod-lane anything (founder decision 2026-12-06).
+
+## 11. Skills to invoke while executing (mandatory)
+
+The executing agent invokes these repo skills at the relevant steps rather than working from memory:
+
+| Skill | When |
+|---|---|
+| `ai-sdk` | C2 battery schema work — generateObject/structured-output patterns, enum-constrained extraction, prompt structuring for typed batteries |
+| `ai-gateway` | any change touching model routing, cost accounting, OIDC/key auth, spend observability for the breaker + shadow budget |
+| `neon-postgres` | schema additions, partial-index question (M1), projection indexes, windowed drift SQL |
+| `vercel-schedules` | M4/C5 cron additions — cron shape, CRON_SECRET worker pattern consistency |
+| `workflow` | only if shadow pass needs durable execution (evaluate at step 6 — cron sweep may suffice; do not introduce Workflow for its own sake) |
+
+## 12. Official documentation index — read these, not training data
+
+Mandate mirroring plan 11's §7d: implementation follows official docs' best practices, not agent intuition. Versions drift — verify against installed packages.
+
+**Judge model usage (the JEV core — most important section):**
+- Vercel AI SDK `generateObject` / structured output: https://ai-sdk.dev/docs/ai-sdk-core/generating-structured-data — schema-constrained generation, enum enforcement, output validation, repair semantics. The enum-constrained taxonomy depends on exact behavior here.
+- AI SDK agents/prompting patterns: https://ai-sdk.dev/docs/ai-sdk-core/tools-and-tool-calling — why the battery uses zero tools (already correct; keep it that way).
+- Untrusted-input handling: the existing `wrapUntrusted` delimiter pattern in `ports/llm` is the standard — any new prompt field goes through it. AI SDK prompt construction: https://ai-sdk.dev/docs/ai-sdk-core/prompts
+- Token usage/cost accounting: https://ai-sdk.dev/docs/ai-sdk-core/telemetry — the breaker and shadow budget read usage objects; verify fields against installed version rather than assuming shape.
+- AI Gateway configuration/model strings: `apps/api/node_modules` + the `ai-gateway` skill — model pinning, fallback behavior, spend attribution.
+
+**Data layer:**
+- Drizzle indexes/partial indexes: https://orm.drizzle.team/docs/indexes-constraints — the M1 partial-unique-index question is answered HERE before writing schema.
+- Drizzle migrations vs push: repo practice is `pnpm db:push:dev` through lane wrappers — confirm current state of migration practice in AGENTS.md before generating anything.
+- Postgres partial unique indexes: https://www.postgresql.org/docs/current/indexes-partial.html
+- zod v4 (installed major — verify): https://zod.dev — especially enum/strict-object semantics for battery schemas and config validation.
+
+**Platform:**
+- Vercel cron: https://vercel.com/docs/cron-jobs — schedule syntax, CRON_SECRET injection pattern already established; match it exactly.
+- Neon branching/ephemeral DBs for contract tests: the `neon-postgres` skill + existing test setup in `apps/api` — reuse the existing ephemeral-Neon pattern, do not invent a new one.
+
+**Evals methodology:**
+- `PRODUCT.md` §3 is the canonical eval philosophy (narrow rubrics, outcome-grading, two corpora). Read it before extending the harness — the harness already embodies it; extensions must not dilute it.
+
+## 13. Coordination notes
+
+- **Plan 12**: both touch `judge/service.ts` — plan 12 adds event emission, this plan changes resolution + adds shadow path. Different regions, ~20-line merge seam, no blocking dependency either direction; whoever merges second rebases. M4 drift reads the journal when it exists, window queries until then.
+- **Plan 11**: zero contact. The mobile app will *consume* catalog projections eventually — that consumption is mobile-plan work, not this plan.
+- **Plan 09**: catalog extraction makes theater events richer when plan 12 lands (sprites can render category, verdict detail) — free downstream benefit, no work here.
