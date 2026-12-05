@@ -307,6 +307,9 @@ Expo ships breaking changes every SDK; better-auth and Legend evolve fast. Imple
   - https://legendapp.com/open-source/state/v3/guides/patterns/ — canonical store shapes and composition patterns; the §4c store authority follows these rather than inventing local idiom
   - https://legendapp.com/open-source/state/v3/sync/crud/ — the sync/crud layer: evaluate seriously for the entity datasets before hand-rolling the revalidation merge — if the official sync layer covers REST-backed CRUD cleanly at beta.48, it replaces custom merge logic; if it's immature at this pin, that verdict gets recorded in the plan rather than discovered mid-implementation. Either way the verdict is written down, not improvised.
   - `when()` hydration gating — O4's hydration-before-write gate is built on this primitive exactly.
+  - https://legendapp.com/open-source/state/v3/react/react-api/ — the React binding surface (`use$`, observer patterns, computed selectors): the canonical way screens subscribe per O1 — screens never fetch-into-useState, they subscribe through these primitives
+  - https://legendapp.com/open-source/state/v3/react/fine-grained-reactivity/ — the rendering model O1's entity-map design depends on: which subscription shapes re-render which components. Read before writing a single screen binding — this is the doc that prevents the re-render scars thonk debugged the hard way
+  - https://legendapp.com/open-source/state/v3/react/tracing/ — the tracing/debugging tooling: adopt during implementation, not after — when re-render or hydration behavior is wrong, this is how you see it instead of guessing
 - Legend List: https://legendapp.com/open-source/list/ — prop-stabilization discipline per thonk reference §9.
 
 **Auth:**
