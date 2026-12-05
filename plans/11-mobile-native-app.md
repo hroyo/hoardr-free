@@ -31,28 +31,56 @@ Native modules bake into the dev-client at build time; every addition after the 
 
 ### Include in the next build
 
-| Module | Why it earns its place | Already installed? |
-|---|---|---|
-| `expo-secure-store` | Auth session persistence + never-replay funnel flag | yes (A1) |
-| `expo-network` | `@better-auth/expo` peer requirement | yes (A1) |
-| `expo-web-browser` / `expo-linking` / `expo-constants` | Social-auth browser round-trip, deep-link return, scheme resolution — official integration peers | yes |
-| `expo-image-picker` | Camera + library capture for exclusive listings (§5c) | yes |
-| `expo-image-manipulator` | Resize/compress under the 12 MB upload cap on cellular | yes |
-| **`expo-notifications`** | **The core product loop.** "Alerts recipients only to verified gems" *is* the product — a match alert that only exists inside an open app is not an alert. **Module-only in this plan** (avoid a future rebuild); registration/token-upload/deep-link implementation is a later plan (§9). Thonk carries it. | **no — add** |
-| **`expo-apple-authentication`** | **App Store requirement, not a preference:** offering Google sign-in on iOS without Sign in with Apple risks rejection under guideline 4.8. Better Auth verifies Apple idTokens natively; the client flow is small. Deferring means a guaranteed rebuild the week we submit. Thonk carries it. | **no — add** |
-| **`expo-location`** | Geo without permission prompts: forward geocoding of the funnel's conversational "where" (neighborhood text → lat/lng for real radius filtering) does **not** require location permission. User-position capture ("near me" wants) is opt-in later. Cheap insurance against a geo-driven rebuild. | **no — add** |
-| **`expo-haptics`** | Funnel completion, match-claim, typewriter beats — the playful register lands physically. Tiny module, zero risk. | **no — add** |
+**Full-SDK audit 2026-12-06:** every SDK-58 package was reviewed against the product surface (the four-module table below was originally written when they were uninstalled — **all four are now in `package.json`; the tree moved faster than the plan**). What follows is the complete inventory: installed-and-justified, to-add, excluded-with-reasons.
+
+**Already installed — justification on record:**
+
+| Module | Why it earns its place |
+|---|---|
+| `expo` core | `expo/fetch` (WinterCG streaming fetch — the SSE chat transport depends on real streaming semantics RN's fetch lacks), `TextEncoder/Decoder`, streams, `structuredClone` — no polyfills, per SDK-58 |
+| `expo-router` / `@expo/ui` / `expo-symbols` | Navigation authority + SwiftUI surfaces + SF Symbols (NativeTabs icons) |
+| `expo-secure-store` / `expo-network` | Auth session persistence + never-replay funnel flag; `@better-auth/expo` peer |
+| `expo-web-browser` / `expo-linking` / `expo-constants` | Social-auth browser round-trip, deep-link return, scheme resolution |
+| `expo-image` / `expo-image-picker` / `expo-image-manipulator` | Feed-grid image performance; camera + library capture for exclusive listings (§5c); resize/compress under the 12 MB upload cap on cellular |
+| `expo-font` / `expo-splash-screen` / `expo-status-bar` / `expo-system-ui` | Brand typography preload; splash hold for the §4b preload gate; system chrome |
+| `expo-dev-client` / `expo-device` / `expo-glass-effect` / `expo-updates` | Dev-client shell; device info; iOS glass surfaces; EAS Update OTA channel |
+| `expo-notifications` | **The core product loop.** "Alerts recipients only to verified gems" *is* the product — a match alert that only exists inside an open app is not an alert. **Module-only in this plan** (avoid a future rebuild); registration/token-upload/deep-link implementation is a later plan (§9) |
+| `expo-apple-authentication` | **App Store requirement, not a preference:** Google sign-in on iOS without Sign in with Apple risks rejection under guideline 4.8. Better Auth verifies Apple idTokens natively |
+| `expo-location` | Geo without permission prompts: forward geocoding of the funnel's conversational "where" (neighborhood text → lat/lng for real radius filtering) does **not** require location permission. User-position capture ("near me" wants) is opt-in later |
+| `expo-haptics` | Funnel completion, match-claim, typewriter beats — the playful register lands physically |
+
+**To add in the step-0 batch — found by the full-SDK audit, each already needed by shipped or planned surfaces:**
+
+| Module | The one-line case |
+|---|---|
+| **`expo-clipboard`** | The wave-3 `agent-keys` screen renders a copyable MCP connection block *today* — copying it is the screen's entire purpose. Also listing-link copy. Currently unimplementable without this or a third-party dep. |
+| **`expo-file-system`** | The first-party photo upload pipeline: presigned R2 uploads with progress from picker-returned local URIs. `fetch`+FormData works but the FileSystem upload path is the robust cellular one (resumable, progress-aware). §5c depends on it. |
+| **`expo-application`** | Native version/build display in settings — the support/debugging primitive every device-test report needs ("which build were you on?"). Trivial. |
+| **`expo-store-review`** | The handoff-completion moment is the app's peak delight; the in-app review prompt is the cheapest growth loop in the inventory. Zero permissions, tiny module, fired once ever per Apple quota. |
 
 ### Deliberately excluded — with reasons, so the decision doesn't reopen
 
+Complete-SDK exclusions (the audit reviewed all ~90 SDK-58 packages; everything not listed here or above is excluded as obviously irrelevant — sensors, print, SMS, calendar, contacts, GL, TV, etc.):
+
 | Module | Why not |
 |---|---|
+| `expo-auth-session` | **The trap module** — it looks like the OAuth answer and it isn't: `@better-auth/expo` owns the social-auth round-trip through the server. Installing it invites a parallel auth path. Explicitly rejected, not merely absent. |
 | `expo-camera` | Custom viewfinder is v2 polish (§5c); `image-picker` capture suffices. Thonk ships without it. |
-| `expo-sqlite` | Cache-first screens use the server-revalidated memory cache (§4b); offline-first storage is unearned complexity at current scale. |
-| `expo-task-manager` / `expo-background-task` | Scanning is server-side by architecture (ADR: apps/api owns ingestion). The client never scans. |
+| `expo-sqlite` | Cache-first screens use the server-revalidated memory cache (§4b); offline-first storage is unearned complexity at current scale. **Tension noted:** the thonk adoption reference argues scan-corpus local persistence may eventually want relational per-row writes — that is a plan-09/scan-surfacing decision, not this plan's, and it must not be litigated by installing the module early "just in case." |
 | `expo-sqlite`-adjacent offline queue | Same reason — mutations require connectivity honesty, not silent queuing. |
-| `react-native-keyboard-controller` | Thonk-grade keyboard choreography; v2 polish for the funnel/exchange. Stock `KeyboardAvoidingView` ships first. |
+| `expo-task-manager` / `expo-background-fetch` / `expo-background-task` | Scanning is server-side by architecture (apps/api owns ingestion); alerts arrive by push notification, not client-side polling. The client never scans. |
+| `expo-crypto` | `Crypto.randomUUID` and `getRandomValues` are in the Hermes/expo core runtime since SDK 47+; no separate module needed. |
+| `expo-sharing` | RN core `Share` covers link/text sharing; `expo-sharing` is file-sharing, which the product doesn't do. |
+| `expo-linear-gradient` / `expo-mesh-gradient` / `expo-blur` (beyond glass-effect) | Scan-scene theater visual decisions belong to plan 09; don't pre-buy visual modules for a gated plan. |
+| `expo-local-authentication` | Biometric re-gate for the agent-keys screen is plausible polish but unproven as a need; the keys are already behind device unlock + auth session. Revisit when the key surface matures. |
+| `expo-localization` | Locale-aware formatting is v2; single-locale launch. |
 | `expo-media-library` | Saving to the camera roll is not a product behavior; picker-returned assets suffice. |
+| `expo-video` / `expo-audio` / `expo-speech` / `expo-keep-awake` / `expo-screen-orientation` / `expo-brightness` | No product surface consumes them. |
+| `expo-navigation-bar` / `expo-intent-launcher` | Android chrome polish — defer until the Android lane is real; NativeTabs is iOS-first in this plan. |
+| `expo-store-review` timing note | Included above as a module; the *prompt trigger* is deferred wiring — install now, fire later, since Apple caps display anyway. |
+| `expo-tracking-transparency` | ATT only matters when ad-network monetization introduces cross-app tracking — formally postponed with payments. Adding the prompt framework early would ask users a scary question for zero benefit. |
+| `expo-age-range` | Age-verification machinery; no age-gated surface exists. |
+| `react-native-keyboard-controller` | Thonk-grade keyboard choreography; v2 polish for the funnel/exchange. Stock `KeyboardAvoidingView` ships first. |
 | `expo-apple-authentication` server gap | Not a dep note but scope honesty: Apple sign-in needs `apps/api` config (client id / team id in lane env) — declared scope when implemented, same pattern as the expo() plugin. |
 
 ### Config-plugin polish in the same pass
@@ -88,7 +116,7 @@ Native modules bake into the dev-client at build time; every addition after the 
 - No guards anywhere; no canonical auth authority in use even though `useSession()` is available in the tree.
 - The API side (A2: `expo()` plugin + `trustedOrigins`) is **not yet done** — verify, since the client plugin is useless without it.
 
-**Still missing:** `(guest)/(authed)` structure, guards, cache-first screens wired to preload, funnel completion writing a real want, `expo-notifications`/`expo-apple-authentication`/`expo-location`/`expo-haptics`, all N-track items.
+**Still missing:** `(guest)/(authed)` structure, guards, cache-first screens wired to preload, funnel completion writing a real want, the four audit-add modules (`expo-clipboard`/`expo-file-system`/`expo-application`/`expo-store-review` — §1a), all N-track items. (`expo-notifications`/`expo-apple-authentication`/`expo-location`/`expo-haptics` are now installed but their dev-client build inclusion is unverified — step 0.)
 
 - Open founder decisions this plan closes or respects: native secure-store bearer (execute), reverse-domain callback scheme migration (trivial, include), cookie migration for web (out of scope here — web lane keeps interim localStorage model).
 
@@ -205,7 +233,7 @@ Items known-incomplete from the 2026-12-05 verification run:
 
 Sequenced for independent verification; A-track first because everything depends on auth truth:
 
-0. **Re-inventory + dependency batch (do first, same day):** verify what of A2/A3 actually landed (§2 warns: the tree moves daily), then install the four remaining native modules (`expo-notifications expo-apple-authentication expo-location expo-haptics`) and **trigger the EAS dev-client rebuild immediately** — it is wall-clock and everything downstream tests against it. Lane wrapper: `pnpm build:mobile:dev` / `development-simulator` variant.
+0. **Re-inventory + dependency batch (do first, same day):** verify what of A2/A3 actually landed (§2 warns: the tree moves daily — the original four modules `expo-notifications`/`expo-apple-authentication`/`expo-location`/`expo-haptics` are **already in package.json**, proof of the warning). The remaining batch is the audit additions: `npx @expo/agent-cli install expo-clipboard expo-file-system expo-application expo-store-review` — then switch `agent-keys-clipboard.native.tsx` from RN `Clipboard` (deprecated/removed in core) to `expo-clipboard`'s `setStringAsync` per the TODO wave 3 left in that file. Then **trigger the EAS dev-client rebuild immediately** — it is wall-clock and everything downstream tests against it. Lane wrapper: `pnpm build:mobile:dev` / `development-simulator` variant.
 1. **A2 + A4** server `expo()` plugin + collapse the hand-rolled families into the already-present `auth-client` (one PR-sized unit — the disposition table is the deliverable, not just working code). A1's remaining install rides step 0.
 2. **§3 guard refactor** — route restructure into `(guest)/(authed)` with the corrected guard polarity (§3), screens simplified; `sign-in.tsx`/`onboarding.tsx` move out of the array group into `(guest)/`; **the wave-3 `chat.tsx`/`agent-keys.tsx` move into `(authed)` here** — they are already-guarded-by-hand screens becoming guard-protected surfaces, and their `getSessionToken()` checks die in this step, not later
 3. **§4b preload pipeline** — depends on guards (needs the authed shell seam) and auth authority; screens go cache-first here, and this is the step after which the app *feels* landed. Audit the already-existing `preload.ts` first — finish it, don't rewrite it blind.
