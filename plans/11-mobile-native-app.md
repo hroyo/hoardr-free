@@ -213,6 +213,8 @@ Future surfaces rule: any new screen in any plan is declared authed or guest **i
 
 **Design principle:** onboarding *is* creating the first want. The funnel produces a real artifact in the system, not a disposable tutorial — Hoardr's "proof before action" voice applied to the first-run experience.
 
+**What transfers from thonk — founder-clarified 2026-12-06:** the FLOW machinery only — the STEPS-as-data dialogue engine, typewriter pacing, mascot-voiced conversational register, step-as-data composability. **Not thonk's content**: thonk's questions, its interview beats, and its product specifics are irrelevant — Hoardr is a different app. The mascot talking *is* the point and stays. The funnel should lean MORE tutorial-like than thonk's where that serves comprehension — the raccoon explaining what scanning/wants/matches are while eliciting the first want is dialogue doing double duty (teach + capture), which is exactly what the register is for. Implementers copying thonk copy verbatim have misunderstood the assignment; implementers writing Hoardr-native dialogue in thonk's machinery have understood it.
+
 **Mechanism — adapted from Thonk's `STEPS`-as-data funnel:**
 
 ```ts
