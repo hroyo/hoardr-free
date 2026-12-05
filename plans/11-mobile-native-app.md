@@ -1,0 +1,241 @@
+# Plan 11 — Mobile Native App: Navigation, Auth Hardening, Onboarding
+
+**Status:** draft — 2026-12-06, written interactively with the founder. **Audited 2026-12-06 against the expo-router/expo-data-fetching/expo-design-system skills, the installed expo-router 58 types, and the live tree**: guard polarity corrected (§3 — the original spec was inverted vs `Stack.Protected` semantics), duplicate `listing/[id]` route resolved to a single public copy, §2 inventory re-verified (parts of the A-track already landed), push module/implementation split clarified (§1a/§9), onboarding flag storage specified, execution order re-sequenced.
+**Ownership:** `apps/mobile/**` primarily (same surface as archived plan 06, now the live mobile track), **plus two deliberate, bounded exceptions**: (1) dependency additions touch `apps/mobile/package.json` + root `pnpm-lock.yaml`; (2) the `@better-auth/expo` adoption requires exactly two edits in `apps/api` auth composition — registering the `expo()` server plugin and extending `trustedOrigins` with lane schemes (§4.A2). No other API files are in scope; anything beyond those two edits stops and escalates.
+**Read-only references:** Thonk (`~/Documents/Thonked/thonk`) as prior art — never copied into the tree; `packages/contracts/**`; `UI_GUIDELINES.md`; `DECISIONS.md` auth entries.
+
+---
+
+## 0. Why this plan exists
+
+The 2026-12-05 native iOS pass (NativeTabs, per-tab stacks, SwiftUI forms, native search/toolbar) landed the visual shell but exposed — and a physical-device test on 2026-12-06 confirmed — that the app has no coherent **navigation architecture**: every screen hand-checks a memory-only token, signed-out users see half-functional screens, and sessions evaporate on every cold start. Meanwhile Thonk, the sister app by the same team, has already solved this exact problem class in production. This plan adapts its proven mechanisms to Hoardr's Better Auth backend and executes the secure-store session decision already recorded as the main pre-beta auth work in `DECISIONS.md` (2026-12-04/05 entries).
+
+## 1. Prior art (required before building)
+
+**Reference class:** mobile app auth-gated navigation with deferred-account onboarding.
+
+| Implementation | What to take | What to reject |
+|---|---|---|
+| **Thonk** (`~/Documents/Thonked/thonk`) — same-team production Expo app | `Stack.Protected` guards as the single auth gate; guest/authed route-group split (`(thonk)` vs `(authed)`) with provider isolation; `STEPS`-as-data dialogue onboarding; device-scoped onboarding flags with optimistic write + retry + rollback; auth-aware storage-timeout defaults; `useAppPreload` latched-readiness pattern | Its auth implementation itself (1,544-line Firebase context, Firestore profile sync, RevenueCat) — wrong backend, wrong shape for Hoardr's Better Auth bearer model. Its paywall/subscription layer — Hoardr's MVP is free by founder decision (2026-12-06). |
+| **Expo Router docs (SDK 58)** — `Stack.Protected`, native stack, NativeTabs | Guards evaluate against state read at render time; auth bootstrap must resolve before guards evaluate or users flash the wrong branch | Per-screen manual auth checks (what Hoardr does now) — N parallel enforcement points that already diverge |
+| **Thonk `app/api/auth/*+api.ts`** — hand-rolled OAuth broker + jose JWT minting inside Expo API routes | Nothing. This layer exists only because Firebase Auth has no server-side social broker. Better Auth already provides all of it (social sign-in POST, state/callback, bearer plugin, session rows, Apple `idToken` verification); the pattern is also architecturally forbidden in Hoardr (ADR-1/7: no API routes in `apps/mobile`) and is strictly weaker security-wise (client secret in app-hosted routes, bespoke refresh lifecycle). Recorded here because the parallel is non-obvious and will tempt future agents | Everything — see left |
+| **`@better-auth/expo` official integration** (better-auth.com/docs/integrations/expo) — PRIMARY reference for the auth track | Server `expo()` plugin; client `expoClient({ scheme, storagePrefix, storage: SecureStore })` solving secure persistence, the social-auth browser round-trip, and deep-link return in maintained code; `useSession()` with SecureStore-cached session as the canonical auth authority (no custom store; cold start resolves from cache without a network round-trip — still async, so the null-render bootstrap gate in §3 remains required); `getCookie()` + `Cookie` header for authenticated API calls | Its Expo-API-routes hosting variant (ADR-1 forbids API routes in `apps/mobile` — Hoardr uses the separate-server path the guide equally supports). Note: guide targets SDK 55, Hoardr is on 58 — deps are standard but verify at implementation |
+| **Better Auth bearer plugin** (already live on the API) | Native clients carry `x-hoardr-session-token`; token is a secret and belongs in the platform keychain, not memory/localStorage | Treating native like web (cookies) or vice versa — the hybrid transport in `DECISIONS.md` 2026-12-05 is deliberate and this plan respects it |
+
+**Smell-test check (per prior-art discipline):** the current Hoardr app hits two known wrong-class smells — *per-event recomputation of stable data* (every screen re-reads and re-interprets the token independently) and *fragile cross-boundary invariant* (auth state exists nowhere canonical, so screens disagree about it). The fix is the correct reference class: one auth authority, router-level enforcement.
+
+
+## §1a — Native dependency budget (review before the next dev-client build)
+
+Native modules bake into the dev-client at build time; every addition after the fact costs a full EAS rebuild (~15–20 min wall clock). This table is the complete forward inventory — reviewed once, installed once, built once. Verdicts reference Thonk's mature dependency set as prior art.
+
+### Include in the next build
+
+| Module | Why it earns its place | Already installed? |
+|---|---|---|
+| `expo-secure-store` | Auth session persistence + never-replay funnel flag | yes (A1) |
+| `expo-network` | `@better-auth/expo` peer requirement | yes (A1) |
+| `expo-web-browser` / `expo-linking` / `expo-constants` | Social-auth browser round-trip, deep-link return, scheme resolution — official integration peers | yes |
+| `expo-image-picker` | Camera + library capture for exclusive listings (§5c) | yes |
+| `expo-image-manipulator` | Resize/compress under the 12 MB upload cap on cellular | yes |
+| **`expo-notifications`** | **The core product loop.** "Alerts recipients only to verified gems" *is* the product — a match alert that only exists inside an open app is not an alert. **Module-only in this plan** (avoid a future rebuild); registration/token-upload/deep-link implementation is a later plan (§9). Thonk carries it. | **no — add** |
+| **`expo-apple-authentication`** | **App Store requirement, not a preference:** offering Google sign-in on iOS without Sign in with Apple risks rejection under guideline 4.8. Better Auth verifies Apple idTokens natively; the client flow is small. Deferring means a guaranteed rebuild the week we submit. Thonk carries it. | **no — add** |
+| **`expo-location`** | Geo without permission prompts: forward geocoding of the funnel's conversational "where" (neighborhood text → lat/lng for real radius filtering) does **not** require location permission. User-position capture ("near me" wants) is opt-in later. Cheap insurance against a geo-driven rebuild. | **no — add** |
+| **`expo-haptics`** | Funnel completion, match-claim, typewriter beats — the playful register lands physically. Tiny module, zero risk. | **no — add** |
+
+### Deliberately excluded — with reasons, so the decision doesn't reopen
+
+| Module | Why not |
+|---|---|
+| `expo-camera` | Custom viewfinder is v2 polish (§5c); `image-picker` capture suffices. Thonk ships without it. |
+| `expo-sqlite` | Cache-first screens use the server-revalidated memory cache (§4b); offline-first storage is unearned complexity at current scale. |
+| `expo-task-manager` / `expo-background-task` | Scanning is server-side by architecture (ADR: apps/api owns ingestion). The client never scans. |
+| `expo-sqlite`-adjacent offline queue | Same reason — mutations require connectivity honesty, not silent queuing. |
+| `react-native-keyboard-controller` | Thonk-grade keyboard choreography; v2 polish for the funnel/exchange. Stock `KeyboardAvoidingView` ships first. |
+| `expo-media-library` | Saving to the camera roll is not a product behavior; picker-returned assets suffice. |
+| `expo-apple-authentication` server gap | Not a dep note but scope honesty: Apple sign-in needs `apps/api` config (client id / team id in lane env) — declared scope when implemented, same pattern as the expo() plugin. |
+
+### Config-plugin polish in the same pass
+
+- `expo-image-picker` camera/photo usage descriptions in Hoardr's voice ("to photograph finds before someone else grabs them" register — reviewed against UI_GUIDELINES)
+- `expo-notifications` icon/color + `expo-location` usage description strings
+- Both are `app.config.ts` edits, zero extra build cost when batched.
+
+**Build discipline:** after this inventory ships, the rule is *one dev-client build per dependency batch, never per dependency.* A missing-module error on device is plan feedback, not a trigger to rebuild mid-pass.
+
+
+## 2. Current-state inventory (what exists today)
+
+Verified against the working tree 2026-12-06, **re-verified 2026-12-06 in the audit pass — parts of the A-track have already landed piecemeal.** The inventory is now three lists: landed, landed-but-incoherent, missing. **Before any execution step, re-verify — this tree is moving daily.**
+
+**Already landed (do not rebuild — integrate or finish):**
+
+- `NativeTabs` root with four triggers (Finds/Wants/Pickups/Inbox), per-tab native stacks in the `(index,wants,pickups,notifications)` array group — landed, typechecks, simulator-verified.
+- SwiftUI sign-in sheet and post form (`.ios.tsx` variants with RN fallbacks) — landed.
+- `@better-auth/expo@1.7.29` + `better-auth@1.7.29` already in `apps/mobile/package.json`; `expo-secure-store`, `expo-network`, `expo-image-picker`, `expo-image-manipulator`, `expo-web-browser`, `expo-linking`, `expo-constants` all installed (A1 is **done** except `expo-notifications`/`expo-apple-authentication`/`expo-location`/`expo-haptics` — the §1a adds).
+- `src/lib/auth-client.native.ts` **already exists** with `createAuthClient` + `expoClient({ scheme, storagePrefix: "hoardr", storage: SecureStore })` and the `/v1/identity/auth` full-path baseURL — A3's core exists. `auth-client.{ts,web}.ts` variants exist alongside.
+- `src/lib/preload.ts`, `src/lib/onboarding-persist.{native,web}.ts`, `src/lib/onboarding.ts` exist — §4b/§5 groundwork present in unknown completeness.
+- Routes `sign-in.tsx` and `onboarding.tsx` already exist **inside the array group** (wrong home — they belong to `(guest)/`).
+- Public unauthenticated listing read path (`/v1/supply/public/listings/:id`) exists on the API — agent-handed URLs are the signup funnel and must stay reachable by guests.
+
+**Landed but incoherent (the actual problem this plan solves):**
+
+- **Three parallel auth file families coexist** in `src/lib`: `auth-client.*` (the future), `auth-actions.*` + `session-storage.*` + `auth-credentials.*` (the hand-rolled present), `google-sign-in.*` (hand-rolled social). A4 must name each file's disposition explicitly — delete, gut, or keep — before writing new code. **No parallel implementations may survive the refactor.**
+- `session-storage.native.tsx` in-memory `Map` cold-start bug and the per-screen `getSessionToken()` hand-checks persist **where the old family is still wired** — audit every consumer, not just the tab screens.
+- `x-hoardr-session-token` manual plumbing + the iOS-only `Origin` header fix exist but are unproven on device; whether they survive depends on the A4 verification (below).
+- No guards anywhere; no canonical auth authority in use even though `useSession()` is available in the tree.
+- The API side (A2: `expo()` plugin + `trustedOrigins`) is **not yet done** — verify, since the client plugin is useless without it.
+
+**Still missing:** `(guest)/(authed)` structure, guards, cache-first screens wired to preload, funnel completion writing a real want, `expo-notifications`/`expo-apple-authentication`/`expo-location`/`expo-haptics`, all N-track items.
+
+- Open founder decisions this plan closes or respects: native secure-store bearer (execute), reverse-domain callback scheme migration (trivial, include), cookie migration for web (out of scope here — web lane keeps interim localStorage model).
+
+## 3. Target architecture
+
+```
+src/app/
+  _layout.tsx                    ← thin: font preload + auth bootstrap gate + splash
+  (guest)/                       ← zero authed-provider imports, mirror of Thonk's (thonk)
+    _layout.tsx                  ← Stack.Protected guards live here
+    onboarding.tsx               ← raccoon dialogue funnel (§5)
+    signin.tsx                   ← the existing SwiftUI sheet, moved
+    listing/[id].tsx             ← PUBLIC read shape — agent funnel, no auth needed
+  (authed)/
+    _layout.tsx                  ← NativeTabs + per-tab stacks move here
+    (tabs)/
+      (index)/  (wants)/  (pickups)/  (notifications)/
+      post.tsx  exchange/[claimId].tsx
+```
+
+**Guard model (the core decision):** `Stack.Protected` is the *only* auth gate. **Semantics, verified against the installed expo-router 58 types (`build/views/Protected.d.ts`) and Thonk's production usage: `guard: true` = screens accessible; `guard: false` = redirected away to `redirectTo` (or the navigator anchor).** Therefore: `(authed)` is wrapped in `guard={isAuthenticated}` — never the inverse. Signin/onboarding are wrapped in `guard={!isAuthenticated}` with `redirectTo` pointing at the feed, so authed users can't navigate back into them. **Do not bake resolution state into the guard expression** (`!authResolved || …` is racy in both directions — guards evaluate at render time, and while auth is unresolved `isAuthenticated` is false, so a redirect would fire before resolution completes). The correct pattern is Thonk's: the layout **renders `null` while auth/flag contexts are unresolved, so the navigator — and its guards — never evaluates unresolved state at all**; when it does render, `isAuthenticated` is already truth. Individual screens **never** branch on auth again — inside `(authed)` a token is guaranteed to exist, which deletes the whole class of half-rendered screens.
+
+**Public listing route — exactly one copy:** `listing/[id].tsx` exists **once**, in `(guest)/` outside every Protected group (it is the agent-URL signup funnel per `DECISIONS.md` 2026-12-05). Do **not** duplicate it inside `(authed)` — overlapping routes across groups make deep-link resolution group-order-dependent (a cold deep link and in-app navigation can land in different groups). Authed-only affordances on the listing screen (claim button vs sign-up CTA) are *presentation*, not enforcement, and may read auth state inside the single screen — the no-branching rule bans per-screen auth *enforcement*, not conditional CTAs.
+
+**Auth authority:** one `AuthSession` module (not a React context that re-renders the tree — a store with a `useValue`-style subscription, or a minimal context if simpler; decide at implementation, default to simplest that avoids whole-tree rerenders). It owns: token, user, resolution state. It is the *only* reader/writer of secure storage. `api.ts` reads the token from it, never from storage directly.
+
+## 4. Auth hardening track — adopt `@better-auth/expo` (revised 2026-12-06)
+
+**Decision: use the official integration rather than hand-rolling.** The current app's token plumbing (`extractToken`, manual `x-hoardr-session-token`, custom `google-sign-in.ts`, in-memory storage, the `Origin` patch) is a partial reimplementation of what `@better-auth/expo` does maintained. The plan adopts it wholesale and deletes the hand-rolled layer.
+
+**A1. Dependencies — mostly landed.** `expo-secure-store`/`expo-network`/`@better-auth/expo` are already installed (§2). What remains: `npx @expo/agent-cli install expo-notifications expo-apple-authentication expo-location expo-haptics` in `apps/mobile` — four new native modules → **one** EAS dev-client rebuild covers all, triggered early. Verify `@better-auth/expo` version compatibility with the API's pinned `better-auth` (both currently 1.7.29 — keep them in lockstep).
+
+**A2. Server changes — explicit scope extension beyond `apps/mobile`**, bounded to two edits in `apps/api` auth composition: register the `expo()` plugin; extend `trustedOrigins` with the lane schemes (`hoardr-dev://` dev, `hoardr://` prod — values from lane env, never hardcoded). The official guide's `exp://` wildcard is for Expo Go clients; Hoardr uses dev-client builds with their own scheme, so include it only if a Go-based fallback is ever used — do not cargo-cult it. No other API surface changes. **Verify first whether this landed already — the client plugin exists in the tree, and it is useless without this half.**
+
+**A3. Client auth module.** New `apps/mobile/src/lib/auth-client.ts`: `createAuthClient` from `better-auth/react` with `baseURL` from `EXPO_PUBLIC_API_BASE_URL` (including the `/v1/identity/auth` path per the guide's full-path warning) and `expoClient({ scheme, storagePrefix: "hoardr", storage: SecureStore })`, scheme read from the lane-aware app config. This file becomes the **single auth authority** — `useSession()` feeds the router guards; its SecureStore cache means cold starts resolve instantly without a spinner, simplifying the bootstrap design in §3 (the latch pattern still applies for font/asset preload, but auth resolution itself is the client's job).
+
+**A4. Replace the hand-rolled layer — with an explicit file disposition table.** Before writing code, audit every consumer of the old families and produce a per-file verdict (delete / gut-and-re-export through the new client / keep). Minimum coverage: `auth-actions.*`, `session-storage.*`, `auth-credentials.*`, `google-sign-in.*`, `origin-headers.*`, and every `getSessionToken()` call site. **No parallel auth implementation may survive** — three families already coexist and the refactor fails if it adds a fourth layer instead of collapsing them. `signInWithEmail` → `authClient.signIn.email`/`signUp.email`; Google flow → `authClient.signIn.social({ provider: "google" })` (plugin handles browser + callback + deep link); `endSession` → `authClient.signOut()` (verify the cookie re-adoption trap from `DECISIONS.md` 2026-12-05 is handled by the plugin's storage management — test explicitly). Authenticated non-auth API calls (`api.ts`) switch to the documented pattern: `Cookie: await authClient.getCookie()`, `credentials: "omit"` — verify against how `apps/api` extracts sessions today. Lane transport note, stated precisely: **web stays cookie-based and untouched (its interim localStorage model is deliberate); the manual `x-hoardr-session-token` bearer plumbing was the native hand-rolled mechanism and is exactly what this track deletes** — native auth transport becomes the plugin's SecureStore-cookie model. The iOS `Origin` header patch and the reverse-domain scheme migration are **re-evaluated** at implementation: the plugin's own deep-link handling likely makes both moot, but the `Origin` patch stays until proven unnecessary.
+
+**A5. Device proof matrix** (unchanged in substance, now against the official client): sign-in persists across force-quit; sign-out is terminal; Google round-trip returns into the app on both dev-client and (later) release shapes; wrong-scheme or expired sessions fail closed into the sign-in guard, never into half-rendered authed screens.
+
+## 4b. Authenticated preload pipeline — land loaded (founder requirement, added 2026-12-06)
+
+**Requirement (founder):** authenticated users must land in the app exactly like Thonk — a preload running behind the splash screen loads listings, profile data, and the rest, so the first visible frame is already populated. Never splash → empty feed → spinner → content.
+
+**Prior art mechanism (Thonk, verified in source):** a two-layer gate. Root layer: `preventAutoHideAsync` at module scope, `useAppPreload` initializes app services behind the splash, splash hides only when fonts + services are ready, layout renders `null` until then. Authed layer: `useHarnessPreload` mounts inside the `(authed)` group layout — hydration starts when the authed shell mounts for a signed-in user and **tears down on sign-out** (keyed to auth transitions, not screen mounts — a different account never inherits stale state). What Hoardr rejects: Thonk's sqlite/firestore sync machinery — Hoardr's API is plain REST, so hydration is a fetch-warmer plus cache, not a persistence stack.
+
+**P1. Preload authority.** One `preload.ts` module in `apps/mobile/src/lib` owning a session-scoped data cache (listings, wants, matches, notifications, claims/pickups — the four tab datasets plus the feed). Profile/user data needs no separate preload: it rides `useSession()`'s SecureStore cache from §4.A3. The cache is the single read source for screens on first render; screens keep their existing pull-to-refresh/revalidate behavior for subsequent freshness.
+
+**P2. Splash-coupled timing.** Cold start sequence: splash visible → fonts + auth-client resolution (fast, SecureStore-cached) run in parallel → if authed, the data preload fires *immediately in parallel with font load*, not after — the slowest layer bounds the reveal. Splash hides when: fonts ready AND auth resolved AND (if authed: first data batch settled OR bounded timeout hit, ~4s). Guests skip the data layer entirely — splash hides as soon as fonts + auth resolve, since guest screens are static or public. Timeout is a hard requirement: preload failure or slow network degrades to cache-miss screens with their existing spinners — **the preload is an optimization, never a gate that can trap the user**.
+
+**P3. Parallel fetch, single flight.** One `Promise.allSettled` across the dataset fetches (they are independent endpoints), started once per sign-in, deduplicated — the guard refactor (§3) must not cause double-fetching when the authed shell mounts. `allSettled` not `all`: wants failing must not starve listings.
+
+**P4. Lifecycle coupling.** Preload starts on sign-in completion (including fresh funnel completion) and on cold start with a cached session; the cache **clears on sign-out** — the next sign-in, even the same user, rehydrates from zero. This mirrors Thonk's `wasSignedIn` transition logic exactly: clear only on a true signed-in → signed-out transition, never on transient resolution states.
+
+**P5. Screen simplification.** Once guards (§3) and this pipeline exist, feed/wants/pickups/notifications render first-frame from cache with zero loading flash; their existing fetch logic becomes revalidation. This is where the landed "land loaded" feel actually comes from — the preload alone only warms, the cache-first render is what shows it.
+
+## 5. Onboarding track — the raccoon dialogue funnel
+
+**Design principle:** onboarding *is* creating the first want. The funnel produces a real artifact in the system, not a disposable tutorial — Hoardr's "proof before action" voice applied to the first-run experience.
+
+**Mechanism — adapted from Thonk's `STEPS`-as-data funnel:**
+
+```ts
+type Step =
+  | { kind: 'line'; text: string; fill?: Field }
+  | { kind: 'ask'; field: Field; prompt: string; placeholder: string };
+```
+
+Draft funnel (copy is directional, founder-tunable):
+
+1. Raccoon asleep/inert visual → *line*: the pile is loud; I watch it so you don't have to.
+2. *ask* `want`: "what are you hunting for?" — placeholder "bookshelf, crib, espresso machine"
+3. *line* interpolation: "{{want}}. good hunt." + one line of what the agent does with it (scans, judges, only tells you when it's worth it)
+4. *ask* `neighborhood`: "where should I look?" — approximate only, never exact address (product voice)
+5. *line*: radius/expectation setting — "quiet until it's worth your time"
+6. Account creation — framed as *"where do I send the proof?"* — this is the first auth ask, and it happens **after** the want exists with a concrete reason. Email + Google, reusing the existing SwiftUI sheet machinery in embedded (not sheet) presentation.
+7. Completion: write the want through the real API (`createWant` — the funnel's artifact), set the device flag, land on the feed.
+
+**Deferred-auth browsing:** guests may browse the public feed shape *before* onboarding if they enter through a listing link; the funnel triggers on first meaningful write intent (save a want, claim, post) or on fresh-install first launch. **Decided: funnel-first** (founder decision 2026-12-06, §10.1) — Hoardr without a want is an empty room and the funnel *is* the product pitch in 60 seconds.
+
+**Mechanics to take from Thonk verbatim-in-spirit:**
+
+- Device-scoped flags (`@hoardr/onboarding-complete`), **not** account-scoped — a new sign-in on the same device never repeats the funnel. **Storage specified precisely:** `expo-secure-store` — it is already a dependency, survives uninstall-reinstall less often than AsyncStorage on iOS (acceptable either way for a boolean), and avoids adding `@react-native-async-storage/async-storage` as a new dependency for one flag. Note the existing `src/lib/onboarding-persist.*` family already in the tree — the implementation **uses or extends it**, never creates a parallel flag store. One scar-driven rule from Thonk: the flag write is critical-path (it gates routing), so it is optimistic-write + retry + rollback, and no cache-clearing or sign-out path may ever wipe it.
+- Optimistic write + retry + rollback because the flag gates routing.
+- 5s storage timeout with auth-aware default (signed-in → assume onboarded).
+- `STEPS` declared once as data; adding/reordering steps touches only the array.
+- Typewriter dialogue presentation; earlier answers interpolate into later lines.
+- Not from Thonk: Hoardr's mascot assets already exist (`assets/images/raccoon-pawsup-520.webp` + the marketing machine's poses) — no spritesheet pipeline needed for v1, static poses + cross-fade is enough. Voice is full playful character per founder decision (§10.2) — first-person raccoon, typewriter delivery, answers interpolated back — but in Hoardr's register (dry, thrifting-literate, proof-flavored), not Thonk's fantasy-creature register.
+
+## 6. Navigation completion track (finish the iOS pass honestly)
+
+Items known-incomplete from the 2026-12-05 verification run:
+
+- **N1.** Move the whole tab structure into `(authed)` per §3 — the array-group experiment works but must be re-validated after the move (`pnpm export:web:dev` + device).
+- **N2.** Wants form: native SwiftUI variant (currently RN-styled; partially hidden behind the floating tab bar in the signed-out state — which guards will delete anyway).
+- **N3.** Exchange room: polish pass — it remains the least-native screen (manual bubbles/chips are acceptable for v1; correct inset behavior and native header are not optional).
+- **N4.** Empty-state vertical positioning vs the floating tab bar (Wants signed-out state showed the icon sliding under the bar) — verify `contentInsetAdjustmentBehavior` across all four tabs after the guard refactor.
+- **N5.** Fix the `router.dismiss()` auth-completion path verified only partially in the simulator (duplicate-back-button bug was fixed in code but the runtime proof was interrupted).
+- **N6.** Post form device verification (SwiftUI form compiled, never runtime-proven — photo picker, coordinate fields, submit flow).
+
+## 7. Execution order
+
+Sequenced for independent verification; A-track first because everything depends on auth truth:
+
+0. **Re-inventory + dependency batch (do first, same day):** verify what of A2/A3 actually landed (§2 warns: the tree moves daily), then install the four remaining native modules (`expo-notifications expo-apple-authentication expo-location expo-haptics`) and **trigger the EAS dev-client rebuild immediately** — it is wall-clock and everything downstream tests against it. Lane wrapper: `pnpm build:mobile:dev` / `development-simulator` variant.
+1. **A2 + A4** server `expo()` plugin + collapse the hand-rolled families into the already-present `auth-client` (one PR-sized unit — the disposition table is the deliverable, not just working code). A1's remaining install rides step 0.
+2. **§3 guard refactor** — route restructure into `(guest)/(authed)` with the corrected guard polarity (§3), screens simplified; `sign-in.tsx`/`onboarding.tsx` move out of the array group into `(guest)/`
+3. **§4b preload pipeline** — depends on guards (needs the authed shell seam) and auth authority; screens go cache-first here, and this is the step after which the app *feels* landed. Audit the already-existing `preload.ts` first — finish it, don't rewrite it blind.
+4. **A5** device auth proof: sign-in, cold-start persistence, sign-out, Google round-trip
+5. **§5 onboarding funnel** — biggest single piece; can parallelize with N-track after step 2; funnel completion feeds the preload pipeline (first want + first cache warm in one motion)
+6. **N1–N6** navigation completion, each independently verifiable
+
+## 8. Verification gate
+
+- `pnpm --filter @hoardr/mobile check:types`, `lint` — every step.
+- `pnpm export:web:dev` — route-structure proof after every navigation change (catches array-group/anchor regressions typecheck misses).
+- Preload proof: authed cold start reveals a populated feed with no intermediate spinner frame (verify by screen recording, not impression); timed-out/slow-network start degrades gracefully and never traps on splash.
+- Device/cloud proof required before closing: fresh-install cold start lands in funnel → funnel completion creates a real want visible in the API → sign-in persists across force-quit → sign-out is terminal (no re-adoption) → public listing link renders signed-out with CTA → authed deep link to same listing never shows the funnel.
+- Regression watch: the Origin fix, the Google OAuth adoption path, and the web lane must be untouched — web keeps its interim localStorage model deliberately.
+
+## 9. Explicit non-goals
+
+- Cookie migration for the web lane (separate decision, unblocked but not this plan).
+- Push notification *implementation* — token registration, upload, deep-link routing, server send path. (The `expo-notifications` **native module** is deliberately in scope per §1a purely to avoid a future dev-client rebuild; installing a module is not implementing push. When the push loop is later planned, it is its own plan with server-side outbox design.)
+- Paywall/monetization of any kind — free MVP per 2026-12-06 founder decision.
+- Thonk's spritesheet/paywall/RevenueCat/Firebase machinery — rejected prior art, not aspirational.
+- Android-specific work beyond keeping platform variants compiling (iOS-first per the pass's intent).
+
+## 10. Founder decisions (resolved 2026-12-06)
+
+1. **Fresh-install landing: funnel-first.** The user's own hesitation ("my wish is feed immediately, but we need onboarding to know where the user is") resolves to funnel-first on analysis: a wantless feed is a firehose — the opposite of the product promise — while the funnel is itself the 60-second pitch *and* the mechanism that captures geo conversationally ("where should I look?"), avoiding both permission prompts and map pickers. Hoardr is an agent product, not a browsing product; the want must exist before the feed can mean anything.
+2. **Voice: playful dialogue.** Full character — first-person raccoon, typewriter lines, answers interpolated back. The funnel is the one place marketing-machine energy is deliberately allowed inside the product; the rest of the app stays quiet per `UI_GUIDELINES.md`. This is a conscious seam, not drift: onboarding is acquisition surface, the feed is product surface.
+3. **Replay: never — strict Thonk model.** Onboarding is a device-scoped flag; once completed anywhere, sign-in never replays it, on any device. No server-side wants-check at bootstrap (the "smart skip" idea is rejected as unneeded complexity for v1).
+4. **expo-secure-store: accepted** as a plan dependency, including the required EAS dev-client rebuild (triggered early — wall-clock).
+
+## §5c — Camera capture for first-party listings
+
+**Why:** exclusive listings are Hoardr's supply moat — Craigslist ingestion is commodity, but a find photographed and posted inside Hoardr exists nowhere else. The capture moment is mobile-only: nobody posts a curbside find from a laptop. Camera is therefore core product surface, not a nicety.
+
+**What we need — and what we deliberately don't:**
+
+| Piece | Verdict | Why |
+|---|---|---|
+| `expo-image-picker` camera capture | **yes — the whole v1** | Already installed and used for library picking. `launchCameraAsync` gives the native camera UI with zero new native deps. Thonk — the mature prior art — does exactly this and does **not** carry `expo-camera` at all. |
+| `expo-camera` custom viewfinder | **no — v2 polish only** | A custom in-app camera (guidance overlays, multi-shot flow) is real UX upside but a new native module and a build cost for marginal v1 value. Defer until capture volume justifies it. |
+| `expo-image-manipulator` | **already installed** | Resize/compress before upload — keeps payloads under the API's 12 MB base64 cap and uploads fast on curb-side cellular. |
+| Permission copy | **yes — config polish** | iOS usage descriptions get Expo's defaults via autolinking; Hoardr-voice strings (`expo-image-picker` plugin props in `app.config.ts`) are the correct end state but not a blocker. |
+
+**Backend readiness: already verified.** No API work required — `/v1/supply/commands/upload-photo` accepts ≤12 MB base64 into lane-scoped R2 with variant generation, `create-first-party-listing` accepts `photoIds`, and the feed already renders those variants. "Exclusive" is not a new backend concept: first-party *is* exclusive by construction. The only honest backend-adjacent gap is provenance display — the listing detail should visually distinguish "posted on Hoardr" from external-source finds, which is client work.
+
+**Implementation shape:** the post form's photo action becomes a choice — camera or library — using the platform-variant discipline (`.ios.tsx` SwiftUI confirmation dialog, RN fallback elsewhere). Capture → manipulate (resize to ≤2048px, JPEG ~0.8) → base64 → existing `uploadListingPhoto` → `photoIds` on create. No plan-scope expansion beyond `apps/mobile`.
+
