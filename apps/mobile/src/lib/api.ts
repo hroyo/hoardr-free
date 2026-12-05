@@ -293,10 +293,10 @@ export async function fetchExchange(claimId: string): Promise<ExchangeView> {
   return data.exchange;
 }
 
-export async function postExchangeTurn(claimId: string, payload: ClientExchangeTurnPayload): Promise<{ exchange: ExchangeView; turn: ClientExchangeTurn }> {
+export async function postExchangeTurn(claimId: string, payload: ClientExchangeTurnPayload, stableIdempotencyKey?: string): Promise<{ exchange: ExchangeView; turn: ClientExchangeTurn }> {
   return request<{ exchange: ExchangeView; turn: ClientExchangeTurn }>("/v1/transactions/commands/post-exchange-turn", {
     method: "POST",
-    idempotencyKey: `web-exchange-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+    idempotencyKey: stableIdempotencyKey ?? `web-exchange-${Date.now()}-${Math.random().toString(36).slice(2)}`,
     body: { claimId, payload }
   });
 }

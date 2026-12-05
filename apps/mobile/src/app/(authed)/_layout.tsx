@@ -4,6 +4,7 @@ import { useAuthSession } from "@/lib/auth-session";
 import { hasOnboarded } from "@/lib/onboarding";
 import { preloadGate } from "@/lib/preload";
 import { hydrateOfflineCache } from "@/lib/app-cache";
+import { replayExchangeOutbox } from "@/lib/exchange-outbox";
 import { useEffect, useState } from "react";
 
 /** Authed group boundary. Every product surface lives beneath this layout;
@@ -21,6 +22,7 @@ export default function AuthedLayout() {
       if (cancelled) return;
       setHydratedUserId(user.id);
       void preloadGate();
+      void replayExchangeOutbox(user.id);
     });
     return () => { cancelled = true; };
   }, [signedIn, user?.id]);

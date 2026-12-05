@@ -12,6 +12,3 @@ export async function authCredentialHeaders(): Promise<Record<string, string>> {
   }
 }
 
-export function hasAuthSessionHint(): boolean {
-  return true;
-}

@@ -1,5 +1,15 @@
 import * as SecureStore from "expo-secure-store";
 
+function persistWithRollback(key: string, value: string, rollback: () => void): void {
+  void SecureStore.setItemAsync(key, value)
+    .catch(() => SecureStore.setItemAsync(key, value))
+    .catch(rollback);
+}
+
+function withTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T | undefined> {
+  return Promise.race([promise, new Promise<undefined>((resolve) => setTimeout(() => resolve(undefined), timeoutMs))]);
+}
+
 /** Onboarding funnel state (plan 11 §5). The flag and pending want are
  * device-scoped protected user work. Native authority is SecureStore; the
  * synchronous mirror exists only because route guards cannot await. */
@@ -15,13 +25,13 @@ export function hasOnboarded(): boolean {
 
 export function markOnboarded(): void {
   memory.set(onboardedKey, "1");
-  void SecureStore.setItemAsync(onboardedKey, "1").catch(() => undefined);
+  persistWithRollback(onboardedKey, "1", () => memory.delete(onboardedKey));
 }
 
 export function stashPendingWant(input: PendingWant): void {
   const encoded = JSON.stringify(input);
   memory.set(pendingWantKey, encoded);
-  void SecureStore.setItemAsync(pendingWantKey, encoded).catch(() => undefined);
+  persistWithRollback(pendingWantKey, encoded, () => memory.delete(pendingWantKey));
 }
 
 export function readPendingWant(): PendingWant | undefined {
@@ -40,10 +50,12 @@ export function clearPendingWant(): void {
  * never traps a user outside the product. */
 export async function hydrateOnboardingState(): Promise<void> {
   try {
-    const [onboarded, pendingWant] = await Promise.all([
+    const hydrated = await withTimeout(Promise.all([
       SecureStore.getItemAsync(onboardedKey),
       SecureStore.getItemAsync(pendingWantKey)
-    ]);
+    ]), 5000);
+    if (!hydrated) return;
+    const [onboarded, pendingWant] = hydrated;
     if (onboarded === "1") memory.set(onboardedKey, "1");
     if (pendingWant) memory.set(pendingWantKey, pendingWant);
   } catch {

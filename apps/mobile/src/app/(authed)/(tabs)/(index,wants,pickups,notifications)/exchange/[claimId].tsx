@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { ActivityIndicator, Pressable, ScrollView, Text, TextInput, View } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { colorTokens, radiusTokens } from "@hoardr/brand";
+import * as Network from "expo-network";
+import { enqueueExchangeMessage, listExchangeOutbox } from "@/lib/exchange-outbox";
 import { useAuthSession } from "@/lib/auth-session";
 import {
   cancelClaim,
@@ -97,6 +99,7 @@ export default function ExchangeScreen() {
   const [reportReason, setReportReason] = useState<ExchangeReportReason>();
   const [reportText, setReportText] = useState("");
   const [reportConfirming, setReportConfirming] = useState(false);
+  const [pendingOutboxCount, setPendingOutboxCount] = useState(0);
 
   const load = useCallback(async () => {
     if (!claimId) {
@@ -105,12 +108,13 @@ export default function ExchangeScreen() {
     }
     try {
       setExchange(await fetchExchange(claimId));
+      if (user?.id) setPendingOutboxCount((await listExchangeOutbox(user.id, claimId)).length);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not load pickup room.");
     } finally {
       setLoading(false);
     }
-  }, [claimId]);
+  }, [claimId, user?.id]);
 
   useEffect(() => {
     void load();
@@ -118,6 +122,17 @@ export default function ExchangeScreen() {
 
   const send = async (payload: ClientExchangeTurnPayload) => {
     if (!claimId) return;
+    if (payload.type === "text" && user?.id) {
+      const network = await Network.getNetworkStateAsync().catch(() => undefined);
+      if (network && network.isConnected === false) {
+        const idempotencyKey = `mobile-exchange-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+        await enqueueExchangeMessage({ id: idempotencyKey, accountId: user.id, claimId, payload, idempotencyKey });
+        setPendingOutboxCount((count) => count + 1);
+        setMessage("");
+        setError("Offline — this note is pending and will send once, in order, when connection returns.");
+        return;
+      }
+    }
     setBusy(true);
     setError(undefined);
     try {
