@@ -4,6 +4,7 @@ import { useFonts } from "expo-font";
 import * as SplashScreen from "expo-splash-screen";
 import { colorTokens } from "@hoardr/brand";
 import { hydrateOnboardingState } from "@/lib/onboarding";
+import { useAuthSession } from "@/lib/auth-session";
 
 void SplashScreen.preventAutoHideAsync().catch(() => undefined);
 
@@ -21,6 +22,7 @@ const hoardrNavigationTheme = {
 };
 
 export default function RootLayout() {
+  const { status: authStatus } = useAuthSession();
   const [bootstrapHydrated, setBootstrapHydrated] = useState(false);
   const [fontsLoaded, fontError] = useFonts({
     Onest: require("../../assets/fonts/Onest-Variable.ttf"),
@@ -34,7 +36,7 @@ export default function RootLayout() {
       .finally(() => setBootstrapHydrated(true));
   }, []);
 
-  const appReady = (fontsLoaded || Boolean(fontError)) && bootstrapHydrated;
+  const appReady = (fontsLoaded || Boolean(fontError)) && bootstrapHydrated && authStatus !== "pending";
   useEffect(() => {
     if (appReady) void SplashScreen.hideAsync().catch(() => undefined);
   }, [appReady]);

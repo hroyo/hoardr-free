@@ -1,6 +1,6 @@
 # Plan 11 — Mobile Native App: Navigation, Auth Hardening, Onboarding
 
-**Status:** draft — 2026-12-06, written interactively with the founder. **Audited 2026-12-06 against the expo-router/expo-data-fetching/expo-design-system skills, the installed expo-router 58 types, and the live tree**: guard polarity corrected (§3 — the original spec was inverted vs `Stack.Protected` semantics), duplicate `listing/[id]` route resolved to a single public copy, §2 inventory re-verified (parts of the A-track already landed), push module/implementation split clarified (§1a/§9), onboarding flag storage specified, execution order re-sequenced.
+**Status:** active execution — delegate foundations landed 2026-12-07, device pass incomplete. Original status note: draft — 2026-12-06, written interactively with the founder. **Audited 2026-12-06 against the expo-router/expo-data-fetching/expo-design-system skills, the installed expo-router 58 types, and the live tree**: guard polarity corrected (§3 — the original spec was inverted vs `Stack.Protected` semantics), duplicate `listing/[id]` route resolved to a single public copy, §2 inventory re-verified (parts of the A-track already landed), push module/implementation split clarified (§1a/§9), onboarding flag storage specified, execution order re-sequenced.
 **Ownership:** `apps/mobile/**` primarily (same surface as archived plan 06, now the live mobile track), **plus two deliberate, bounded exceptions**: (1) dependency additions touch `apps/mobile/package.json` + root `pnpm-lock.yaml`; (2) the `@better-auth/expo` adoption requires exactly two edits in `apps/api` auth composition — registering the `expo()` server plugin and extending `trustedOrigins` with lane schemes (§4.A2). No other API files are in scope; anything beyond those two edits stops and escalates.
 **Read-only references:** Thonk (`~/Documents/Thonked/thonk`) as prior art — never copied into the tree; `packages/contracts/**`; `UI_GUIDELINES.md`; `DECISIONS.md` auth entries.
 
@@ -379,3 +379,90 @@ Expo ships breaking changes every SDK; better-auth and Legend evolve fast. Imple
 
 **Implementation shape:** the post form's photo action becomes a choice — camera or library — using the platform-variant discipline (`.ios.tsx` SwiftUI confirmation dialog, RN fallback elsewhere). Capture → manipulate (resize to ≤2048px, JPEG ~0.8) → base64 → existing `uploadListingPhoto` → `photoIds` on create. No plan-scope expansion beyond `apps/mobile`.
 
+
+---
+
+## 11. Delegate execution record — 2026-12-06/07
+
+**Verification level: delegate only.** No device proof is claimed anywhere in this section. Commands run green after the landed increments:
+
+- `pnpm --filter @hoardr/mobile check:types` — PASS
+- `pnpm --filter @hoardr/mobile lint` — PASS
+- `pnpm export:web:dev` — PASS after the route-group restructure and again after the offline/outbox increment
+- Deploy check: `curl https://api.dev.hoardr.free/health` returned `lane=dev`, revision `b6bce47a151c617a372dc765756b4d0d7070a4b3`; that revision is an ancestor of this branch and includes the server-side `expo()`/`trustedOrigins` wiring. No API redeploy was needed.
+
+Landed commits on `feature/machine-boot-scroll-power`:
+
+1. `8dd2cff` — canonical auth collapse + `(guest)`/`(authed)` route split.
+2. `7e649ff` — Legend-backed account-scoped offline cache authority and durable onboarding/key metadata.
+3. `9da4b24` — exchange text-message sqlite outbox foundation and onboarding write hardening.
+4. `3eb3394` — removed the deprecated RN clipboard fallback.
+5. Final documentation/bootstrap commit — removed `session-storage.native.tsx`, kept splash up through canonical auth resolution, and recorded this execution report.
+
+### A4 disposition results
+
+- `auth-client.{ts,web,native}.ts` — **kept** as the canonical authority. `auth-client.native.ts` remains the official `better-auth/react` + `expoClient` + SecureStore client.
+- `auth-actions.*` and `google-sign-in.*` — **deleted**. Surviving callers use `lib/auth-session.*`, a thin platform-specific authority over `authClient` on native and the deliberately retained web interim model on web. There is no remaining hand-rolled native auth fetch/social-adoption path.
+- `session-storage.native.tsx` — **deleted**. Grep proof after deletion: `session-storage` is imported only by `auth-session.web.ts` and `auth-credentials.web.ts`, the intentional web-interim exception. Native onboarding and agent-key metadata now use their own SecureStore/localStorage platform families instead.
+- Native API requests now use `authCredentialHeaders()` → `authClient.getCookie()` → `cookie` header. This includes ordinary API commands, agent-key mint/revoke, and chat SSE. The web lane deliberately continues `x-hoardr-session-token` from localStorage per §9.
+- **Deviation recorded:** the disposition table said manual `x-hoardr-session-token` plumbing + the iOS `Origin` header fix should be deleted once the device pass proves expoClient transport. The device pass has not happened, so `origin-headers.ts` intentionally remains. Native token plumbing could not be retained without reintroducing the forbidden raw-token mirror, so native chat/agent-key traffic moved to the server-supported signed-cookie contract now; the founder device pass must prove or rollback that transport decision.
+- `grep` straggler check: no `auth-actions`, `google-sign-in`, `getSessionToken`, `getSessionUser`, `endSession`, `clearSession(`, or `signInWithEmail` references survive in `apps/mobile/src`.
+
+### Route/navigation reality now
+
+- Root `_layout.tsx` is a thin bootstrap/theme shell. It keeps the splash through font load, onboarding-state hydration, and canonical auth resolution.
+- `(guest)` owns `onboarding`, `sign-in`, and the single public `listing/[id]` route. Sign-in/onboarding are declaratively guarded for signed-out users; listing detail remains public.
+- `(authed)` owns all product surfaces. It renders nothing while auth is pending, redirects signed-out users to `/onboarding` before first completion or `/sign-in` afterward, wraps `(tabs)`, `chat`, and `agent-keys` in `Stack.Protected`, hydrates account-scoped offline state before mounting product screens, starts preload as revalidation, and replays the exchange outbox.
+- `(authed)/(tabs)` owns NativeTabs. The existing array-group per-tab stack was moved beneath it rather than rewritten; `pnpm export:web:dev` passes, but the exact native trigger/per-tab behavior remains a physical-device verification item.
+- `chat.tsx` and `agent-keys.tsx` are now authed surfaces. Some dead signed-out JSX branches and constant transitional `token` sentinels remain inside those screens/feed and should be cleaned in the polish pass; they are unreachable because the group guard owns auth enforcement, but they are not final-quality screen simplification.
+
+### Legend State reading + sync/crud verdict
+
+Mandatory reading was completed in the required order before the offline edits: fast, configuring, helper-functions, patterns, performance, react-api, fine-grained-reactivity, sync/crud, and tracing.
+
+**syncedCrud verdict: rejected for Hoardr v1 entity datasets.** Official `syncedCrud` is attractive for conventional REST rows, but Hoardr's client data is not a simple CRUD surface: list reads are server-wins snapshots, several commands are idempotent domain commands rather than object-diff updates, claims/exchange race mutations must never be automatically queued, and the installed dependency is a beta pin. Using automatically retried object mutations here would create exactly the wrong offline semantics. The implementation therefore uses official Legend primitives (`observable`, `batch`, `useValue`) as the client state authority, with custom account-scoped revalidation and per-row SQLite persistence. This follows the official performance guidance while deliberately not adopting the CRUD write automation. `useValue` was chosen over `use$` because the official React API explicitly says `use$` is not React Compiler-compatible.
+
+### Offline reality now
+
+- `offlineCache$` is a Legend State observable authority containing entity maps for listings/wants/matches/notifications/claims.
+- Feed/wants/pickups/notifications subscribe through `useCacheValues()` and revalidation writes the same stores; they no longer fetch directly into server-data `useState` copies.
+- Native persistence is custom per-row SQLite in `persist.native.ts`; web uses localStorage envelopes in `persist.web.ts`. Rows/envelopes are account-scoped.
+- Hydration occurs only after the signed-in user id is known. The authed shell renders nothing until account-scoped hydration completes, making hydration-before-write true for product screens. A generation counter plus memory reset/wipe covers the account-transition teardown path at delegate level.
+- Exchange text notes can enqueue in a SQLite outbox with user-action-time idempotency keys, display a pending count, and replay in order on authed entry. Race mutations (claims, proposals, accepts, reports, handoff confirmations) remain online-only and are not queued.
+- Protected onboarding state is device-scoped SecureStore/localStorage. The never-replay flag and pending want are durable; the flag write is optimistic with retry/rollback and hydration is bounded at 5s.
+
+**Known offline gaps still requiring a follow-up inside this plan:** reconnect-triggered replay currently happens on authed entry rather than a dedicated network-state listener; failed-permanent outbox states are not yet modeled; the generation guard is compile-level but the A→B sqlite inspection matrix is unproven; drafts/composer input are not yet in a central protected-work registry; storage keys are not yet centralized in one registry module.
+
+### Onboarding/native polish status
+
+- Existing funnel machinery was preserved: STEPS-as-data, typewriter, interpolation, pending-want conversion, never-replay flag, `/wants` landing.
+- Hardened pieces landed: durable pending want, optimistic flag write + retry/rollback, bounded hydration wait.
+- Not yet done: geolocation/`location-next` evaluation and implementation, full optimistic want-write timeout semantics, richer funnel failure recovery, camera-choice capture in the post form, wants-form SwiftUI variant, exchange-room visual polish, inset/empty-state device pass, runtime proof of `router.dismiss()` auth completion, and physical-device post-form proof.
+
+### Founder commands and device-test script
+
+The tree is dependency/config ready for a new dev client. Agents did not start a build. Founder command:
+
+```bash
+pnpm build:mobile:dev
+# equivalent explicit lane form:
+node scripts/lane/run.js dev build:mobile --profile development --platform ios
+```
+
+After installing that dev client on a physical device, run this matrix and record results in this file before closing the plan:
+
+1. Fresh install cold start → lands in raccoon funnel, not feed/sign-in.
+2. Complete funnel → sign in/up → exactly one real want exists in the API and the app lands on `/wants`.
+3. Force quit → cold start signed in → feed/wants render last-known data quickly; no wrong guest/funnel flash.
+4. Sign out → force quit → cold start → sign-in (never onboarding replay, never re-adopted session).
+5. Google sign-in round-trip on native → returns into app and becomes signed in; then repeat force-quit persistence.
+6. Sign in as A, load data, sign out, sign in as B → inspect sqlite/direct UI for zero A rows; repeat A→signout→A.
+7. Airplane-mode cold start → feed/wants/matches/pickups render last-known data without endless spinners; reconnect → revalidation merges without duplicates.
+8. In airplane mode, write an exchange text note → pending affordance appears; reconnect/app re-entry → note delivers exactly once. Attempt a claim offline → immediate loud failure, never queued.
+9. Public listing link signed out → public detail + signup CTA; same link authed → authed detail, never funnel.
+10. NativeTabs/per-tab stacks: verify each tab anchor, post formSheet, exchange room header/insets/search bar behavior, chat and agent-keys placement, and auth-completion dismissal/back behavior.
+11. Chat SSE and agent-key mint/revoke specifically prove the signed-cookie native transport. If either fails auth while ordinary API calls succeed, treat the deviation above as unresolved and do not delete `origin-headers.ts`.
+
+### Conservative completion assessment
+
+Steps 1–3 have substantial foundations landed and all delegate gates are green, but this plan is **not honestly complete** without the device matrix and the listed polish/outbox/registry gaps. Do not mark §8 satisfied from typecheck/export alone.
