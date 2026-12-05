@@ -8,7 +8,11 @@
     "scheme": "hoardr",
     "userInterfaceStyle": "dark",
     "ios": {
-      "icon": "./assets/expo.icon"
+      "icon": "./assets/expo.icon",
+      "bundleIdentifier": "com.hoardr.app.dev",
+      "infoPlist": {
+        "ITSAppUsesNonExemptEncryption": false
+      }
     },
     "android": {
       "adaptiveIcon": {
@@ -17,7 +21,8 @@
         "backgroundImage": "./assets/images/android-icon-background.png",
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
       },
-      "predictiveBackGestureEnabled": false
+      "predictiveBackGestureEnabled": false,
+      "package": "com.hoardr.app.dev"
     },
     "web": {
       "output": "single",
@@ -28,9 +33,29 @@
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#208AEF",
+          "backgroundColor": "#0B35F1",
           "image": "./assets/images/splash-icon.png",
           "imageWidth": 76
+        }
+      ],
+      "expo-secure-store",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Hoardr uses your photo library so you can post finds before someone else grabs them.",
+          "cameraPermission": "Hoardr uses your camera so you can photograph finds before someone else grabs them."
+        }
+      ],
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Hoardr uses your approximate area to hunt for finds near you \u2014 never your exact porch."
+        }
+      ],
+      [
+        "expo-notifications",
+        {
+          "color": "#17C964"
         }
       ]
     ],
@@ -45,6 +70,12 @@
           "web": true
         }
       }
+    },
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/11b99478-6c81-4ad1-87c6-4e6ab51ef16a"
     }
   }
 }

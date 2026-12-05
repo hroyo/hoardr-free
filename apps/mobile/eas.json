@@ -12,8 +12,25 @@
       "env": {
         "HOARDR_NATIVE_PROFILE": "development",
         "EXPO_PUBLIC_HOARDR_LANE": "dev",
-        "EXPO_PUBLIC_API_BASE_URL": "http://localhost:8787",
-        "EXPO_PUBLIC_EXPECTED_API_HOST": "localhost:8787"
+        "EXPO_PUBLIC_API_BASE_URL": "https://api.dev.hoardr.free",
+        "EXPO_PUBLIC_EXPECTED_API_HOST": "api.dev.hoardr.free",
+        "EAS_PNPM_FILTER_WORKSPACE": "@hoardr/mobile..."
+      }
+    },
+    "development-simulator": {
+      "developmentClient": true,
+      "distribution": "internal",
+      "environment": "development",
+      "channel": "development",
+      "ios": {
+        "simulator": true
+      },
+      "env": {
+        "HOARDR_NATIVE_PROFILE": "development",
+        "EXPO_PUBLIC_HOARDR_LANE": "dev",
+        "EXPO_PUBLIC_API_BASE_URL": "https://api.dev.hoardr.free",
+        "EXPO_PUBLIC_EXPECTED_API_HOST": "api.dev.hoardr.free",
+        "EAS_PNPM_FILTER_WORKSPACE": "@hoardr/mobile..."
       }
     },
     "production": {
@@ -24,7 +41,8 @@
         "HOARDR_NATIVE_PROFILE": "production",
         "EXPO_PUBLIC_HOARDR_LANE": "prod",
         "EXPO_PUBLIC_API_BASE_URL": "https://replace-with-prod-api-host",
-        "EXPO_PUBLIC_EXPECTED_API_HOST": "replace-with-prod-api-host"
+        "EXPO_PUBLIC_EXPECTED_API_HOST": "replace-with-prod-api-host",
+        "EAS_PNPM_FILTER_WORKSPACE": "@hoardr/mobile..."
       }
     }
   },

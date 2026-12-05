@@ -1,8 +1,12 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import { ActivityIndicator, Pressable, RefreshControl, ScrollView, Text, View } from "react-native";
-import { useRouter } from "expo-router";
-import { colorTokens, radiusTokens } from "@hoardr/brand";
-import { fetchNotifications, getSessionToken, markNotificationRead, type NotificationView } from "../lib/api";
+import { useFocusEffect, useRouter } from "expo-router";
+import { colorTokens, fontFamilyTokens, radiusTokens, typeScaleTokens } from "@hoardr/brand";
+import { KeeperCard } from "@hoardr/ui";
+import { fetchNotifications, getSessionToken, markNotificationRead, type NotificationView } from "@/lib/api";
+import { readCache, writeCache } from "@/lib/app-cache";
+import { ErrorText } from "@/components/controls";
+import { NativeEmptyState } from "@/components/native-empty-state";
 
 function formatTime(value: string): string {
   return new Date(value).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
@@ -36,8 +40,8 @@ function targetFor(notification: NotificationView): NotificationTarget | undefin
 
 export default function NotificationsScreen() {
   const router = useRouter();
-  const [notifications, setNotifications] = useState<NotificationView[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [notifications, setNotifications] = useState<NotificationView[]>(() => readCache("notifications") ?? []);
+  const [loading, setLoading] = useState(() => readCache("notifications") === undefined);
   const [error, setError] = useState<string>();
 
   const load = useCallback(async () => {
@@ -48,7 +52,9 @@ export default function NotificationsScreen() {
     }
     setError(undefined);
     try {
-      setNotifications(await fetchNotifications(token));
+      const next = await fetchNotifications();
+      setNotifications(next);
+      writeCache("notifications", next);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not load notifications.");
     } finally {
@@ -56,15 +62,21 @@ export default function NotificationsScreen() {
     }
   }, []);
 
-  useEffect(() => {
-    void load();
-  }, [load]);
+  useFocusEffect(
+    useCallback(() => {
+      void load();
+    }, [load])
+  );
 
   const open = async (notification: NotificationView) => {
     const token = getSessionToken();
     if (token && notification.status === "unread") {
-      setNotifications((current) => current.map((entry) => entry.id === notification.id ? { ...entry, status: "read" } : entry));
-      markNotificationRead(token, notification.id).catch(() => {
+      setNotifications((current) => {
+        const next = current.map((entry) => entry.id === notification.id ? { ...entry, status: "read" as const } : entry);
+        writeCache("notifications", next);
+        return next;
+      });
+      markNotificationRead(notification.id).catch(() => {
         // Read state is additive; the next refresh reconciles if the call fails.
       });
     }
@@ -75,36 +87,40 @@ export default function NotificationsScreen() {
   return (
     <View style={{ flex: 1, backgroundColor: colorTokens.background }}>
       <ScrollView
-        contentContainerStyle={{ padding: 20, paddingTop: 56, maxWidth: 760, width: "100%", alignSelf: "center", gap: 12 }}
+        contentInsetAdjustmentBehavior="automatic"
+        contentContainerStyle={{ padding: 20, paddingTop: 12, maxWidth: 760, width: "100%", alignSelf: "center", gap: 12 }}
         refreshControl={<RefreshControl refreshing={loading} onRefresh={() => { setLoading(true); void load(); }} tintColor={colorTokens.freeGreen} />}
       >
-        <Pressable onPress={() => router.back()}><Text style={{ color: colorTokens.scanCyan }}>← Back</Text></Pressable>
-        <View>
-          <Text style={{ color: colorTokens.ink, fontSize: 28, fontWeight: "800" }}>Notifications</Text>
-          <Text style={{ color: colorTokens.inkMuted, marginTop: 6, lineHeight: 22 }}>Match alerts, pickup coordination, and reservation events — nothing else.</Text>
-        </View>
-        {error ? <Text style={{ color: colorTokens.dangerRed }}>{error}</Text> : null}
+        {error ? <ErrorText>{error}</ErrorText> : null}
         {loading ? <ActivityIndicator color={colorTokens.freeGreen} /> : null}
         {!loading && notifications.length === 0 && !error ? (
-          <View style={{ backgroundColor: colorTokens.surface, borderRadius: radiusTokens.card, padding: 22, borderWidth: 1, borderColor: colorTokens.borderSubtle }}>
-            <Text style={{ color: colorTokens.ink, fontSize: 20, fontWeight: "700" }}>All quiet.</Text>
-            <Text style={{ color: colorTokens.inkMuted, marginTop: 6 }}>When your agent finds a match or a pickup moves, the receipt lands here.</Text>
-          </View>
+          <NativeEmptyState
+            title="All quiet."
+            description="When your agent finds a match or a pickup moves, the receipt lands here. Nothing else does."
+            systemImage="bell"
+          />
         ) : null}
         {notifications.map((notification) => {
           const unread = notification.status === "unread";
           return (
             <Pressable
               key={notification.id}
+              accessibilityRole="button"
+              accessibilityLabel={`${unread ? "Unread receipt. " : ""}${notification.title}. ${notification.body}`}
+              accessibilityHint="Opens the related find or pickup"
               onPress={() => void open(notification)}
-              style={{ backgroundColor: unread ? colorTokens.surfaceRaised : colorTokens.surface, borderRadius: radiusTokens.card, padding: 16, borderWidth: 1, borderColor: unread ? colorTokens.borderStrong : colorTokens.borderSubtle, gap: 4 }}
+              style={({ pressed }) => ({ opacity: pressed ? 0.82 : 1 })}
             >
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-                {unread ? <View style={{ width: 8, height: 8, borderRadius: radiusTokens.chip, backgroundColor: colorTokens.scanCyan }} /> : null}
-                <Text style={{ color: colorTokens.ink, fontWeight: unread ? "800" : "600", flex: 1 }}>{notification.title}</Text>
-                <Text style={{ color: colorTokens.inkMuted, fontSize: 12 }}>{formatTime(notification.createdAt)}</Text>
-              </View>
-              <Text style={{ color: colorTokens.inkMuted, lineHeight: 20 }}>{notification.body}</Text>
+              <KeeperCard tone={unread ? "raised" : "surface"} accent={unread ? "scan" : undefined} padding={4}>
+                <View style={{ gap: 5 }}>
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                    {unread ? <View style={{ width: 8, height: 8, borderRadius: radiusTokens.chip, backgroundColor: colorTokens.scanCyan }} /> : null}
+                    <Text style={{ color: colorTokens.ink, fontFamily: fontFamilyTokens.brandSans, fontWeight: unread ? "800" : "600", flex: 1, fontSize: 16 }}>{notification.title}</Text>
+                    <Text style={{ color: colorTokens.inkMuted, fontFamily: fontFamilyTokens.functionalMono, fontSize: 12 }}>{formatTime(notification.createdAt)}</Text>
+                  </View>
+                  <Text style={{ color: colorTokens.inkMuted, fontFamily: fontFamilyTokens.brandSans, fontSize: typeScaleTokens.body.size, lineHeight: typeScaleTokens.body.lineHeight }}>{notification.body}</Text>
+                </View>
+              </KeeperCard>
             </Pressable>
           );
         })}

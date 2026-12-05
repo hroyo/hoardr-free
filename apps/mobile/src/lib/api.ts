@@ -1,5 +1,7 @@
 import type { Claim, ExchangeTurn, ExchangeTurnPayload, Listing, Match, Want } from "@hoardr/contracts";
 import { getStoredValue, removeStoredValue, setStoredValue } from "./session-storage";
+import { originHeaders } from "./origin-headers";
+import { authCredentialHeaders } from "./auth-credentials";
 
 const sessionKey = "hoardr.sessionToken";
 const userKey = "hoardr.user";
@@ -16,15 +18,14 @@ export type NotificationView = {
   createdAt: string;
 };
 
-export async function fetchNotifications(token: string): Promise<NotificationView[]> {
-  const data = await request<{ notifications: NotificationView[] }>("/v1/identity/notifications", { token });
+export async function fetchNotifications(): Promise<NotificationView[]> {
+  const data = await request<{ notifications: NotificationView[] }>("/v1/identity/notifications", );
   return data.notifications;
 }
 
-export async function markNotificationRead(token: string, notificationId: string): Promise<void> {
+export async function markNotificationRead(notificationId: string): Promise<void> {
   await request(`/v1/identity/notifications/${encodeURIComponent(notificationId)}/read`, {
     method: "POST",
-    token,
     idempotencyKey: `web-notif-read-${Date.now()}-${Math.random().toString(36).slice(2)}`,
     body: {}
   });
@@ -62,15 +63,16 @@ function apiBaseUrl(): string {
 
 async function request<T>(path: string, options: {
   method?: "GET" | "POST";
-  token?: string;
   body?: unknown;
   idempotencyKey?: string;
 } = {}): Promise<T> {
+  const credentialHeaders = await authCredentialHeaders();
   const response = await fetch(`${apiBaseUrl()}${path}`, {
     method: options.method ?? "GET",
     headers: {
+      ...originHeaders(apiBaseUrl()),
       ...(options.body !== undefined ? { "content-type": "application/json" } : {}),
-      ...(options.token ? { "x-hoardr-session-token": options.token } : {}),
+      ...credentialHeaders,
       ...(options.idempotencyKey ? { "idempotency-key": options.idempotencyKey } : {})
     },
     ...(options.body !== undefined ? { body: JSON.stringify(options.body) } : {})
@@ -151,9 +153,9 @@ export async function signInWithEmail(input: { email: string; password: string; 
   return { token, ...(user ? { user } : {}) };
 }
 
-export async function fetchListings(token: string, query?: string): Promise<ListingWithPhotos[]> {
+export async function fetchListings(query?: string): Promise<ListingWithPhotos[]> {
   const suffix = query ? `?query=${encodeURIComponent(query)}` : "";
-  const data = await request<{ listings: ListingWithPhotos[] }>(`/v1/supply/listings${suffix}`, { token });
+  const data = await request<{ listings: ListingWithPhotos[] }>(`/v1/supply/listings${suffix}`, );
   return data.listings;
 }
 
@@ -189,12 +191,12 @@ export async function fetchPublicListing(id: string): Promise<PublicListingView>
   return data.listing;
 }
 
-export async function fetchListing(token: string, id: string): Promise<ListingWithPhotos & { version?: number }> {
-  const data = await request<{ listing: ListingWithPhotos & { version?: number } }>(`/v1/supply/listings/${encodeURIComponent(id)}`, { token });
+export async function fetchListing(id: string): Promise<ListingWithPhotos & { version?: number }> {
+  const data = await request<{ listing: ListingWithPhotos & { version?: number } }>(`/v1/supply/listings/${encodeURIComponent(id)}`, );
   return data.listing;
 }
 
-export async function createListing(token: string, input: {
+export async function createListing(input: {
   title: string;
   description: string;
   category?: string;
@@ -205,7 +207,6 @@ export async function createListing(token: string, input: {
 }): Promise<Listing> {
   const data = await request<{ listing: Listing }>("/v1/supply/commands/create-first-party-listing", {
     method: "POST",
-    token,
     idempotencyKey: `web-create-${Date.now()}-${Math.random().toString(36).slice(2)}`,
     body: input
   });
@@ -213,10 +214,9 @@ export async function createListing(token: string, input: {
 }
 
 
-export async function uploadListingPhoto(token: string, input: { base64: string; contentType: string; position: number }): Promise<ListingPhotoView> {
+export async function uploadListingPhoto(input: { base64: string; contentType: string; position: number }): Promise<ListingPhotoView> {
   const data = await request<{ photo: ListingPhotoView }>("/v1/supply/commands/upload-photo", {
     method: "POST",
-    token,
     idempotencyKey: `web-photo-${Date.now()}-${Math.random().toString(36).slice(2)}`,
     body: { dataBase64: input.base64, contentType: input.contentType, position: input.position }
   });
@@ -230,17 +230,17 @@ export type MatchWithContext = {
   listing: Listing;
 };
 
-export async function fetchWants(token: string): Promise<Want[]> {
-  const data = await request<{ wants: Want[] }>("/v1/demand/wants", { token });
+export async function fetchWants(): Promise<Want[]> {
+  const data = await request<{ wants: Want[] }>("/v1/demand/wants", );
   return data.wants;
 }
 
-export async function fetchMatches(token: string): Promise<MatchWithContext[]> {
-  const data = await request<{ matches: MatchWithContext[] }>("/v1/demand/matches", { token });
+export async function fetchMatches(): Promise<MatchWithContext[]> {
+  const data = await request<{ matches: MatchWithContext[] }>("/v1/demand/matches", );
   return data.matches;
 }
 
-export async function createWant(token: string, input: {
+export async function createWant(input: {
   query: string;
   category?: string;
   latitude?: number;
@@ -249,7 +249,6 @@ export async function createWant(token: string, input: {
 }): Promise<{ want: Want; matches: MatchWithContext[] }> {
   return request<{ want: Want; matches: MatchWithContext[] }>("/v1/demand/commands/declare-want", {
     method: "POST",
-    token,
     idempotencyKey: `web-want-${Date.now()}-${Math.random().toString(36).slice(2)}`,
     body: {
       query: input.query,
@@ -262,19 +261,17 @@ export async function createWant(token: string, input: {
 }
 
 
-export async function passMatch(token: string, matchId: string): Promise<void> {
+export async function passMatch(matchId: string): Promise<void> {
   await request("/v1/demand/commands/pass-match", {
     method: "POST",
-    token,
     idempotencyKey: `web-pass-${Date.now()}-${Math.random().toString(36).slice(2)}`,
     body: { matchId }
   });
 }
 
-export async function updateWantStatus(token: string, wantId: string, status: "ACTIVE" | "PAUSED" | "FILLED" | "WITHDRAWN"): Promise<void> {
+export async function updateWantStatus(wantId: string, status: "ACTIVE" | "PAUSED" | "FILLED" | "WITHDRAWN"): Promise<void> {
   await request("/v1/demand/commands/update-want-status", {
     method: "POST",
-    token,
     idempotencyKey: `web-want-status-${Date.now()}-${Math.random().toString(36).slice(2)}`,
     body: { wantId, status }
   });
@@ -345,48 +342,44 @@ export type ExchangeView = {
   waitingForOtherHandoffConfirmation: boolean;
 };
 
-export async function fetchClaims(token: string): Promise<ParticipantClaimView[]> {
-  const data = await request<{ claims: ParticipantClaimView[] }>("/v1/transactions/claims", { token });
+export async function fetchClaims(): Promise<ParticipantClaimView[]> {
+  const data = await request<{ claims: ParticipantClaimView[] }>("/v1/transactions/claims", );
   return data.claims;
 }
 
 
-export async function cancelClaim(token: string, claimId: string): Promise<void> {
+export async function cancelClaim(claimId: string): Promise<void> {
   await request("/v1/transactions/commands/cancel-claim", {
     method: "POST",
-    token,
     idempotencyKey: `web-cancel-${Date.now()}-${Math.random().toString(36).slice(2)}`,
     body: { claimId }
   });
 }
 
-export async function fetchExchange(token: string, claimId: string): Promise<ExchangeView> {
-  const data = await request<{ exchange: ExchangeView }>(`/v1/transactions/claims/${encodeURIComponent(claimId)}/exchange`, { token });
+export async function fetchExchange(claimId: string): Promise<ExchangeView> {
+  const data = await request<{ exchange: ExchangeView }>(`/v1/transactions/claims/${encodeURIComponent(claimId)}/exchange`, );
   return data.exchange;
 }
 
-export async function postExchangeTurn(token: string, claimId: string, payload: ClientExchangeTurnPayload): Promise<{ exchange: ExchangeView; turn: ClientExchangeTurn }> {
+export async function postExchangeTurn(claimId: string, payload: ClientExchangeTurnPayload): Promise<{ exchange: ExchangeView; turn: ClientExchangeTurn }> {
   return request<{ exchange: ExchangeView; turn: ClientExchangeTurn }>("/v1/transactions/commands/post-exchange-turn", {
     method: "POST",
-    token,
     idempotencyKey: `web-exchange-${Date.now()}-${Math.random().toString(36).slice(2)}`,
     body: { claimId, payload }
   });
 }
 
-export async function updatePickupDetails(token: string, claimId: string, pickupDetails: string): Promise<{ exchange: ExchangeView; turn: ClientExchangeTurn }> {
+export async function updatePickupDetails(claimId: string, pickupDetails: string): Promise<{ exchange: ExchangeView; turn: ClientExchangeTurn }> {
   return request<{ exchange: ExchangeView; turn: ClientExchangeTurn }>("/v1/transactions/commands/update-pickup-details", {
     method: "POST",
-    token,
     idempotencyKey: `web-pickup-details-${Date.now()}-${Math.random().toString(36).slice(2)}`,
     body: { claimId, pickupDetails }
   });
 }
 
-export async function claimListing(token: string, listingId: string, expectedListingVersion?: number): Promise<{ claim: Claim; leaseExpiresAt: string }> {
+export async function claimListing(listingId: string, expectedListingVersion?: number): Promise<{ claim: Claim; leaseExpiresAt: string }> {
   return request<{ claim: Claim; leaseExpiresAt: string }>("/v1/transactions/commands/claim-listing", {
     method: "POST",
-    token,
     idempotencyKey: `web-claim-${Date.now()}-${Math.random().toString(36).slice(2)}`,
     body: {
       listingId,

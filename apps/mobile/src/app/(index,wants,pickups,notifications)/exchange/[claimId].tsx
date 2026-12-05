@@ -12,7 +12,7 @@ import {
   type ClientExchangeTurnPayload,
   type ExchangeReportReason,
   type ExchangeView
-} from "../../lib/api";
+} from "@/lib/api";
 
 function formatTime(value: string): string {
   return new Date(value).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
@@ -106,7 +106,7 @@ export default function ExchangeScreen() {
       return;
     }
     try {
-      setExchange(await fetchExchange(token, claimId));
+      setExchange(await fetchExchange(claimId));
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not load pickup room.");
     } finally {
@@ -124,7 +124,7 @@ export default function ExchangeScreen() {
     setBusy(true);
     setError(undefined);
     try {
-      const result = await postExchangeTurn(token, claimId, payload);
+      const result = await postExchangeTurn(claimId, payload);
       setExchange(result.exchange);
       setMessage("");
     } catch (cause) {
@@ -140,7 +140,7 @@ export default function ExchangeScreen() {
     setBusy(true);
     setError(undefined);
     try {
-      const result = await updatePickupDetails(token, claimId, detailsDraft.trim());
+      const result = await updatePickupDetails(claimId, detailsDraft.trim());
       setExchange(result.exchange);
       setDetailsEditing(false);
       setDetailsDraft("");
@@ -190,8 +190,7 @@ export default function ExchangeScreen() {
 
   return (
     <View style={{ flex: 1, backgroundColor: colorTokens.background }}>
-      <ScrollView contentContainerStyle={{ padding: 20, paddingTop: 56, maxWidth: 760, width: "100%", alignSelf: "center", gap: 14 }}>
-        <Pressable onPress={() => router.back()}><Text style={{ color: colorTokens.scanCyan }}>← Back</Text></Pressable>
+      <ScrollView contentInsetAdjustmentBehavior="automatic" contentContainerStyle={{ padding: 20, paddingTop: 12, paddingBottom: 32, maxWidth: 760, width: "100%", alignSelf: "center", gap: 14 }}>
         {loading ? <ActivityIndicator color={colorTokens.freeGreen} /> : null}
         {exchange ? (
           <>
@@ -322,7 +321,7 @@ export default function ExchangeScreen() {
                       if (!token) return;
                       setBusy(true);
                       try {
-                        await cancelClaim(token, exchange.claim.id);
+                        await cancelClaim(exchange.claim.id);
                         router.replace("/pickups");
                       } catch (cause) {
                         setError(cause instanceof Error ? cause.message : "Could not cancel reservation.");
