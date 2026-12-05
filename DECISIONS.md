@@ -130,3 +130,6 @@ Running log of judgment calls made without a human available. Canonical docs win
 **Why:** a prod lane without users is pure cost and doubles every operational surface. The MVP loop proves itself in dev; prod provisioning becomes urgent exactly when real external users do, not before.
 
 **Consequences:** the lane inventory's "prod pending" rows are resolved as deliberately deferred, not open work. No agent provisions prod resources. The prod lane decision reopens when the founder says so — the trigger is real-user readiness, not a date.
+## 2026-12-06 — Android deferred; sqlite patch is bug-driven, not preventive
+
+**Decision (founder):** (1) Android is for later — the mobile pass is iOS-only; platform variants must keep compiling but no Android-specific work, chrome polish, or device testing happens. (2) The thonk expo-sqlite patch (busy_timeout/WAL pragmas, kv-store transaction fix) is NOT adopted preemptively — the offline layer ships on stock expo-sqlite and the patch is evaluated only if Hoardr hits the same concurrency/lock failure thonk did. Scar-driven adoption, not scar-envy adoption: thonk's patch is evidence of a failure mode to watch for, not proof we have it.
