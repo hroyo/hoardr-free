@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Image, KeyboardAvoidingView, Pressable, ScrollView, Text, TextInput, View } from "react-native";
+import { Image, KeyboardAvoidingView, Pressable, ScrollView, Text, TextInput, useWindowDimensions, View } from "react-native";
 import { useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
@@ -29,6 +29,7 @@ const POSES: Record<Pose, { opacity: number; y: number; scale: number }> = {
 };
 
 const raccoonImage = require("../../../assets/images/raccoon-pawsup-520.webp");
+const raccoonPawImage = require("../../../assets/images/raccoon-paw-raised-480.webp");
 
 function TypewriterLine({ text, onDone }: { text: string; onDone: () => void }) {
   const [shown, setShown] = useState(0);
@@ -68,22 +69,13 @@ function TypewriterLine({ text, onDone }: { text: string; onDone: () => void }) 
 }
 
 function HandPeek() {
+  const { width } = useWindowDimensions();
+  const pawWidth = Math.min(290, width * 0.72);
   return (
-    <View
-      pointerEvents="none"
-      style={{
-        position: "absolute",
-        bottom: -4,
-        left: "50%",
-        marginLeft: -64,
-        width: 128,
-        height: 102,
-        overflow: "hidden"
-      }}
-    >
+    <View pointerEvents="none" style={{ position: "absolute", bottom: -10, left: 0, right: 0, alignItems: "center" }}>
       <Image
-        source={raccoonImage}
-        style={{ width: 360, height: 615, marginLeft: -8, marginTop: -2 }}
+        source={raccoonPawImage}
+        style={{ width: pawWidth, height: pawWidth * (632 / 480) }}
         resizeMode="contain"
         accessibilityIgnoresInvertColors
       />
@@ -111,7 +103,6 @@ function Mascot({ pose }: { pose: Pose }) {
 
   return (
     <View style={{ height: 220, overflow: "hidden", alignItems: "center", justifyContent: "flex-end" }} pointerEvents="none">
-      {pose === "hidden" ? <HandPeek /> : null}
       <Animated.View style={animatedStyle}>
         <Image source={raccoonImage} style={{ width: 220, height: 220 }} resizeMode="contain" accessibilityIgnoresInvertColors />
       </Animated.View>
@@ -162,6 +153,7 @@ export default function OnboardingScreen() {
       <View pointerEvents="none" style={{ position: "absolute", top: "27%", left: 0, right: 0, alignItems: "center" }}>
         <Mascot pose={step.pose} />
       </View>
+      {step.pose === "hidden" ? <HandPeek /> : null}
       <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
         <ScrollView
           contentContainerStyle={{ flexGrow: 1, paddingHorizontal: 24, paddingTop: insets.top + 18, paddingBottom: insets.bottom + 12 }}
