@@ -19,7 +19,7 @@ export default function SignInScreen() {
   const [mode, setMode] = useState<"sign-in" | "sign-up">(prefillMode);
   const [email, setEmail] = useState(prefillEmail);
   const [password, setPassword] = useState("");
-  const [name, setName] = useState("");
+  const [name, setName] = useState(() => readPendingWant()?.name ?? "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
 

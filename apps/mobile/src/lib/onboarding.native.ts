@@ -17,7 +17,7 @@ const onboardedKey = "hoardr.onboarded";
 const pendingWantKey = "hoardr.pendingWant";
 const memory = new Map<string, string>();
 
-export type PendingWant = { what: string; where: string };
+export type PendingWant = { what: string; where: string; name?: string };
 
 export function hasOnboarded(): boolean {
   return memory.get(onboardedKey) === "1";

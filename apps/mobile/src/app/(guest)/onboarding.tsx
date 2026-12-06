@@ -1,28 +1,31 @@
 import { useEffect, useRef, useState } from "react";
 import { Image, KeyboardAvoidingView, Pressable, ScrollView, Text, TextInput, View } from "react-native";
-import { Stack, useRouter } from "expo-router";
+import { useRouter } from "expo-router";
+import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
 import { colorTokens, fontFamilyTokens, typeScaleTokens } from "@hoardr/brand";
 import { markOnboarded, stashPendingWant } from "@/lib/onboarding";
 
-/** The raccoon onboarding funnel (plan 11 §5). Declared once as data — lines
- *  are tap-to-advance dialogue, asks collect answers that interpolate into
- *  later lines. The funnel is the pitch: playful first-person raccoon in the
- *  dry thrifting register. It never replays on this device once finished. */
-
+type Pose = "hidden" | "close" | "full";
 type Step =
-  | { kind: "line"; text: string }
-  | { kind: "ask"; id: "what" | "where"; prompt: string; placeholder: string }
-  | { kind: "finale"; text: string };
+  | { kind: "line"; text: string; pose: Pose }
+  | { kind: "ask"; id: "what" | "where" | "name"; prompt: string; placeholder: string; pose: Pose }
+  | { kind: "finale"; text: string; pose: Pose };
 
 const STEPS: Step[] = [
-  { kind: "line", text: "hey. psst. down here." },
-  { kind: "line", text: "i'm the raccoon. every night i dig through the internet's curbside junk so you don't have to. ninety-four scanned, three worth your time — that's the whole trick." },
-  { kind: "ask", id: "what", prompt: "so — what are you hunting for?", placeholder: "a dresser, a crib, camping gear…" },
-  { kind: "line", text: "{{what}}. got it. i'll know it when i smell it." },
-  { kind: "ask", id: "where", prompt: "and where should i dig? a neighborhood or city is plenty — i don't need your exact porch.", placeholder: "oakland, the mission, near the lake…" },
-  { kind: "line", text: "{{where}}. perfect. prime digging territory." },
-  { kind: "finale", text: "one last thing. when i find your {{what}}, i need somewhere to send the proof. no account, no loot — those are the rules of the curb." }
+  { kind: "line", pose: "hidden", text: "hey. psst. down here." },
+  { kind: "line", pose: "close", text: "too close." },
+  { kind: "line", pose: "full", text: "hi. i'm hoardr. i find free stuff." },
+  { kind: "ask", id: "what", pose: "full", prompt: "what brings you here?", placeholder: "moving, a crib, camping gear…" },
+  { kind: "ask", id: "where", pose: "full", prompt: "where do you live?", placeholder: "san francisco, oakland, near the lake…" },
+  { kind: "ask", id: "name", pose: "full", prompt: "and what should we call you?", placeholder: "your name" },
+  { kind: "finale", pose: "full", text: "perfect, {{name}}. when i find something for your {{what}}, i need somewhere to send the proof. no account, no loot — those are the rules of the curb." }
 ];
+
+const POSES: Record<Pose, { opacity: number; y: number; scale: number }> = {
+  hidden: { opacity: 0, y: 170, scale: 0.9 },
+  close: { opacity: 1, y: 92, scale: 1.85 },
+  full: { opacity: 1, y: 20, scale: 1 }
+};
 
 function TypewriterLine({ text, onDone }: { text: string; onDone: () => void }) {
   const [shown, setShown] = useState(0);
@@ -61,16 +64,46 @@ function TypewriterLine({ text, onDone }: { text: string; onDone: () => void }) 
   );
 }
 
+function Mascot({ pose }: { pose: Pose }) {
+  const target = POSES[pose];
+  const opacity = useSharedValue(target.opacity);
+  const translateY = useSharedValue(target.y);
+  const scale = useSharedValue(target.scale);
+
+  useEffect(() => {
+    const easing = Easing.bezier(0.23, 1, 0.32, 1);
+    opacity.set(withTiming(target.opacity, { duration: 280, easing }));
+    translateY.set(withTiming(target.y, { duration: 280, easing }));
+    scale.set(withTiming(target.scale, { duration: 280, easing }));
+  }, [target, opacity, translateY, scale]);
+
+  const animatedStyle = useAnimatedStyle(() => ({
+    opacity: opacity.get(),
+    transform: [{ translateY: translateY.get() }, { scale: scale.get() }]
+  }));
+
+  return (
+    <View style={{ height: 220, overflow: "hidden", alignItems: "center", justifyContent: "flex-end" }} pointerEvents="none">
+      <Animated.View style={animatedStyle}>
+        <Image source={require("../../../assets/images/raccoon-pawsup-520.webp")} style={{ width: 220, height: 220 }} resizeMode="contain" accessibilityIgnoresInvertColors />
+      </Animated.View>
+    </View>
+  );
+}
+
 export default function OnboardingScreen() {
   const router = useRouter();
   const [stepIndex, setStepIndex] = useState(0);
   const [lineReady, setLineReady] = useState(false);
-  const [answers, setAnswers] = useState<{ what?: string; where?: string }>({});
+  const [answers, setAnswers] = useState<{ what?: string; where?: string; name?: string }>({});
   const [input, setInput] = useState("");
 
   const step = STEPS[stepIndex];
   const interpolate = (text: string) =>
-    text.replace("{{what}}", answers.what?.trim() || "treasure").replace("{{where}}", answers.where?.trim() || "the neighborhood");
+    text
+      .replace("{{what}}", answers.what?.trim() || "treasure")
+      .replace("{{where}}", answers.where?.trim() || "the neighborhood")
+      .replace("{{name}}", answers.name?.trim() || "friend");
 
   const advance = () => {
     setLineReady(false);
@@ -87,59 +120,62 @@ export default function OnboardingScreen() {
   const finish = () => {
     markOnboarded();
     if (answers.what?.trim()) {
-      stashPendingWant({ what: answers.what.trim(), where: answers.where?.trim() ?? "" });
+      stashPendingWant({ what: answers.what.trim(), where: answers.where?.trim() ?? "", ...(answers.name?.trim() ? { name: answers.name.trim() } : {}) });
     }
     router.replace({ pathname: "/sign-in", params: { mode: "sign-up" } });
   };
 
   if (!step) return null;
+  const canSubmit = Boolean(input.trim());
 
   return (
-    <>
-      <KeyboardAvoidingView
-      style={{ flex: 1, backgroundColor: colorTokens.background }}
-      behavior="padding"
-    >
-      <ScrollView contentContainerStyle={{ flexGrow: 1, justifyContent: "flex-end", padding: 24, paddingBottom: 48 }} keyboardShouldPersistTaps="handled">
-        <View style={{ alignItems: "center", marginBottom: 8 }}>
-          <Image
-            source={require("../../../assets/images/raccoon-pawsup-520.webp")}
-            style={{ width: 180, height: 180 }}
-            resizeMode="contain"
-            accessibilityIgnoresInvertColors
-          />
-        </View>
-        <View style={{ minHeight: 110, marginBottom: 20 }}>
-          {step.kind === "ask" ? (
-            <TypewriterLine text={step.prompt} onDone={() => setLineReady(true)} />
-          ) : (
-            <TypewriterLine text={interpolate(step.text)} onDone={() => setLineReady(true)} />
-          )}
+    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: colorTokens.background }} behavior="padding">
+      <ScrollView contentContainerStyle={{ flexGrow: 1, justifyContent: "flex-end", padding: 24, paddingBottom: 34 }} keyboardShouldPersistTaps="handled">
+        <Mascot pose={step.pose} />
+        <View style={{ minHeight: 112, marginBottom: 18 }}>
+          <TypewriterLine text={step.kind === "ask" ? step.prompt : interpolate(step.text)} onDone={() => setLineReady(true)} />
         </View>
 
         {step.kind === "ask" && lineReady ? (
-          <View style={{ gap: 12 }}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
             <TextInput
               value={input}
               onChangeText={setInput}
               placeholder={step.placeholder}
               placeholderTextColor={colorTokens.inkMuted}
               autoFocus
-              returnKeyType="done"
+              returnKeyType="send"
               onSubmitEditing={submitAnswer}
               style={{
+                flex: 1,
                 backgroundColor: colorTokens.surfaceRaised,
                 borderWidth: 1,
                 borderColor: colorTokens.borderSubtle,
-                borderRadius: 14,
+                borderRadius: 22,
                 paddingHorizontal: 16,
-                paddingVertical: 14,
+                paddingVertical: 13,
                 color: colorTokens.ink,
                 fontFamily: fontFamilyTokens.brandSans,
                 fontSize: 17
               }}
             />
-
+            <Pressable
+              onPress={submitAnswer}
+              disabled={!canSubmit}
+              accessibilityRole="button"
+              accessibilityLabel="Send answer"
+              style={({ pressed }) => ({
+                width: 44,
+                height: 44,
+                borderRadius: 22,
+                alignItems: "center",
+                justifyContent: "center",
+                backgroundColor: canSubmit ? colorTokens.freeGreen : colorTokens.surfaceRaised,
+                opacity: pressed ? 0.75 : 1
+              })}
+            >
+              <Text style={{ color: canSubmit ? "#06270F" : colorTokens.inkMuted, fontSize: 22, fontWeight: "900", marginTop: -2 }}>↑</Text>
+            </Pressable>
           </View>
         ) : null}
 
@@ -167,23 +203,7 @@ export default function OnboardingScreen() {
             </Text>
           </Pressable>
         ) : null}
-        </ScrollView>
-      </KeyboardAvoidingView>
-      {step.kind === "ask" && lineReady ? (
-        <Stack.Toolbar placement="bottom">
-          <Stack.Toolbar.Spacer />
-          <Stack.Toolbar.Button
-            variant="prominent"
-            tintColor={colorTokens.freeGreen}
-            disabled={!input.trim()}
-            onPress={submitAnswer}
-            accessibilityLabel="Save this answer and continue"
-          >
-            {"that's the one"}
-          </Stack.Toolbar.Button>
-          <Stack.Toolbar.Spacer />
-        </Stack.Toolbar>
-      ) : null}
-    </>
+      </ScrollView>
+    </KeyboardAvoidingView>
   );
 }

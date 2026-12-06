@@ -2,7 +2,7 @@
 const onboardedKey = "hoardr.onboarded";
 const pendingWantKey = "hoardr.pendingWant";
 
-export type PendingWant = { what: string; where: string };
+export type PendingWant = { what: string; where: string; name?: string };
 
 function get(key: string): string | undefined {
   try { return localStorage.getItem(key) ?? undefined; } catch { return undefined; }
