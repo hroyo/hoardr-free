@@ -18,6 +18,7 @@ import { buildListing, GOLDEN_FIXTURES, INJECTION_SANITIZED_DESCRIPTIONS, type G
 export * from "./golden-artifact.js";
 export * from "./golden-corpus.js";
 export * from "./catalog-projection.js";
+export * from "./rescue.js";
 
 export type { Tier1BatteryAnswers, Tier1BatteryInput, Tier1BatteryResult, Tier1BatteryUsage } from "../../ports/llm/index.js";
 export type { JudgeModelPort as Tier1JudgeModelPort } from "../../ports/llm/index.js";
@@ -162,6 +163,7 @@ export type JudgeRepository = {
   ensurePolicyVersion(input: { domain: string; version: number; status: PolicyVersion["status"]; configJson: Record<string, unknown> }): Promise<PolicyVersion>;
   findVerdict(listingId: string, policyVersionId: string): Promise<JudgeVerdictRecord | undefined>;
   insertVerdictWithReceipt(input: { verdict: JudgeVerdictRecord; receipt: JudgeReceiptRecord }): Promise<void>;
+  replaceVerdictWithReceipt(input: { verdict: JudgeVerdictRecord; receipt: JudgeReceiptRecord }): Promise<void>;
   latestVerdictForListing(listingId: string): Promise<(JudgeVerdictRecord & { receipt?: JudgeReceiptRecord }) | undefined>;
   listPolicies(domain?: string): Promise<PolicyVersion[]>;
   modelCostMicrosSince(isoStart: string, policyVersionId?: string): Promise<number>;
@@ -651,9 +653,9 @@ export class JudgeService {
     };
   }
 
-  async judgeListing(listing: Listing, input: { policyVersionId?: string } = {}): Promise<{ verdict: JudgeVerdictRecord; receipt: JudgeReceiptRecord; replayed: boolean }> {
+  async judgeListing(listing: Listing, input: { policyVersionId?: string; recompute?: boolean } = {}): Promise<{ verdict: JudgeVerdictRecord; receipt: JudgeReceiptRecord; replayed: boolean }> {
     const { policy, config, failure } = await this.resolveProductionPolicy();
-    return this.judgeListingWithResolvedPolicy(listing, { policy, config, failure, policyVersionId: input.policyVersionId ?? policy.id });
+    return this.judgeListingWithResolvedPolicy(listing, { policy, config, failure, policyVersionId: input.policyVersionId ?? policy.id, recompute: input.recompute === true });
   }
 
   /** Judge under an explicit candidate policy. Used by async shadow evaluation; never resolves or mutates production policy state. */
@@ -663,11 +665,11 @@ export class JudgeService {
     return this.judgeListingWithResolvedPolicy(listing, { policy, config: parsed.config, policyVersionId: policy.id, yieldOnCostBreaker: input.yieldOnCostBreaker === true });
   }
 
-  private async judgeListingWithResolvedPolicy(listing: Listing, resolution: { policy: PolicyVersion; config: JudgePolicyConfig; failure?: string | undefined; policyVersionId: string; yieldOnCostBreaker?: boolean }): Promise<{ verdict: JudgeVerdictRecord; receipt: JudgeReceiptRecord; replayed: boolean }> {
+  private async judgeListingWithResolvedPolicy(listing: Listing, resolution: { policy: PolicyVersion; config: JudgePolicyConfig; failure?: string | undefined; policyVersionId: string; yieldOnCostBreaker?: boolean; recompute?: boolean }): Promise<{ verdict: JudgeVerdictRecord; receipt: JudgeReceiptRecord; replayed: boolean }> {
     const { policy, config, failure, policyVersionId } = resolution;
     const catalogExtractionEnabled = config.catalogExtractionEnabled === true;
     const existing = await this.repository.findVerdict(listing.id, policyVersionId);
-    if (existing) {
+    if (existing && resolution.recompute !== true) {
       const latest = await this.repository.latestVerdictForListing(listing.id);
       if (latest?.receipt) return { verdict: existing, receipt: latest.receipt, replayed: true };
     }
@@ -781,7 +783,11 @@ export class JudgeService {
       evidenceRefs: [listing.id, ...listing.imageKeys],
       createdAt: now
     };
-    await this.repository.insertVerdictWithReceipt({ verdict, receipt });
+    if (existing && resolution.recompute === true) {
+      await this.repository.replaceVerdictWithReceipt({ verdict, receipt });
+    } else {
+      await this.repository.insertVerdictWithReceipt({ verdict, receipt });
+    }
     return { verdict, receipt, replayed: false };
   }
 
@@ -816,6 +822,10 @@ class EvalJudgeRepository implements JudgeRepository {
   }
 
   async insertVerdictWithReceipt(input: { verdict: JudgeVerdictRecord; receipt: JudgeReceiptRecord }): Promise<void> {
+    this.inserted.push(input);
+  }
+
+  async replaceVerdictWithReceipt(input: { verdict: JudgeVerdictRecord; receipt: JudgeReceiptRecord }): Promise<void> {
     this.inserted.push(input);
   }
 

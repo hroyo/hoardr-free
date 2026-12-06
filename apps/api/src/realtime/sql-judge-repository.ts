@@ -135,7 +135,21 @@ export class SqlJudgeRepository implements JudgeRepository {
   }
 
   async insertVerdictWithReceipt(input: { verdict: JudgeVerdictRecord; receipt: JudgeReceiptRecord }): Promise<void> {
+    await this.insertVerdictPair(input);
+  }
+
+  async replaceVerdictWithReceipt(input: { verdict: JudgeVerdictRecord; receipt: JudgeReceiptRecord }): Promise<void> {
     await this.sql.begin(async (sql) => {
+      await sql`
+        delete from verdicts
+        where listing_id = ${input.verdict.listingId} and policy_version_id = ${input.verdict.policyVersionId}
+      `;
+      await this.insertVerdictPair(input, sql as never as HoardrDbClient["sql"]);
+    });
+  }
+
+  private async insertVerdictPair(input: { verdict: JudgeVerdictRecord; receipt: JudgeReceiptRecord }, sqlClient?: HoardrDbClient["sql"]): Promise<void> {
+    const run = async (sql: HoardrDbClient["sql"]) => {
       await sql`
         insert into verdicts (
           id, listing_id, policy_version_id, verdict, confidence, fair_value_low_cents, fair_value_high_cents,
@@ -154,7 +168,12 @@ export class SqlJudgeRepository implements JudgeRepository {
           ${JSON.stringify(input.receipt.evidenceRefs)}::jsonb, ${input.receipt.createdAt})
         on conflict (verdict_id) do nothing
       `;
-    });
+    };
+    if (sqlClient) {
+      await run(sqlClient);
+      return;
+    }
+    await this.sql.begin(async (sql) => run(sql as never as HoardrDbClient["sql"]));
   }
 
   async latestVerdictForListing(listingId: string): Promise<(JudgeVerdictRecord & { receipt?: JudgeReceiptRecord }) | undefined> {

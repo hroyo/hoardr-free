@@ -107,6 +107,13 @@ class InMemoryJudgeRepository implements JudgeRepository {
     this.receipts.push(input.receipt);
   }
 
+  async replaceVerdictWithReceipt(input: { verdict: JudgeVerdictRecord; receipt: JudgeReceiptRecord }): Promise<void> {
+    this.verdicts = this.verdicts.filter((verdict) => !(verdict.listingId === input.verdict.listingId && verdict.policyVersionId === input.verdict.policyVersionId));
+    this.receipts = this.receipts.filter((receipt) => this.verdicts.some((verdict) => verdict.id === receipt.verdictId));
+    this.verdicts.push(input.verdict);
+    this.receipts.push(input.receipt);
+  }
+
   async latestVerdictForListing(listingId: string) {
     const verdict = this.verdicts.find((entry) => entry.listingId === listingId);
     if (!verdict) return undefined;
@@ -153,6 +160,25 @@ describe("Tier-1 spend-ladder judge pipeline", () => {
     expect(result.verdict.structuredAttributesJson.modelInputTokens).toBeGreaterThan(0);
     expect(port.calls[0]?.catalogExtractionEnabled).toBe(true);
     expect(result.receipt.typedAnswersJson.normalizedCategory).toBe("furniture.storage.bookshelf");
+  });
+
+  it("replays an existing same-policy verdict by default but replaces it when rescue explicitly recomputes", async () => {
+    const port = new FixtureJudgeModelPort({ fixtures: { lst_test: goodTier1Answers() } });
+    const { service, repository } = serviceWith(port);
+    const first = await service.judgeListing(listing({}));
+    const replay = await service.judgeListing(listing({}));
+    expect(replay.replayed).toBe(true);
+    expect(replay.verdict.id).toBe(first.verdict.id);
+    expect(port.calls).toHaveLength(1);
+
+    const recomputed = await service.judgeListing(listing({}), { recompute: true });
+    expect(recomputed.replayed).toBe(false);
+    expect(recomputed.verdict.id).not.toBe(first.verdict.id);
+    expect(port.calls).toHaveLength(2);
+    expect(repository.verdicts).toHaveLength(1);
+    expect(repository.verdicts[0]?.id).toBe(recomputed.verdict.id);
+    expect(repository.receipts).toHaveLength(1);
+    expect(repository.receipts[0]?.verdictId).toBe(recomputed.verdict.id);
   });
 
   it("keeps catalog extraction inert and unsurfaced when the promoted policy leaves the flag absent", async () => {

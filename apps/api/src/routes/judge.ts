@@ -12,6 +12,7 @@ import {
   judgeShadowCostDecision,
   parseJudgePolicyConfigJson,
   runJudgeRegressionBackcheck,
+  selectNeedsReviewRescueBatch,
   type JudgeRegressionBackcheckResult,
   type JudgePolicyRegressionRow
 } from "@hoardr/core";
@@ -293,6 +294,156 @@ async function shadowSweepHandler(c: ApiContext): Promise<Response> {
   return c.json({ ...result, verifiedAt: new Date().toISOString() }, 200);
 }
 
+type NeedsReviewRescueRow = {
+  id: string;
+  verdict_id: string;
+  judged_at: Date | string;
+  tier1_status: string | null;
+  verdict_photo_count: number | string | null;
+  current_photo_count: number | string | null;
+};
+
+function numeric(value: number | string | null | undefined): number {
+  return Number(value ?? 0);
+}
+
+/** Re-examine production needs_review limbo through the same command/event/write-back path as a normal production judgment. The sweep is deliberately small and time-gated: it rescues changed or recoverable evidence without spinning the model forever on permanent insufficient evidence. */
+async function executeNeedsReviewRescueSweep(c: ApiContext): Promise<Record<string, unknown>> {
+  const services = getApiServices();
+  const url = new URL(c.req.url);
+  const limit = boundedInteger(url.searchParams.get("limit"), 5, 1, 25);
+  const intervalHours = boundedInteger(url.searchParams.get("intervalHours"), 6, 1, 24 * 14);
+  const policies = await services.judge.listPolicies("judge");
+  const promoted = policies.filter((policy) => policy.status === "PROMOTED");
+  if (promoted.length !== 1) {
+    return { status: "refused_invalid_promoted_state", promotedCount: promoted.length, selectedCount: 0, processedCount: 0 };
+  }
+  const policy = promoted[0]!;
+  const parsedConfig = parseJudgePolicyConfigJson(policy.configJson);
+  if ("error" in parsedConfig) {
+    return { status: "refused_invalid_promoted_config", promotedPolicyVersionId: policy.id, error: parsedConfig.error, selectedCount: 0, processedCount: 0 };
+  }
+
+  const rows = await services.client.sql<NeedsReviewRescueRow[]>`
+    select listing.id, verdict.id as verdict_id, verdict.created_at as judged_at,
+      verdict.structured_attributes_json->>'tier1Status' as tier1_status,
+      case
+        when receipt.evidence_refs is null or jsonb_array_length(receipt.evidence_refs) = 0 then 0
+        else greatest(jsonb_array_length(receipt.evidence_refs) - 1, 0)
+      end as verdict_photo_count,
+      jsonb_array_length(listing.image_keys) as current_photo_count
+    from listings listing
+    inner join verdicts verdict
+      on verdict.listing_id = listing.id
+      and verdict.policy_version_id = ${policy.id}
+    left join judge_receipts receipt on receipt.verdict_id = verdict.id
+    where listing.status = 'ACTIVE'
+      and verdict.verdict = 'needs_review'
+    order by verdict.created_at asc
+    limit 500
+  `;
+  const candidates = rows.map((row) => ({
+    listingId: row.id,
+    verdictId: row.verdict_id,
+    judgedAt: iso(row.judged_at),
+    tier1Status: row.tier1_status ?? "not_attempted",
+    verdictPhotoCount: numeric(row.verdict_photo_count),
+    currentPhotoCount: numeric(row.current_photo_count)
+  }));
+  const eligible = selectNeedsReviewRescueBatch({ candidates, intervalHours, limit: 500 });
+  const selected = eligible.slice(0, limit);
+
+  const dayStart = new Date();
+  dayStart.setUTCHours(0, 0, 0, 0);
+  const costRepository = new SqlJudgeRepository(services.client);
+  let spentMicros = await costRepository.modelCostMicrosSince(dayStart.toISOString());
+  const results: Array<Record<string, unknown>> = [];
+  const errors: Array<Record<string, unknown>> = [];
+  let costYield: Record<string, unknown> | undefined;
+
+  for (const candidate of selected) {
+    if (spentMicros >= parsedConfig.config.maxModelCostMicrosPerDay) {
+      costYield = { reason: "daily_cost_breaker", spentMicros, dailyCapMicros: parsedConfig.config.maxModelCostMicrosPerDay };
+      break;
+    }
+    const hourBucket = new Date().toISOString().slice(0, 13);
+    try {
+      const result = await services.runDomainCommand({
+        callerScope: c.get("principal").actorId,
+        commandName: "judge.judgeListing",
+        idempotencyKey: `needs-review-rescue-${candidate.listingId}-${hourBucket}`,
+        commandInput: {
+          listingId: candidate.listingId,
+          rescue: true,
+          rescueFromVerdictId: candidate.verdictId,
+          rescueDueReasons: candidate.dueReasons
+        },
+        eventType: "judge.listing_judged",
+        eventPayload: (response) => ({
+          listingId: candidate.listingId,
+          verdictId: (response.verdict as { id: string }).id,
+          verdict: (response.verdict as { verdict: string }).verdict,
+          confidence: (response.verdict as { confidence: number }).confidence,
+          rescue: true,
+          rescueFromVerdictId: candidate.verdictId,
+          rescueDueReasons: candidate.dueReasons,
+          occurredAt: new Date().toISOString()
+        }),
+        execute: async (tx) => {
+          const listing = await tx.supply.getListing(candidate.listingId);
+          if (!listing) throw new Error("Listing not found.");
+          const judged = await tx.judge.judgeListing(listing, { recompute: true });
+          await tx.supply.writeCatalogProjection(listing.id, catalogProjectionFromVerdict({ verdict: judged.verdict, listing }));
+          if (judged.verdict.verdict === "reject") {
+            await tx.supply.setListingStatus(listing.id, "REJECTED", { verifiedAt: new Date().toISOString() });
+          }
+          return { ...judged, rescueFromVerdictId: candidate.verdictId, rescueDueReasons: candidate.dueReasons };
+        }
+      });
+      const verdict = (result.response as { verdict?: Record<string, unknown> }).verdict ?? {};
+      spentMicros += Number(verdict.modelCostMicros ?? 0);
+      results.push({
+        listingId: candidate.listingId,
+        rescueFromVerdictId: candidate.verdictId,
+        dueReasons: candidate.dueReasons,
+        verdictId: verdict.id,
+        verdict: verdict.verdict,
+        rescued: verdict.verdict !== "needs_review",
+        commandReplayed: result.replayed,
+        modelCostMicros: Number(verdict.modelCostMicros ?? 0),
+        tier1Status: (verdict.structuredAttributesJson as Record<string, unknown> | undefined)?.tier1Status
+      });
+      if ((verdict.structuredAttributesJson as Record<string, unknown> | undefined)?.tier1Status === "skipped_cost_breaker") {
+        costYield = { reason: "daily_cost_breaker", spentMicros, dailyCapMicros: parsedConfig.config.maxModelCostMicrosPerDay };
+        break;
+      }
+    } catch (error) {
+      errors.push({ listingId: candidate.listingId, verdictId: candidate.verdictId, error: error instanceof Error ? error.message.slice(0, 300) : String(error).slice(0, 300) });
+    }
+  }
+
+  return {
+    status: costYield ? "yielded_under_cost_pressure" : errors.length > 0 ? "completed_with_errors" : "completed",
+    promotedPolicyVersionId: policy.id,
+    intervalHours,
+    poolCount: rows.length,
+    eligibleCount: eligible.length,
+    selectedCount: selected.length,
+    processedCount: results.length,
+    rescuedCount: results.filter((entry) => entry.rescued === true).length,
+    results,
+    errors,
+    ...(costYield ? { costYield } : {})
+  };
+}
+
+async function needsReviewRescueHandler(c: ApiContext): Promise<Response> {
+  const denied = internalWorkerOnly(c);
+  if (denied) return denied;
+  const result = await executeNeedsReviewRescueSweep(c);
+  return c.json({ ...result, verifiedAt: new Date().toISOString() }, 200);
+}
+
 async function regressionBackcheckHandler(c: ApiContext): Promise<Response> {
   const denied = internalWorkerOnly(c);
   if (denied) return denied;
@@ -312,9 +463,10 @@ async function regressionBackcheckHandler(c: ApiContext): Promise<Response> {
     createdAt: iso(row.created_at)
   }));
   const backcheck = await runJudgeRegressionBackcheck(regressionRows);
+  const rescue = await executeNeedsReviewRescueSweep(c);
   const shadow = await executeShadowSweep(c);
   if (backcheck.status === "passed") {
-    return c.json({ status: "passed", ...regressionResponseShape(backcheck), shadow, verifiedAt: new Date().toISOString() }, 200);
+    return c.json({ status: "passed", ...regressionResponseShape(backcheck), rescue, shadow, verifiedAt: new Date().toISOString() }, 200);
   }
 
   const alarmCommand = buildJudgeRegressionAlarmCommand(backcheck);
@@ -332,6 +484,7 @@ async function regressionBackcheckHandler(c: ApiContext): Promise<Response> {
     ...regressionResponseShape(backcheck),
     alarmEventId: alarm.event.id,
     alarmReplayed: alarm.replayed,
+    rescue,
     shadow,
     verifiedAt: new Date().toISOString()
   }, 200);
@@ -351,6 +504,8 @@ export const judgeRoutes = new Hono<{ Variables: Variables }>()
   })
   .post("/internal/shadow-sweep", shadowSweepHandler)
   .get("/internal/shadow-sweep", shadowSweepHandler)
+  .post("/internal/needs-review-rescue", needsReviewRescueHandler)
+  .get("/internal/needs-review-rescue", needsReviewRescueHandler)
   .post("/internal/regression-backcheck", regressionBackcheckHandler)
   .get("/internal/regression-backcheck", regressionBackcheckHandler)
   .post("/commands/judge-listing", async (c) => {
