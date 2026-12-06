@@ -157,11 +157,12 @@ export default function OnboardingScreen() {
 
   return (
     <KeyboardAvoidingView style={{ flex: 1, backgroundColor: colorTokens.background }} behavior="padding">
-      <ScrollView contentContainerStyle={{ flexGrow: 1, justifyContent: "flex-end", padding: 24, paddingBottom: 34 }} keyboardShouldPersistTaps="handled">
-        <Mascot pose={step.pose} />
-        <View style={{ minHeight: 112, marginBottom: 18 }}>
-          <TypewriterLine text={step.kind === "ask" ? step.prompt : interpolate(step.text)} onDone={() => setLineReady(true)} />
-        </View>
+      <ScrollView contentContainerStyle={{ flexGrow: 1, padding: 24, paddingBottom: 20 }} keyboardShouldPersistTaps="handled">
+        <View style={{ flex: 1, justifyContent: "center", paddingBottom: 18 }}>
+          <View style={{ minHeight: 132, justifyContent: "flex-end", marginBottom: 18 }}>
+            <TypewriterLine text={step.kind === "ask" ? step.prompt : interpolate(step.text)} onDone={() => setLineReady(true)} />
+          </View>
+          <View style={{ minHeight: 58, justifyContent: "flex-start" }}>
 
         {step.kind === "ask" && lineReady ? (
           <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
@@ -230,6 +231,9 @@ export default function OnboardingScreen() {
             </Text>
           </Pressable>
         ) : null}
+          </View>
+        </View>
+        <Mascot pose={step.pose} />
       </ScrollView>
     </KeyboardAvoidingView>
   );
