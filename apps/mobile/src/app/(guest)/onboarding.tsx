@@ -27,6 +27,8 @@ const POSES: Record<Pose, { opacity: number; y: number; scale: number }> = {
   full: { opacity: 1, y: 20, scale: 1 }
 };
 
+const raccoonImage = require("../../../assets/images/raccoon-pawsup-520.webp");
+
 function TypewriterLine({ text, onDone }: { text: string; onDone: () => void }) {
   const [shown, setShown] = useState(0);
   const doneRef = useRef(false);
@@ -64,6 +66,30 @@ function TypewriterLine({ text, onDone }: { text: string; onDone: () => void }) 
   );
 }
 
+function HandPeek() {
+  return (
+    <View
+      pointerEvents="none"
+      style={{
+        position: "absolute",
+        bottom: -4,
+        left: "50%",
+        marginLeft: -64,
+        width: 128,
+        height: 102,
+        overflow: "hidden"
+      }}
+    >
+      <Image
+        source={raccoonImage}
+        style={{ width: 360, height: 615, marginLeft: -8, marginTop: -2 }}
+        resizeMode="contain"
+        accessibilityIgnoresInvertColors
+      />
+    </View>
+  );
+}
+
 function Mascot({ pose }: { pose: Pose }) {
   const target = POSES[pose];
   const opacity = useSharedValue(target.opacity);
@@ -84,8 +110,9 @@ function Mascot({ pose }: { pose: Pose }) {
 
   return (
     <View style={{ height: 220, overflow: "hidden", alignItems: "center", justifyContent: "flex-end" }} pointerEvents="none">
+      {pose === "hidden" ? <HandPeek /> : null}
       <Animated.View style={animatedStyle}>
-        <Image source={require("../../../assets/images/raccoon-pawsup-520.webp")} style={{ width: 220, height: 220 }} resizeMode="contain" accessibilityIgnoresInvertColors />
+        <Image source={raccoonImage} style={{ width: 220, height: 220 }} resizeMode="contain" accessibilityIgnoresInvertColors />
       </Animated.View>
     </View>
   );
