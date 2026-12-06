@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import type { PolicyVersion } from "@hoardr/contracts";
 import {
   judgeGoldenCorpusHash as coreJudgeGoldenCorpusHash,
+  readGoldenArtifactForCorpus,
   parseJudgePolicyConfigJson,
   seedJudgePolicyConfigJson
 } from "@hoardr/core";
@@ -81,9 +82,10 @@ const PATCHABLE_KEYS = new Set([
   "maxModelCostMicrosPerDay",
   "missingPhotoAction",
   "fairValueFloorCents",
-  "requireTier1ForKeeper"
+  "requireTier1ForKeeper",
+  "catalogExtractionEnabled"
 ]);
-const BOOLEAN_KEYS = new Set(["requireTier1ForKeeper"]);
+const BOOLEAN_KEYS = new Set(["requireTier1ForKeeper", "catalogExtractionEnabled"]);
 const ENUM_VALUES: Record<string, readonly string[]> = {
   missingPhotoAction: ["reject", "needs_review", "ignore"]
 };
@@ -164,6 +166,30 @@ export function readGoldenEvaluationArtifact(metricsJson: Record<string, unknown
   const artifact = metricsJson.golden;
   if (!artifact || typeof artifact !== "object" || Array.isArray(artifact)) return undefined;
   return artifact as GoldenEvaluationArtifact;
+}
+
+export function readGoldenEvaluationArtifactForCorpus(metricsJson: Record<string, unknown>, corpusHash = judgeGoldenCorpusHash()): GoldenEvaluationArtifact | undefined {
+  return readGoldenArtifactForCorpus(metricsJson, corpusHash) as GoldenEvaluationArtifact | undefined;
+}
+
+export function attachGoldenEvaluationArtifact(metricsJson: Record<string, unknown>, artifact: GoldenEvaluationArtifact): Record<string, unknown> {
+  if (!isGoldenEvaluationArtifact(artifact)) throw new Error("Cannot attach a missing or malformed golden evaluation artifact.");
+  const existingByCorpus = metricsJson.goldenByCorpus;
+  if (existingByCorpus !== undefined && (!existingByCorpus || typeof existingByCorpus !== "object" || Array.isArray(existingByCorpus))) {
+    throw new Error("metrics_json.goldenByCorpus exists but is not an object; refusing to overwrite operator-authored state.");
+  }
+  const keyed = existingByCorpus as Record<string, unknown> | undefined;
+  if ((keyed && Object.prototype.hasOwnProperty.call(keyed, artifact.corpusHash)) || readGoldenArtifactForCorpus(metricsJson, artifact.corpusHash)) {
+    throw new Error(`${artifact.policyVersionId} already has an immutable golden evaluation artifact for corpus ${artifact.corpusHash}.`);
+  }
+  return {
+    ...metricsJson,
+    ...("golden" in metricsJson ? {} : { golden: artifact }),
+    goldenByCorpus: {
+      ...(keyed ?? {}),
+      [artifact.corpusHash]: artifact
+    }
+  };
 }
 
 export function isGoldenEvaluationArtifact(value: unknown): value is GoldenEvaluationArtifact {

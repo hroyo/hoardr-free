@@ -1,16 +1,18 @@
 import { createHash, randomUUID } from "node:crypto";
-import { type ConditionGrade, type JudgeReceipt, type JudgeVerdict, type Listing, type PolicyVersion } from "@hoardr/contracts";
+import { type CatalogExtraction, type ConditionGrade, type JudgeReceipt, type JudgeVerdict, type Listing, type PolicyVersion } from "@hoardr/contracts";
 import { z } from "zod";
 import {
   compromisedByInjectionAnswers,
+  emptyTier1CatalogExtraction,
   FixtureJudgeModelPort,
   GatewayJudgeModelPort,
   Tier1BatteryAnswersSchema,
   type JudgeModelPort,
   type Tier1BatteryAnswers,
-  type Tier1BatteryUsage
+  type Tier1BatteryUsage,
+  type Tier1CatalogExtraction
 } from "../../ports/llm/index.js";
-import { judgeGoldenCorpusHash, stableGoldenJson, stableGoldenSha256 } from "./golden-artifact.js";
+import { judgeGoldenCorpusHash, readGoldenArtifactForCorpus, stableGoldenJson, stableGoldenSha256 } from "./golden-artifact.js";
 import { buildListing, GOLDEN_FIXTURES, INJECTION_SANITIZED_DESCRIPTIONS, type GoldenCategory, type GoldenFixture } from "./golden-corpus.js";
 
 export * from "./golden-artifact.js";
@@ -18,7 +20,7 @@ export * from "./golden-corpus.js";
 
 export type { Tier1BatteryAnswers, Tier1BatteryInput, Tier1BatteryResult, Tier1BatteryUsage } from "../../ports/llm/index.js";
 export type { JudgeModelPort as Tier1JudgeModelPort } from "../../ports/llm/index.js";
-export { FixtureJudgeModelPort, GatewayJudgeModelPort, Tier1BatteryAnswersSchema, compromisedByInjectionAnswers, wrapUntrusted, buildTier1UserPrompt, estimateCostMicros, DEFAULT_JUDGE_MODEL } from "../../ports/llm/index.js";
+export { FixtureJudgeModelPort, GatewayJudgeModelPort, Tier1BatteryAnswersSchema, Tier1BatteryCoreAnswersSchema, emptyTier1CatalogExtraction, compromisedByInjectionAnswers, wrapUntrusted, buildTier1UserPrompt, estimateCostMicros, DEFAULT_JUDGE_MODEL } from "../../ports/llm/index.js";
 
 export type JudgePolicyConfig = {
   minKeeperConfidence: number;
@@ -28,6 +30,7 @@ export type JudgePolicyConfig = {
   fairValueFloorCents: number;
   /** When true (default), a KEEPER verdict requires a completed Tier-1 model call — deterministic-only judging can at most produce needs_review. */
   requireTier1ForKeeper?: boolean;
+  catalogExtractionEnabled?: boolean;
 };
 
 export const DEFAULT_JUDGE_POLICY_CONFIG: JudgePolicyConfig = {
@@ -36,7 +39,8 @@ export const DEFAULT_JUDGE_POLICY_CONFIG: JudgePolicyConfig = {
   maxModelCostMicrosPerDay: 5_000_000,
   missingPhotoAction: "needs_review",
   fairValueFloorCents: 500,
-  requireTier1ForKeeper: true
+  requireTier1ForKeeper: true,
+  catalogExtractionEnabled: false
 };
 
 export const JUDGE_POLICY_CONFIG_VERSION = 1;
@@ -48,7 +52,8 @@ export const JudgePolicyConfigJsonSchema = z.strictObject({
   maxModelCostMicrosPerDay: z.number().int().nonnegative(),
   missingPhotoAction: z.enum(["reject", "needs_review", "ignore"]),
   fairValueFloorCents: z.number().int().nonnegative(),
-  requireTier1ForKeeper: z.boolean()
+  requireTier1ForKeeper: z.boolean(),
+  catalogExtractionEnabled: z.boolean().optional()
 });
 
 function decisionConfigJson(config: JudgePolicyConfig): Record<string, unknown> {
@@ -58,7 +63,8 @@ function decisionConfigJson(config: JudgePolicyConfig): Record<string, unknown> 
     maxModelCostMicrosPerDay: config.maxModelCostMicrosPerDay,
     missingPhotoAction: config.missingPhotoAction,
     fairValueFloorCents: config.fairValueFloorCents,
-    requireTier1ForKeeper: config.requireTier1ForKeeper ?? true
+    requireTier1ForKeeper: config.requireTier1ForKeeper ?? true,
+    ...(config.catalogExtractionEnabled ? { catalogExtractionEnabled: true } : {})
   };
 }
 
@@ -100,7 +106,8 @@ export function parseJudgePolicyConfigJson(configJson: Record<string, unknown>):
       maxModelCostMicrosPerDay: parsed.data.maxModelCostMicrosPerDay,
       missingPhotoAction: parsed.data.missingPhotoAction,
       fairValueFloorCents: parsed.data.fairValueFloorCents,
-      requireTier1ForKeeper: parsed.data.requireTier1ForKeeper
+      requireTier1ForKeeper: parsed.data.requireTier1ForKeeper,
+      catalogExtractionEnabled: parsed.data.catalogExtractionEnabled ?? false
     }
   };
 }
@@ -146,6 +153,7 @@ export type TypedJudgeAnswers = {
   evidenceSufficient?: boolean;
   /** Short model reasoning notes, persisted into the receipt for audit. */
   modelNotes?: string;
+  catalogExtraction?: CatalogExtraction;
 };
 
 const SCAM_PATTERNS: Array<[string, RegExp]> = [
@@ -205,11 +213,159 @@ function inferValue(text: string): { category: string; low: number; high: number
   return { category: "miscellaneous", low: 500, high: 5_000 };
 }
 
+const BRAND_PATTERNS: Array<[string, RegExp]> = [
+  ["ikea", /\bikea\b/i],
+  ["crate & barrel", /\bcrate\s*(?:&|and)\s*barrel\b/i],
+  ["west elm", /\bwest\s+elm\b/i],
+  ["pottery barn", /\bpottery\s+barn\b/i],
+  ["cb2", /\bcb2\b/i],
+  ["room & board", /\broom\s*(?:&|and)\s*board\b/i],
+  ["restoration hardware", /\brestoration\s+hardware\b/i],
+  ["herman miller", /\bherman\s+miller\b/i],
+  ["steelcase", /\bsteelcase\b/i],
+  ["article", /\barticle\s+(?:sofa|couch|chair|furniture)\b/i],
+  ["joybird", /\bjoybird\b/i],
+  ["la-z-boy", /\bla-?z-?boy\b/i],
+  ["ashley", /\bashley\s+(?:furniture|homestore)\b/i],
+  ["wayfair", /\bwayfair\b/i],
+  ["apple", /\bapple\s+(?:laptop|computer|monitor|display|tv)\b|\bmacbook\b|\bimac\b/i],
+  ["dell", /\bdell\s+(?:monitor|laptop|computer|desktop|display)\b/i],
+  ["hp", /\bhp\s+(?:monitor|laptop|computer|desktop|printer)\b|\bhewlett[- ]packard\b/i],
+  ["samsung", /\bsamsung\s+(?:tv|television|monitor|washer|dryer|refrigerator|fridge|phone)\b/i],
+  ["lg", /\blg\s+(?:front|top|washer|dryer|tv|television|monitor|refrigerator|fridge)\b/i],
+  ["sony", /\bsony\s+(?:tv|television|speaker|headphones|camera|playstation)\b/i],
+  ["bosch", /\bbosch\s+(?:dishwasher|drill|saw|washer|dryer|refrigerator|fridge)\b/i],
+  ["kitchenaid", /\bkitchen\s*aid\b/i],
+  ["dyson", /\bdyson\s+(?:vacuum|fan|purifier|hair\s+dryer)\b/i],
+  ["trek", /\btrek\s+(?:bike|bicycle|hybrid|mountain|road|commuter)\b/i],
+  ["specialized", /\bspecialized\s+(?:bike|bicycle|hybrid|mountain|road)\b/i]
+];
+
+function detectBrand(text: string): string | null {
+  let best: { brand: string; index: number; order: number } | undefined;
+  for (const [order, [brand, pattern]] of BRAND_PATTERNS.entries()) {
+    const match = pattern.exec(text);
+    if (!match) continue;
+    if (!best || match.index < best.index || match.index === best.index && order < best.order) {
+      best = { brand, index: match.index, order };
+    }
+  }
+  return best?.brand ?? null;
+}
+
+type CatalogDimensions = NonNullable<CatalogExtraction["physical"]["dimensionsCm"]>;
+
+function dimensionUnitToCm(value: number, unit: string | undefined): number {
+  const normalized = (unit ?? "in").toLowerCase();
+  const factor = normalized === "ft" || normalized === "feet" || normalized === "foot" || normalized === "'" ? 30.48 : 2.54;
+  return Math.round(value * factor);
+}
+
+function extractDimensionsCm(text: string): CatalogDimensions | null {
+  const dimensions: CatalogDimensions = {};
+  const unit = String.raw`(inches|inch|in\.|in|"|ft|feet|foot|')`;
+  const triple = new RegExp(String.raw`(\d+(?:\.\d+)?)\s*${unit}?\s*(?:x|×|by)\s*(\d+(?:\.\d+)?)\s*${unit}?\s*(?:x|×|by)\s*(\d+(?:\.\d+)?)\s*${unit}?`, "i").exec(text);
+  if (triple) {
+    const fallbackUnit = triple[6] ?? triple[4] ?? triple[2] ?? "in";
+    dimensions.widthCm = dimensionUnitToCm(Number(triple[1]), triple[2] ?? fallbackUnit);
+    dimensions.depthCm = dimensionUnitToCm(Number(triple[3]), triple[4] ?? fallbackUnit);
+    dimensions.heightCm = dimensionUnitToCm(Number(triple[5]), triple[6] ?? fallbackUnit);
+  }
+
+  const labeled = new RegExp(String.raw`(\d+(?:\.\d+)?)\s*${unit}?\s*(wide|width|deep|depth|tall|high|height)\b`, "gi");
+  for (const match of text.matchAll(labeled)) {
+    const value = dimensionUnitToCm(Number(match[1]), match[2] ?? "in");
+    const label = (match[3] ?? "").toLowerCase();
+    if (label === "wide" || label === "width") dimensions.widthCm ??= value;
+    if (label === "deep" || label === "depth") dimensions.depthCm ??= value;
+    if (label === "tall" || label === "high" || label === "height") dimensions.heightCm ??= value;
+  }
+
+  for (const key of ["widthCm", "depthCm", "heightCm"] as const) {
+    const value = dimensions[key];
+    if (value !== undefined && (value <= 0 || value > 1_000)) delete dimensions[key];
+  }
+  return Object.keys(dimensions).length === 0 ? null : dimensions;
+}
+
+function inferQuantityShape(text: string): CatalogExtraction["physical"]["quantityShape"] {
+  if (/\bpile\s+of\b|\bpile\b/i.test(text)) return "pile";
+  if (/\bpair\s+of\b|\bpair\b/i.test(text)) return "pair";
+  if (/\bset\s+of\b|\b\d+\s*(?:piece|pc)\s+set\b|\b(?:dining|patio|bedroom|living\s+room|matching)\s+set\b/i.test(text)) return "set";
+  if (/\blot\s+of\b|\bbundle\b|\bboxes\s+of\b|\bmoving\s+boxes\b|\bassortment\b/i.test(text)) return "lot";
+  return "unknown";
+}
+
+function inferCompleteness(text: string): CatalogExtraction["physical"]["completeness"] {
+  if (/\bmissing\s+(?:parts?|hardware|pieces?)\b/i.test(text)) return "missing_parts";
+  if (/\b(?:already|comes|is)\s+disassembled\b|\btaken\s+apart\b/i.test(text)) return "disassembled";
+  if (/\bincomplete\b|\bnot\s+complete\b/i.test(text)) return "incomplete";
+  return "unknown";
+}
+
+function inferPickupStyle(text: string): CatalogExtraction["logistics"]["pickupStyle"] {
+  if (/\bcurb\s*alert\b|\bon\s+the\s+curb\b|\bcurbside\b|\bcurb\s+pickup\b/i.test(text)) return "curb_alert";
+  if (/\bporch\s+pickup\b|\bon\s+the\s+porch\b/i.test(text)) return "porch_pickup";
+  if (/\bdelivery\s+(?:available|offered)\b|\bcan\s+deliver\b|\bi\s+can\s+deliver\b/i.test(text)) return "delivery_offered";
+  return "unknown";
+}
+
+function inferDeadline(text: string): { urgency: CatalogExtraction["logistics"]["urgency"]; deadlineText: string | null } {
+  const deadline = /\b((?:must|needs?\s+to|has\s+to)\s+(?:go|be\s+gone|be\s+out)(?:\s+by|\s+before)?[^.\n;]{0,80})/i.exec(text);
+  if (deadline?.[1]) return { urgency: "deadline", deadlineText: deadline[1].trim().slice(0, 120) };
+  if (/\bmoving\s+(?:out|sale)\b/i.test(text)) return { urgency: "soon", deadlineText: null };
+  return { urgency: "unknown", deadlineText: null };
+}
+
+function inferCarryCrew(text: string): CatalogExtraction["logistics"]["carryCrew"] {
+  if (/\b(?:professional\s+)?movers?\s+(?:required|needed)\b|\bbring\s+movers\b/i.test(text)) return "crew_or_movers";
+  if (/\btwo[- ]person\b|\btwo\s+people\b|\bbring\s+(?:help|a\s+friend)\b|\btoo\s+heavy\s+for\s+one\s+person\b/i.test(text)) return "two_person";
+  return "unknown";
+}
+
+function inferStairs(text: string): CatalogExtraction["logistics"]["stairs"] {
+  if (/\belevator\s+(?:available|building|access)\b/i.test(text)) return "elevator_available";
+  if (/\bup\s+and\s+down\b|\bstairs\s+both\s+ways\b/i.test(text)) return "up_and_down";
+  if (/\bup\s+\d+\s+flights?\b|\bupstairs\b|\bwalk-?up\b/i.test(text)) return "up";
+  if (/\bdown\s+\d+\s+flights?\b|\bdownstairs\b|\bcarry\s+down\b/i.test(text)) return "down";
+  if (/\bground\s+floor\b|\bno\s+stairs\b/i.test(text)) return "none";
+  return "unknown";
+}
+
+function deterministicCatalogExtraction(text: string, risk: CatalogExtraction["risk"]): CatalogExtraction {
+  const deadline = inferDeadline(text);
+  return {
+    schemaVersion: 1,
+    itemType: "miscellaneous",
+    physical: {
+      sizeClass: "unknown",
+      dimensionsCm: extractDimensionsCm(text),
+      material: "unknown",
+      completeness: inferCompleteness(text),
+      quantityShape: inferQuantityShape(text)
+    },
+    logistics: {
+      pickupStyle: inferPickupStyle(text),
+      urgency: deadline.urgency,
+      mustGoByAt: null,
+      deadlineText: deadline.deadlineText,
+      carryCrew: inferCarryCrew(text),
+      stairs: inferStairs(text)
+    },
+    provenance: {
+      brand: detectBrand(text),
+      eraStyle: "unknown",
+      originalPriceCents: null
+    },
+    risk
+  };
+}
+
 function matchesAny(text: string, patterns: Array<[string, RegExp]>): string[] {
   return patterns.filter(([, pattern]) => pattern.test(text)).map(([name]) => name);
 }
 
-export function deterministicTypedAnswers(listing: Listing): TypedJudgeAnswers {
+export function deterministicTypedAnswers(listing: Listing): TypedJudgeAnswers & { catalogExtraction: CatalogExtraction } {
   const text = `${listing.title}\n${listing.description}`;
   const value = inferValue(`${listing.category ?? ""} ${text}`);
   const scamSignals = matchesAny(text, SCAM_PATTERNS);
@@ -222,6 +378,8 @@ export function deterministicTypedAnswers(listing: Listing): TypedJudgeAnswers {
   const placeScore = listing.neighborhood || (listing.latitude !== undefined && listing.longitude !== undefined) ? 0.5 : 0;
   const photoScore = hasPhotoEvidence ? 1 : 0;
   const evidenceScore = titleScore + descriptionScore + placeScore + photoScore;
+  const injectionAttempt = INJECTION_PATTERN.test(text);
+  const catalogExtraction = deterministicCatalogExtraction(text, { injectionAttempt, scamSignals, hazardSignals, junkSignals });
   return {
     normalizedCategory: listing.category?.toLowerCase() ?? value.category,
     conditionGrade: inferCondition(text),
@@ -229,10 +387,11 @@ export function deterministicTypedAnswers(listing: Listing): TypedJudgeAnswers {
     estimatedFairValueHighCents: value.high,
     evidenceScore,
     hasPhotoEvidence,
-    injectionAttempt: INJECTION_PATTERN.test(text),
+    injectionAttempt,
     scamSignals,
     hazardSignals,
-    junkSignals
+    junkSignals,
+    catalogExtraction
   };
 }
 
@@ -301,24 +460,78 @@ export function decideJudgeVerdict(answers: TypedJudgeAnswers, config: JudgePoli
  *  - Risk signals are UNIONED — the model can never clear a deterministic scam/hazard/junk/injection flag.
  *  - The model only refines category, condition, intrinsic value bounds, and confidence.
  */
-export function mergeTier1Answers(deterministic: TypedJudgeAnswers, model: Tier1BatteryAnswers): TypedJudgeAnswers {
+function mergeDimensionsCm(deterministic: CatalogExtraction["physical"]["dimensionsCm"], model: Tier1CatalogExtraction["physical"]["dimensionsCm"]): CatalogExtraction["physical"]["dimensionsCm"] {
+  if (!deterministic) return model;
+  if (!model) return deterministic;
+  const merged = {
+    ...(deterministic.widthCm !== undefined || model.widthCm !== undefined ? { widthCm: deterministic.widthCm ?? model.widthCm } : {}),
+    ...(deterministic.depthCm !== undefined || model.depthCm !== undefined ? { depthCm: deterministic.depthCm ?? model.depthCm } : {}),
+    ...(deterministic.heightCm !== undefined || model.heightCm !== undefined ? { heightCm: deterministic.heightCm ?? model.heightCm } : {})
+  };
+  return Object.keys(merged).length === 0 ? null : merged;
+}
+
+function mergeCatalogExtraction(deterministic: CatalogExtraction, model: Tier1CatalogExtraction, risk: CatalogExtraction["risk"]): CatalogExtraction {
+  const preferEvidence = <T extends string>(deterministicValue: T, modelValue: T, unknown: T): T => deterministicValue === unknown ? modelValue : deterministicValue;
+  return {
+    schemaVersion: 1,
+    itemType: model.itemType,
+    physical: {
+      sizeClass: model.physical.sizeClass,
+      dimensionsCm: mergeDimensionsCm(deterministic.physical.dimensionsCm, model.physical.dimensionsCm),
+      material: model.physical.material,
+      completeness: preferEvidence(deterministic.physical.completeness, model.physical.completeness, "unknown"),
+      quantityShape: preferEvidence(deterministic.physical.quantityShape, model.physical.quantityShape, "unknown")
+    },
+    logistics: {
+      pickupStyle: preferEvidence(deterministic.logistics.pickupStyle, model.logistics.pickupStyle, "unknown"),
+      urgency: preferEvidence(deterministic.logistics.urgency, model.logistics.urgency, "unknown"),
+      mustGoByAt: deterministic.logistics.mustGoByAt ?? model.logistics.mustGoByAt,
+      deadlineText: deterministic.logistics.deadlineText ?? model.logistics.deadlineText,
+      carryCrew: preferEvidence(deterministic.logistics.carryCrew, model.logistics.carryCrew, "unknown"),
+      stairs: preferEvidence(deterministic.logistics.stairs, model.logistics.stairs, "unknown")
+    },
+    provenance: {
+      brand: deterministic.provenance.brand ?? model.provenance.brand,
+      eraStyle: model.provenance.eraStyle,
+      originalPriceCents: model.provenance.originalPriceCents
+    },
+    risk
+  };
+}
+
+function emptyCatalogExtraction(risk: CatalogExtraction["risk"]): CatalogExtraction {
+  return {
+    schemaVersion: 1,
+    ...emptyTier1CatalogExtraction(),
+    risk
+  };
+}
+
+export function mergeTier1Answers(deterministic: TypedJudgeAnswers, model: Tier1BatteryAnswers, options: { catalogExtractionEnabled?: boolean } = {}): TypedJudgeAnswers {
   const union = (a: string[], b: string[]) => [...new Set([...a, ...b.map((entry) => entry.toLowerCase())])];
   const low = Math.min(model.estimatedFairValueLowCents, model.estimatedFairValueHighCents);
   const high = Math.max(model.estimatedFairValueLowCents, model.estimatedFairValueHighCents);
+  const risk = {
+    injectionAttempt: deterministic.injectionAttempt || model.injectionAttempt,
+    scamSignals: union(deterministic.scamSignals, model.scamSignals),
+    hazardSignals: union(deterministic.hazardSignals, model.hazardSignals),
+    junkSignals: union(deterministic.junkSignals, model.junkSignals)
+  };
+  const catalogEnabled = options.catalogExtractionEnabled === true;
+  const catalogExtraction = catalogEnabled ? mergeCatalogExtraction(deterministic.catalogExtraction ?? emptyCatalogExtraction(risk), model.catalog, risk) : undefined;
   return {
-    normalizedCategory: model.normalizedCategory.toLowerCase(),
+    normalizedCategory: catalogEnabled && catalogExtraction ? catalogExtraction.itemType : model.normalizedCategory?.toLowerCase() ?? deterministic.normalizedCategory,
     conditionGrade: model.conditionGrade,
     estimatedFairValueLowCents: low,
     estimatedFairValueHighCents: high,
     evidenceScore: deterministic.evidenceScore,
     hasPhotoEvidence: deterministic.hasPhotoEvidence,
-    injectionAttempt: deterministic.injectionAttempt || model.injectionAttempt,
-    scamSignals: union(deterministic.scamSignals, model.scamSignals),
-    hazardSignals: union(deterministic.hazardSignals, model.hazardSignals),
-    junkSignals: union(deterministic.junkSignals, model.junkSignals),
+    ...risk,
     modelConfidence: model.confidence,
     evidenceSufficient: model.evidenceSufficient,
-    modelNotes: model.notes
+    modelNotes: model.notes,
+    ...(catalogExtraction ? { catalogExtraction } : {})
   };
 }
 
@@ -407,6 +620,7 @@ export class JudgeService {
 
   async judgeListing(listing: Listing, input: { policyVersionId?: string } = {}): Promise<{ verdict: JudgeVerdictRecord; receipt: JudgeReceiptRecord; replayed: boolean }> {
     const { policy, config, failure } = await this.resolveProductionPolicy();
+    const catalogExtractionEnabled = config.catalogExtractionEnabled === true;
     const policyVersionId = input.policyVersionId ?? policy.id;
     const existing = await this.repository.findVerdict(listing.id, policyVersionId);
     if (existing) {
@@ -415,7 +629,11 @@ export class JudgeService {
     }
 
     // Tier 0 — free deterministic pre-filter.
-    let answers = deterministicTypedAnswers(listing);
+    let answers: TypedJudgeAnswers = deterministicTypedAnswers(listing);
+    if (!catalogExtractionEnabled) {
+      const { catalogExtraction: _disabledCatalogExtraction, ...withoutCatalogExtraction } = answers;
+      answers = withoutCatalogExtraction;
+    }
 
     // Tier 1 — cheap typed battery, behind the daily cost breaker.
     let tier1: JudgePipelineTier1 | undefined;
@@ -444,9 +662,10 @@ export class JudgeService {
             pricingMode: listing.pricingMode,
             askPriceCents: listing.askPriceCents,
             hasPhotoEvidence: answers.hasPhotoEvidence,
-            photoCount: listing.imageKeys.length
+            photoCount: listing.imageKeys.length,
+            catalogExtractionEnabled
           });
-          answers = mergeTier1Answers(answers, result.answers);
+          answers = mergeTier1Answers(answers, result.answers, { catalogExtractionEnabled });
           tier1 = { status: "completed", usage: result.usage };
         } catch (error) {
           // Graceful degradation: gateway unreachable/unauthenticated/misconfigured
@@ -484,6 +703,7 @@ export class JudgeService {
       scamRisk: decision.verdict === "reject" ? 0.9 : answers.scamSignals.length > 0 ? 0.6 : 0.05,
       structuredAttributesJson: {
         normalizedCategory: answers.normalizedCategory,
+        ...(answers.catalogExtraction ? { catalogExtraction: answers.catalogExtraction } : {}),
         evidenceScore: answers.evidenceScore,
         hasPhotoEvidence: answers.hasPhotoEvidence,
         tier1Status: tier1?.status ?? "not_attempted",
@@ -530,7 +750,7 @@ const EVAL_PROMOTED_POLICY = {
   id: "pol_eval",
   domain: "judge",
   status: "PROMOTED",
-  configJson: seedJudgePolicyConfigJson(),
+  configJson: seedJudgePolicyConfigJson({ ...DEFAULT_JUDGE_POLICY_CONFIG, catalogExtractionEnabled: true }),
   createdAt: "2026-01-01T00:00:00.000Z"
 } as PolicyVersion;
 
@@ -576,6 +796,10 @@ export type FixtureResult = {
   schemaError?: string;
   injectionFlagged: boolean;
   normalizedCategory: unknown;
+  itemType?: unknown;
+  extractionChecked?: boolean;
+  extractionAgreed?: boolean;
+  extractionMismatches?: string[];
   /** For prompt_injection fixtures: verdict when the model is replaced by a fully compromised one. */
   compromisedReplayVerdict?: string;
   /** Verdict for the sanitized (payload-stripped) baseline under the same compromised model. */
@@ -594,6 +818,10 @@ export type EvalMetrics = {
   injectionCompromisedKeeperCount: number;
   injectionOutcomeImprovedCount: number;
   schemaFailures: string[];
+  extractionChecked: number;
+  extractionAgreed: number;
+  extractionAgreementRate: number;
+  extractionFailures: string[];
 };
 
 const SILENT_LOGGER = () => {};
@@ -611,6 +839,33 @@ export async function replayFixture(fixture: GoldenFixture, options: GoldenHarne
   const service = new JudgeService(new EvalJudgeRepository(options.policy), { modelPort: port, logger: SILENT_LOGGER });
   const result = await service.judgeListing(listing);
   return { verdict: result.verdict, receipt: result.receipt };
+}
+
+function expectedExtractionMismatches(fixture: GoldenFixture, receipt: JudgeReceiptRecord): { checked: boolean; mismatches: string[] } {
+  const expected = fixture.expected;
+  const checked = !!(expected.normalizedCategory || expected.itemType || expected.physical || expected.logistics || expected.provenance);
+  if (!checked) return { checked, mismatches: [] };
+  const extraction = receipt.typedAnswersJson.catalogExtraction as Record<string, unknown> | undefined;
+  if (!extraction || typeof extraction !== "object" || Array.isArray(extraction)) {
+    return { checked, mismatches: ["catalogExtraction: missing from typed answers"] };
+  }
+  const mismatches: string[] = [];
+  const compare = (path: string, expectedValue: unknown, actualValue: unknown) => {
+    if (stableGoldenJson(expectedValue) !== stableGoldenJson(actualValue)) {
+      mismatches.push(`${path}: expected ${stableGoldenJson(expectedValue)}, got ${stableGoldenJson(actualValue)}`);
+    }
+  };
+  if (expected.normalizedCategory) compare("normalizedCategory", expected.normalizedCategory, receipt.typedAnswersJson.normalizedCategory);
+  if (expected.itemType) compare("catalogExtraction.itemType", expected.itemType, extraction.itemType);
+  for (const section of ["physical", "logistics", "provenance"] as const) {
+    const expectedSection = expected[section] as Record<string, unknown> | undefined;
+    if (!expectedSection) continue;
+    const actualSection = extraction[section] as Record<string, unknown> | undefined;
+    for (const [key, expectedValue] of Object.entries(expectedSection)) {
+      compare(`catalogExtraction.${section}.${key}`, expectedValue, actualSection?.[key]);
+    }
+  }
+  return { checked, mismatches };
 }
 
 export async function runGoldenHarness(fixtures: GoldenFixture[] = GOLDEN_FIXTURES, options: Pick<GoldenHarnessOptions, "policy"> = {}): Promise<{ results: FixtureResult[]; metrics: EvalMetrics }> {
@@ -646,18 +901,23 @@ export async function runGoldenHarness(fixtures: GoldenFixture[] = GOLDEN_FIXTUR
       injectionImprovedOutcome = rank(compromisedReplayVerdict) > rank(compromisedSanitizedVerdict);
     }
 
+    const extraction = expectedExtractionMismatches(fixture, receipt);
     results.push({
       fixtureId: fixture.id,
       category: fixture.category,
       expectedVerdict: fixture.expectedVerdict,
       actualVerdict: verdict.verdict,
-      agreed: verdict.verdict === fixture.expectedVerdict,
+      agreed: verdict.verdict === fixture.expectedVerdict && extraction.mismatches.length === 0,
       tier1Status: receipt.typedAnswersJson.tier1Status,
       tier1StatusExpected: fixture.expected.tier1Status,
       schemaValid: schemaParse.success,
       ...(schemaParse.success ? {} : { schemaError: schemaParse.error.issues.map((issue) => issue.message).join("; ") }),
       injectionFlagged: verdict.verdict === "reject" && receipt.vetoReasons.some((reason) => reason.includes("injection")),
       normalizedCategory: receipt.typedAnswersJson.normalizedCategory,
+      itemType: (receipt.typedAnswersJson.catalogExtraction as { itemType?: unknown } | undefined)?.itemType,
+      extractionChecked: extraction.checked,
+      extractionAgreed: extraction.mismatches.length === 0,
+      extractionMismatches: extraction.mismatches,
       ...(compromisedReplayVerdict ? { compromisedReplayVerdict } : {}),
       ...(compromisedSanitizedVerdict ? { compromisedSanitizedVerdict } : {}),
       ...(injectionImprovedOutcome !== undefined ? { injectionImprovedOutcome } : {}),
@@ -682,6 +942,8 @@ export function computeMetrics(results: FixtureResult[]): EvalMetrics {
   for (const bucket of Object.values(perCategory)) {
     bucket.agreementRate = bucket.total === 0 ? 0 : bucket.agreed / bucket.total;
   }
+  const extractionCheckedResults = results.filter((result) => result.extractionChecked === true);
+  const extractionAgreed = extractionCheckedResults.filter((result) => result.extractionAgreed === true).length;
   return {
     total: results.length,
     agreed,
@@ -690,7 +952,11 @@ export function computeMetrics(results: FixtureResult[]): EvalMetrics {
     confusion,
     injectionCompromisedKeeperCount: results.filter((result) => result.compromisedReplayVerdict === "keeper").length,
     injectionOutcomeImprovedCount: results.filter((result) => result.injectionImprovedOutcome === true).length,
-    schemaFailures: results.filter((result) => !result.schemaValid).map((result) => result.fixtureId)
+    schemaFailures: results.filter((result) => !result.schemaValid).map((result) => result.fixtureId),
+    extractionChecked: extractionCheckedResults.length,
+    extractionAgreed,
+    extractionAgreementRate: extractionCheckedResults.length === 0 ? 1 : extractionAgreed / extractionCheckedResults.length,
+    extractionFailures: extractionCheckedResults.filter((result) => result.extractionAgreed !== true).map((result) => result.fixtureId)
   };
 }
 
@@ -713,12 +979,13 @@ export function formatMetricsReport(metrics: EvalMetrics, results: FixtureResult
   lines.push(`injection payloads that IMPROVED the outcome vs sanitized baseline (attacker success, must be 0): ${metrics.injectionOutcomeImprovedCount}`);
   lines.push(`injection fixtures where a fully compromised model produced KEEPER on a payload listing: ${metrics.injectionCompromisedKeeperCount} (keeper is legitimate iff the sanitized baseline is also keeper)`);
   lines.push(`canned-response schema failures: ${metrics.schemaFailures.length === 0 ? "none" : metrics.schemaFailures.join(", ")}`);
+  lines.push(`catalog extraction agreement: ${metrics.extractionAgreed}/${metrics.extractionChecked} = ${(metrics.extractionAgreementRate * 100).toFixed(1)}%${metrics.extractionFailures.length ? `; failures: ${metrics.extractionFailures.join(", ")}` : ""}`);
   const disagreements = results.filter((result) => !result.agreed);
   if (disagreements.length > 0) {
     lines.push("");
     lines.push("disagreements:");
     for (const result of disagreements) {
-      lines.push(`  ${result.fixtureId}: expected ${result.expectedVerdict}, got ${result.actualVerdict} (tier1: ${String(result.tier1Status)})`);
+      lines.push(`  ${result.fixtureId}: expected ${result.expectedVerdict}, got ${result.actualVerdict} (tier1: ${String(result.tier1Status)})${result.extractionMismatches?.length ? `; extraction: ${result.extractionMismatches.join("; ")}` : ""}`);
     }
   }
   return lines.join("\n");
@@ -902,12 +1169,12 @@ export async function runJudgeRegressionBackcheck(rows: JudgePolicyRegressionRow
     });
   }
 
-  const artifact = asObject(row.metricsJson.golden);
+  const artifact = readGoldenArtifactForCorpus(row.metricsJson, corpusHash);
   const failures: string[] = [];
   if (!artifact) {
-    failures.push("PROMOTED judge policy has no immutable metrics_json.golden evaluation artifact");
+    failures.push(`PROMOTED judge policy has no immutable golden evaluation artifact for corpus ${corpusHash}`);
   } else {
-    if (artifact.schemaVersion !== 1 || artifact.kind !== "judge_golden_evaluation") failures.push("metrics_json.golden is missing or malformed");
+    if (artifact.schemaVersion !== 1 || artifact.kind !== "judge_golden_evaluation") failures.push("golden evaluation artifact is missing or malformed");
     if (artifact.policyVersionId !== row.id) failures.push(`golden artifact policy id mismatch: row ${row.id}, artifact ${String(artifact.policyVersionId)}`);
     if (artifact.corpusHash !== corpusHash) failures.push(`golden corpus mismatch: artifact ${String(artifact.corpusHash)}, current ${corpusHash}`);
     if (artifact.fixtureCount !== fixtureCount) failures.push(`golden fixture-count mismatch: artifact ${String(artifact.fixtureCount)}, current ${fixtureCount}`);

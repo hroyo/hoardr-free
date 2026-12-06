@@ -24,3 +24,15 @@ export function stableGoldenSha256(value: unknown): string {
 export function judgeGoldenCorpusHash(): string {
   return stableGoldenSha256(GOLDEN_FIXTURES).slice(0, 16);
 }
+
+export function asGoldenArtifactRecord(value: unknown): Record<string, unknown> | undefined {
+  return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
+}
+
+export function readGoldenArtifactForCorpus(metricsJson: Record<string, unknown>, corpusHash: string): Record<string, unknown> | undefined {
+  const byCorpus = asGoldenArtifactRecord(metricsJson.goldenByCorpus);
+  const keyed = byCorpus ? asGoldenArtifactRecord(byCorpus[corpusHash]) : undefined;
+  if (keyed) return keyed;
+  const legacy = asGoldenArtifactRecord(metricsJson.golden);
+  return legacy?.corpusHash === corpusHash ? legacy : undefined;
+}

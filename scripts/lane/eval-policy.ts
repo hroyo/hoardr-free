@@ -7,10 +7,13 @@ import {
   evaluateJudgePolicyGolden,
   formatPolicyComparison,
   isGoldenEvaluationArtifact,
+  attachGoldenEvaluationArtifact,
+  judgeGoldenCorpusHash,
   judgePolicyVersionId,
   promotionGateFailures,
-  readGoldenEvaluationArtifact,
+  readGoldenEvaluationArtifactForCorpus,
   readShadowDivergenceArtifact,
+  type GoldenEvaluationArtifact,
   type JudgePolicyVersionRow,
   type PolicyLifecycleAuditEntry
 } from "../../packages/evals/src/policy-lifecycle.js";
@@ -59,7 +62,7 @@ function usage(): never {
   pnpm exec tsx scripts/lane/eval-policy.ts [--dev|--prod] rollback <priorPolicyVersionId>
 
 Patchable keys: minKeeperConfidence, minEvidenceScore, maxModelCostMicrosPerDay,
-missingPhotoAction, fairValueFloorCents, requireTier1ForKeeper.`);
+missingPhotoAction, fairValueFloorCents, requireTier1ForKeeper, catalogExtractionEnabled.`);
   process.exit(2);
 }
 
@@ -108,10 +111,11 @@ function requireValidConfig(policy: JudgePolicyVersionRow): void {
   if ("error" in parsed) throw new Error(`${policy.id} has invalid config_json: ${parsed.error}`);
 }
 
-function requireGolden(policy: JudgePolicyVersionRow) {
-  const artifact = readGoldenEvaluationArtifact(policy.metricsJson);
+function requireGolden(policy: JudgePolicyVersionRow): GoldenEvaluationArtifact {
+  const corpusHash = judgeGoldenCorpusHash();
+  const artifact = readGoldenEvaluationArtifactForCorpus(policy.metricsJson, corpusHash);
   if (!artifact || !isGoldenEvaluationArtifact(artifact)) {
-    throw new Error(`${policy.id} has no valid immutable golden evaluation artifact. Run evaluate first; never hand-write metrics_json.`);
+    throw new Error(`${policy.id} has no valid immutable golden evaluation artifact for corpus ${corpusHash}. Run evaluate first; never hand-write metrics_json.`);
   }
   if (artifact.policyVersionId !== policy.id) {
     throw new Error(`${policy.id} carries a golden artifact for ${artifact.policyVersionId}; evidence cannot be copied across policy versions.`);
@@ -176,7 +180,7 @@ try {
         version: policy.version,
         status: policy.status,
         promotedAt: policy.promotedAt,
-        goldenAgreementRate: readGoldenEvaluationArtifact(policy.metricsJson)?.metrics.agreementRate,
+        goldenAgreementRate: readGoldenEvaluationArtifactForCorpus(policy.metricsJson)?.metrics.agreementRate,
         lifecycleEntries: Array.isArray(policy.metricsJson.lifecycle) ? policy.metricsJson.lifecycle.length : 0
       }))
     }, null, 2));
@@ -198,18 +202,21 @@ try {
     const candidate = await requirePolicy(id);
     const incumbent = candidate.status === "PROMOTED" ? await requirePromotedPolicy() : undefined;
     const incumbentBootstrap = incumbent?.id === candidate.id;
-    if (candidate.status !== "DRAFT" && !incumbentBootstrap) throw new Error(`evaluate expects a DRAFT policy; ${id} is ${candidate.status}. The sole exception is bootstrapping golden evidence onto the current PROMOTED incumbent.`);
+    if (candidate.status !== "DRAFT" && !incumbentBootstrap) throw new Error(`evaluate expects a DRAFT policy; ${id} is ${candidate.status}. The sole exception is bootstrapping or corpus-rebaselining golden evidence onto the current PROMOTED incumbent.`);
     requireValidConfig(candidate);
-    if ("golden" in candidate.metricsJson) throw new Error(`${id} already has metrics_json.golden. Golden evaluation artifacts are immutable; create a new policy version instead of overwriting evidence.`);
+    const currentCorpusHash = judgeGoldenCorpusHash();
+    if (readGoldenEvaluationArtifactForCorpus(candidate.metricsJson, currentCorpusHash)) {
+      throw new Error(`${id} already has an immutable golden evaluation artifact for corpus ${currentCorpusHash}.`);
+    }
     const artifact = await evaluateJudgePolicyGolden({ ...candidate, incumbentBootstrap });
-    const metricsJson = { ...candidate.metricsJson, golden: artifact };
+    const metricsJson = attachGoldenEvaluationArtifact(candidate.metricsJson, artifact);
     const written = await sql`
       update policy_versions
       set metrics_json = ${sql.json(metricsJson)}::jsonb
-      where id = ${id} and domain = 'judge' and not (metrics_json ? 'golden')
+      where id = ${id} and domain = 'judge' and metrics_json = ${sql.json(candidate.metricsJson)}::jsonb
       returning id
     `;
-    if (written.length !== 1) throw new Error(`Could not write immutable golden artifact for ${id}; another writer may have completed evaluation first.`);
+    if (written.length !== 1) throw new Error(`Could not write immutable golden artifact for ${id}; policy metrics changed concurrently or the corpus artifact already exists.`);
     console.log(JSON.stringify({
       lane,
       action: "evaluate",
@@ -238,11 +245,11 @@ try {
     if (!["DRAFT", "EVALUATING"].includes(candidate.status)) throw new Error(`promote expects a DRAFT or EVALUATING candidate; ${id} is ${candidate.status}. Use rollback for a prior ROLLED_BACK version.`);
     requireValidConfig(candidate);
     requireValidConfig(incumbent);
-    const incumbentGolden = readGoldenEvaluationArtifact(incumbent.metricsJson);
-    const candidateGolden = readGoldenEvaluationArtifact(candidate.metricsJson);
+    const incumbentGolden = requireGolden(incumbent);
+    const candidateGolden = requireGolden(candidate);
     const failures = promotionGateFailures({ incumbent: incumbentGolden, candidate: candidateGolden, candidateMetricsJson: candidate.metricsJson });
     if (failures.length > 0) throw new Error(`Promotion refused by hard gates:\n- ${failures.join("\n- ")}`);
-    const comparison = compareGoldenEvaluations(incumbentGolden!, candidateGolden!);
+    const comparison = compareGoldenEvaluations(incumbentGolden, candidateGolden);
     const result = await transitionPromoted({ action: "promote", candidate, incumbent, allowedCandidateStatuses: ["DRAFT", "EVALUATING"], comparison });
     console.log(JSON.stringify({ lane, action: "promote", ...result }, null, 2));
   } else if (command === "rollback") {

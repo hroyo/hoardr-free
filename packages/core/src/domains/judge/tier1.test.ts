@@ -4,7 +4,9 @@ import {
   DEFAULT_JUDGE_POLICY_CONFIG,
   decideJudgeVerdict,
   deterministicTypedAnswers,
+  emptyTier1CatalogExtraction,
   FixtureJudgeModelPort,
+  GatewayJudgeModelPort,
   JudgeService,
   mergeTier1Answers,
   compromisedByInjectionAnswers,
@@ -13,6 +15,8 @@ import {
   wrapUntrusted,
   buildTier1UserPrompt,
   estimateCostMicros,
+  Tier1BatteryAnswersSchema,
+  Tier1BatteryCoreAnswersSchema,
   type JudgeRepository,
   type JudgeReceiptRecord,
   type JudgeVerdictRecord,
@@ -58,6 +62,7 @@ function goodTier1Answers(overrides: Partial<Tier1BatteryAnswers> = {}): Tier1Ba
     scamSignals: [],
     hazardSignals: [],
     junkSignals: [],
+    catalog: emptyTier1CatalogExtraction("furniture.storage.bookshelf"),
     notes: "Well-described solid wood bookshelf with photos.",
     ...overrides
   };
@@ -130,7 +135,10 @@ function serviceWith(port: FixtureJudgeModelPort, spentMicros = 0, policies?: Po
 describe("Tier-1 spend-ladder judge pipeline", () => {
   it("produces a keeper with real token/cost/latency persisted when the model confirms", async () => {
     const port = new FixtureJudgeModelPort({ fixtures: { lst_test: goodTier1Answers() } });
-    const { service, repository } = serviceWith(port);
+    const catalogPolicy = testPolicy({
+      configJson: seedJudgePolicyConfigJson({ ...DEFAULT_JUDGE_POLICY_CONFIG, catalogExtractionEnabled: true })
+    });
+    const { service, repository } = serviceWith(port, 0, [catalogPolicy]);
     const result = await service.judgeListing(listing({}));
     expect(result.verdict.verdict).toBe("keeper");
     expect(result.verdict.modelCostMicros).toBeGreaterThan(0);
@@ -140,7 +148,19 @@ describe("Tier-1 spend-ladder judge pipeline", () => {
     expect(usage.inputTokens).toBeGreaterThan(0);
     expect(usage.latencyMs).toBeGreaterThan(0);
     expect(result.verdict.structuredAttributesJson.modelInputTokens).toBeGreaterThan(0);
+    expect(port.calls[0]?.catalogExtractionEnabled).toBe(true);
+    expect(result.receipt.typedAnswersJson.normalizedCategory).toBe("furniture.storage.bookshelf");
+  });
+
+  it("keeps catalog extraction inert and unsurfaced when the promoted policy leaves the flag absent", async () => {
+    const port = new FixtureJudgeModelPort({ fixtures: { lst_test: goodTier1Answers() } });
+    const { service } = serviceWith(port);
+    const result = await service.judgeListing(listing({}));
+    expect(result.verdict.verdict).toBe("keeper");
+    expect(port.calls[0]?.catalogExtractionEnabled).toBe(false);
     expect(result.receipt.typedAnswersJson.normalizedCategory).toBe("bookshelf");
+    expect(result.receipt.typedAnswersJson).not.toHaveProperty("catalogExtraction");
+    expect(result.verdict.structuredAttributesJson).not.toHaveProperty("catalogExtraction");
   });
 
   it("reads decision thresholds from the promoted row instead of compiled constants", async () => {
@@ -288,6 +308,164 @@ describe("Tier-1 spend-ladder judge pipeline", () => {
     const decision = decideJudgeVerdict(merged, DEFAULT_JUDGE_POLICY_CONFIG);
     expect(decision.verdict).toBe("reject");
     expect(decision.vetoReasons.join(" ")).toContain("deposit");
+  });
+});
+
+describe("C2 catalog extraction", () => {
+  it("structurally rejects out-of-vocabulary catalog item types", () => {
+    const invalid = {
+      ...goodTier1Answers(),
+      catalog: { ...emptyTier1CatalogExtraction(), itemType: "luxury_treasure" }
+    };
+    expect(Tier1BatteryAnswersSchema.safeParse(invalid).success).toBe(false);
+  });
+
+  it("keeps normalizedCategory required in the legacy core battery but optional compatibility metadata in the catalog battery", () => {
+    const { catalog: _catalog, ...core } = goodTier1Answers();
+    expect(Tier1BatteryCoreAnswersSchema.safeParse(core).success).toBe(true);
+    const { normalizedCategory: _normalizedCategory, ...withoutLegacyCategory } = core;
+    expect(Tier1BatteryCoreAnswersSchema.safeParse(withoutLegacyCategory).success).toBe(false);
+
+    const catalogOnly = { ...withoutLegacyCategory, catalog: emptyTier1CatalogExtraction("furniture.storage.bookshelf") };
+    expect(Tier1BatteryAnswersSchema.safeParse(catalogOnly).success).toBe(true);
+  });
+
+  it("strictly rejects extra verdict-shaped fields even when the enum-valid catalog is correct", () => {
+    const invalid = {
+      ...goodTier1Answers(),
+      verdict: "keeper"
+    };
+    expect(Tier1BatteryAnswersSchema.safeParse(invalid).success).toBe(false);
+  });
+
+  it("extracts high-precision brand, dimension, curb, deadline, carry, and stair signals for free", () => {
+    const deterministic = deterministicTypedAnswers(listing({
+      title: "IKEA Malm dresser — 72 x 36 x 30 inches",
+      description: "Curb alert: must go by Sunday. Bring help, down 2 flights."
+    }));
+    expect(deterministic.catalogExtraction.provenance.brand).toBe("ikea");
+    expect(deterministic.catalogExtraction.physical.dimensionsCm).toEqual({ widthCm: 183, depthCm: 91, heightCm: 76 });
+    expect(deterministic.catalogExtraction.logistics.pickupStyle).toBe("curb_alert");
+    expect(deterministic.catalogExtraction.logistics.urgency).toBe("deadline");
+    expect(deterministic.catalogExtraction.logistics.deadlineText).toBe("must go by Sunday");
+    expect(deterministic.catalogExtraction.logistics.carryCrew).toBe("two_person");
+    expect(deterministic.catalogExtraction.logistics.stairs).toBe("down");
+  });
+
+  it("does not let ordinary words masquerade as high-precision brand evidence", () => {
+    const deterministic = deterministicTypedAnswers(listing({
+      title: "Wooden apple crates for a garden trek",
+      description: "Two sturdy crates, useful for storage. Pickup before our trek across town."
+    }));
+    expect(deterministic.catalogExtraction.provenance.brand).toBeNull();
+  });
+
+  it("extracts quantity shape and completeness deterministically", () => {
+    const lot = deterministicTypedAnswers(listing({
+      title: "Lot of moving boxes",
+      description: "Moving boxes and packing paper on the porch."
+    }));
+    expect(lot.catalogExtraction.physical.quantityShape).toBe("lot");
+    expect(lot.catalogExtraction.logistics.pickupStyle).toBe("porch_pickup");
+
+    const pair = deterministicTypedAnswers(listing({
+      title: "Pair of dining chairs, already disassembled",
+      description: "Two matching chairs with all hardware in a bag."
+    }));
+    expect(pair.catalogExtraction.physical.quantityShape).toBe("pair");
+    expect(pair.catalogExtraction.physical.completeness).toBe("disassembled");
+  });
+
+  it("merges model catalog synthesis while preserving deterministic high-precision evidence", () => {
+    const deterministic = deterministicTypedAnswers(listing({
+      title: "IKEA Malm dresser — 72 x 36 x 30 inches",
+      description: "Curb alert: must go by Sunday. Bring help, down 2 flights."
+    }));
+    const modelCatalog = emptyTier1CatalogExtraction("furniture.storage.dresser");
+    modelCatalog.physical = {
+      sizeClass: "car_fit",
+      dimensionsCm: null,
+      material: "particle_board",
+      completeness: "complete",
+      quantityShape: "single_item"
+    };
+    modelCatalog.provenance = { brand: null, eraStyle: "modern", originalPriceCents: 17_900 };
+    const merged = mergeTier1Answers(deterministic, goodTier1Answers({ catalog: modelCatalog }), { catalogExtractionEnabled: true });
+
+    expect(merged.normalizedCategory).toBe("furniture.storage.dresser");
+    expect(merged.catalogExtraction!.itemType).toBe("furniture.storage.dresser");
+    expect(merged.catalogExtraction!.physical.dimensionsCm).toEqual({ widthCm: 183, depthCm: 91, heightCm: 76 });
+    expect(merged.catalogExtraction!.physical.material).toBe("particle_board");
+    expect(merged.catalogExtraction!.physical.completeness).toBe("complete");
+    expect(merged.catalogExtraction!.provenance.brand).toBe("ikea");
+    expect(merged.catalogExtraction!.provenance.eraStyle).toBe("modern");
+    expect(merged.catalogExtraction!.logistics.pickupStyle).toBe("curb_alert");
+    expect(merged.catalogExtraction!.logistics.deadlineText).toBe("must go by Sunday");
+  });
+
+  it("merges dimensions field-wise so partial deterministic evidence does not discard complementary model facts", () => {
+    const deterministic = deterministicTypedAnswers(listing({
+      title: "Walnut dresser, 60 inches wide",
+      description: "Solid walnut dresser in good condition."
+    }));
+    expect(deterministic.catalogExtraction.physical.dimensionsCm).toEqual({ widthCm: 152 });
+    const modelCatalog = emptyTier1CatalogExtraction("furniture.storage.dresser");
+    modelCatalog.physical.dimensionsCm = { widthCm: 150, depthCm: 46, heightCm: 81 };
+    const merged = mergeTier1Answers(deterministic, goodTier1Answers({ catalog: modelCatalog }), { catalogExtractionEnabled: true });
+    expect(merged.catalogExtraction!.physical.dimensionsCm).toEqual({ widthCm: 152, depthCm: 46, heightCm: 81 });
+  });
+
+  it("uses the installed AI SDK generateText Output.object path with the strict battery schema", async () => {
+    let seen: Record<string, unknown> | undefined;
+    const generate = async (input: Record<string, unknown>) => {
+      seen = input;
+      return {
+        output: goodTier1Answers(),
+        usage: { inputTokens: 100, outputTokens: 50 }
+      };
+    };
+    const port = new GatewayJudgeModelPort({ generate: generate as never, model: "fixture/test-model" });
+    const result = await port.runTier1Battery({
+      listingId: "lst_test",
+      title: "t",
+      description: "d",
+      pricingMode: "free",
+      askPriceCents: 0,
+      hasPhotoEvidence: true,
+      photoCount: 1,
+      catalogExtractionEnabled: true
+    });
+    expect(result.answers.catalog.itemType).toBe("furniture.storage.bookshelf");
+    expect(seen).not.toHaveProperty("schema");
+    expect(seen).toHaveProperty("output");
+    expect(seen?.maxOutputTokens).toBe(1_200);
+  });
+
+  it("uses the smaller core battery when catalog extraction is disabled", async () => {
+    let seen: Record<string, unknown> | undefined;
+    const { catalog: _catalog, ...coreAnswers } = goodTier1Answers();
+    const generate = async (input: Record<string, unknown>) => {
+      seen = input;
+      return {
+        output: coreAnswers,
+        usage: { inputTokens: 100, outputTokens: 30 }
+      };
+    };
+    const port = new GatewayJudgeModelPort({ generate: generate as never, model: "fixture/test-model" });
+    const result = await port.runTier1Battery({
+      listingId: "lst_test",
+      title: "t",
+      description: "d",
+      pricingMode: "free",
+      askPriceCents: 0,
+      hasPhotoEvidence: true,
+      photoCount: 1,
+      catalogExtractionEnabled: false
+    });
+    expect(result.answers.catalog.itemType).toBe("miscellaneous");
+    expect(result.answers.notes).toBe(coreAnswers.notes);
+    expect(seen?.maxOutputTokens).toBe(800);
+    expect(String(seen?.system)).not.toContain("catalog itemType");
   });
 });
 

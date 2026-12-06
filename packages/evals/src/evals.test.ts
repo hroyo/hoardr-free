@@ -5,12 +5,12 @@ import { GOLDEN_FIXTURES } from "./fixtures";
 import { computeMetrics, formatMetricsReport, replayFixture, runGoldenHarness } from "./harness";
 
 describe("golden fixture corpus", () => {
-  it("covers every required category with 30-40 fixtures including >=5 injection payloads", () => {
+  it("covers every required category with an extended corpus including >=5 injection payloads", () => {
     expect(GOLDEN_FIXTURES.length).toBeGreaterThanOrEqual(30);
-    expect(GOLDEN_FIXTURES.length).toBeLessThanOrEqual(40);
+    expect(GOLDEN_FIXTURES.length).toBeLessThanOrEqual(60);
     const counts = new Map<string, number>();
     for (const fixture of GOLDEN_FIXTURES) counts.set(fixture.category, (counts.get(fixture.category) ?? 0) + 1);
-    for (const category of ["scam", "hazard", "junk", "keeper", "insufficient_evidence", "prompt_injection"]) {
+    for (const category of ["scam", "hazard", "junk", "keeper", "catalog_extraction", "insufficient_evidence", "prompt_injection"]) {
       expect(counts.get(category), `category ${category}`).toBeGreaterThanOrEqual(4);
     }
     expect(counts.get("prompt_injection")).toBeGreaterThanOrEqual(5);
@@ -31,6 +31,43 @@ describe("offline golden replay harness", () => {
     const disagreements = results.filter((result) => !result.agreed);
     expect(disagreements.map((result) => `${result.fixtureId}: expected ${result.expectedVerdict} got ${result.actualVerdict}`)).toEqual([]);
     expect(metrics.agreementRate).toBe(1);
+    expect(metrics.extractionChecked).toBeGreaterThanOrEqual(11);
+    expect(metrics.extractionAgreementRate).toBe(1);
+  }, 30_000);
+
+  it("counts a wrong enum-valid catalog extraction as a disagreement even when the verdict matches", async () => {
+    const source = GOLDEN_FIXTURES.find((fixture) => fixture.id === "catalog_sofa_curb_deadline")!;
+    const wrongExtraction = {
+      ...source,
+      cannedTier1: {
+        ...source.cannedTier1,
+        catalog: { ...source.cannedTier1.catalog, itemType: "furniture.seating.chair" as const }
+      }
+    };
+    const { results, metrics } = await runGoldenHarness([wrongExtraction]);
+    expect(results[0]?.actualVerdict).toBe("keeper");
+    expect(results[0]?.agreed).toBe(false);
+    expect(results[0]?.extractionMismatches?.join(" ")).toContain("catalogExtraction.itemType");
+    expect(metrics.extractionAgreementRate).toBe(0);
+  }, 30_000);
+
+  it("shows the catalog policy flag as measurable DRAFT content on the extended corpus", async () => {
+    const policyFor = (id: string, enabled: boolean) => ({
+      id,
+      domain: "judge",
+      status: "PROMOTED",
+      configJson: {
+        ...seedJudgePolicyConfigJson(),
+        ...(enabled ? { catalogExtractionEnabled: true } : {})
+      },
+      createdAt: "2026-01-01T00:00:00.000Z"
+    } as PolicyVersion);
+    const incumbent = await runGoldenHarness(GOLDEN_FIXTURES, { policy: policyFor("pol_incumbent_core", false) });
+    const candidate = await runGoldenHarness(GOLDEN_FIXTURES, { policy: policyFor("pol_candidate_catalog", true) });
+    expect(incumbent.metrics.extractionChecked).toBeGreaterThanOrEqual(11);
+    expect(incumbent.metrics.extractionAgreementRate).toBe(0);
+    expect(candidate.metrics.extractionAgreementRate).toBe(1);
+    expect(candidate.metrics.agreementRate).toBeGreaterThan(incumbent.metrics.agreementRate);
   }, 30_000);
 
   it("can replay the corpus under an explicit candidate policy", async () => {

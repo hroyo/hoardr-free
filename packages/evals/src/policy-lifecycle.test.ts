@@ -3,8 +3,10 @@ import { seedJudgePolicyConfigJson } from "@hoardr/core";
 import {
   appendPolicyLifecycleEntry,
   applyJudgePolicyPatches,
+  attachGoldenEvaluationArtifact,
   compareGoldenEvaluations,
   promotionGateFailures,
+  readGoldenEvaluationArtifactForCorpus,
   type GoldenEvaluationArtifact,
   type PolicyLifecycleAuditEntry,
   type ShadowDivergenceArtifact
@@ -37,6 +39,10 @@ function metrics(agreementRate: number, overrides: Partial<EvalMetrics> = {}): E
     injectionCompromisedKeeperCount: 0,
     injectionOutcomeImprovedCount: 0,
     schemaFailures: [],
+    extractionChecked: 0,
+    extractionAgreed: 0,
+    extractionAgreementRate: 1,
+    extractionFailures: [],
     ...overrides
   };
 }
@@ -64,6 +70,7 @@ describe("judge policy patch parsing", () => {
       "minEvidenceScore=2.5",
       "missingPhotoAction=reject",
       "requireTier1ForKeeper=false",
+      "catalogExtractionEnabled=true",
       "fairValueFloorCents=700",
       "maxModelCostMicrosPerDay=4000000"
     ]);
@@ -73,6 +80,7 @@ describe("judge policy patch parsing", () => {
       minEvidenceScore: 2.5,
       missingPhotoAction: "reject",
       requireTier1ForKeeper: false,
+      catalogExtractionEnabled: true,
       fairValueFloorCents: 700,
       maxModelCostMicrosPerDay: 4_000_000
     });
@@ -90,6 +98,38 @@ describe("judge policy patch parsing", () => {
     ]) {
       expect(() => applyJudgePolicyPatches(base, assignments), assignments.join(",")).toThrow();
     }
+  });
+});
+
+describe("corpus-keyed golden evaluation evidence", () => {
+  it("attaches first-run evidence under both the legacy golden key and its corpus hash", () => {
+    const evidence = artifact("pol_after", 1);
+    const attached = attachGoldenEvaluationArtifact({}, evidence);
+    expect(attached.golden).toEqual(evidence);
+    expect(readGoldenEvaluationArtifactForCorpus(attached, "corpus_test")).toEqual(evidence);
+  });
+
+  it("adds current-corpus incumbent evidence without overwriting a prior immutable corpus artifact", () => {
+    const prior = { ...artifact("pol_incumbent", 1), corpusHash: "prior_corpus" };
+    const current = artifact("pol_incumbent", 1);
+    const before = { golden: prior, lifecycle: [{ action: "promote", at: "before" }] };
+    const attached = attachGoldenEvaluationArtifact(before, current);
+    expect(attached.golden).toEqual(prior);
+    expect(attached.lifecycle).toEqual(before.lifecycle);
+    expect(readGoldenEvaluationArtifactForCorpus(attached, "prior_corpus")).toEqual(prior);
+    expect(readGoldenEvaluationArtifactForCorpus(attached, "corpus_test")).toEqual(current);
+  });
+
+  it("refuses to overwrite same-corpus evidence whether stored legacy or keyed", () => {
+    const evidence = artifact("pol_after", 1);
+    expect(() => attachGoldenEvaluationArtifact({ golden: evidence }, evidence)).toThrow("already has an immutable golden evaluation artifact");
+    const keyed = attachGoldenEvaluationArtifact({}, evidence);
+    expect(() => attachGoldenEvaluationArtifact(keyed, evidence)).toThrow("already has an immutable golden evaluation artifact");
+  });
+
+  it("refuses to overwrite malformed operator-authored goldenByCorpus state", () => {
+    expect(() => attachGoldenEvaluationArtifact({ goldenByCorpus: [] }, artifact("pol_after", 1))).toThrow("not an object");
+    expect(() => attachGoldenEvaluationArtifact({ goldenByCorpus: { corpus_test: "malformed" } }, artifact("pol_after", 1))).toThrow("already has an immutable golden evaluation artifact");
   });
 });
 

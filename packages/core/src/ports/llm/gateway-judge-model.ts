@@ -1,20 +1,24 @@
-import { generateObject } from "ai";
+import { generateText, Output } from "ai";
 import {
   buildTier1UserPrompt,
   estimateCostMicros,
   TIER1_SYSTEM_PROMPT,
+  TIER1_SYSTEM_PROMPT_CORE,
   Tier1BatteryAnswersSchema,
+  Tier1BatteryCoreAnswersSchema,
+  emptyTier1CatalogExtraction,
   DEFAULT_JUDGE_MODEL,
   type JudgeModelPort,
   type Tier1BatteryInput,
-  type Tier1BatteryResult
+  type Tier1BatteryResult,
+  type Tier1BatteryUsage
 } from "./judge-model-port.js";
 
 export type GatewayJudgeModelOptions = {
   /** provider/model ID routed through AI Gateway. Defaults to JUDGE_MODEL env or a cheap small model. */
   model?: string;
-  /** Test seam: overrides the generateObject implementation. */
-  generate?: typeof generateObject;
+  /** Test seam: overrides the generateText implementation. */
+  generate?: typeof generateText;
   /** Test seam: clock. */
   now?: () => number;
 };
@@ -34,40 +38,62 @@ export type GatewayJudgeModelOptions = {
  */
 export class GatewayJudgeModelPort implements JudgeModelPort {
   private readonly model: string;
-  private readonly generate: typeof generateObject;
+  private readonly generate: typeof generateText;
   private readonly now: () => number;
 
   constructor(options: GatewayJudgeModelOptions = {}) {
     this.model = options.model ?? process.env.JUDGE_MODEL ?? DEFAULT_JUDGE_MODEL;
-    this.generate = options.generate ?? generateObject;
+    this.generate = options.generate ?? generateText;
     this.now = options.now ?? (() => Date.now());
   }
 
   async runTier1Battery(input: Tier1BatteryInput): Promise<Tier1BatteryResult> {
     const started = this.now();
+    const prompt = buildTier1UserPrompt(input);
+    const finish = (usageResult: { inputTokens?: number | undefined; outputTokens?: number | undefined }): Tier1BatteryUsage => {
+      const inputTokens = usageResult.inputTokens ?? 0;
+      const outputTokens = usageResult.outputTokens ?? 0;
+      return {
+        inputTokens,
+        outputTokens,
+        latencyMs: Math.max(0, this.now() - started),
+        costMicros: estimateCostMicros(this.model, inputTokens, outputTokens),
+        model: this.model
+      };
+    };
+
+    if (input.catalogExtractionEnabled === true) {
+      const result = await this.generate({
+        // Plain provider/model strings route through AI Gateway.
+        model: this.model as never,
+        output: Output.object({
+          name: "judge_tier1_battery",
+          description: "Typed answers about one free-stuff listing. Never a verdict — a deterministic layer decides that.",
+          schema: Tier1BatteryAnswersSchema
+        }),
+        system: TIER1_SYSTEM_PROMPT,
+        prompt,
+        temperature: 0,
+        maxOutputTokens: 1_200
+      });
+      return { answers: result.output, usage: finish(result.usage) };
+    }
+
     const result = await this.generate({
-      // Plain provider/model strings route through AI Gateway.
       model: this.model as never,
-      schema: Tier1BatteryAnswersSchema,
-      schemaName: "judge_tier1_battery",
-      schemaDescription: "Typed answers about one free-stuff listing. Never a verdict — a deterministic layer decides that.",
-      system: TIER1_SYSTEM_PROMPT,
-      prompt: buildTier1UserPrompt(input),
+      output: Output.object({
+        name: "judge_tier1_battery_core",
+        description: "Typed answers about one free-stuff listing. Never a verdict — a deterministic layer decides that.",
+        schema: Tier1BatteryCoreAnswersSchema
+      }),
+      system: TIER1_SYSTEM_PROMPT_CORE,
+      prompt,
       temperature: 0,
       maxOutputTokens: 800
     });
-    const latencyMs = Math.max(0, this.now() - started);
-    const inputTokens = result.usage.inputTokens ?? 0;
-    const outputTokens = result.usage.outputTokens ?? 0;
     return {
-      answers: result.object,
-      usage: {
-        inputTokens,
-        outputTokens,
-        latencyMs,
-        costMicros: estimateCostMicros(this.model, inputTokens, outputTokens),
-        model: this.model
-      }
+      answers: { ...result.output, catalog: emptyTier1CatalogExtraction() },
+      usage: finish(result.usage)
     };
   }
 }

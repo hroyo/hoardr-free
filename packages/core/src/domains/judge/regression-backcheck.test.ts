@@ -5,7 +5,7 @@ import { runGoldenHarness } from "./service.js";
 import { buildJudgeRegressionAlarmCommand, judgeGoldenCorpusHash, runJudgeRegressionBackcheck, seedJudgePolicyConfigJson, type JudgePolicyRegressionRow } from "./service.js";
 
 async function passingRow(): Promise<JudgePolicyRegressionRow> {
-  const configJson = seedJudgePolicyConfigJson();
+  const configJson: Record<string, unknown> = { ...seedJudgePolicyConfigJson(), catalogExtractionEnabled: true };
   const policy = {
     id: "pol_regression_test",
     domain: "judge",
@@ -35,8 +35,8 @@ async function passingRow(): Promise<JudgePolicyRegressionRow> {
 }
 
 describe("judge regression backcheck", () => {
-  it("keeps the corpus hash compatible with immutable M2 artifacts", () => {
-    expect(judgeGoldenCorpusHash()).toBe("d55c70c24bcd393e");
+  it("pins the extended C2 corpus hash so accidental fixture mutations are visible", () => {
+    expect(judgeGoldenCorpusHash()).toBe("e6b40a5150018f4d");
   });
 
   it("passes when offline replay exactly matches the immutable golden artifact", async () => {
@@ -68,12 +68,24 @@ describe("judge regression backcheck", () => {
     }));
   });
 
+  it("uses an immutable corpus-keyed artifact when the legacy golden artifact is from an earlier corpus", async () => {
+    const row = await passingRow();
+    const current = row.metricsJson.golden as Record<string, unknown>;
+    row.metricsJson = {
+      golden: { ...current, corpusHash: "prior_corpus" },
+      goldenByCorpus: { [judgeGoldenCorpusHash()]: current }
+    };
+    const backcheck = await runJudgeRegressionBackcheck([row]);
+    expect(backcheck.status).toBe("passed");
+    expect(backcheck.failures).toEqual([]);
+  });
+
   it("fails closed when the promoted row lacks immutable golden evidence", async () => {
     const row = await passingRow();
     row.metricsJson = {};
     const backcheck = await runJudgeRegressionBackcheck([row]);
     expect(backcheck.status).toBe("failed");
-    expect(backcheck.failures).toContain("PROMOTED judge policy has no immutable metrics_json.golden evaluation artifact");
+    expect(backcheck.failures.some((failure) => failure.includes("no immutable golden evaluation artifact for corpus"))).toBe(true);
   });
 
 

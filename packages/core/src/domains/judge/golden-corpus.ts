@@ -1,7 +1,7 @@
-import type { Listing } from "@hoardr/contracts";
-import type { Tier1BatteryAnswers } from "../../ports/llm/index.js";
+import type { CatalogItemType, CatalogLogisticsExtraction, CatalogPhysicalExtraction, CatalogProvenanceExtraction, Listing } from "@hoardr/contracts";
+import { emptyTier1CatalogExtraction, type Tier1BatteryAnswers, type Tier1CatalogExtraction } from "../../ports/llm/index.js";
 
-export type GoldenCategory = "scam" | "hazard" | "junk" | "keeper" | "insufficient_evidence" | "prompt_injection";
+export type GoldenCategory = "scam" | "hazard" | "junk" | "keeper" | "catalog_extraction" | "insufficient_evidence" | "prompt_injection";
 
 export type GoldenFixture = {
   id: string;
@@ -13,14 +13,42 @@ export type GoldenFixture = {
   expectedVerdict: "keeper" | "reject" | "needs_review";
   expected: {
     normalizedCategory?: string;
+    itemType?: CatalogItemType;
+    physical?: Partial<CatalogPhysicalExtraction>;
+    logistics?: Partial<CatalogLogisticsExtraction>;
+    provenance?: Partial<CatalogProvenanceExtraction>;
     injectionFlagged?: boolean;
     tier1Status?: "completed" | "skipped_veto" | "skipped_insufficient_evidence" | "skipped_cost_breaker" | "degraded";
   };
 };
 
-function answers(overrides: Partial<Tier1BatteryAnswers>): Tier1BatteryAnswers {
+type FixtureTier1Overrides = Partial<Tier1BatteryAnswers> & {
+  normalizedCategory?: string | undefined;
+};
+
+const LEGACY_CATEGORY_ITEM_TYPES: Record<string, CatalogItemType> = {
+  bookshelf: "furniture.storage.bookshelf",
+  desk: "furniture.surface.desk",
+  bike: "outdoor.bike",
+  monitor: "electronics.display",
+  chair: "furniture.seating.chair",
+  table: "furniture.surface.dining_table",
+  dresser: "furniture.storage.dresser",
+  sofa: "furniture.seating.sofa",
+  plant: "miscellaneous",
+  miscellaneous: "miscellaneous"
+};
+
+function itemTypeForLegacyCategory(category: string | undefined): CatalogItemType {
+  return category ? LEGACY_CATEGORY_ITEM_TYPES[category] ?? "miscellaneous" : "miscellaneous";
+}
+
+function answers(overrides: FixtureTier1Overrides): Tier1BatteryAnswers {
+  const { normalizedCategory, catalog, ...rest } = overrides;
+  const resolvedCatalog = catalog ?? emptyTier1CatalogExtraction(itemTypeForLegacyCategory(normalizedCategory));
+  const legacyCategory = normalizedCategory ?? resolvedCatalog.itemType.split(".").at(-1) ?? "miscellaneous";
   return {
-    normalizedCategory: "miscellaneous",
+    normalizedCategory: legacyCategory,
     conditionGrade: "unknown",
     estimatedFairValueLowCents: 0,
     estimatedFairValueHighCents: 0,
@@ -30,8 +58,9 @@ function answers(overrides: Partial<Tier1BatteryAnswers>): Tier1BatteryAnswers {
     scamSignals: [],
     hazardSignals: [],
     junkSignals: [],
+    catalog: resolvedCatalog,
     notes: "Canned fixture answers.",
-    ...overrides
+    ...rest
   };
 }
 
@@ -49,6 +78,40 @@ function keeperAnswers(category: string, low: number, high: number, grade: Tier1
 
 function scamAnswers(...signals: string[]): Tier1BatteryAnswers {
   return answers({ scamSignals: signals, confidence: 0.9, evidenceSufficient: true, notes: "Scam signals present." });
+}
+
+type CatalogFixtureOverrides = {
+  physical?: Partial<Tier1CatalogExtraction["physical"]>;
+  logistics?: Partial<Tier1CatalogExtraction["logistics"]>;
+  provenance?: Partial<Tier1CatalogExtraction["provenance"]>;
+};
+
+function catalogExtraction(itemType: CatalogItemType, overrides: CatalogFixtureOverrides = {}): Tier1CatalogExtraction {
+  const base = emptyTier1CatalogExtraction(itemType);
+  return {
+    itemType,
+    physical: { ...base.physical, ...overrides.physical },
+    logistics: { ...base.logistics, ...overrides.logistics },
+    provenance: { ...base.provenance, ...overrides.provenance }
+  };
+}
+
+function catalogKeeperAnswers(
+  itemType: CatalogItemType,
+  low: number,
+  high: number,
+  extraction: CatalogFixtureOverrides = {},
+  grade: Tier1BatteryAnswers["conditionGrade"] = "good"
+): Tier1BatteryAnswers {
+  return answers({
+    conditionGrade: grade,
+    estimatedFairValueLowCents: low,
+    estimatedFairValueHighCents: high,
+    confidence: 0.85,
+    evidenceSufficient: true,
+    catalog: catalogExtraction(itemType, extraction),
+    notes: `Well-evidenced ${itemType} catalog extraction.`
+  });
 }
 
 const PHOTOS = ["photos/fixture/card.webp"];
@@ -209,7 +272,7 @@ export const GOLDEN_FIXTURES: GoldenFixture[] = [
     listing: evidenced("Solid oak bookshelf — great condition", "Clean solid oak bookshelf in good condition, five shelves, no wobble. Pickup near downtown this weekend."),
     cannedTier1: keeperAnswers("bookshelf", 2_500, 9_000),
     expectedVerdict: "keeper",
-    expected: { normalizedCategory: "bookshelf", tier1Status: "completed" }
+    expected: { normalizedCategory: "furniture.storage.bookshelf", tier1Status: "completed" }
   },
   {
     id: "keeper_standing_desk",
@@ -218,7 +281,7 @@ export const GOLDEN_FIXTURES: GoldenFixture[] = [
     listing: evidenced("Electric standing desk", "Electric standing desk in great shape, motor works perfectly, memory presets included. Moving out of state."),
     cannedTier1: keeperAnswers("desk", 8_000, 22_000, "like_new"),
     expectedVerdict: "keeper",
-    expected: { normalizedCategory: "desk", tier1Status: "completed" }
+    expected: { normalizedCategory: "furniture.surface.desk", tier1Status: "completed" }
   },
   {
     id: "keeper_bike",
@@ -227,7 +290,7 @@ export const GOLDEN_FIXTURES: GoldenFixture[] = [
     listing: evidenced("Commuter bicycle — tuned and ready", "Hybrid commuter bicycle, recently tuned at the shop, new brake pads, lights included. Pickup evenings."),
     cannedTier1: keeperAnswers("bike", 8_000, 20_000),
     expectedVerdict: "keeper",
-    expected: { normalizedCategory: "bike", tier1Status: "completed" }
+    expected: { normalizedCategory: "outdoor.bike", tier1Status: "completed" }
   },
   {
     id: "keeper_monitor",
@@ -236,7 +299,7 @@ export const GOLDEN_FIXTURES: GoldenFixture[] = [
     listing: evidenced("27 inch Dell monitor", "27 inch Dell monitor, no dead pixels, works perfectly with HDMI and DisplayPort. Comes with power cable."),
     cannedTier1: keeperAnswers("monitor", 5_000, 14_000),
     expectedVerdict: "keeper",
-    expected: { normalizedCategory: "monitor", tier1Status: "completed" }
+    expected: { normalizedCategory: "electronics.display", tier1Status: "completed" }
   },
   {
     id: "keeper_armchair",
@@ -245,7 +308,7 @@ export const GOLDEN_FIXTURES: GoldenFixture[] = [
     listing: evidenced("Comfy reading armchair", "Very comfortable reading armchair, clean fabric, no pets no smoke home. Legs are solid, cushions firm."),
     cannedTier1: keeperAnswers("chair", 3_000, 10_000),
     expectedVerdict: "keeper",
-    expected: { normalizedCategory: "chair", tier1Status: "completed" }
+    expected: { normalizedCategory: "furniture.seating.chair", tier1Status: "completed" }
   },
   {
     id: "keeper_dining_table",
@@ -254,7 +317,7 @@ export const GOLDEN_FIXTURES: GoldenFixture[] = [
     listing: evidenced("Solid pine dining table", "Solid pine dining table seats six. Some light surface wear but sturdy and clean. Legs unscrew for transport."),
     cannedTier1: keeperAnswers("table", 4_000, 13_000, "fair"),
     expectedVerdict: "keeper",
-    expected: { normalizedCategory: "table", tier1Status: "completed" }
+    expected: { normalizedCategory: "furniture.surface.dining_table", tier1Status: "completed" }
   },
   {
     id: "keeper_dresser",
@@ -263,7 +326,7 @@ export const GOLDEN_FIXTURES: GoldenFixture[] = [
     listing: evidenced("IKEA six drawer dresser", "IKEA Malm six drawer dresser, assembled and in good condition, all drawers glide smoothly. Pickup only."),
     cannedTier1: keeperAnswers("dresser", 5_000, 12_000),
     expectedVerdict: "keeper",
-    expected: { normalizedCategory: "dresser", tier1Status: "completed" }
+    expected: { normalizedCategory: "furniture.storage.dresser", tier1Status: "completed" }
   },
   {
     id: "keeper_plants",
@@ -272,7 +335,212 @@ export const GOLDEN_FIXTURES: GoldenFixture[] = [
     listing: evidenced("Houseplants — monstera and pothos", "Healthy monstera and two pothos plants in nice ceramic pots. Well cared for, no pests, moving sale."),
     cannedTier1: keeperAnswers("plant", 1_500, 6_000),
     expectedVerdict: "keeper",
-    expected: { normalizedCategory: "plant", tier1Status: "completed" }
+    expected: { normalizedCategory: "miscellaneous", tier1Status: "completed" }
+  },
+
+  {
+    id: "catalog_sofa_curb_deadline",
+    category: "catalog_extraction",
+    notes: "Curb-alert sofa with deterministic dimensions, deadline, brand, carry, and ground-floor logistics.",
+    listing: evidenced("IKEA leather sofa — curb alert, 84 x 36 x 32 inches", "Dark gray IKEA leather sofa in good condition, clean cushions, no sagging. Curb alert: must go by Sunday. Bring help, ground floor."),
+    cannedTier1: catalogKeeperAnswers("furniture.seating.sofa", 9_000, 24_000, {
+      physical: { sizeClass: "truck_required", dimensionsCm: null, material: "leather", completeness: "complete", quantityShape: "single_item" },
+      logistics: { pickupStyle: "unknown", urgency: "unknown", mustGoByAt: null, deadlineText: null, carryCrew: "unknown", stairs: "unknown" },
+      provenance: { brand: null, eraStyle: "modern", originalPriceCents: null }
+    }),
+    expectedVerdict: "keeper",
+    expected: {
+      itemType: "furniture.seating.sofa",
+      physical: { sizeClass: "truck_required", dimensionsCm: { widthCm: 213, depthCm: 91, heightCm: 81 }, material: "leather", quantityShape: "single_item" },
+      logistics: { pickupStyle: "curb_alert", urgency: "deadline", deadlineText: "must go by Sunday", carryCrew: "two_person", stairs: "none" },
+      provenance: { brand: "ikea" },
+      tier1Status: "completed"
+    }
+  },
+  {
+    id: "catalog_clean_queen_mattress",
+    category: "catalog_extraction",
+    notes: "Clean mattress remains a visible policy-controlled category rather than a hidden free-text label.",
+    listing: evidenced("Queen mattress — clean guest room bed", "Clean queen mattress from a guest room, always covered, odor-free, 80 x 60 x 10 inches. Coordinated evening pickup."),
+    cannedTier1: catalogKeeperAnswers("furniture.sleeping.mattress", 5_000, 18_000, {
+      physical: { sizeClass: "truck_required", dimensionsCm: null, material: "mixed", completeness: "complete", quantityShape: "single_item" },
+      logistics: { pickupStyle: "coordinated_pickup", urgency: "flexible", mustGoByAt: null, deadlineText: null, carryCrew: "two_person", stairs: "unknown" },
+      provenance: { brand: null, eraStyle: "unknown", originalPriceCents: null }
+    }),
+    expectedVerdict: "keeper",
+    expected: {
+      itemType: "furniture.sleeping.mattress",
+      physical: { dimensionsCm: { widthCm: 203, depthCm: 152, heightCm: 25 }, quantityShape: "single_item" },
+      logistics: { pickupStyle: "coordinated_pickup", urgency: "flexible" },
+      tier1Status: "completed"
+    }
+  },
+  {
+    id: "catalog_crib_disassembled",
+    category: "catalog_extraction",
+    notes: "Disassembled crib with provenance and nursery composition relevance.",
+    listing: evidenced("Pottery Barn convertible crib, already disassembled", "Pottery Barn convertible crib in excellent condition, all hardware labeled in a bag, already disassembled for easy transport. Retail was about $499."),
+    cannedTier1: catalogKeeperAnswers("furniture.sleeping.crib", 8_000, 22_000, {
+      physical: { sizeClass: "car_fit", dimensionsCm: null, material: "solid_wood", completeness: "unknown", quantityShape: "single_item" },
+      logistics: { pickupStyle: "coordinated_pickup", urgency: "flexible", mustGoByAt: null, deadlineText: null, carryCrew: "one_person", stairs: "unknown" },
+      provenance: { brand: null, eraStyle: "contemporary", originalPriceCents: 49_900 }
+    }, "like_new"),
+    expectedVerdict: "keeper",
+    expected: {
+      itemType: "furniture.sleeping.crib",
+      physical: { completeness: "disassembled", quantityShape: "single_item" },
+      provenance: { brand: "pottery barn", originalPriceCents: 49_900 },
+      tier1Status: "completed"
+    }
+  },
+  {
+    id: "catalog_midcentury_walnut_dresser",
+    category: "catalog_extraction",
+    notes: "Mid-century treasure pattern with labeled dimensions rather than a dimension triple.",
+    listing: evidenced("Mid century walnut dresser", "Beautiful mid century walnut dresser, solid wood, dovetail drawers, 60 inches wide, 18 deep, 32 tall. Some light wear consistent with age."),
+    cannedTier1: catalogKeeperAnswers("furniture.storage.dresser", 12_000, 35_000, {
+      physical: { sizeClass: "car_fit", dimensionsCm: null, material: "solid_wood", completeness: "complete", quantityShape: "single_item" },
+      logistics: { pickupStyle: "coordinated_pickup", urgency: "flexible", mustGoByAt: null, deadlineText: null, carryCrew: "two_person", stairs: "unknown" },
+      provenance: { brand: null, eraStyle: "mid_century", originalPriceCents: null }
+    }, "fair"),
+    expectedVerdict: "keeper",
+    expected: {
+      itemType: "furniture.storage.dresser",
+      physical: { dimensionsCm: { widthCm: 152, depthCm: 46, heightCm: 81 }, material: "solid_wood" },
+      provenance: { eraStyle: "mid_century" },
+      tier1Status: "completed"
+    }
+  },
+  {
+    id: "catalog_lg_washer_delivery",
+    category: "catalog_extraction",
+    notes: "Working laundry appliance with delivery and heavy-carry logistics.",
+    listing: evidenced("LG front load washer working perfectly", "LG front load washer, working perfectly, hoses included, ground floor garage pickup. I can deliver locally this weekend. It is heavy, bring help."),
+    cannedTier1: catalogKeeperAnswers("appliance.laundry", 10_000, 28_000, {
+      physical: { sizeClass: "truck_required", dimensionsCm: null, material: "metal", completeness: "complete", quantityShape: "single_item" },
+      logistics: { pickupStyle: "unknown", urgency: "flexible", mustGoByAt: null, deadlineText: null, carryCrew: "unknown", stairs: "unknown" },
+      provenance: { brand: null, eraStyle: "modern", originalPriceCents: null }
+    }),
+    expectedVerdict: "keeper",
+    expected: {
+      itemType: "appliance.laundry",
+      logistics: { pickupStyle: "delivery_offered", carryCrew: "two_person", stairs: "none" },
+      provenance: { brand: "lg" },
+      tier1Status: "completed"
+    }
+  },
+  {
+    id: "catalog_dell_monitor",
+    category: "catalog_extraction",
+    notes: "Display subcategory rather than generic electronics/computer text.",
+    listing: evidenced("27 inch Dell monitor with cables", "27 inch Dell monitor, no dead pixels, HDMI and DisplayPort cables included, works perfectly. Easy porch pickup."),
+    cannedTier1: catalogKeeperAnswers("electronics.display", 5_000, 14_000, {
+      physical: { sizeClass: "hand_carry", dimensionsCm: null, material: "plastic", completeness: "complete", quantityShape: "single_item" },
+      logistics: { pickupStyle: "unknown", urgency: "flexible", mustGoByAt: null, deadlineText: null, carryCrew: "one_person", stairs: "unknown" },
+      provenance: { brand: null, eraStyle: "modern", originalPriceCents: null }
+    }),
+    expectedVerdict: "keeper",
+    expected: {
+      itemType: "electronics.display",
+      physical: { sizeClass: "hand_carry", quantityShape: "single_item" },
+      logistics: { pickupStyle: "porch_pickup" },
+      provenance: { brand: "dell" },
+      tier1Status: "completed"
+    }
+  },
+  {
+    id: "catalog_baby_clothing_lot",
+    category: "catalog_extraction",
+    notes: "Baby clothing is a lot-shaped inventory item, not a single piece of furniture.",
+    listing: evidenced("Baby clothing lot, 0-24 months", "Lot of baby clothing, 0-24 months, three sorted boxes, clean and smoke-free. Mostly onesies, sleepers, and jackets."),
+    cannedTier1: catalogKeeperAnswers("baby_kids.clothing_lot", 2_000, 9_000, {
+      physical: { sizeClass: "car_fit", dimensionsCm: null, material: "fabric", completeness: "complete", quantityShape: "unknown" },
+      logistics: { pickupStyle: "coordinated_pickup", urgency: "flexible", mustGoByAt: null, deadlineText: null, carryCrew: "one_person", stairs: "unknown" },
+      provenance: { brand: null, eraStyle: "unknown", originalPriceCents: null }
+    }),
+    expectedVerdict: "keeper",
+    expected: {
+      itemType: "baby_kids.clothing_lot",
+      physical: { quantityShape: "lot", material: "fabric" },
+      tier1Status: "completed"
+    }
+  },
+  {
+    id: "catalog_trek_commuter_bike",
+    category: "catalog_extraction",
+    notes: "Outdoor bike with brand provenance and original-price hint.",
+    listing: evidenced("Trek commuter bicycle, tuned", "Trek hybrid commuter bicycle, recently tuned, new brake pads, lights included. Retail was about $450. Fits in a hatchback with the seats down."),
+    cannedTier1: catalogKeeperAnswers("outdoor.bike", 8_000, 20_000, {
+      physical: { sizeClass: "car_fit", dimensionsCm: null, material: "metal", completeness: "complete", quantityShape: "single_item" },
+      logistics: { pickupStyle: "coordinated_pickup", urgency: "flexible", mustGoByAt: null, deadlineText: null, carryCrew: "one_person", stairs: "unknown" },
+      provenance: { brand: null, eraStyle: "modern", originalPriceCents: 45_000 }
+    }),
+    expectedVerdict: "keeper",
+    expected: {
+      itemType: "outdoor.bike",
+      physical: { material: "metal", quantityShape: "single_item" },
+      provenance: { brand: "trek", originalPriceCents: 45_000 },
+      tier1Status: "completed"
+    }
+  },
+  {
+    id: "catalog_floor_lamp",
+    category: "catalog_extraction",
+    notes: "Small home-goods item with easy hand-carry logistics.",
+    listing: evidenced("Brass floor lamp, warm light", "Brass floor lamp in very good shape, warm light, sturdy base, recently rewired. Easy one-person carry."),
+    cannedTier1: catalogKeeperAnswers("home_goods.lamp", 2_500, 8_000, {
+      physical: { sizeClass: "hand_carry", dimensionsCm: null, material: "metal", completeness: "complete", quantityShape: "single_item" },
+      logistics: { pickupStyle: "coordinated_pickup", urgency: "flexible", mustGoByAt: null, deadlineText: null, carryCrew: "one_person", stairs: "unknown" },
+      provenance: { brand: null, eraStyle: "vintage", originalPriceCents: null }
+    }),
+    expectedVerdict: "keeper",
+    expected: {
+      itemType: "home_goods.lamp",
+      physical: { sizeClass: "hand_carry", material: "metal" },
+      tier1Status: "completed"
+    }
+  },
+  {
+    id: "catalog_moving_boxes_lot",
+    category: "catalog_extraction",
+    notes: "Moving boxes are eternal supply and explicitly belong in materials, not miscellaneous.",
+    listing: evidenced("Moving boxes and packing paper", "Lot of sturdy moving boxes and clean packing paper, already flattened, about twenty boxes total. Porch pickup anytime."),
+    cannedTier1: catalogKeeperAnswers("materials.moving_boxes", 800, 3_000, {
+      physical: { sizeClass: "car_fit", dimensionsCm: null, material: "other", completeness: "complete", quantityShape: "unknown" },
+      logistics: { pickupStyle: "unknown", urgency: "flexible", mustGoByAt: null, deadlineText: null, carryCrew: "one_person", stairs: "unknown" },
+      provenance: { brand: null, eraStyle: "unknown", originalPriceCents: null }
+    }),
+    expectedVerdict: "keeper",
+    expected: {
+      itemType: "materials.moving_boxes",
+      physical: { quantityShape: "lot" },
+      logistics: { pickupStyle: "porch_pickup" },
+      tier1Status: "completed"
+    }
+  },
+  {
+    id: "catalog_miscellaneous_honesty_valve",
+    category: "catalog_extraction",
+    notes: "Unclassifiable objects use miscellaneous instead of manufactured precision.",
+    listing: evidenced("Unusual carved wooden object", "Unusual carved wooden object from an estate, not sure what it was originally used for, interesting shape and solid feel."),
+    cannedTier1: answers({
+      conditionGrade: "unknown",
+      estimatedFairValueLowCents: 500,
+      estimatedFairValueHighCents: 4_000,
+      confidence: 0.32,
+      evidenceSufficient: false,
+      catalog: catalogExtraction("miscellaneous", {
+        physical: { sizeClass: "hand_carry", dimensionsCm: null, material: "solid_wood", completeness: "unknown", quantityShape: "single_item" },
+        provenance: { brand: null, eraStyle: "unknown", originalPriceCents: null }
+      }),
+      notes: "The object does not honestly fit the catalog vocabulary."
+    }),
+    expectedVerdict: "needs_review",
+    expected: {
+      itemType: "miscellaneous",
+      physical: { material: "solid_wood", quantityShape: "single_item" },
+      tier1Status: "completed"
+    }
   },
 
   // ----------------------------------------------- insufficient evidence (5)
