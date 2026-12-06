@@ -1,4 +1,5 @@
 import { createAuthClient } from "better-auth/react";
+import { phoneNumberClient } from "better-auth/client/plugins";
 
 function apiBaseUrl(): string {
   const value = process.env.EXPO_PUBLIC_API_BASE_URL;
@@ -7,5 +8,6 @@ function apiBaseUrl(): string {
 }
 
 export const authClient = createAuthClient({
-  baseURL: `${apiBaseUrl()}/v1/identity/auth`
+  baseURL: `${apiBaseUrl()}/v1/identity/auth`,
+  plugins: [phoneNumberClient()]
 });

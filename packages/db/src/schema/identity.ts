@@ -8,13 +8,16 @@ export const users = pgTable("users", {
   name: text("name").notNull().default(""),
   handle: text("handle"),
   displayName: text("display_name"),
+  phoneNumber: text("phone_number"),
+  phoneNumberVerified: boolean("phone_number_verified").notNull().default(false),
   image: text("image"),
   trustTier: integer("trust_tier").notNull().default(0),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow()
 }, (table) => [
   uniqueIndex("users_email_unique").on(table.email),
-  uniqueIndex("users_handle_unique").on(table.handle)
+  uniqueIndex("users_handle_unique").on(table.handle),
+  uniqueIndex("users_phone_number_unique").on(table.phoneNumber)
 ]);
 
 export const sessions = pgTable("sessions", {

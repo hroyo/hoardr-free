@@ -469,6 +469,30 @@ After the app is running on a physical device — whether via the existing dev c
 10. NativeTabs/per-tab stacks: verify each tab anchor, post formSheet, exchange room header/insets/search bar behavior, chat and agent-keys placement, and auth-completion dismissal/back behavior.
 11. Chat SSE and agent-key mint/revoke specifically prove the signed-cookie native transport. If either fails auth while ordinary API calls succeed, treat the deviation above as unresolved and do not delete `origin-headers.ts`.
 
+### Optional phone-number OTP auth — founder-directed exception, 2026-12-07
+
+The founder explicitly directed optional phone-number login after the original ownership box was written. That instruction is the recorded approval for this bounded exception beyond the plan's original two API edits: `packages/core/src/ports/auth/**`, `packages/db/src/schema/identity.ts`, `apps/api/src/{realtime/composition.ts,routes/identity.ts,middleware/auth.ts}`, lane env examples/validation, Vitest package-alias wiring, and the mobile auth UI. It does not reopen general backend ownership.
+
+Implementation reality:
+
+- Phone auth is **optional for users and optional per lane**. Email/password and Google remain unchanged. With no `TWILIO_*` keys the API boots with the Better Auth phone plugin absent and `/v1/identity/public/auth-capabilities` reports `methods.phoneNumber=false`; the mobile chooser hides the phone button rather than showing a fake dead control. A partial Twilio configuration fails closed as an operator error.
+- Twilio Verify is integrated through direct HTTPS using API-key basic auth; no new npm dependency or native module was added. Twilio generates/validates the real OTP. Better Auth still creates its internal verification row as part of the plugin contract, but Hoardr's custom verifier delegates acceptance/consumption to Twilio Verify.
+- Phone signup uses Better Auth `signUpOnVerification` with deterministic synthetic non-routable emails because the current `users.email` schema is non-null. The onboarding name is written after successful verification when present. Authed account-linking UI is not part of this increment, although the plugin supports the underlying update-phone flow.
+- Schema change is additive: `users.phone_number` nullable unique plus `users.phone_number_verified boolean not null default false`. No SQL migration artifact was generated; repo practice remains deliberate lane-guarded Drizzle push.
+- Phone endpoints inherit the plugin's rate limit and Hoardr adds stricter custom send/verify limits. Twilio Verify remains the outer anti-fraud/OTP-expiry authority.
+- Web keeps its deliberate interim localStorage bearer session model; phone verify stores the returned token there. Native uses the canonical Better Auth Expo cookie/SecureStore transport.
+
+Founder provisioning/verification sequence (not done by the agent; no Twilio credentials existed locally):
+
+1. Create lane-distinct Twilio Verify services and API keys. Prefer lane-distinct Twilio subaccounts; sharing the top-level account control plane is acceptable only as the documented AGENTS.md exception, never sharing Verify services or API secrets.
+2. Fill all four values in `env/dev.env` (and later `env/prod.env`): `TWILIO_ACCOUNT_SID`, `TWILIO_API_KEY`, `TWILIO_API_SECRET`, `TWILIO_VERIFY_SERVICE_SID`. Leave all four unset to keep the feature disabled.
+3. Add the same server-only values to the corresponding Vercel API project environment. They must never become `EXPO_PUBLIC_*` or EAS app variables.
+4. Apply the additive schema shape in dev: `pnpm db:push:dev` (inspect the generated plan before accepting; do not use `--force` for ordinary evolution).
+5. Deploy the dev API through `pnpm deploy:api:dev`, then verify `https://api.dev.hoardr.free/v1/identity/public/auth-capabilities` reports `methods.phoneNumber=true`.
+6. Physical-device test: chooser shows **Continue with phone**; a real phone receives the SMS; wrong code fails; correct code creates/opens the account; force quit preserves the session; onboarding pending-want conversion still lands on `/wants`; email and Google remain unchanged.
+
+Delegate verification for this increment is compile/unit/web-export level only. The earlier `Failed to initialize database adapter` smoke failure was traced to the smoke harness, not the production wiring: a direct Better Auth smoke using the real Drizzle adapter factory initialized the context successfully with plugins `phone-number`, `expo`, `bearer`, `jwt`, `oauth-provider`, and `cimd` (the seeded-resource lookup separately warned because the smoke database credentials were intentionally fake). Full gates after implementation: `pnpm check:types` PASS, `pnpm --filter @hoardr/mobile lint` PASS, `pnpm export:web:dev` PASS, `pnpm test:unit` PASS (213 passed, 1 skipped), and `pnpm check:boundaries` PASS. Live SMS and device behavior are explicitly unproven until the founder provisions Twilio and runs the matrix above.
+
 ### Conservative completion assessment
 
 Steps 1–3 have substantial foundations landed and all delegate gates are green, but this plan is **not honestly complete** without the device matrix and the listed polish/outbox/registry gaps. Do not mark §8 satisfied from typecheck/export alone.

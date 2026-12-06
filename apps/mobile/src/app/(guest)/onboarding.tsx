@@ -3,7 +3,7 @@ import { Image, KeyboardAvoidingView, Pressable, ScrollView, Text, TextInput, Vi
 import { useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
-import { colorTokens, fontFamilyTokens, typeScaleTokens } from "@hoardr/brand";
+import { colorTokens, fontFamilyTokens, radiusTokens, typeScaleTokens } from "@hoardr/brand";
 import { markOnboarded, stashPendingWant } from "@/lib/onboarding";
 
 type Pose = "hidden" | "close" | "full";
@@ -185,13 +185,13 @@ export default function OnboardingScreen() {
                   onPress={finish}
                   style={({ pressed }) => ({
                     backgroundColor: colorTokens.freeGreen,
-                    borderRadius: 14,
+                    borderRadius: radiusTokens.cardCompact,
                     paddingVertical: 15,
                     alignItems: "center",
                     opacity: pressed ? 0.85 : 1
                   })}
                 >
-                  <Text style={{ color: "#06270F", fontFamily: fontFamilyTokens.brandSans, fontWeight: "800", fontSize: 16 }}>
+                  <Text style={{ color: colorTokens.background, fontFamily: fontFamilyTokens.brandSans, fontWeight: "800", fontSize: 16 }}>
                     set up my drop point
                   </Text>
                 </Pressable>
@@ -214,7 +214,7 @@ export default function OnboardingScreen() {
                   backgroundColor: colorTokens.surfaceRaised,
                   borderWidth: 1,
                   borderColor: colorTokens.borderSubtle,
-                  borderRadius: 22,
+                  borderRadius: radiusTokens.chip,
                   paddingHorizontal: 16,
                   paddingVertical: 13,
                   color: colorTokens.ink,
@@ -230,14 +230,14 @@ export default function OnboardingScreen() {
                 style={({ pressed }) => ({
                   width: 44,
                   height: 44,
-                  borderRadius: 22,
+                  borderRadius: radiusTokens.chip,
                   alignItems: "center",
                   justifyContent: "center",
                   backgroundColor: canSubmit ? colorTokens.freeGreen : colorTokens.surfaceRaised,
                   opacity: pressed ? 0.75 : 1
                 })}
               >
-                <Text style={{ color: canSubmit ? "#06270F" : colorTokens.inkMuted, fontSize: 22, fontWeight: "900", marginTop: -2 }}>↑</Text>
+                <Text style={{ color: canSubmit ? colorTokens.background : colorTokens.inkMuted, fontSize: 22, fontWeight: "900", marginTop: -2 }}>↑</Text>
               </Pressable>
             </View>
           ) : null}

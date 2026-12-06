@@ -129,6 +129,21 @@ export async function signInGoogle(): Promise<void> {
   window.location.assign(data.url);
 }
 
+export async function sendPhoneOtp(input: { phoneNumber: string }): Promise<void> {
+  await authRequest("/v1/identity/auth/phone-number/send-otp", { phoneNumber: input.phoneNumber });
+}
+
+export async function verifyPhoneOtp(input: { phoneNumber: string; code: string }): Promise<void> {
+  const data = await authRequest("/v1/identity/auth/phone-number/verify", { phoneNumber: input.phoneNumber, code: input.code });
+  const token = extractToken(data);
+  if (!token) throw new Error("The API did not return a session token.");
+  storeSession(token, extractUser(data));
+}
+
+export async function updateCurrentUserName(input: { name: string }): Promise<void> {
+  await authRequest("/v1/identity/auth/update-user", { name: input.name });
+}
+
 export async function signOut(): Promise<void> {
   try {
     await fetch(`${apiBaseUrl()}/v1/identity/auth/sign-out`, { method: "POST", credentials: "include" });

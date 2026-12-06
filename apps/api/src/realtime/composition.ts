@@ -7,6 +7,7 @@ import { IdentityService } from "@hoardr/core/domains/identity/service";
 import { LedgerService } from "@hoardr/core/domains/ledger/service";
 import { OutboxDeliveryService } from "@hoardr/core/domains/ledger/delivery";
 import { createBetterAuth } from "@hoardr/core/ports/auth/better-auth";
+import { twilioVerifyProviderFromEnv } from "@hoardr/core/ports/auth/twilio-verify";
 import { ServiceAuthPort } from "@hoardr/core/ports/auth/service-auth-port";
 import { VercelQueuePort } from "@hoardr/core/ports/queue/vercel-queue-port";
 import { r2StorageFromEnv } from "@hoardr/core/ports/storage/r2";
@@ -32,6 +33,7 @@ export type ApiServices = {
   authPort: ServiceAuthPort;
   outboxDelivery: OutboxDeliveryService;
   betterAuth: ReturnType<typeof createBetterAuth>;
+  phoneAuthEnabled: boolean;
   runDomainCommand: <T extends Record<string, unknown>>(input: {
     callerScope: string;
     commandName: string;
@@ -76,6 +78,7 @@ export function getApiServices(): ApiServices {
   const realtime = new CompositeRealtimePort(push, webhook);
   const outboxDelivery = new OutboxDeliveryService(ledger, queue, realtime);
   const apiBaseUrl = required("API_BASE_URL");
+  const phoneVerificationProvider = twilioVerifyProviderFromEnv(process.env);
   const betterAuth = createBetterAuth({
     baseURL: apiBaseUrl,
     basePath: "/v1/identity/auth",
@@ -88,7 +91,8 @@ export function getApiServices(): ApiServices {
     }),
     mcpResource: `${apiBaseUrl}/mcp`,
     googleClientId: process.env.GOOGLE_CLIENT_ID,
-    googleClientSecret: process.env.GOOGLE_CLIENT_SECRET
+    googleClientSecret: process.env.GOOGLE_CLIENT_SECRET,
+    phoneVerificationProvider
   });
   const verifyBearer = async (token: string): Promise<Record<string, unknown> | undefined> => {
     try {
@@ -132,7 +136,7 @@ export function getApiServices(): ApiServices {
       execute: () => input.execute({ identity: txIdentity, ledger: txLedger, supply: txSupply, judge: txJudge, demand: txDemand, transactions: txTransactions })
     });
   });
-  services = { client, identity, ledger, supply, judge, demand, transactions, storage, authPort, outboxDelivery, betterAuth, runDomainCommand };
+  services = { client, identity, ledger, supply, judge, demand, transactions, storage, authPort, outboxDelivery, betterAuth, phoneAuthEnabled: Boolean(phoneVerificationProvider), runDomainCommand };
   return services;
 }
 

@@ -135,7 +135,10 @@ const laneIdentityKeys = [
   "BETTER_AUTH_URL",
   "INTERNAL_WORKER_TOKEN",
   "CRON_SECRET",
-  "WEBHOOK_SIGNING_SECRET"
+  "WEBHOOK_SIGNING_SECRET",
+  "TWILIO_API_KEY",
+  "TWILIO_API_SECRET",
+  "TWILIO_VERIFY_SERVICE_SID"
 ];
 
 export function validateLaneDistinction(root, values, lane) {

@@ -8,6 +8,7 @@ export default defineConfig({
       "@hoardr/core/domains/ledger/service": new URL("./packages/core/src/domains/ledger/service.ts", import.meta.url).pathname,
       "@hoardr/core/domains/ledger/delivery": new URL("./packages/core/src/domains/ledger/delivery.ts", import.meta.url).pathname,
       "@hoardr/core/ports/auth/better-auth": new URL("./packages/core/src/ports/auth/better-auth.ts", import.meta.url).pathname,
+      "@hoardr/core/ports/auth/twilio-verify": new URL("./packages/core/src/ports/auth/twilio-verify.ts", import.meta.url).pathname,
       "@hoardr/core/ports/auth/service-auth-port": new URL("./packages/core/src/ports/auth/service-auth-port.ts", import.meta.url).pathname,
       "@hoardr/core/ports/queue/vercel-queue-port": new URL("./packages/core/src/ports/queue/vercel-queue-port.ts", import.meta.url).pathname,
       "@hoardr/core/ports/queue/outbox-callback": new URL("./packages/core/src/ports/queue/outbox-callback.ts", import.meta.url).pathname,

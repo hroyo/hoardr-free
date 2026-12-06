@@ -1,6 +1,6 @@
 import { Image, Pressable, Text, View, type ImageSourcePropType } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { colorTokens, fontFamilyTokens, typeScaleTokens } from "@hoardr/brand";
+import { colorTokens, fontFamilyTokens, radiusTokens, typeScaleTokens } from "@hoardr/brand";
 
 export type AuthChooserProps = {
   mode: "sign-in" | "sign-up";
@@ -8,6 +8,8 @@ export type AuthChooserProps = {
   error?: string;
   onEmail: () => void;
   onGoogle: () => void;
+  onPhone: () => void;
+  phoneEnabled: boolean;
   onModeChange: (mode: "sign-in" | "sign-up") => void;
 };
 
@@ -31,11 +33,11 @@ function AuthButton({
       accessibilityRole="button"
       style={({ pressed }) => ({
         minHeight: 54,
-        borderRadius: 27,
+        borderRadius: radiusTokens.chip,
         alignItems: "center",
         justifyContent: "center",
         paddingHorizontal: 22,
-        backgroundColor: primary ? "#F5F5F2" : colorTokens.surfaceRaised,
+        backgroundColor: primary ? colorTokens.ink : colorTokens.surfaceRaised,
         borderWidth: primary ? 0 : 1,
         borderColor: colorTokens.borderSubtle,
         opacity: disabled ? 0.55 : pressed ? 0.82 : 1
@@ -43,7 +45,7 @@ function AuthButton({
     >
       <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
         {icon ? <Image source={icon} style={{ width: 20, height: 20 }} resizeMode="contain" /> : null}
-        <Text style={{ color: primary ? "#111111" : colorTokens.ink, fontFamily: fontFamilyTokens.brandSans, fontSize: 17, fontWeight: "700" }}>
+        <Text style={{ color: primary ? colorTokens.background : colorTokens.ink, fontFamily: fontFamilyTokens.brandSans, fontSize: 17, fontWeight: "700" }}>
           {label}
         </Text>
       </View>
@@ -51,7 +53,7 @@ function AuthButton({
   );
 }
 
-export function AuthChooser({ mode, busy, error, onEmail, onGoogle, onModeChange }: AuthChooserProps) {
+export function AuthChooser({ mode, busy, error, onEmail, onGoogle, onPhone, phoneEnabled, onModeChange }: AuthChooserProps) {
   const insets = useSafeAreaInsets();
   return (
     <View style={{ flex: 1, backgroundColor: colorTokens.background, paddingHorizontal: 24, paddingTop: insets.top + 18, paddingBottom: insets.bottom + 18 }}>
@@ -79,6 +81,7 @@ export function AuthChooser({ mode, busy, error, onEmail, onGoogle, onModeChange
           </Text>
         ) : null}
         <AuthButton label={busy ? "Working…" : "Continue with Google"} onPress={onGoogle} disabled={busy} primary icon={require("../../assets/images/google-icon.png")} />
+        {phoneEnabled ? <AuthButton label="Continue with phone" onPress={onPhone} disabled={busy} /> : null}
         <AuthButton label={mode === "sign-up" ? "Continue with email" : "Sign in with email"} onPress={onEmail} disabled={busy} />
         <Pressable
           onPress={() => onModeChange(mode === "sign-in" ? "sign-up" : "sign-in")}

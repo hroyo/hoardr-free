@@ -29,7 +29,7 @@ function unsignedBetterAuthSessionCookie(encodedCookie: string | undefined, secr
 }
 
 export const senderGateMiddleware = createMiddleware<{ Variables: AuthVariables }>(async (c, next) => {
-  if (publicPaths.has(c.req.path) || c.req.path.startsWith("/v1/identity/auth") || c.req.path.startsWith("/v1/supply/public/")) {
+  if (publicPaths.has(c.req.path) || c.req.path.startsWith("/v1/identity/auth") || c.req.path.startsWith("/v1/identity/public/") || c.req.path.startsWith("/v1/supply/public/")) {
     await next();
     return;
   }

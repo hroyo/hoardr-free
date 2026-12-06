@@ -1,5 +1,6 @@
 import { createAuthClient } from "better-auth/react";
 import { expoClient } from "@better-auth/expo/client";
+import { phoneNumberClient } from "better-auth/client/plugins";
 import * as SecureStore from "expo-secure-store";
 import Constants from "expo-constants";
 
@@ -20,6 +21,7 @@ function nativeScheme(): string {
 export const authClient = createAuthClient({
   baseURL: `${apiBaseUrl()}/v1/identity/auth`,
   plugins: [
+    phoneNumberClient(),
     expoClient({
       scheme: nativeScheme(),
       storagePrefix: "hoardr",

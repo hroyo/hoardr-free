@@ -43,6 +43,21 @@ export async function signInGoogle(): Promise<void> {
   throwIfAuthError(result, "Google sign-in failed.");
 }
 
+export async function sendPhoneOtp(input: { phoneNumber: string }): Promise<void> {
+  const result = await authClient.phoneNumber.sendOtp({ phoneNumber: input.phoneNumber });
+  throwIfAuthError(result, "Could not send the verification code.");
+}
+
+export async function verifyPhoneOtp(input: { phoneNumber: string; code: string }): Promise<void> {
+  const result = await authClient.phoneNumber.verify({ phoneNumber: input.phoneNumber, code: input.code });
+  throwIfAuthError(result, "Could not verify the phone number.");
+}
+
+export async function updateCurrentUserName(input: { name: string }): Promise<void> {
+  const result = await authClient.updateUser({ name: input.name });
+  throwIfAuthError(result, "Could not save the account name.");
+}
+
 export async function signOut(): Promise<void> {
   try {
     await authClient.signOut();

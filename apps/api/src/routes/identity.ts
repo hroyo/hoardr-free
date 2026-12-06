@@ -71,6 +71,17 @@ async function parseBody<T>(c: ApiContext, schema: z.ZodType<T>): Promise<T | Re
   }
 }
 
+routes.get("/public/auth-capabilities", (c) => {
+  const services = getApiServices();
+  return c.json({
+    methods: {
+      email: true,
+      google: Boolean(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET),
+      phoneNumber: services.phoneAuthEnabled
+    }
+  }, 200, { "Cache-Control": "no-store" });
+});
+
 routes.all("/auth/*", async (c) => getApiServices().betterAuth.handler(c.req.raw));
 
 routes.post("/resolve-principal", async (c) => {
