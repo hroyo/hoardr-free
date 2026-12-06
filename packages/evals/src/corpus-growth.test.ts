@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { GOLDEN_FIXTURES } from "@hoardr/core";
+import { GOLDEN_FIXTURES, INJECTION_SANITIZED_DESCRIPTIONS } from "@hoardr/core";
 import { judgeCorpusFixtureReplayFailures, validateJudgeCorpusBatchForIngest, JUDGE_CORPUS_BATCH_KIND, JUDGE_CORPUS_BATCH_VERSION, type JudgeCorpusBatch } from "./corpus-growth.js";
 
 function validBatch(): JudgeCorpusBatch {
@@ -26,6 +26,20 @@ describe("validateJudgeCorpusBatchForIngest", () => {
     expect(result.fixtures[0]?.id).toBe("mined_test_valid");
   });
 
+
+
+  it("accepts injection expansion only when a human-authored sanitized baseline already exists", () => {
+    const batch = validBatch();
+    batch.fixtures[0]!.category = "prompt_injection";
+    batch.fixtures[0]!.expected = { ...batch.fixtures[0]!.expected, injectionFlagged: true };
+    INJECTION_SANITIZED_DESCRIPTIONS[batch.fixtures[0]!.id] = "Human-written benign baseline for validation.";
+    try {
+      const result = validateJudgeCorpusBatchForIngest(batch, { existingFixtureIds: [] });
+      expect(result.fixtures[0]?.category).toBe("prompt_injection");
+    } finally {
+      delete INJECTION_SANITIZED_DESCRIPTIONS[batch.fixtures[0]!.id];
+    }
+  });
 
   it("offline-replay validates reviewed fixtures before ingest", async () => {
     const result = validateJudgeCorpusBatchForIngest(validBatch(), { existingFixtureIds: [] });

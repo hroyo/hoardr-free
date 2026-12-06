@@ -54,7 +54,6 @@ export type JudgeWorldDriftResult = {
   resultFingerprint: string;
 };
 
-/** Compare a current production verdict window with the preceding baseline window. Pure evidence/alarm computation only — never policy mutation or rollback. */
 export function evaluateJudgeWorldDrift(input: {
   current: JudgeWorldDistribution;
   baseline: JudgeWorldDistribution;

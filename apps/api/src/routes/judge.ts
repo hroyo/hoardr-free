@@ -499,7 +499,7 @@ async function executeWorldDriftCheck(c: ApiContext): Promise<Record<string, unk
     from verdicts
     where policy_version_id = ${policy.id}
       and created_at >= ${new Date(baselineStart).toISOString()}
-    order by created_at asc
+    order by created_at desc
     limit 10000
   `;
   const drift = evaluateJudgeWorldDrift({

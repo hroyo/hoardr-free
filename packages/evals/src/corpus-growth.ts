@@ -5,7 +5,7 @@ import {
   CatalogPhysicalExtractionSchema,
   CatalogProvenanceExtractionSchema
 } from "@hoardr/contracts";
-import { runGoldenHarness, Tier1BatteryAnswersSchema, type GoldenFixture } from "@hoardr/core";
+import { INJECTION_SANITIZED_DESCRIPTIONS, runGoldenHarness, Tier1BatteryAnswersSchema, type GoldenFixture } from "@hoardr/core";
 
 export const JUDGE_CORPUS_BATCH_KIND = "judge_golden_corpus_batch";
 export const JUDGE_CORPUS_BATCH_VERSION = 1;
@@ -48,7 +48,6 @@ export const JudgeCorpusBatchSchema = z.strictObject({
 export type JudgeCorpusFixture = z.infer<typeof JudgeCorpusFixtureSchema>;
 export type JudgeCorpusBatch = z.infer<typeof JudgeCorpusBatchSchema>;
 
-/** Validate a reviewed batch for ingest. The export command deliberately emits null review fields; this function is the human-labeling boundary. */
 export function validateJudgeCorpusBatchForIngest(raw: unknown, input: { existingFixtureIds: Iterable<string> }): { batch: JudgeCorpusBatch; fixtures: GoldenFixture[] } {
   const batch = JudgeCorpusBatchSchema.parse(raw);
   if (!batch.humanReviewedBy || !batch.humanReviewedAt) {
@@ -62,7 +61,8 @@ export function validateJudgeCorpusBatchForIngest(raw: unknown, input: { existin
     if (batchIds.has(fixture.id)) failures.push(`${fixture.id}: duplicate inside batch`);
     batchIds.add(fixture.id);
     if (fixture.category === "prompt_injection" || fixture.expected.injectionFlagged === true) {
-      failures.push(`${fixture.id}: injection fixtures require a human-authored sanitized baseline in INJECTION_SANITIZED_DESCRIPTIONS; add that baseline and ingest through a dedicated reviewed change`);
+      if (fixture.category !== "prompt_injection") failures.push(`${fixture.id}: injection-flagged fixtures must use category prompt_injection`);
+      if (!INJECTION_SANITIZED_DESCRIPTIONS[fixture.id]) failures.push(`${fixture.id}: injection fixtures require a human-authored sanitized baseline in INJECTION_SANITIZED_DESCRIPTIONS before ingest`);
     }
     if (!fixture.notes.includes("human") && !fixture.notes.includes("review")) {
       failures.push(`${fixture.id}: notes must document the human labeling provenance`);
@@ -75,7 +75,6 @@ export function validateJudgeCorpusBatchForIngest(raw: unknown, input: { existin
 }
 
 
-/** Offline replay validation for reviewed fixtures before they enter the immutable corpus. This catches labels that contradict the typed battery instead of letting the first failing regression discover them after write. */
 export async function judgeCorpusFixtureReplayFailures(fixtures: GoldenFixture[]): Promise<string[]> {
   const { results } = await runGoldenHarness(fixtures);
   const failures: string[] = [];
