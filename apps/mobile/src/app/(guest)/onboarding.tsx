@@ -29,7 +29,7 @@ const POSES: Record<Pose, { opacity: number; y: number; scale: number }> = {
 };
 
 const raccoonImage = require("../../../assets/images/raccoon-pawsup-520.webp");
-const raccoonPawImage = require("../../../assets/images/raccoon-paw-raised-480.webp");
+const raccoonPawImage = require("../../../assets/images/raccoon-paw-raised-320.webp");
 
 function TypewriterLine({ text, onDone }: { text: string; onDone: () => void }) {
   const [shown, setShown] = useState(0);
@@ -70,12 +70,12 @@ function TypewriterLine({ text, onDone }: { text: string; onDone: () => void }) 
 
 function HandPeek() {
   const { width } = useWindowDimensions();
-  const pawWidth = Math.min(210, width * 0.54);
+  const pawWidth = Math.min(105, width * 0.27);
   return (
     <View pointerEvents="none" style={{ position: "absolute", bottom: -22, left: 0, right: 0, alignItems: "center" }}>
       <Image
         source={raccoonPawImage}
-        style={{ width: pawWidth, height: pawWidth * (632 / 480) }}
+        style={{ width: pawWidth, height: pawWidth * (421 / 320) }}
         resizeMode="contain"
         accessibilityIgnoresInvertColors
       />
