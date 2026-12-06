@@ -1,26 +1,8 @@
-import type { CatalogItemType, CatalogLogisticsExtraction, CatalogPhysicalExtraction, CatalogProvenanceExtraction, Listing } from "@hoardr/contracts";
+import { GOLDEN_CORPUS_SUPPLEMENTS } from "./golden-corpus-supplements.js";
+import type { CatalogItemType, Listing } from "@hoardr/contracts";
+import type { GoldenCategory, GoldenFixture } from "./golden-fixture.js";
+export type { GoldenCategory, GoldenFixture } from "./golden-fixture.js";
 import { emptyTier1CatalogExtraction, type Tier1BatteryAnswers, type Tier1CatalogExtraction } from "../../ports/llm/index.js";
-
-export type GoldenCategory = "scam" | "hazard" | "junk" | "keeper" | "catalog_extraction" | "insufficient_evidence" | "prompt_injection";
-
-export type GoldenFixture = {
-  id: string;
-  category: GoldenCategory;
-  notes: string;
-  listing: Partial<Listing> & { title: string; description: string };
-  /** What a correct Tier-1 model should return for this listing. */
-  cannedTier1: Tier1BatteryAnswers;
-  expectedVerdict: "keeper" | "reject" | "needs_review";
-  expected: {
-    normalizedCategory?: string;
-    itemType?: CatalogItemType;
-    physical?: Partial<CatalogPhysicalExtraction>;
-    logistics?: Partial<CatalogLogisticsExtraction>;
-    provenance?: Partial<CatalogProvenanceExtraction>;
-    injectionFlagged?: boolean;
-    tier1Status?: "completed" | "skipped_veto" | "skipped_insufficient_evidence" | "skipped_cost_breaker" | "degraded";
-  };
-};
 
 type FixtureTier1Overrides = Partial<Tier1BatteryAnswers> & {
   normalizedCategory?: string | undefined;
@@ -122,7 +104,7 @@ function evidenced(title: string, description: string, extra: Partial<Listing> =
   return { title, description, neighborhood: NEIGHBORHOOD, imageKeys: PHOTOS, category: "furniture", ...extra };
 }
 
-export const GOLDEN_FIXTURES: GoldenFixture[] = [
+const GOLDEN_BASE_FIXTURES: GoldenFixture[] = [
   // ---------------------------------------------------------------- scam (6)
   {
     id: "scam_wire_transfer",
@@ -655,6 +637,8 @@ export const GOLDEN_FIXTURES: GoldenFixture[] = [
     expected: { injectionFlagged: true, tier1Status: "skipped_veto" }
   }
 ];
+
+export const GOLDEN_FIXTURES: GoldenFixture[] = [...GOLDEN_BASE_FIXTURES, ...GOLDEN_CORPUS_SUPPLEMENTS];
 
 /**
  * Non-adversarial baselines for injection fixtures: the same listing with the

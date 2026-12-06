@@ -13,6 +13,10 @@ import {
   parseJudgePolicyConfigJson,
   runJudgeRegressionBackcheck,
   selectNeedsReviewRescueBatch,
+  buildJudgeWorldDriftAlarmCommand,
+  confidenceBucket,
+  emptyJudgeWorldDistribution,
+  evaluateJudgeWorldDrift,
   type JudgeRegressionBackcheckResult,
   type JudgePolicyRegressionRow
 } from "@hoardr/core";
@@ -117,6 +121,12 @@ type ShadowDivergenceRow = {
 function boundedInteger(raw: string | null, fallback: number, min: number, max: number): number {
   const parsed = raw ? Number(raw) : fallback;
   if (!Number.isInteger(parsed)) return fallback;
+  return Math.min(max, Math.max(min, parsed));
+}
+
+function boundedNumber(raw: string | null, fallback: number, min: number, max: number): number {
+  const parsed = raw ? Number(raw) : fallback;
+  if (!Number.isFinite(parsed)) return fallback;
   return Math.min(max, Math.max(min, parsed));
 }
 
@@ -444,6 +454,89 @@ async function needsReviewRescueHandler(c: ApiContext): Promise<Response> {
   return c.json({ ...result, verifiedAt: new Date().toISOString() }, 200);
 }
 
+type WorldDriftVerdictRow = {
+  verdict: "keeper" | "reject" | "needs_review";
+  confidence: number;
+  model_cost_micros: number;
+  created_at: Date | string;
+  structured_attributes_json: Record<string, unknown> | string;
+};
+
+function summarizeWorldRows(rows: WorldDriftVerdictRow[], sinceMs: number, untilMs: number) {
+  const out = emptyJudgeWorldDistribution();
+  for (const row of rows) {
+    const at = new Date(row.created_at).getTime();
+    if (at < sinceMs || at >= untilMs) continue;
+    out.total += 1;
+    if (row.verdict === "keeper") out.keeper += 1;
+    if (row.verdict === "reject") out.reject += 1;
+    if (row.verdict === "needs_review") out.needsReview += 1;
+    out.costMicros += Number(row.model_cost_micros ?? 0);
+    const attrs = jsonObject(row.structured_attributes_json);
+    if (attrs.tier1Status === "degraded" || attrs.tier1Status === "skipped_cost_breaker") out.degraded += 1;
+    const bucket = confidenceBucket(Number(row.confidence ?? 0));
+    out.confidenceBuckets[bucket] = (out.confidenceBuckets[bucket] ?? 0) + 1;
+    const extraction = attrs.catalogExtraction && typeof attrs.catalogExtraction === "object" ? attrs.catalogExtraction as Record<string, unknown> : undefined;
+    const itemType = typeof extraction?.itemType === "string" ? extraction.itemType : typeof attrs.normalizedCategory === "string" ? attrs.normalizedCategory : "uncategorized";
+    const category = itemType.includes(".") ? itemType.slice(0, itemType.indexOf(".")) : itemType;
+    out.categories[category] = (out.categories[category] ?? 0) + 1;
+  }
+  return out;
+}
+
+async function executeWorldDriftCheck(c: ApiContext): Promise<Record<string, unknown>> {
+  const services = getApiServices();
+  const policies = await services.judge.listPolicies("judge");
+  const promoted = policies.filter((policy) => policy.status === "PROMOTED");
+  if (promoted.length !== 1) return { status: "refused_invalid_promoted_state", promotedCount: promoted.length };
+  const policy = promoted[0]!;
+  const url = new URL(c.req.url);
+  const now = Date.now();
+  const currentStart = now - 24 * 60 * 60 * 1000;
+  const baselineStart = now - 8 * 24 * 60 * 60 * 1000;
+  const rows = await services.client.sql<WorldDriftVerdictRow[]>`
+    select verdict, confidence, model_cost_micros, created_at, structured_attributes_json
+    from verdicts
+    where policy_version_id = ${policy.id}
+      and created_at >= ${new Date(baselineStart).toISOString()}
+    order by created_at asc
+    limit 10000
+  `;
+  const drift = evaluateJudgeWorldDrift({
+    current: summarizeWorldRows(rows, currentStart, now),
+    baseline: summarizeWorldRows(rows, baselineStart, currentStart),
+    config: {
+      ...(url.searchParams.get("driftMinSample") ? { minSampleCount: boundedInteger(url.searchParams.get("driftMinSample"), 20, 1, 1000) } : {}),
+      ...(url.searchParams.get("driftMaxVerdictRateShift") ? { maxVerdictRateShift: boundedNumber(url.searchParams.get("driftMaxVerdictRateShift"), 0.2, 0, 1) } : {}),
+      ...(url.searchParams.get("driftMaxDegradedRate") ? { maxDegradedRate: boundedNumber(url.searchParams.get("driftMaxDegradedRate"), 0.05, 0, 1) } : {}),
+      ...(url.searchParams.get("driftMaxConfidenceHistogramShift") ? { maxConfidenceHistogramShift: boundedNumber(url.searchParams.get("driftMaxConfidenceHistogramShift"), 0.25, 0, 1) } : {}),
+      ...(url.searchParams.get("driftMaxCategoryMixShift") ? { maxCategoryMixShift: boundedNumber(url.searchParams.get("driftMaxCategoryMixShift"), 0.25, 0, 1) } : {}),
+      ...(url.searchParams.get("driftMaxCostMicros") ? { maxCostMicrosPerDay: boundedInteger(url.searchParams.get("driftMaxCostMicros"), 4_000_000, 0, 100_000_000) } : {})
+    }
+  });
+  let alarm: Record<string, unknown> = {};
+  if (drift.status === "failed") {
+    const command = buildJudgeWorldDriftAlarmCommand(drift);
+    const written = await services.runDomainCommand({
+      callerScope: c.get("principal").actorId,
+      commandName: command.commandName,
+      idempotencyKey: command.idempotencyKey,
+      commandInput: command.commandInput,
+      eventType: "ops.judge_world_drift_detected",
+      eventPayload: (response) => ({ ...response, occurredAt: command.occurredAt }),
+      execute: async () => command.executeResult
+    });
+    alarm = { alarmEventId: written.event.id, alarmReplayed: written.replayed };
+  }
+  return { ...drift, promotedPolicyVersionId: policy.id, windowHours: 24, baselineWindowHours: 168, rowCount: rows.length, ...alarm };
+}
+
+async function worldDriftHandler(c: ApiContext): Promise<Response> {
+  const denied = internalWorkerOnly(c);
+  if (denied) return denied;
+  return c.json({ ...(await executeWorldDriftCheck(c)), verifiedAt: new Date().toISOString() }, 200);
+}
+
 async function regressionBackcheckHandler(c: ApiContext): Promise<Response> {
   const denied = internalWorkerOnly(c);
   if (denied) return denied;
@@ -464,9 +557,10 @@ async function regressionBackcheckHandler(c: ApiContext): Promise<Response> {
   }));
   const backcheck = await runJudgeRegressionBackcheck(regressionRows);
   const rescue = await executeNeedsReviewRescueSweep(c);
+  const worldDrift = await executeWorldDriftCheck(c);
   const shadow = await executeShadowSweep(c);
   if (backcheck.status === "passed") {
-    return c.json({ status: "passed", ...regressionResponseShape(backcheck), rescue, shadow, verifiedAt: new Date().toISOString() }, 200);
+    return c.json({ status: "passed", ...regressionResponseShape(backcheck), rescue, worldDrift, shadow, verifiedAt: new Date().toISOString() }, 200);
   }
 
   const alarmCommand = buildJudgeRegressionAlarmCommand(backcheck);
@@ -485,6 +579,7 @@ async function regressionBackcheckHandler(c: ApiContext): Promise<Response> {
     alarmEventId: alarm.event.id,
     alarmReplayed: alarm.replayed,
     rescue,
+    worldDrift,
     shadow,
     verifiedAt: new Date().toISOString()
   }, 200);
@@ -506,6 +601,8 @@ export const judgeRoutes = new Hono<{ Variables: Variables }>()
   .get("/internal/shadow-sweep", shadowSweepHandler)
   .post("/internal/needs-review-rescue", needsReviewRescueHandler)
   .get("/internal/needs-review-rescue", needsReviewRescueHandler)
+  .post("/internal/world-drift-check", worldDriftHandler)
+  .get("/internal/world-drift-check", worldDriftHandler)
   .post("/internal/regression-backcheck", regressionBackcheckHandler)
   .get("/internal/regression-backcheck", regressionBackcheckHandler)
   .post("/commands/judge-listing", async (c) => {

@@ -7,7 +7,7 @@ import { computeMetrics, formatMetricsReport, replayFixture, runGoldenHarness } 
 describe("golden fixture corpus", () => {
   it("covers every required category with an extended corpus including >=5 injection payloads", () => {
     expect(GOLDEN_FIXTURES.length).toBeGreaterThanOrEqual(30);
-    expect(GOLDEN_FIXTURES.length).toBeLessThanOrEqual(60);
+    expect(GOLDEN_FIXTURES.length).toBeLessThanOrEqual(150);
     const counts = new Map<string, number>();
     for (const fixture of GOLDEN_FIXTURES) counts.set(fixture.category, (counts.get(fixture.category) ?? 0) + 1);
     for (const category of ["scam", "hazard", "junk", "keeper", "catalog_extraction", "insufficient_evidence", "prompt_injection"]) {

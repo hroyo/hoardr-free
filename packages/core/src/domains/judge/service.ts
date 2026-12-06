@@ -19,6 +19,7 @@ export * from "./golden-artifact.js";
 export * from "./golden-corpus.js";
 export * from "./catalog-projection.js";
 export * from "./rescue.js";
+export * from "./world-drift.js";
 
 export type { Tier1BatteryAnswers, Tier1BatteryInput, Tier1BatteryResult, Tier1BatteryUsage } from "../../ports/llm/index.js";
 export type { JudgeModelPort as Tier1JudgeModelPort } from "../../ports/llm/index.js";
