@@ -61,6 +61,10 @@
     {
       "path": "/v1/demand/commands/sweep-stale-matches",
       "schedule": "*/20 * * * *"
+    },
+    {
+      "path": "/v1/judge/internal/regression-backcheck",
+      "schedule": "23 * * * *"
     }
   ],
   "git": {

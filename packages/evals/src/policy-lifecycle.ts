@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { PolicyVersion } from "@hoardr/contracts";
 import {
+  judgeGoldenCorpusHash as coreJudgeGoldenCorpusHash,
   parseJudgePolicyConfigJson,
   seedJudgePolicyConfigJson
 } from "@hoardr/core";
@@ -100,9 +101,7 @@ export function judgePolicyVersionId(input: { domain: string; version: number; c
   return `pol_${digest}`;
 }
 
-export function judgeGoldenCorpusHash(): string {
-  return createHash("sha256").update(stableJson(GOLDEN_FIXTURES)).digest("hex").slice(0, 16);
-}
+export const judgeGoldenCorpusHash = coreJudgeGoldenCorpusHash;
 
 function parsePatchValue(key: string, raw: string): unknown {
   if (BOOLEAN_KEYS.has(key)) {
