@@ -70,9 +70,9 @@ function TypewriterLine({ text, onDone }: { text: string; onDone: () => void }) 
 
 function HandPeek() {
   const { width } = useWindowDimensions();
-  const pawWidth = Math.min(290, width * 0.72);
+  const pawWidth = Math.min(210, width * 0.54);
   return (
-    <View pointerEvents="none" style={{ position: "absolute", bottom: -10, left: 0, right: 0, alignItems: "center" }}>
+    <View pointerEvents="none" style={{ position: "absolute", bottom: -22, left: 0, right: 0, alignItems: "center" }}>
       <Image
         source={raccoonPawImage}
         style={{ width: pawWidth, height: pawWidth * (632 / 480) }}
