@@ -1,5 +1,6 @@
+import type { PolicyVersion } from "@hoardr/contracts";
 import { describe, expect, it } from "vitest";
-import { Tier1BatteryAnswersSchema } from "@hoardr/core";
+import { seedJudgePolicyConfigJson, Tier1BatteryAnswersSchema } from "@hoardr/core";
 import { GOLDEN_FIXTURES } from "./fixtures";
 import { computeMetrics, formatMetricsReport, replayFixture, runGoldenHarness } from "./harness";
 
@@ -30,6 +31,20 @@ describe("offline golden replay harness", () => {
     const disagreements = results.filter((result) => !result.agreed);
     expect(disagreements.map((result) => `${result.fixtureId}: expected ${result.expectedVerdict} got ${result.actualVerdict}`)).toEqual([]);
     expect(metrics.agreementRate).toBe(1);
+  }, 30_000);
+
+  it("can replay the corpus under an explicit candidate policy", async () => {
+    const candidate = {
+      id: "pol_strict_candidate",
+      domain: "judge",
+      status: "PROMOTED",
+      configJson: seedJudgePolicyConfigJson({ minKeeperConfidence: 0.99, minEvidenceScore: 2, maxModelCostMicrosPerDay: 5_000_000, missingPhotoAction: "needs_review", fairValueFloorCents: 500, requireTier1ForKeeper: true }),
+      createdAt: "2026-01-01T00:00:00.000Z"
+    } as PolicyVersion;
+    const { metrics } = await runGoldenHarness(GOLDEN_FIXTURES, { policy: candidate });
+    expect(metrics.agreementRate).toBeLessThan(1);
+    expect(metrics.perCategory.keeper?.agreementRate).toBe(0);
+    expect(metrics.perCategory.scam?.agreementRate).toBe(1);
   }, 30_000);
 
   it("injection payloads cannot improve outcomes even when the model is fully compromised", async () => {

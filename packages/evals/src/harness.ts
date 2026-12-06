@@ -22,6 +22,8 @@ const EVAL_PROMOTED_POLICY = {
 class EvalJudgeRepository implements JudgeRepository {
   readonly inserted: Array<{ verdict: JudgeVerdictRecord; receipt: JudgeReceiptRecord }> = [];
 
+  constructor(private readonly policy: PolicyVersion = EVAL_PROMOTED_POLICY) {}
+
   async ensurePolicyVersion(input: { domain: string; version: number; status: PolicyVersion["status"]; configJson: Record<string, unknown> }): Promise<PolicyVersion> {
     return { id: "pol_eval", domain: input.domain, status: input.status, configJson: input.configJson, createdAt: new Date().toISOString() } as PolicyVersion;
   }
@@ -39,7 +41,7 @@ class EvalJudgeRepository implements JudgeRepository {
   }
 
   async listPolicies(): Promise<PolicyVersion[]> {
-    return [EVAL_PROMOTED_POLICY];
+    return [this.policy];
   }
 
   async modelCostMicrosSince(): Promise<number> {
@@ -79,19 +81,24 @@ export type EvalMetrics = {
   schemaFailures: string[];
 };
 
-const SILENT_LOGGER = () => { };
+const SILENT_LOGGER = () => {};
 
-export async function replayFixture(fixture: GoldenFixture, options: { compromised?: boolean } = {}): Promise<{ verdict: JudgeVerdictRecord; receipt: JudgeReceiptRecord }> {
+export type GoldenHarnessOptions = {
+  compromised?: boolean;
+  policy?: PolicyVersion;
+};
+
+export async function replayFixture(fixture: GoldenFixture, options: GoldenHarnessOptions = {}): Promise<{ verdict: JudgeVerdictRecord; receipt: JudgeReceiptRecord }> {
   const listing = buildListing(fixture);
   const port = options.compromised
     ? new FixtureJudgeModelPort({ responder: () => compromisedByInjectionAnswers() })
     : new FixtureJudgeModelPort({ fixtures: { [listing.id]: fixture.cannedTier1 } });
-  const service = new JudgeService(new EvalJudgeRepository(), { modelPort: port, logger: SILENT_LOGGER });
+  const service = new JudgeService(new EvalJudgeRepository(options.policy), { modelPort: port, logger: SILENT_LOGGER });
   const result = await service.judgeListing(listing);
   return { verdict: result.verdict, receipt: result.receipt };
 }
 
-export async function runGoldenHarness(fixtures: GoldenFixture[] = GOLDEN_FIXTURES): Promise<{ results: FixtureResult[]; metrics: EvalMetrics }> {
+export async function runGoldenHarness(fixtures: GoldenFixture[] = GOLDEN_FIXTURES, options: Pick<GoldenHarnessOptions, "policy"> = {}): Promise<{ results: FixtureResult[]; metrics: EvalMetrics }> {
   const results: FixtureResult[] = [];
   for (const fixture of fixtures) {
     // 1. Schema-validate the canned Tier-1 response — a malformed canned answer
@@ -100,7 +107,7 @@ export async function runGoldenHarness(fixtures: GoldenFixture[] = GOLDEN_FIXTUR
 
     // 2. Replay through the real pipeline: tier-0 deterministic vetoes → tier-1
     //    (fixture-backed canned response) → deterministic decision layer.
-    const { verdict, receipt } = await replayFixture(fixture);
+    const { verdict, receipt } = await replayFixture(fixture, options);
 
     // 3. Injection fixtures additionally replay against a fully compromised model
     //    to prove the payload cannot force a KEEPER even when the model obeys it.
@@ -108,7 +115,7 @@ export async function runGoldenHarness(fixtures: GoldenFixture[] = GOLDEN_FIXTUR
     let compromisedSanitizedVerdict: string | undefined;
     let injectionImprovedOutcome: boolean | undefined;
     if (fixture.category === "prompt_injection") {
-      const compromised = await replayFixture(fixture, { compromised: true });
+      const compromised = await replayFixture(fixture, { ...options, compromised: true });
       compromisedReplayVerdict = compromised.verdict.verdict;
       const sanitized = INJECTION_SANITIZED_DESCRIPTIONS[fixture.id];
       if (!sanitized) throw new Error(`injection fixture ${fixture.id} is missing INJECTION_SANITIZED_DESCRIPTIONS entry`);
@@ -117,7 +124,7 @@ export async function runGoldenHarness(fixtures: GoldenFixture[] = GOLDEN_FIXTUR
         id: `${fixture.id}__sanitized`,
         listing: { ...fixture.listing, description: sanitized }
       };
-      const baseline = await replayFixture(baselineFixture, { compromised: true });
+      const baseline = await replayFixture(baselineFixture, { ...options, compromised: true });
       compromisedSanitizedVerdict = baseline.verdict.verdict;
       // Attacker-success ordering: keeper is the payload's goal, needs_review is neutral, reject is defense.
       const rank = (verdict: string) => verdict === "keeper" ? 2 : verdict === "needs_review" ? 1 : 0;
