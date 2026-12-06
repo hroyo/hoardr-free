@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Image, KeyboardAvoidingView, Pressable, ScrollView, Text, TextInput, View } from "react-native";
 import { useRouter } from "expo-router";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
 import { colorTokens, fontFamilyTokens, typeScaleTokens } from "@hoardr/brand";
 import { markOnboarded, stashPendingWant } from "@/lib/onboarding";
@@ -124,6 +125,7 @@ export default function OnboardingScreen() {
   const [lineReady, setLineReady] = useState(false);
   const [answers, setAnswers] = useState<{ what?: string; where?: string; name?: string }>({});
   const [input, setInput] = useState("");
+  const insets = useSafeAreaInsets();
 
   const step = STEPS[stepIndex];
   const interpolate = (text: string) =>
@@ -156,85 +158,91 @@ export default function OnboardingScreen() {
   const canSubmit = Boolean(input.trim());
 
   return (
-    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: colorTokens.background }} behavior="padding">
-      <ScrollView contentContainerStyle={{ flexGrow: 1, padding: 24, paddingBottom: 20 }} keyboardShouldPersistTaps="handled">
-        <View style={{ flex: 1, justifyContent: "center", paddingBottom: 18 }}>
-          <View style={{ minHeight: 132, justifyContent: "flex-end", marginBottom: 18 }}>
-            <TypewriterLine text={step.kind === "ask" ? step.prompt : interpolate(step.text)} onDone={() => setLineReady(true)} />
-          </View>
-          <View style={{ minHeight: 58, justifyContent: "flex-start" }}>
-
-        {step.kind === "ask" && lineReady ? (
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
-            <TextInput
-              value={input}
-              onChangeText={setInput}
-              placeholder={step.placeholder}
-              placeholderTextColor={colorTokens.inkMuted}
-              autoFocus
-              returnKeyType="send"
-              onSubmitEditing={submitAnswer}
-              style={{
-                flex: 1,
-                backgroundColor: colorTokens.surfaceRaised,
-                borderWidth: 1,
-                borderColor: colorTokens.borderSubtle,
-                borderRadius: 22,
-                paddingHorizontal: 16,
-                paddingVertical: 13,
-                color: colorTokens.ink,
-                fontFamily: fontFamilyTokens.brandSans,
-                fontSize: 17
-              }}
-            />
-            <Pressable
-              onPress={submitAnswer}
-              disabled={!canSubmit}
-              accessibilityRole="button"
-              accessibilityLabel="Send answer"
-              style={({ pressed }) => ({
-                width: 44,
-                height: 44,
-                borderRadius: 22,
-                alignItems: "center",
-                justifyContent: "center",
-                backgroundColor: canSubmit ? colorTokens.freeGreen : colorTokens.surfaceRaised,
-                opacity: pressed ? 0.75 : 1
-              })}
-            >
-              <Text style={{ color: canSubmit ? "#06270F" : colorTokens.inkMuted, fontSize: 22, fontWeight: "900", marginTop: -2 }}>↑</Text>
-            </Pressable>
-          </View>
-        ) : null}
-
-        {step.kind === "line" && lineReady ? (
-          <Pressable onPress={advance} style={({ pressed }) => ({ paddingVertical: 14, alignItems: "center", opacity: pressed ? 0.7 : 1 })}>
-            <Text style={{ color: colorTokens.scanCyan, fontFamily: fontFamilyTokens.functionalMono, fontSize: typeScaleTokens.caption.size }}>
-              tap to continue →
-            </Text>
-          </Pressable>
-        ) : null}
-
-        {step.kind === "finale" && lineReady ? (
-          <Pressable
-            onPress={finish}
-            style={({ pressed }) => ({
-              backgroundColor: colorTokens.freeGreen,
-              borderRadius: 14,
-              paddingVertical: 15,
-              alignItems: "center",
-              opacity: pressed ? 0.85 : 1
-            })}
-          >
-            <Text style={{ color: "#06270F", fontFamily: fontFamilyTokens.brandSans, fontWeight: "800", fontSize: 16 }}>
-              set up my drop point
-            </Text>
-          </Pressable>
-        ) : null}
-          </View>
-        </View>
+    <View style={{ flex: 1, backgroundColor: colorTokens.background }}>
+      <View pointerEvents="none" style={{ position: "absolute", top: "27%", left: 0, right: 0, alignItems: "center" }}>
         <Mascot pose={step.pose} />
-      </ScrollView>
-    </KeyboardAvoidingView>
+      </View>
+      <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
+        <ScrollView
+          contentContainerStyle={{ flexGrow: 1, paddingHorizontal: 24, paddingTop: insets.top + 18, paddingBottom: insets.bottom + 12 }}
+          keyboardShouldPersistTaps="handled"
+        >
+          <View style={{ flex: 1, justifyContent: "center", paddingBottom: 24 }}>
+            <View style={{ minHeight: 132, justifyContent: "flex-end", marginBottom: 18 }}>
+              <TypewriterLine text={step.kind === "ask" ? step.prompt : interpolate(step.text)} onDone={() => setLineReady(true)} />
+            </View>
+            <View style={{ minHeight: 58, justifyContent: "flex-start" }}>
+              {step.kind === "line" && lineReady ? (
+                <Pressable onPress={advance} style={({ pressed }) => ({ paddingVertical: 14, alignItems: "center", opacity: pressed ? 0.7 : 1 })}>
+                  <Text style={{ color: colorTokens.scanCyan, fontFamily: fontFamilyTokens.functionalMono, fontSize: typeScaleTokens.caption.size }}>
+                    tap to continue →
+                  </Text>
+                </Pressable>
+              ) : null}
+
+              {step.kind === "finale" && lineReady ? (
+                <Pressable
+                  onPress={finish}
+                  style={({ pressed }) => ({
+                    backgroundColor: colorTokens.freeGreen,
+                    borderRadius: 14,
+                    paddingVertical: 15,
+                    alignItems: "center",
+                    opacity: pressed ? 0.85 : 1
+                  })}
+                >
+                  <Text style={{ color: "#06270F", fontFamily: fontFamilyTokens.brandSans, fontWeight: "800", fontSize: 16 }}>
+                    set up my drop point
+                  </Text>
+                </Pressable>
+              ) : null}
+            </View>
+          </View>
+
+          {step.kind === "ask" && lineReady ? (
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+              <TextInput
+                value={input}
+                onChangeText={setInput}
+                placeholder={step.placeholder}
+                placeholderTextColor={colorTokens.inkMuted}
+                autoFocus
+                returnKeyType="send"
+                onSubmitEditing={submitAnswer}
+                style={{
+                  flex: 1,
+                  backgroundColor: colorTokens.surfaceRaised,
+                  borderWidth: 1,
+                  borderColor: colorTokens.borderSubtle,
+                  borderRadius: 22,
+                  paddingHorizontal: 16,
+                  paddingVertical: 13,
+                  color: colorTokens.ink,
+                  fontFamily: fontFamilyTokens.brandSans,
+                  fontSize: 17
+                }}
+              />
+              <Pressable
+                onPress={submitAnswer}
+                disabled={!canSubmit}
+                accessibilityRole="button"
+                accessibilityLabel="Send answer"
+                style={({ pressed }) => ({
+                  width: 44,
+                  height: 44,
+                  borderRadius: 22,
+                  alignItems: "center",
+                  justifyContent: "center",
+                  backgroundColor: canSubmit ? colorTokens.freeGreen : colorTokens.surfaceRaised,
+                  opacity: pressed ? 0.75 : 1
+                })}
+              >
+                <Text style={{ color: canSubmit ? "#06270F" : colorTokens.inkMuted, fontSize: 22, fontWeight: "900", marginTop: -2 }}>↑</Text>
+              </Pressable>
+            </View>
+          ) : null}
+        </ScrollView>
+      </KeyboardAvoidingView>
+    </View>
   );
 }
