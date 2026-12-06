@@ -1,4 +1,4 @@
-import { Image, Pressable, Text, View } from "react-native";
+import { Image, Pressable, Text, View, type ImageSourcePropType } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { colorTokens, fontFamilyTokens, typeScaleTokens } from "@hoardr/brand";
 
@@ -15,12 +15,14 @@ function AuthButton({
   label,
   onPress,
   disabled,
-  primary
+  primary,
+  icon
 }: {
   label: string;
   onPress: () => void;
   disabled?: boolean;
   primary?: boolean;
+  icon?: ImageSourcePropType;
 }) {
   return (
     <Pressable
@@ -39,9 +41,12 @@ function AuthButton({
         opacity: disabled ? 0.55 : pressed ? 0.82 : 1
       })}
     >
-      <Text style={{ color: primary ? "#111111" : colorTokens.ink, fontFamily: fontFamilyTokens.brandSans, fontSize: 17, fontWeight: "700" }}>
-        {label}
-      </Text>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+        {icon ? <Image source={icon} style={{ width: 20, height: 20 }} resizeMode="contain" /> : null}
+        <Text style={{ color: primary ? "#111111" : colorTokens.ink, fontFamily: fontFamilyTokens.brandSans, fontSize: 17, fontWeight: "700" }}>
+          {label}
+        </Text>
+      </View>
     </Pressable>
   );
 }
@@ -73,7 +78,7 @@ export function AuthChooser({ mode, busy, error, onEmail, onGoogle, onModeChange
             {error}
           </Text>
         ) : null}
-        <AuthButton label={busy ? "Working…" : "Continue with Google"} onPress={onGoogle} disabled={busy} primary />
+        <AuthButton label={busy ? "Working…" : "Continue with Google"} onPress={onGoogle} disabled={busy} primary icon={require("../../assets/images/google-icon.png")} />
         <AuthButton label={mode === "sign-up" ? "Continue with email" : "Sign in with email"} onPress={onEmail} disabled={busy} />
         <Pressable
           onPress={() => onModeChange(mode === "sign-in" ? "sign-up" : "sign-in")}
