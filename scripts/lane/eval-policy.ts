@@ -57,6 +57,8 @@ function usage(): never {
   pnpm exec tsx scripts/lane/eval-policy.ts [--dev|--prod] list
   pnpm exec tsx scripts/lane/eval-policy.ts [--dev|--prod] create [key=value ...]
   pnpm exec tsx scripts/lane/eval-policy.ts [--dev|--prod] evaluate <policyVersionId>
+  pnpm exec tsx scripts/lane/eval-policy.ts [--dev|--prod] activate-shadow <policyVersionId>
+  pnpm exec tsx scripts/lane/eval-policy.ts [--dev|--prod] reject-shadow <policyVersionId>
   pnpm exec tsx scripts/lane/eval-policy.ts [--dev|--prod] compare <candidatePolicyVersionId> [incumbentPolicyVersionId]
   pnpm exec tsx scripts/lane/eval-policy.ts [--dev|--prod] promote <candidatePolicyVersionId>
   pnpm exec tsx scripts/lane/eval-policy.ts [--dev|--prod] rollback <priorPolicyVersionId>
@@ -229,6 +231,36 @@ try {
       injectionOutcomeImprovedCount: artifact.metrics.injectionOutcomeImprovedCount,
       schemaFailures: artifact.metrics.schemaFailures
     }, null, 2));
+  } else if (command === "activate-shadow") {
+    const [id] = commandArgs;
+    if (!id || commandArgs.length !== 1) usage();
+    const candidate = await requirePolicy(id);
+    if (candidate.status !== "DRAFT") throw new Error(`activate-shadow expects a DRAFT policy; ${id} is ${candidate.status}.`);
+    requireValidConfig(candidate);
+    requireGolden(candidate);
+    const evaluating = await sql<Array<{ id: string }>>`select id from policy_versions where domain = 'judge' and status = 'EVALUATING'`;
+    if (evaluating.length > 0) throw new Error(`One EVALUATING judge policy already exists (${evaluating.map((row) => row.id).join(", ")}); reject or promote it before activating another.`);
+    const updated = await sql`
+      update policy_versions
+      set status = 'EVALUATING'
+      where id = ${id} and domain = 'judge' and status = 'DRAFT'
+      returning id
+    `;
+    if (updated.length !== 1) throw new Error(`Could not activate ${id} for shadow evaluation; status changed concurrently.`);
+    console.log(JSON.stringify({ lane, action: "activate-shadow", id, status: "EVALUATING" }, null, 2));
+  } else if (command === "reject-shadow") {
+    const [id] = commandArgs;
+    if (!id || commandArgs.length !== 1) usage();
+    const candidate = await requirePolicy(id);
+    if (candidate.status !== "EVALUATING") throw new Error(`reject-shadow expects an EVALUATING policy; ${id} is ${candidate.status}.`);
+    const updated = await sql`
+      update policy_versions
+      set status = 'REJECTED'
+      where id = ${id} and domain = 'judge' and status = 'EVALUATING'
+      returning id
+    `;
+    if (updated.length !== 1) throw new Error(`Could not reject shadow candidate ${id}; status changed concurrently.`);
+    console.log(JSON.stringify({ lane, action: "reject-shadow", id, status: "REJECTED" }, null, 2));
   } else if (command === "compare") {
     const [candidateId, incumbentIdArg] = commandArgs;
     if (!candidateId || commandArgs.length > 2) usage();

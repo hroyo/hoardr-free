@@ -14,6 +14,7 @@ export const policyVersions = pgTable("policy_versions", {
 }, (table) => [
     uniqueIndex("policy_versions_domain_version_unique").on(table.domain, table.version),
     uniqueIndex("policy_versions_one_promoted_per_domain").on(table.domain).where(sql`status = 'PROMOTED'`),
+    uniqueIndex("policy_versions_one_evaluating_per_domain").on(table.domain).where(sql`status = 'EVALUATING'`),
     index("policy_versions_domain_status_idx").on(table.domain, table.status)
 ]);
 

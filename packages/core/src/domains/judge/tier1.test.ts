@@ -8,6 +8,9 @@ import {
   FixtureJudgeModelPort,
   GatewayJudgeModelPort,
   JudgeService,
+  JudgeShadowCostYieldError,
+  isJudgeShadowSampledListing,
+  judgeShadowCostDecision,
   mergeTier1Answers,
   compromisedByInjectionAnswers,
   seedJudgePolicyConfigJson,
@@ -95,8 +98,8 @@ class InMemoryJudgeRepository implements JudgeRepository {
     } as PolicyVersion;
   }
 
-  async findVerdict(listingId: string): Promise<JudgeVerdictRecord | undefined> {
-    return this.verdicts.find((verdict) => verdict.listingId === listingId);
+  async findVerdict(listingId: string, policyVersionId?: string): Promise<JudgeVerdictRecord | undefined> {
+    return this.verdicts.find((verdict) => verdict.listingId === listingId && (!policyVersionId || verdict.policyVersionId === policyVersionId));
   }
 
   async insertVerdictWithReceipt(input: { verdict: JudgeVerdictRecord; receipt: JudgeReceiptRecord }): Promise<void> {
@@ -495,5 +498,53 @@ describe("untrusted data wrapping and cost estimation", () => {
     expect(expensive).toBeGreaterThan(cheap);
     // flash-lite: 1000*1e-7 + 200*4e-7 = 1.8e-4 USD = 180 micros
     expect(cheap).toBe(180);
+  });
+});
+
+
+describe("M3 shadow evaluation primitives", () => {
+  it("uses a deterministic coordination-free listing sample", () => {
+    expect(isJudgeShadowSampledListing("lst_shadow_test")).toBe(isJudgeShadowSampledListing("lst_shadow_test"));
+    expect(isJudgeShadowSampledListing("lst_shadow_test", 0)).toBe(false);
+    expect(isJudgeShadowSampledListing("lst_shadow_test", 1)).toBe(true);
+  });
+
+  it("enforces production-first two-tier cost yield semantics", () => {
+    const cap = 1_000;
+    expect(judgeShadowCostDecision({ totalSpentMicros: 999, shadowSpentMicros: 199, dailyCapMicros: cap })).toEqual({ permitted: true, shadowCapMicros: 200 });
+    expect(judgeShadowCostDecision({ totalSpentMicros: 1_000, shadowSpentMicros: 0, dailyCapMicros: cap })).toEqual({ permitted: false, reason: "daily_cost_breaker", shadowCapMicros: 200 });
+    expect(judgeShadowCostDecision({ totalSpentMicros: 200, shadowSpentMicros: 200, dailyCapMicros: cap })).toEqual({ permitted: false, reason: "shadow_budget_yield", shadowCapMicros: 200 });
+  });
+
+  it("judges an explicit EVALUATING candidate under its own config without changing production resolution", async () => {
+    const promoted = testPolicy({
+      id: "pol_incumbent",
+      configJson: seedJudgePolicyConfigJson({ ...DEFAULT_JUDGE_POLICY_CONFIG, catalogExtractionEnabled: false })
+    });
+    const candidate = testPolicy({
+      id: "pol_candidate",
+      status: "EVALUATING",
+      configJson: seedJudgePolicyConfigJson({ ...DEFAULT_JUDGE_POLICY_CONFIG, catalogExtractionEnabled: true })
+    });
+    const port = new FixtureJudgeModelPort({ fixtures: { lst_test: goodTier1Answers() } });
+    const { service } = serviceWith(port, 0, [promoted]);
+    const result = await service.judgeListingUnderPolicy(listing({}), candidate);
+    expect(result.verdict.policyVersionId).toBe("pol_candidate");
+    expect(port.calls[0]?.catalogExtractionEnabled).toBe(true);
+    expect(result.verdict.structuredAttributesJson).toHaveProperty("catalogExtraction");
+  });
+
+  it("yields without writing a degraded shadow verdict when the cost breaker trips", async () => {
+    const candidate = testPolicy({
+      id: "pol_candidate",
+      status: "EVALUATING",
+      configJson: seedJudgePolicyConfigJson({ ...DEFAULT_JUDGE_POLICY_CONFIG, catalogExtractionEnabled: true })
+    });
+    const port = new FixtureJudgeModelPort({ fixtures: { lst_test: goodTier1Answers() } });
+    const { service, repository } = serviceWith(port, DEFAULT_JUDGE_POLICY_CONFIG.maxModelCostMicrosPerDay, []);
+    await expect(service.judgeListingUnderPolicy(listing({}), candidate, { yieldOnCostBreaker: true })).rejects.toBeInstanceOf(JudgeShadowCostYieldError);
+    expect(repository.verdicts).toHaveLength(0);
+    expect(repository.receipts).toHaveLength(0);
+    expect(port.calls).toHaveLength(0);
   });
 });

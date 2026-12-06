@@ -112,6 +112,38 @@ export function parseJudgePolicyConfigJson(configJson: Record<string, unknown>):
   };
 }
 
+export class JudgeShadowCostYieldError extends Error {
+  constructor(readonly spentMicros: number) {
+    super("shadow evaluation yielded to production judge spend before writing a degraded verdict");
+    this.name = "JudgeShadowCostYieldError";
+  }
+}
+
+export const JUDGE_SHADOW_SAMPLE_RATE = 0.15;
+export const JUDGE_SHADOW_BUDGET_FRACTION = 0.2;
+
+/** Deterministic, coordination-free shadow sampling. The same listing id samples identically in every runtime. */
+export function isJudgeShadowSampledListing(listingId: string, sampleRate = JUDGE_SHADOW_SAMPLE_RATE): boolean {
+  if (sampleRate <= 0) return false;
+  if (sampleRate >= 1) return true;
+  const digest = createHash("sha256").update(`judge-shadow-v1:${listingId}`).digest();
+  const value = digest.readUInt32BE(0) / 0xffffffff;
+  return value < sampleRate;
+}
+
+export function judgeShadowBudgetMicros(config: Pick<JudgePolicyConfig, "maxModelCostMicrosPerDay">): number {
+  return Math.floor(config.maxModelCostMicrosPerDay * JUDGE_SHADOW_BUDGET_FRACTION);
+}
+
+export function judgeShadowCostDecision(input: { totalSpentMicros: number; shadowSpentMicros: number; dailyCapMicros: number }):
+  | { permitted: true; shadowCapMicros: number }
+  | { permitted: false; reason: "daily_cost_breaker" | "shadow_budget_yield"; shadowCapMicros: number } {
+  const shadowCapMicros = Math.floor(input.dailyCapMicros * JUDGE_SHADOW_BUDGET_FRACTION);
+  if (input.totalSpentMicros >= input.dailyCapMicros) return { permitted: false, reason: "daily_cost_breaker", shadowCapMicros };
+  if (input.shadowSpentMicros >= shadowCapMicros) return { permitted: false, reason: "shadow_budget_yield", shadowCapMicros };
+  return { permitted: true, shadowCapMicros };
+}
+
 export type JudgeVerdictRecord = JudgeVerdict & {
   id: string;
   scamRisk: number;
@@ -131,7 +163,7 @@ export type JudgeRepository = {
   insertVerdictWithReceipt(input: { verdict: JudgeVerdictRecord; receipt: JudgeReceiptRecord }): Promise<void>;
   latestVerdictForListing(listingId: string): Promise<(JudgeVerdictRecord & { receipt?: JudgeReceiptRecord }) | undefined>;
   listPolicies(domain?: string): Promise<PolicyVersion[]>;
-  modelCostMicrosSince(isoStart: string): Promise<number>;
+  modelCostMicrosSince(isoStart: string, policyVersionId?: string): Promise<number>;
 };
 
 export type DeterministicCheck = { key: string; passed: boolean; detail: string };
@@ -620,8 +652,19 @@ export class JudgeService {
 
   async judgeListing(listing: Listing, input: { policyVersionId?: string } = {}): Promise<{ verdict: JudgeVerdictRecord; receipt: JudgeReceiptRecord; replayed: boolean }> {
     const { policy, config, failure } = await this.resolveProductionPolicy();
+    return this.judgeListingWithResolvedPolicy(listing, { policy, config, failure, policyVersionId: input.policyVersionId ?? policy.id });
+  }
+
+  /** Judge under an explicit candidate policy. Used by async shadow evaluation; never resolves or mutates production policy state. */
+  async judgeListingUnderPolicy(listing: Listing, policy: PolicyVersion, input: { yieldOnCostBreaker?: boolean } = {}): Promise<{ verdict: JudgeVerdictRecord; receipt: JudgeReceiptRecord; replayed: boolean }> {
+    const parsed = parseJudgePolicyConfigJson(policy.configJson);
+    if ("error" in parsed) throw new Error(`candidate judge policy config is invalid: ${parsed.error}`);
+    return this.judgeListingWithResolvedPolicy(listing, { policy, config: parsed.config, policyVersionId: policy.id, yieldOnCostBreaker: input.yieldOnCostBreaker === true });
+  }
+
+  private async judgeListingWithResolvedPolicy(listing: Listing, resolution: { policy: PolicyVersion; config: JudgePolicyConfig; failure?: string | undefined; policyVersionId: string; yieldOnCostBreaker?: boolean }): Promise<{ verdict: JudgeVerdictRecord; receipt: JudgeReceiptRecord; replayed: boolean }> {
+    const { policy, config, failure, policyVersionId } = resolution;
     const catalogExtractionEnabled = config.catalogExtractionEnabled === true;
-    const policyVersionId = input.policyVersionId ?? policy.id;
     const existing = await this.repository.findVerdict(listing.id, policyVersionId);
     if (existing) {
       const latest = await this.repository.latestVerdictForListing(listing.id);
@@ -675,6 +718,10 @@ export class JudgeService {
           this.logger("warn", "Tier-1 model call failed; degrading to deterministic-only judging", { listingId: listing.id, error: message.slice(0, 300) });
         }
       }
+    }
+
+    if (resolution.yieldOnCostBreaker && tier1?.status === "skipped_cost_breaker") {
+      throw new JudgeShadowCostYieldError(tier1.spentMicros);
     }
 
     let decision = decideJudgeVerdict(answers, config);
