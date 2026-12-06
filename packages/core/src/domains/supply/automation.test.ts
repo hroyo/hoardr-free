@@ -59,6 +59,7 @@ class MemorySupplyRepository implements SupplyRepository {
   }
   async listPhotosForListings(): Promise<ListingPhoto[]> { return this.photos; }
   async updateListingImageKeys(): Promise<void> { }
+  async updateCatalogProjection(): Promise<void> { }
   async insertRawCapture(): Promise<void> { }
   async insertListingWithCluster(input: { listing: Listing; clusterId: string; version: number }): Promise<void> {
     this.rows.set(input.listing.id, { ...input.listing, clusterId: input.clusterId as Listing["clusterId"], version: input.version });

@@ -5,6 +5,7 @@ import { IngestListingInputSchema, type Listing } from "@hoardr/contracts";
 import {
   CRAIGSLIST_SFBAY_FREE_SOURCE_ID,
   CRAIGSLIST_SFBAY_FREE_URL,
+  catalogProjectionFromVerdict,
   evaluateIngestCircuit,
   fetchAndStoreExternalImages,
   inferCraigslistCategory,
@@ -283,6 +284,7 @@ async function runExternalIngestionCommand(c: ApiContext, input: IngestExternalL
       const judgeResults = [];
       for (const listing of ingestion.newListings) {
         const judged = await tx.judge.judgeListing(listing);
+        await tx.supply.writeCatalogProjection(listing.id, catalogProjectionFromVerdict({ verdict: judged.verdict, listing }));
         judgeResults.push({ listingId: listing.id, verdict: judged.verdict.verdict, confidence: judged.verdict.confidence });
         if (judged.verdict.verdict === "reject") {
           await tx.supply.setListingStatus(listing.id, "REJECTED", { verifiedAt: new Date().toISOString() });
@@ -801,6 +803,7 @@ export const supplyRoutes = new Hono<{ Variables: Variables }>()
           : [];
         const listing = (await tx.supply.getListing(created.id)) ?? created;
         const judged = await tx.judge.judgeListing(listing);
+        await tx.supply.writeCatalogProjection(listing.id, catalogProjectionFromVerdict({ verdict: judged.verdict, listing }));
         if (judged.verdict.verdict === "reject") {
           await tx.supply.setListingStatus(listing.id, "REJECTED", { verifiedAt: new Date().toISOString() });
           return { listing, photos, matchCount: 0, judgeVerdict: judged.verdict };

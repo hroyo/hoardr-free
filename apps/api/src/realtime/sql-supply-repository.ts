@@ -1,4 +1,4 @@
-import type { Claim, Listing } from "@hoardr/contracts";
+import type { CatalogProjection, Claim, Listing } from "@hoardr/contracts";
 import { HoardrDomainError } from "@hoardr/contracts";
 import type { HoardrDbClient } from "@hoardr/db/client";
 import type { ListingPhoto, SupplyRepository } from "@hoardr/core/domains/supply/service";
@@ -218,6 +218,18 @@ export class SqlSupplyRepository implements SupplyRepository {
       order by listing_id asc, position asc, created_at asc
     `;
     return rows.map(asListingPhoto);
+  }
+
+  async updateCatalogProjection(listingId: string, projection: CatalogProjection | undefined): Promise<void> {
+    await this.sql`
+      update listings
+      set canonical_category = ${projection?.canonicalCategory ?? null},
+        subcategory = ${projection?.subcategory ?? null},
+        attrs = ${JSON.stringify(projection?.attrs ?? {})}::jsonb,
+        catalog_projection = ${projection ? JSON.stringify(projection) : null}::jsonb,
+        updated_at = now()
+      where id = ${listingId}
+    `;
   }
 
   async updateListingImageKeys(listingId: string, imageKeys: string[]): Promise<void> {

@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { HoardrDomainError, type Claim, type IngestListingInput, type Listing, type ListingSource } from "@hoardr/contracts";
+import { HoardrDomainError, type CatalogProjection, type Claim, type IngestListingInput, type Listing, type ListingSource } from "@hoardr/contracts";
 import { freshnessHoursForSource, supplyAutomationConfigFromEnv, type SupplyAutomationConfig } from "./config.js";
 import { chooseBestTier2Duplicate, dedupeFactsFromIngestCandidate, dedupeFactsFromListing } from "./dedupe.js";
 import { createHttpListingRevalidator, type ListingRevalidator } from "./revalidation.js";
@@ -114,6 +114,7 @@ export type SupplyRepository = {
   }): Promise<(Listing & { version: number }) | undefined>;
   searchListings(input: { query?: string; limit: number }): Promise<Listing[]>;
   updateListingStatus(listingId: string, status: Listing["status"], input?: { verifiedAt?: string; takedownRequestedAt?: string }): Promise<(Listing & { version: number }) | undefined>;
+  updateCatalogProjection?(listingId: string, projection: CatalogProjection | undefined): Promise<void>;
   findExpiredClaim?(beforeIso: string): Promise<Claim | undefined>;
   releaseClaimAtomic(input: {
     claimId: string;
@@ -357,6 +358,11 @@ export class SupplyService {
   async listPhotosForListings(listingIds: string[]): Promise<ListingPhoto[]> {
     if (listingIds.length === 0) return [];
     return this.repository.listPhotosForListings(listingIds);
+  }
+
+  async writeCatalogProjection(listingId: string, projection: CatalogProjection | undefined): Promise<void> {
+    if (!this.repository.updateCatalogProjection) throw new HoardrDomainError("POLICY_BLOCKED", "Catalog projections are not supported by this supply repository.");
+    await this.repository.updateCatalogProjection(listingId, projection);
   }
 
   async setListingStatus(listingId: string, status: Listing["status"], input: { verifiedAt?: string; takedownRequestedAt?: string } = {}): Promise<Listing> {

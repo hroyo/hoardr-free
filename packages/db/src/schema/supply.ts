@@ -1,3 +1,4 @@
+import type { CatalogCanonicalCategory, CatalogProjection, CatalogProjectionAttributes, CatalogSubcategory } from "@hoardr/contracts";
 import { boolean, doublePrecision, index, integer, jsonb, pgTable, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
 import { users } from "./identity.js";
 
@@ -53,6 +54,10 @@ export const listings = pgTable("listings", {
   longitude: doublePrecision("longitude"),
   imageKeys: jsonb("image_keys").$type<string[]>().notNull().default([]),
   attributesJson: jsonb("attributes_json").$type<Record<string, unknown>>().notNull().default({}),
+  canonicalCategory: text("canonical_category").$type<CatalogCanonicalCategory>(),
+  subcategory: text("subcategory").$type<CatalogSubcategory>(),
+  attrs: jsonb("attrs").$type<CatalogProjectionAttributes>().notNull().default({}),
+  catalogProjection: jsonb("catalog_projection").$type<CatalogProjection>(),
   version: integer("version").notNull().default(1),
   lastSeenAt: timestamp("last_seen_at", { withTimezone: true }).notNull().defaultNow(),
   freshUntil: timestamp("fresh_until", { withTimezone: true }).notNull(),
@@ -62,6 +67,8 @@ export const listings = pgTable("listings", {
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow()
 }, (table) => [
   index("listings_status_created_idx").on(table.status, table.createdAt),
+  index("listings_canonical_category_idx").on(table.canonicalCategory),
+  index("listings_attrs_gin_idx").using("gin", table.attrs),
   index("listings_owner_idx").on(table.ownerUserId),
   index("listings_cluster_idx").on(table.clusterId),
   uniqueIndex("listings_source_external_key_unique").on(table.sourceId, table.externalKey)

@@ -5,6 +5,7 @@ import type { TraceVariables } from "../middleware/trace.js";
 import { getApiServices } from "../realtime/composition.js";
 import {
   buildJudgeRegressionAlarmCommand,
+  catalogProjectionFromVerdict,
   isJudgeShadowSampledListing,
   JudgeService,
   JudgeShadowCostYieldError,
@@ -375,6 +376,7 @@ export const judgeRoutes = new Hono<{ Variables: Variables }>()
         const listing = await tx.supply.getListing(input.listingId);
         if (!listing) throw new Error("Listing not found.");
         const judged = await tx.judge.judgeListing(listing, input.policyVersionId ? { policyVersionId: input.policyVersionId } : {});
+        if (!input.policyVersionId) await tx.supply.writeCatalogProjection(listing.id, catalogProjectionFromVerdict({ verdict: judged.verdict, listing }));
         if (judged.verdict.verdict === "reject") {
           await tx.supply.setListingStatus(listing.id, "REJECTED", { verifiedAt: new Date().toISOString() });
         }
