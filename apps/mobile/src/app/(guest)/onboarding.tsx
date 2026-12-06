@@ -6,7 +6,7 @@ import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from "
 import { colorTokens, fontFamilyTokens, radiusTokens, typeScaleTokens } from "@hoardr/brand";
 import { markOnboarded, stashPendingWant } from "@/lib/onboarding";
 
-type Pose = "hidden" | "close" | "full";
+type Pose = "hidden" | "peek" | "full";
 type Step =
   | { kind: "line"; text: string; pose: Pose }
   | { kind: "ask"; id: "what" | "where" | "name"; prompt: string; placeholder: string; pose: Pose }
@@ -14,7 +14,7 @@ type Step =
 
 const STEPS: Step[] = [
   { kind: "line", pose: "hidden", text: "hey. psst. down here." },
-  { kind: "line", pose: "close", text: "too close." },
+  { kind: "line", pose: "peek", text: "oh no. act natural." },
   { kind: "line", pose: "full", text: "hi. i'm hoardr. i find free stuff." },
   { kind: "ask", id: "what", pose: "full", prompt: "what brings you here?", placeholder: "moving, a crib, camping gear…" },
   { kind: "ask", id: "where", pose: "full", prompt: "where do you live?", placeholder: "san francisco, oakland, near the lake…" },
@@ -22,10 +22,13 @@ const STEPS: Step[] = [
   { kind: "finale", pose: "full", text: "perfect, {{name}}. when i find something for your {{what}}, i need somewhere to send the proof. no account, no loot — those are the rules of the curb." }
 ];
 
+const raccoonWidth = 220;
+const raccoonHeight = raccoonWidth * (888 / 520);
+
 const POSES: Record<Pose, { opacity: number; y: number; scale: number }> = {
-  hidden: { opacity: 0, y: 170, scale: 0.9 },
-  close: { opacity: 1, y: 92, scale: 1.85 },
-  full: { opacity: 1, y: 20, scale: 1 }
+  hidden: { opacity: 0, y: 250, scale: 0.66 },
+  peek: { opacity: 1, y: 224, scale: 0.66 },
+  full: { opacity: 1, y: 48, scale: 0.82 }
 };
 
 const raccoonImage = require("../../../assets/images/raccoon-pawsup-520.webp");
@@ -102,9 +105,9 @@ function Mascot({ pose }: { pose: Pose }) {
   }));
 
   return (
-    <View style={{ height: 220, overflow: "hidden", alignItems: "center", justifyContent: "flex-end" }} pointerEvents="none">
+    <View style={{ alignItems: "center", justifyContent: "flex-end" }} pointerEvents="none">
       <Animated.View style={animatedStyle}>
-        <Image source={raccoonImage} style={{ width: 220, height: 220 }} resizeMode="contain" accessibilityIgnoresInvertColors />
+        <Image source={raccoonImage} style={{ width: raccoonWidth, height: raccoonHeight }} resizeMode="contain" accessibilityIgnoresInvertColors />
       </Animated.View>
     </View>
   );
@@ -150,7 +153,7 @@ export default function OnboardingScreen() {
 
   return (
     <View style={{ flex: 1, backgroundColor: colorTokens.background }}>
-      <View pointerEvents="none" style={{ position: "absolute", top: "27%", left: 0, right: 0, alignItems: "center" }}>
+      <View pointerEvents="none" style={{ position: "absolute", bottom: 0, left: 0, right: 0, height: 330, overflow: "hidden", alignItems: "center", justifyContent: "flex-end" }}>
         <Mascot pose={step.pose} />
       </View>
       {step.pose === "hidden" ? <HandPeek /> : null}
