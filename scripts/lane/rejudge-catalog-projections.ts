@@ -6,15 +6,19 @@ import { resolveAdminScriptLane } from "./script-lane.js";
 const { lane, values, args } = resolveAdminScriptLane();
 const apply = args.includes("--apply");
 const limitArg = args.find((arg) => arg.startsWith("--limit="));
-const limit = Math.max(1, Math.min(500, Number(limitArg?.slice("--limit=".length) ?? 100)));
+const limit = Math.max(1, Math.min(2_000, Number(limitArg?.slice("--limit=".length) ?? 100)));
 if (!Number.isFinite(limit)) throw new Error("--limit must be a finite number.");
+const explicitListingIds = args.filter((arg) => arg.startsWith("--listing=")).map((arg) => arg.slice("--listing=".length)).filter(Boolean);
+const concurrencyArg = args.find((arg) => arg.startsWith("--concurrency="));
+const concurrency = Math.max(1, Math.min(10, Number(concurrencyArg?.slice("--concurrency=".length) ?? 4)));
+if (!Number.isFinite(concurrency)) throw new Error("--concurrency must be a finite number.");
 
 const connectionString = values.DATABASE_URL_DIRECT;
 const apiBaseUrl = values.API_BASE_URL?.replace(/\/$/, "");
-const workerToken = values.INTERNAL_WORKER_TOKEN ?? values.CRON_SECRET;
+const workerToken = values.CRON_SECRET ?? values.INTERNAL_WORKER_TOKEN;
 if (!connectionString || connectionString.includes("replace-")) throw new Error(`DATABASE_URL_DIRECT is required in env/${lane}.env.`);
 if (!apiBaseUrl || apiBaseUrl.includes("replace-")) throw new Error(`API_BASE_URL is required in env/${lane}.env.`);
-if (!workerToken || workerToken.includes("replace-")) throw new Error(`INTERNAL_WORKER_TOKEN or CRON_SECRET is required in env/${lane}.env.`);
+if (!workerToken || workerToken.includes("replace-")) throw new Error(`CRON_SECRET or INTERNAL_WORKER_TOKEN is required in env/${lane}.env.`);
 
 type ListingRow = { id: string; created_at: Date | string };
 type PolicyRow = { id: string; config_json: Record<string, unknown> | string };
@@ -35,7 +39,13 @@ try {
   const parsedConfig = parseJudgePolicyConfigJson(jsonObject(policy.config_json));
   if ("error" in parsedConfig) throw new Error(`PROMOTED judge policy config is invalid: ${parsedConfig.error}`);
 
-  const listings = await sql<ListingRow[]>`
+  const listings = explicitListingIds.length > 0 ? await sql<ListingRow[]>`
+    select id, created_at
+    from listings
+    where status = 'ACTIVE' and id = any(${explicitListingIds})
+    order by created_at asc
+    limit ${limit}
+  ` : await sql<ListingRow[]>`
     select id, created_at
     from listings
     where status = 'ACTIVE'
@@ -49,6 +59,7 @@ try {
     promotedPolicyVersionId: policy.id,
     catalogExtractionEnabled: parsedConfig.config.catalogExtractionEnabled === true,
     activeListingsSelected: listings.length,
+    explicitListingCount: explicitListingIds.length,
     listingIds: listings.map((row) => row.id)
   };
   if (!apply) {
@@ -57,35 +68,46 @@ try {
   } else {
     const results: Array<Record<string, unknown>> = [];
     const errors: Array<Record<string, unknown>> = [];
-    for (const row of listings) {
-      const idempotencyKey = `catalog-projection-backfill-${lane}-${policy.id}-${row.id}`;
-      try {
-        const response = await fetch(`${apiBaseUrl}/v1/judge/commands/judge-listing`, {
-          method: "POST",
-          headers: {
-            authorization: `Bearer ${workerToken}`,
-            "content-type": "application/json",
-            "idempotency-key": idempotencyKey
-          },
-          body: JSON.stringify({ listingId: row.id }),
-          signal: AbortSignal.timeout(180_000)
-        });
-        const body = await response.json().catch(() => ({})) as Record<string, unknown>;
-        if (!response.ok) {
-          errors.push({ listingId: row.id, status: response.status, body });
-          continue;
+    const queue = [...listings];
+    async function worker(): Promise<void> {
+      for (;;) {
+        const row = queue.shift();
+        if (!row) return;
+        const idempotencyKey = `catalog-projection-backfill-${lane}-${policy.id}-${row.id}`;
+        try {
+          const response = await fetch(`${apiBaseUrl}/v1/judge/commands/judge-listing`, {
+            method: "POST",
+            headers: {
+              authorization: `Bearer ${workerToken}`,
+              "content-type": "application/json",
+              "idempotency-key": idempotencyKey
+            },
+            body: JSON.stringify({ listingId: row.id }),
+            signal: AbortSignal.timeout(180_000)
+          });
+          const body = await response.json().catch(() => ({})) as Record<string, unknown>;
+          if (!response.ok) {
+            errors.push({ listingId: row.id, status: response.status, body });
+            continue;
+          }
+          const verdict = body.verdict as Record<string, unknown> | undefined;
+          results.push({
+            listingId: row.id,
+            verdict: verdict?.verdict,
+            confidence: verdict?.confidence,
+            policyVersionId: verdict?.policyVersionId,
+            replayed: body.replayed === true
+          });
+        } catch (error) {
+          errors.push({ listingId: row.id, error: error instanceof Error ? error.message : String(error) });
         }
-        const verdict = body.verdict as Record<string, unknown> | undefined;
-        results.push({
-          listingId: row.id,
-          verdict: verdict?.verdict,
-          confidence: verdict?.confidence,
-          policyVersionId: verdict?.policyVersionId,
-          replayed: body.replayed === true
-        });
-      } catch (error) {
-        errors.push({ listingId: row.id, error: error instanceof Error ? error.message : String(error) });
       }
+    }
+    await Promise.all(Array.from({ length: concurrency }, () => worker()));
+    const verdictCounts: Record<string, number> = {};
+    for (const result of results) {
+      const key = String(result.verdict ?? "unknown");
+      verdictCounts[key] = (verdictCounts[key] ?? 0) + 1;
     }
 
     const projectionRows = listings.length === 0 ? [] : await sql<Array<{
@@ -107,7 +129,10 @@ try {
       dryRun: false,
       completed: results.length,
       failed: errors.length,
-      results,
+      concurrency,
+      verdictCounts,
+      results: results.slice(0, 25),
+      resultRowsOmitted: Math.max(0, results.length - 25),
       errors: errors.slice(0, 25),
       projectionRows: projectionRows[0]
     }, null, 2));
