@@ -14,7 +14,6 @@ import {
   runJudgeRegressionBackcheck,
   selectNeedsReviewRescueBatch,
   buildJudgeWorldDriftAlarmCommand,
-  confidenceBucket,
   emptyJudgeWorldDistribution,
   evaluateJudgeWorldDrift,
   type JudgeRegressionBackcheckResult,
@@ -454,34 +453,55 @@ async function needsReviewRescueHandler(c: ApiContext): Promise<Response> {
   return c.json({ ...result, verifiedAt: new Date().toISOString() }, 200);
 }
 
-type WorldDriftVerdictRow = {
-  verdict: "keeper" | "reject" | "needs_review";
-  confidence: number;
-  model_cost_micros: number;
-  created_at: Date | string;
-  structured_attributes_json: Record<string, unknown> | string;
+type WorldDriftAggregateRow = {
+  current_total: number | string;
+  baseline_total: number | string;
+  current_keeper: number | string;
+  baseline_keeper: number | string;
+  current_reject: number | string;
+  baseline_reject: number | string;
+  current_needs_review: number | string;
+  baseline_needs_review: number | string;
+  current_degraded: number | string;
+  baseline_degraded: number | string;
+  current_cost_micros: number | string;
+  baseline_cost_micros: number | string;
 };
 
-function summarizeWorldRows(rows: WorldDriftVerdictRow[], sinceMs: number, untilMs: number) {
-  const out = emptyJudgeWorldDistribution();
-  for (const row of rows) {
-    const at = new Date(row.created_at).getTime();
-    if (at < sinceMs || at >= untilMs) continue;
-    out.total += 1;
-    if (row.verdict === "keeper") out.keeper += 1;
-    if (row.verdict === "reject") out.reject += 1;
-    if (row.verdict === "needs_review") out.needsReview += 1;
-    out.costMicros += Number(row.model_cost_micros ?? 0);
-    const attrs = jsonObject(row.structured_attributes_json);
-    if (attrs.tier1Status === "degraded" || attrs.tier1Status === "skipped_cost_breaker") out.degraded += 1;
-    const bucket = confidenceBucket(Number(row.confidence ?? 0));
-    out.confidenceBuckets[bucket] = (out.confidenceBuckets[bucket] ?? 0) + 1;
-    const extraction = attrs.catalogExtraction && typeof attrs.catalogExtraction === "object" ? attrs.catalogExtraction as Record<string, unknown> : undefined;
-    const itemType = typeof extraction?.itemType === "string" ? extraction.itemType : typeof attrs.normalizedCategory === "string" ? attrs.normalizedCategory : "uncategorized";
-    const category = itemType.includes(".") ? itemType.slice(0, itemType.indexOf(".")) : itemType;
-    out.categories[category] = (out.categories[category] ?? 0) + 1;
+type WorldDriftMixRow = {
+  key: string;
+  current_count: number | string;
+  baseline_count: number | string;
+};
+
+function distributionsFromWorldDriftRows(input: {
+  aggregate: WorldDriftAggregateRow;
+  confidenceRows: WorldDriftMixRow[];
+  categoryRows: WorldDriftMixRow[];
+}) {
+  const current = emptyJudgeWorldDistribution();
+  const baseline = emptyJudgeWorldDistribution();
+  current.total = numeric(input.aggregate.current_total);
+  baseline.total = numeric(input.aggregate.baseline_total);
+  current.keeper = numeric(input.aggregate.current_keeper);
+  baseline.keeper = numeric(input.aggregate.baseline_keeper);
+  current.reject = numeric(input.aggregate.current_reject);
+  baseline.reject = numeric(input.aggregate.baseline_reject);
+  current.needsReview = numeric(input.aggregate.current_needs_review);
+  baseline.needsReview = numeric(input.aggregate.baseline_needs_review);
+  current.degraded = numeric(input.aggregate.current_degraded);
+  baseline.degraded = numeric(input.aggregate.baseline_degraded);
+  current.costMicros = numeric(input.aggregate.current_cost_micros);
+  baseline.costMicros = numeric(input.aggregate.baseline_cost_micros);
+  for (const row of input.confidenceRows) {
+    current.confidenceBuckets[row.key] = numeric(row.current_count);
+    baseline.confidenceBuckets[row.key] = numeric(row.baseline_count);
   }
-  return out;
+  for (const row of input.categoryRows) {
+    current.categories[row.key] = numeric(row.current_count);
+    baseline.categories[row.key] = numeric(row.baseline_count);
+  }
+  return { current, baseline };
 }
 
 async function executeWorldDriftCheck(c: ApiContext): Promise<Record<string, unknown>> {
@@ -492,19 +512,70 @@ async function executeWorldDriftCheck(c: ApiContext): Promise<Record<string, unk
   const policy = promoted[0]!;
   const url = new URL(c.req.url);
   const now = Date.now();
-  const currentStart = now - 24 * 60 * 60 * 1000;
-  const baselineStart = now - 8 * 24 * 60 * 60 * 1000;
-  const rows = await services.client.sql<WorldDriftVerdictRow[]>`
-    select verdict, confidence, model_cost_micros, created_at, structured_attributes_json
+  const currentStart = new Date(now - 24 * 60 * 60 * 1000).toISOString();
+  const baselineStart = new Date(now - 8 * 24 * 60 * 60 * 1000).toISOString();
+  const aggregateRows = await services.client.sql<WorldDriftAggregateRow[]>`
+    select
+      count(*) filter (where created_at >= ${currentStart})::int as current_total,
+      count(*) filter (where created_at < ${currentStart})::int as baseline_total,
+      count(*) filter (where created_at >= ${currentStart} and verdict = 'keeper')::int as current_keeper,
+      count(*) filter (where created_at < ${currentStart} and verdict = 'keeper')::int as baseline_keeper,
+      count(*) filter (where created_at >= ${currentStart} and verdict = 'reject')::int as current_reject,
+      count(*) filter (where created_at < ${currentStart} and verdict = 'reject')::int as baseline_reject,
+      count(*) filter (where created_at >= ${currentStart} and verdict = 'needs_review')::int as current_needs_review,
+      count(*) filter (where created_at < ${currentStart} and verdict = 'needs_review')::int as baseline_needs_review,
+      count(*) filter (where created_at >= ${currentStart} and structured_attributes_json->>'tier1Status' in ('degraded', 'skipped_cost_breaker'))::int as current_degraded,
+      count(*) filter (where created_at < ${currentStart} and structured_attributes_json->>'tier1Status' in ('degraded', 'skipped_cost_breaker'))::int as baseline_degraded,
+      coalesce(sum(model_cost_micros) filter (where created_at >= ${currentStart}), 0)::float8 as current_cost_micros,
+      coalesce(sum(model_cost_micros) filter (where created_at < ${currentStart}), 0)::float8 as baseline_cost_micros
     from verdicts
     where policy_version_id = ${policy.id}
-      and created_at >= ${new Date(baselineStart).toISOString()}
-    order by created_at desc
-    limit 10000
+      and created_at >= ${baselineStart}
   `;
+  const aggregate = aggregateRows[0];
+  if (!aggregate) return { status: "error", error: "world-drift aggregate query returned no rows" };
+  const confidenceRows = await services.client.sql<WorldDriftMixRow[]>`
+    select
+      case
+        when confidence < 0.3 then '0.0-0.3'
+        when confidence < 0.5 then '0.3-0.5'
+        when confidence < 0.68 then '0.5-0.68'
+        when confidence < 0.85 then '0.68-0.85'
+        else '0.85-1.0'
+      end as key,
+      count(*) filter (where created_at >= ${currentStart})::int as current_count,
+      count(*) filter (where created_at < ${currentStart})::int as baseline_count
+    from verdicts
+    where policy_version_id = ${policy.id}
+      and created_at >= ${baselineStart}
+    group by 1
+  `;
+  const categoryRows = await services.client.sql<WorldDriftMixRow[]>`
+    select
+      case
+        when raw_item_type like '%.%' then split_part(raw_item_type, '.', 1)
+        else raw_item_type
+      end as key,
+      count(*) filter (where created_at >= ${currentStart})::int as current_count,
+      count(*) filter (where created_at < ${currentStart})::int as baseline_count
+    from (
+      select
+        coalesce(
+          nullif(structured_attributes_json->'catalogExtraction'->>'itemType', ''),
+          nullif(structured_attributes_json->>'normalizedCategory', ''),
+          'uncategorized'
+        ) as raw_item_type,
+        created_at
+      from verdicts
+      where policy_version_id = ${policy.id}
+        and created_at >= ${baselineStart}
+    ) verdict_rows
+    group by 1
+  `;
+  const { current, baseline } = distributionsFromWorldDriftRows({ aggregate, confidenceRows, categoryRows });
   const drift = evaluateJudgeWorldDrift({
-    current: summarizeWorldRows(rows, currentStart, now),
-    baseline: summarizeWorldRows(rows, baselineStart, currentStart),
+    current,
+    baseline,
     config: {
       ...(url.searchParams.get("driftMinSample") ? { minSampleCount: boundedInteger(url.searchParams.get("driftMinSample"), 20, 1, 1000) } : {}),
       ...(url.searchParams.get("driftMaxVerdictRateShift") ? { maxVerdictRateShift: boundedNumber(url.searchParams.get("driftMaxVerdictRateShift"), 0.2, 0, 1) } : {}),
@@ -528,7 +599,7 @@ async function executeWorldDriftCheck(c: ApiContext): Promise<Record<string, unk
     });
     alarm = { alarmEventId: written.event.id, alarmReplayed: written.replayed };
   }
-  return { ...drift, promotedPolicyVersionId: policy.id, windowHours: 24, baselineWindowHours: 168, rowCount: rows.length, ...alarm };
+  return { ...drift, promotedPolicyVersionId: policy.id, windowHours: 24, baselineWindowHours: 168, rowCount: current.total + baseline.total, ...alarm };
 }
 
 async function worldDriftHandler(c: ApiContext): Promise<Response> {
