@@ -33,7 +33,7 @@ function configuredWebBaseUrl(): string | undefined {
   return candidates.find((value) => value.startsWith("https://"))?.replace(/\/+$/, "");
 }
 
-const limit = numberArg("limit", 18, 1, 60);
+const limit = numberArg("limit", 18, 1, 1000);
 const perCategory = numberArg("per-category", 2, 1, 8);
 const expiresInSeconds = numberArg("photo-url-seconds", 60 * 60 * 24, 300, 60 * 60 * 24 * 7);
 const categoryFilter = stringArg("category");
@@ -204,24 +204,17 @@ function replayDeterministicOnly(row: ReviewRow, config: JudgePolicyConfig): Det
 }
 
 function chooseDeterministicRows(rows: ReviewRow[], replay: Map<string, DeterministicReplay>): ReviewRow[] {
-  // Audit ordering: veto rejects first (is the cheap filter precise?), then
-  // divergences where the live pipeline rejected but the deterministic tier
-  // alone would have passed the listing through to the model (the piano shape),
-  // then everything else round-robined for context.
-  const vetoed = rows.filter((row) => replay.get(row.id)?.outcome === "veto_reject");
-  const divergent = rows.filter((row) => replay.get(row.id)?.outcome !== "veto_reject" && row.verdict === "reject");
-  const rest = rows.filter((row) => !vetoed.includes(row) && !divergent.includes(row));
-  const chosen: ReviewRow[] = [];
-  const seen = new Set<string>();
-  const push = (row: ReviewRow) => {
-    if (chosen.length >= limit || seen.has(row.id)) return;
-    seen.add(row.id);
-    chosen.push(row);
+  // Audit both directions: what the gates stop (vetoes first, then thin
+  // evidence) and what they pass (false negatives live there). Half the
+  // sample goes to stopped listings, the rest to passed ones.
+  const rank = (row: ReviewRow) => {
+    const outcome = replay.get(row.id)?.outcome;
+    return outcome === "veto_reject" ? 0 : outcome === "needs_review" ? 1 : 2;
   };
-  for (const row of vetoed.slice(0, Math.ceil(limit / 2))) push(row);
-  for (const row of divergent) push(row);
-  for (const row of rest) push(row);
-  return chosen;
+  const sorted = [...rows].sort((a, b) => rank(a) - rank(b));
+  const stopped = sorted.filter((row) => rank(row) < 2);
+  const passed = sorted.filter((row) => rank(row) === 2);
+  return [...stopped.slice(0, Math.ceil(limit / 2)), ...passed.slice(0, limit - Math.ceil(limit / 2))].slice(0, limit);
 }
 
 function chooseBalancedRows(rows: ReviewRow[]): ReviewRow[] {
@@ -240,7 +233,7 @@ function chooseBalancedRows(rows: ReviewRow[]): ReviewRow[] {
   // Round-robin verdict classes first. False rejects and false keepers have
   // opposite costs, so a useful review worksheet must not become a keeper-only
   // sample merely because keepers are the rows most recently touched.
-  for (;;) {
+  for (; ;) {
     if (chosen.length >= limit) return chosen;
     let added = false;
     for (const verdict of verdictOrder) {
@@ -320,32 +313,26 @@ function rowHtml(row: ReviewRow, photos: PhotoView[], webBaseUrl: string | undef
     ? '<div class="no-photo">no photo evidence</div>'
     : photos.map((photo) => `<a href="${escapeHtml(photo.url)}" target="_blank" rel="noreferrer"><img src="${escapeHtml(photo.url)}" alt="photo evidence for ${escapeHtml(row.title)}" loading="lazy" /></a>`).join("");
 
-  return `<article class="card" data-listing-card="${id}">
+  return `<article class="card" data-listing-card="${id}" data-replay="${replay ? replay.outcome : ""}">
     <header>
       <div>
-        <div class="eyebrow">live verdict: ${escapeHtml(verdict)} <span class="eyebrow-dim">· listing status ${escapeHtml(row.status)}</span></div>
+        ${replay ? '<div class="eyebrow">deterministic pre-filter audit</div>' : `<div class="eyebrow">live verdict: ${escapeHtml(verdict)} <span class="eyebrow-dim">· listing status ${escapeHtml(row.status)}</span></div>`}
         <h2>${escapeHtml(row.title)}</h2>
         <div class="muted small">${id} · updated ${escapeHtml(iso(row.updated_at))}</div>
       </div>
       <div class="links">
-        ${row.status === "ACTIVE" && hoardrUrl ? `<a href="${escapeHtml(hoardrUrl)}" target="_blank" rel="noreferrer">Hoardr web</a>` : `<span class="muted small">not public · ${escapeHtml(row.status)}</span>`}
+        ${replay ? "" : (row.status === "ACTIVE" && hoardrUrl ? `<a href="${escapeHtml(hoardrUrl)}" target="_blank" rel="noreferrer">Hoardr web</a>` : `<span class="muted small">not public · ${escapeHtml(row.status)}</span>`)}
         ${originalUrl ? `<a href="${escapeHtml(originalUrl)}" target="_blank" rel="noreferrer">original ${escapeHtml(sourceName(attributes))}</a>` : ""}
       </div>
     </header>
     <div class="photos">${photoHtml}</div>
     ${replay ? `<section class="detpanel ${replay.outcome}">
       <h3>Deterministic pre-filter replay <span class="muted small">zero model cost — no Tier-1 involved</span></h3>
-      <div class="kv"><span>outcome</span><strong>${replay.outcome === "veto_reject" ? "REJECT — veto, model never called" : replay.outcome === "pass_to_model" ? "PASS — would pay for a model call" : "NEEDS_REVIEW — evidence too thin, model skipped"}</strong></div>
+      <div class="kv"><span>outcome</span><strong>${replay.outcome === "veto_reject" ? "REJECTED by a gate" : replay.outcome === "needs_review" ? "HELD — evidence too thin" : "passed"}</strong></div>
       <div class="kv"><span>evidence gates</span><strong>${replay.evidenceComponents ? `title ${replay.evidenceComponents.substantive_title ? "yes" : "NO"} · description ${replay.evidenceComponents.description} · location ${replay.evidenceComponents.location ? "yes" : "NO"} · photos ${replay.evidenceComponents.photos ? "yes" : "NO"}` : "—"}</strong></div>
-      ${replay.vetoReasons.length > 0 ? `<div class="kv"><span>veto patterns hit</span><strong>${escapeHtml(replay.vetoReasons.join("; "))}</strong></div>` : '<div class="kv"><span>veto patterns hit</span><strong>none — deterministic tier has no objection</strong></div>'}
-      ${replay.outcome === "pass_to_model"
-        ? '<p class="explain">No deterministic objection. In production this listing would go straight to the model — nothing here decides whether it is good, only that the cheap gates do not kill it.</p>'
-        : `<p class="explain">${escapeHtml(replay.explanation)}</p>`}
-      ${vetoReasons.length > 0 ? `<div class="livekill"><strong>why the live pipeline rejected this:</strong> ${escapeHtml(vetoReasons.join("; "))}${row.worth_explanation && !row.worth_explanation.includes(vetoReasons[0] as string) ? `<br><span class="muted small">${escapeHtml(row.worth_explanation)}</span>` : ""}</div>` : row.verdict === "reject" ? `<div class="livekill"><strong>why the live pipeline rejected this:</strong> ${escapeHtml(row.worth_explanation ?? "no explanation recorded")}</div>` : ""}
-      ${row.verdict && ((replay.outcome === "veto_reject") !== (row.verdict === "reject"))
-        ? `<div class="divergence">divergence: deterministic tier says <strong>${replay.outcome === "veto_reject" ? "reject" : "no objection"}</strong> but the live pipeline verdict is <strong>${escapeHtml(row.verdict)}</strong>${replay.outcome !== "veto_reject" && row.verdict === "reject" ? " — the model, not the deterministic filter, killed this listing" : ""}</div>`
-        : ""}
-      <details><summary>deterministic checks</summary>${replay.checks.map((check) => `<div class="kv"><span>${escapeHtml(check.key)}</span><strong>${check.passed ? "pass" : "FAIL"} — ${escapeHtml(check.detail)}</strong></div>`).join("")}</details>
+      ${replay.vetoReasons.length > 0 ? `<div class="kv"><span>veto patterns hit</span><strong>${escapeHtml(replay.vetoReasons.join("; "))}</strong></div>` : '<div class="kv"><span>veto patterns hit</span><strong>none</strong></div>'}
+      <p class="explain">${escapeHtml(replay.explanation)}</p>
+      <details><summary>gate checks</summary>${replay.checks.map((check) => `<div class="kv"><span>${escapeHtml(check.key)}</span><strong>${check.passed ? "pass" : "FAIL"} — ${escapeHtml(check.detail)}</strong></div>`).join("")}</details>
     </section>` : ""}
     <div class="grid">
       <section>
@@ -466,13 +453,15 @@ button { border:1px solid #42633f; background:#1f351f; color:var(--green); paddi
 .divergence { margin-top:10px; border:1px solid #705333; background:#2a2116; color:#ffd39a; border-radius:9px; padding:9px 11px; }
 .livekill { margin-top:10px; border:1px solid #6a3a3a; background:#2a1616; color:#ffb3ae; border-radius:9px; padding:9px 11px; }
 .eyebrow-dim { color:var(--muted); font-weight:500; }
+.filterbar { display:flex; align-items:center; gap:10px; margin:14px 0 20px; }
+.filterbar select { width:auto; }
 @media (max-width:850px) { .grid,.review { grid-template-columns:1fr; } .card header { display:block; } .links { text-align:left; flex-direction:row; flex-wrap:wrap; margin-top:8px; } }
 </style>
 </head>
 <body><main>
 <h1>${deterministicMode ? "Deterministic pre-filter audit" : "Hoardr catalog truth review"}</h1>
 <div class="muted">lane <strong>${escapeHtml(lane)}</strong> · generated ${escapeHtml(generatedAt)} · ${rows.length} listings</div>
-${deterministicMode ? `<div class="notice"><strong>How to review:</strong> each card replays the <strong>deterministic pre-filter only</strong> — pure pattern matching, zero model cost — against the live verdict. Veto rejects come first: for each, ask <em>is this really junk no human would want?</em> Then divergences, where the model (not the pre-filter) killed the listing: ask <em>was the model right, or did it massacre something a specialist persona would want?</em> Entries save in this browser's local storage. Use “copy review JSON” when finished and paste the result back to the agent.</div>` : `<div class="notice"><strong>How to review:</strong> compare the source evidence and photos with the judge decision and extracted catalog fields. For each card choose an extraction assessment, a judge-decision assessment, and write the shortest useful note. Entries save in this browser's local storage. Use “copy review JSON” when finished and paste the result back to the agent.</div>`}
+${deterministicMode ? `<div class="filterbar"><label for="cardFilter" class="muted small">show</label><select id="cardFilter"><option value="stopped" selected>stopped by gates</option><option value="veto">gate veto only</option><option value="thin">thin evidence only</option><option value="all">all</option></select> <button id="exportReview" type="button">copy review JSON</button> <span id="exportStatus" class="muted"></span></div>` : `<div class="notice"><strong>How to review:</strong> compare the source evidence and photos with the judge decision and extracted catalog fields. For each card choose an extraction assessment, a judge-decision assessment, and write the shortest useful note. Entries save in this browser's local storage. Use “copy review JSON” when finished and paste the result back to the agent.</div>
 <div class="warning"><strong>Internal artifact:</strong> contains temporary signed photo URLs and operational detail. It is generated under gitignored <code>artifacts/</code>; do not commit or share it broadly.</div>
 ${warnings.length > 0 ? `<div class="warning"><strong>Generation warnings</strong><ul>${warnings.map((warning) => `<li>${escapeHtml(warning)}</li>`).join("")}</ul></div>` : ""}
 <div class="summary">
@@ -480,7 +469,7 @@ ${warnings.length > 0 ? `<div class="warning"><strong>Generation warnings</stron
   ${categories.map((category) => `<span class="pill">${escapeHtml(category)}</span>`).join("")}
 </div>
 ${replaySummary ? `<div class="summary">${Object.entries(replaySummary).map(([key, count]) => `<span class="pill">pre-filter ${escapeHtml(key)}: ${count}</span>`).join("")}</div>` : ""}
-<button id="exportReview" type="button">copy review JSON</button> <span id="exportStatus" class="muted"></span>
+<button id="exportReview" type="button">copy review JSON</button> <span id="exportStatus" class="muted"></span>`}
 ${cards}
 </main>
 <script>
@@ -489,6 +478,21 @@ ${cards}
   const read = () => { try { return JSON.parse(localStorage.getItem(storageKey) || "{}"); } catch { return {}; } };
   const write = (state) => localStorage.setItem(storageKey, JSON.stringify(state));
   const state = read();
+  const filter = document.getElementById("cardFilter");
+  if (filter) {
+    const applyFilter = () => {
+      const mode = filter.value;
+      for (const card of document.querySelectorAll("[data-listing-card]")) {
+        let show = true;
+        if (mode === "stopped") show = card.dataset.replay === "veto_reject" || card.dataset.replay === "needs_review";
+        else if (mode === "veto") show = card.dataset.replay === "veto_reject";
+        else if (mode === "thin") show = card.dataset.replay === "needs_review";
+        card.style.display = show ? "" : "none";
+      }
+    };
+    filter.addEventListener("change", applyFilter);
+    applyFilter();
+  }
   for (const section of document.querySelectorAll("[data-review-for]")) {
     const id = section.getAttribute("data-review-for");
     const existing = state[id] || {};
