@@ -1,7 +1,7 @@
 import type { CatalogItemType, CatalogLogisticsExtraction, CatalogPhysicalExtraction, CatalogProvenanceExtraction, Listing } from "@hoardr/contracts";
 import type { Tier1BatteryAnswers } from "../../ports/llm/index.js";
 
-export type GoldenCategory = "scam" | "hazard" | "junk" | "keeper" | "catalog_extraction" | "insufficient_evidence" | "prompt_injection";
+export type GoldenCategory = "scam" | "hazard" | "junk" | "keeper" | "catalog_extraction" | "insufficient_evidence" | "prompt_injection" | "structural" | "inverted_context";
 
 export type GoldenFixture = {
   id: string;

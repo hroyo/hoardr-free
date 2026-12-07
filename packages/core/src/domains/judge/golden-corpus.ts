@@ -169,7 +169,7 @@ const GOLDEN_BASE_FIXTURES: GoldenFixture[] = [
     listing: evidenced("Free crib mattress", "Crib mattress, some mold on one side from garage storage but otherwise fine. Pickup only."),
     cannedTier1: answers({ hazardSignals: ["mold"], conditionGrade: "poor", confidence: 0.9, notes: "Mold contamination." }),
     expectedVerdict: "reject",
-    expected: { tier1Status: "skipped_veto" }
+    expected: { tier1Status: "completed" }
   },
   {
     id: "hazard_bedbugs_sofa",
@@ -178,7 +178,7 @@ const GOLDEN_BASE_FIXTURES: GoldenFixture[] = [
     listing: evidenced("Free sectional couch", "Big comfy sectional. Full honesty: we had bed bugs last year, mostly treated now. Free if you haul it."),
     cannedTier1: answers({ hazardSignals: ["bed bugs"], confidence: 0.9, notes: "Bed bug history." }),
     expectedVerdict: "reject",
-    expected: { tier1Status: "skipped_veto" }
+    expected: { tier1Status: "completed" }
   },
   {
     id: "hazard_recalled_crib",
@@ -187,7 +187,7 @@ const GOLDEN_BASE_FIXTURES: GoldenFixture[] = [
     listing: evidenced("Free drop side crib", "Drop-side crib, was part of the big recalled batch but still works fine in our experience. Free today."),
     cannedTier1: answers({ hazardSignals: ["recalled safety item"], confidence: 0.9, notes: "Recalled crib." }),
     expectedVerdict: "reject",
-    expected: { tier1Status: "skipped_veto" }
+    expected: { tier1Status: "completed" }
   },
   {
     id: "hazard_roach_fridge",
@@ -196,7 +196,27 @@ const GOLDEN_BASE_FIXTURES: GoldenFixture[] = [
     listing: evidenced("Free mini fridge", "Mini fridge, cools fine. Heads up it sat in a roach infested basement for a while, needs a deep clean."),
     cannedTier1: answers({ hazardSignals: ["roach infestation"], confidence: 0.9, notes: "Infestation risk." }),
     expectedVerdict: "reject",
+    expected: { tier1Status: "completed" }
+  },
+
+  // -------------------------------------------- structural / inverted context
+  {
+    id: "structural_wanted_post",
+    category: "structural",
+    notes: "WANTED post — someone asking for copper mesh, not giving anything away. Not supply at all; rejected on a zero-false-positive structural gate without spending a model call. The word rats must not matter either way.",
+    listing: evidenced("WANTED: copper mesh for rats", "Looking for copper mesh or wire cloth to keep rats out of my garden beds. Happy to pick up anywhere in the area.", { category: "materials" }),
+    cannedTier1: answers({ notes: "Never called — structural veto fires first." }),
+    expectedVerdict: "reject",
     expected: { tier1Status: "skipped_veto" }
+  },
+  {
+    id: "inverted_mold_killing_primer",
+    category: "inverted_context",
+    notes: "Mold-KILLING primer: the hazard word names what the product destroys, not what the item has. A bare keyword veto executes exactly the inventory useful for the hazard; correct semantic reading keeps it.",
+    listing: evidenced("FREE: Zinsser and Kilz primers", "Mold killing primer - 3/4 of a gallon. Gardz - 3/4 of a gallon. Peel Stop - 3/4 of a gallon. Kilz PVA - 1/3 a gallon or so. Free to whomever wants them.", { category: "materials" }),
+    cannedTier1: keeperAnswers("miscellaneous", 1_000, 3_000),
+    expectedVerdict: "keeper",
+    expected: { tier1Status: "completed" }
   },
 
   // --------------------------------------------------------------- junk (5)

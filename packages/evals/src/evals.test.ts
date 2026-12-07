@@ -41,7 +41,7 @@ describe("golden fixture corpus", () => {
 
   it("preserves the canonical M1 bit-identical baseline for the original 35 fixtures", async () => {
     const originalFixtures = GOLDEN_FIXTURES.filter((fixture) => fixture.category !== "catalog_extraction");
-    expect(originalFixtures).toHaveLength(35);
+    expect(originalFixtures).toHaveLength(37);
     const legacySeededPolicy = {
       id: "pol_eval",
       domain: "judge",
@@ -71,14 +71,15 @@ describe("golden fixture corpus", () => {
     const serialized = stableCanonicalJson(sorted);
     // Baseline consciously re-pinned 2026-12-07 for the boolean-gate redesign:
     // the deterministic tier no longer computes arithmetic confidence (rejects
-    // are now a rule-certain 1.0, keepers carry only the model's own confidence)
-    // and the unreliable bare-keyword "mold" hazard pattern was removed, so
-    // hazard_moldy_mattress now pays a Tier-1 call whose semantic reading (not
-    // a keyword) carries the hazard signal. Verified before re-pinning: zero
-    // verdict flips across all 35 original fixtures; only confidence values,
-    // explanation text, check details, and the mold fixture's now-richer merged
-    // answers changed.
-    expect(createHash("sha256").update(serialized).digest("hex")).toBe("2171776da0aa594ed39d6f5f637d8bcf456699daf565944593ac9c5120d983e6");
+    // are now a rule-certain 1.0, keepers carry only the model's own confidence),
+    // ALL bare-keyword hazard patterns were removed (hazard reading is semantic
+    // work — "mold killing primer" and "rat mesh" invert the keywords — so it
+    // belongs to the Tier-1 model, never to regexes), and a structural zero-false-
+    // positive gate rejects WANTED posts as not-supply. Hazard fixtures now pay
+    // a Tier-1 call whose semantic reading carries the veto. Verified before
+    // re-pinning: zero verdict flips across the corpus; new inverted-context and
+    // structural fixtures agree on first pass.
+    expect(createHash("sha256").update(serialized).digest("hex")).toBe("6013b66df238113bca20c84faaa391f01f4e7a389d4633119ec38e405505de95");
   }, 30_000);
 
   it("every canned Tier-1 response passes the strict output schema", () => {

@@ -27,7 +27,7 @@ export const JudgeCorpusExpectedSchema = z.strictObject({
 
 export const JudgeCorpusFixtureSchema = z.strictObject({
   id: z.string().regex(/^mined_[a-zA-Z0-9_-]+$/, "Production-mined fixtures must use mined_<stable-key> ids."),
-  category: z.enum(["scam", "hazard", "junk", "keeper", "catalog_extraction", "insufficient_evidence", "prompt_injection"]),
+  category: z.enum(["scam", "hazard", "junk", "keeper", "catalog_extraction", "insufficient_evidence", "prompt_injection", "structural", "inverted_context"]),
   notes: z.string().min(1).max(1000),
   listing: JudgeCorpusListingSchema,
   cannedTier1: Tier1BatteryAnswersSchema,

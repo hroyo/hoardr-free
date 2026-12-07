@@ -36,7 +36,11 @@ async function passingRow(): Promise<JudgePolicyRegressionRow> {
 
 describe("judge regression backcheck", () => {
   it("pins the extended C2 corpus hash so accidental fixture mutations are visible", () => {
-    expect(judgeGoldenCorpusHash()).toBe("e6b40a5150018f4d");
+    // Re-pinned 2026-12-07 at 48 fixtures: added structural_wanted_post
+    // (not-supply gate coverage) and inverted_mold_killing_primer (hazard-keyword
+    // inversion resistance), and hazard fixtures now expect tier1Status completed
+    // because semantic hazard reading replaced bare-keyword deterministic vetoes.
+    expect(judgeGoldenCorpusHash()).toBe("995aa3779ad71e9f");
   });
 
   it("passes when offline replay exactly matches the immutable golden artifact", async () => {

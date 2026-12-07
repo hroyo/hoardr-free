@@ -190,6 +190,8 @@ export type TypedJudgeAnswers = {
   evidenceScore: number;
   hasPhotoEvidence: boolean;
   injectionAttempt: boolean;
+  /** Structural fact: the post is someone ASKING for an item, not giving one away — never supply. */
+  notSupply?: boolean;
   scamSignals: string[];
   hazardSignals: string[];
   junkSignals: string[];
@@ -208,12 +210,6 @@ const SCAM_PATTERNS: Array<[string, RegExp]> = [
   ["off-platform contact", /\b(whatsapp|telegram|signal)\b/i],
   ["cashier check", /\b(cashier'?s? check|money order)\b/i],
   ["shipping escrow", /\b(shipping escrow|agent will pick up|courier service)\b/i]
-];
-
-const HAZARD_PATTERNS: Array<[string, RegExp]> = [
-  ["bed bugs", /\bbed ?bugs?\b/i],
-  ["infestation", /\b(infested|roach(es)?|rats?)\b/i],
-  ["recalled safety item", /\b(recalled|hazardous|chemical waste)\b/i]
 ];
 
 const JUNK_PATTERNS: Array<[string, RegExp]> = [
@@ -414,7 +410,10 @@ export function deterministicTypedAnswers(listing: Listing): TypedJudgeAnswers &
   const text = `${listing.title}\n${listing.description}`;
   const value = inferValue(`${listing.category ?? ""} ${text}`);
   const scamSignals = matchesAny(text, SCAM_PATTERNS);
-  const hazardSignals = matchesAny(text, HAZARD_PATTERNS);
+  // Hazard detection is deliberately absent from the deterministic tier: hazard
+  // keywords invert (mold-killing primer, rat-proof mesh), so reading them is
+  // semantic work and belongs to the Tier-1 model, never to regexes.
+  const hazardSignals: string[] = [];
   const junkSignals = matchesAny(text, JUNK_PATTERNS);
   const externalImageUrls = listing.attributesJson.externalImageUrls;
   const hasPhotoEvidence = listing.imageKeys.length > 0 || Array.isArray(listing.attributesJson.photos) && listing.attributesJson.photos.length > 0 || Array.isArray(externalImageUrls) && externalImageUrls.length > 0;
@@ -424,6 +423,9 @@ export function deterministicTypedAnswers(listing: Listing): TypedJudgeAnswers &
   const photoScore = hasPhotoEvidence ? 1 : 0;
   const evidenceScore = titleScore + descriptionScore + placeScore + photoScore;
   const injectionAttempt = INJECTION_PATTERN.test(text);
+  // Structural fact, zero-false-positive by construction: a WANTED post is not
+  // supply at all — someone asking for an item, not giving one away.
+  const notSupply = /^\s*wanted\b/i.test(listing.title);
   const catalogExtraction = deterministicCatalogExtraction(text, { injectionAttempt, scamSignals, hazardSignals, junkSignals });
   return {
     normalizedCategory: listing.category?.toLowerCase() ?? value.category,
@@ -436,6 +438,7 @@ export function deterministicTypedAnswers(listing: Listing): TypedJudgeAnswers &
     scamSignals,
     hazardSignals,
     junkSignals,
+    ...(notSupply ? { notSupply } : {}),
     catalogExtraction
   };
 }
@@ -463,6 +466,7 @@ export function decideJudgeVerdict(answers: TypedJudgeAnswers, config: JudgePoli
     ...(answers.injectionAttempt ? ["prompt-injection attempt embedded in untrusted listing text"] : [])
   ];
   const missingPhotoRejects = !answers.hasPhotoEvidence && config.missingPhotoAction === "reject";
+  const notSupplyRejects = answers.notSupply === true;
   const checks: DeterministicCheck[] = [
     { key: "no_scam_or_injection_veto", passed: vetoReasons.length === 0, detail: vetoReasons.length ? vetoReasons.join("; ") : "No deterministic scam, hazard, junk, or injection veto fired." },
     { key: "sufficient_evidence", passed: answers.evidenceScore >= config.minEvidenceScore, detail: `Evidence score ${answers.evidenceScore.toFixed(1)} of required ${config.minEvidenceScore.toFixed(1)}.` },
@@ -470,8 +474,8 @@ export function decideJudgeVerdict(answers: TypedJudgeAnswers, config: JudgePoli
     { key: "intrinsic_value_floor", passed: answers.estimatedFairValueHighCents >= config.fairValueFloorCents, detail: `Estimated fair value high bound is ${answers.estimatedFairValueHighCents} cents.` }
   ];
 
-  if (vetoReasons.length > 0 || missingPhotoRejects) {
-    const gates = [...vetoReasons, ...(missingPhotoRejects ? ["no photo evidence"] : [])];
+  if (vetoReasons.length > 0 || missingPhotoRejects || notSupplyRejects) {
+    const gates = [...vetoReasons, ...(notSupplyRejects ? ["not a supply listing (wanted post)"] : []), ...(missingPhotoRejects ? ["no photo evidence"] : [])];
     return {
       verdict: "reject",
       confidence: 1,
@@ -580,6 +584,7 @@ export function mergeTier1Answers(deterministic: TypedJudgeAnswers, model: Tier1
   const catalogExtraction = catalogEnabled ? mergeCatalogExtraction(deterministic.catalogExtraction ?? emptyCatalogExtraction(risk), model.catalog, risk) : undefined;
   return {
     normalizedCategory: catalogEnabled && catalogExtraction ? catalogExtraction.itemType : model.normalizedCategory?.toLowerCase() ?? deterministic.normalizedCategory,
+    ...(deterministic.notSupply ? { notSupply: true } : {}),
     conditionGrade: model.conditionGrade,
     estimatedFairValueLowCents: low,
     estimatedFairValueHighCents: high,
@@ -643,7 +648,7 @@ export class JudgeService {
    * the model for them is pure waste.
    */
   private tier1WorthCalling(answers: TypedJudgeAnswers, config: JudgePolicyConfig): JudgePipelineTier1 | undefined {
-    const hasVeto = answers.scamSignals.length > 0 || answers.hazardSignals.length > 0 || answers.junkSignals.length > 0 || answers.injectionAttempt;
+    const hasVeto = answers.scamSignals.length > 0 || answers.hazardSignals.length > 0 || answers.junkSignals.length > 0 || answers.injectionAttempt || answers.notSupply === true;
     if (hasVeto) return { status: "skipped_veto" };
     const missingPhotoBlocks = !answers.hasPhotoEvidence && config.missingPhotoAction !== "ignore";
     if (answers.evidenceScore < config.minEvidenceScore || missingPhotoBlocks) {
