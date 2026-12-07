@@ -12,22 +12,70 @@ import Animated, {
 } from "react-native-reanimated";
 import { fontFamilyTokens, radiusTokens, typeScaleTokens } from "@hoardr/brand";
 import { useColorTokens } from "@hoardr/ui";
-import { getPilePhotoUrls, subscribePilePhotos } from "@/lib/pile-photos";
+import type { PilePhotoSample } from "@/lib/api";
+import { getPilePhotoItems, subscribePilePhotos } from "@/lib/pile-photos";
+import { recordPileGem, recordPileTap } from "@/lib/taste-signals";
 
-const GIVEAWAY_ITEM_EMOJIS = [
-  "🖼️", "🎹", "🐈", "🐕", "🐇", "🛋️", "🪑", "📚", "🪴", "👕", "🧸", "🚲", "📺", "🖥️", "👟", "🧺", "📦", "🎸",
-  "🛴", "🛏️", "🪞", "💡", "🎒", "🧳", "👗", "🧥", "🎲", "🧩", "🏀", "⛺", "🛼", "🥾", "🐹", "🦜"
+// Emoji fallbacks carry a coarse category too, so even an offline pile feeds
+// the anonymous taste log.
+const GIVEAWAY_ITEMS: { emoji: string; category?: string }[] = [
+  { emoji: "🖼️", category: "decor" }, { emoji: "🎹", category: "instruments" },
+  { emoji: "🐈", category: "pets" }, { emoji: "🐕", category: "pets" },
+  { emoji: "🐇", category: "pets" }, { emoji: "🛋️", category: "furniture" },
+  { emoji: "🪑", category: "furniture" }, { emoji: "📚", category: "books" },
+  { emoji: "🪴", category: "garden" }, { emoji: "👕", category: "clothing" },
+  { emoji: "🧸", category: "baby-kids" }, { emoji: "🚲", category: "bikes" },
+  { emoji: "📺", category: "electronics" }, { emoji: "🖥️", category: "electronics" },
+  { emoji: "👟", category: "clothing" }, { emoji: "🧺", category: "household" },
+  { emoji: "📦" }, { emoji: "🎸", category: "instruments" },
+  { emoji: "🛴", category: "bikes" }, { emoji: "🛏️", category: "furniture" },
+  { emoji: "🪞", category: "decor" }, { emoji: "💡", category: "furniture" },
+  { emoji: "🎒", category: "outdoor" }, { emoji: "🧳", category: "outdoor" },
+  { emoji: "👗", category: "clothing" }, { emoji: "🧥", category: "clothing" },
+  { emoji: "🎲", category: "baby-kids" }, { emoji: "🧩", category: "baby-kids" },
+  { emoji: "🏀", category: "sports" }, { emoji: "⛺", category: "outdoor" },
+  { emoji: "🛼", category: "sports" }, { emoji: "🥾", category: "outdoor" },
+  { emoji: "🐹", category: "pets" }, { emoji: "🦜", category: "pets" }
 ];
 
 const GEM_EMOJI = "💎";
 const GEM_CHANCE = 0.12;
 
-type PileContent = { kind: "emoji"; emoji: string } | { kind: "photo"; uri: string } | { kind: "gem" };
+type PileContent =
+  | { kind: "emoji"; emoji: string; category?: string }
+  | { kind: "photo"; uri: string; category?: string }
+  | { kind: "gem" };
 
-function drawPileContent(photos: string[]): PileContent {
-  if (Math.random() < GEM_CHANCE) return { kind: "gem" };
-  if (photos.length > 0) return { kind: "photo", uri: photos[Math.floor(Math.random() * photos.length)]! };
-  return { kind: "emoji", emoji: GIVEAWAY_ITEM_EMOJIS[Math.floor(Math.random() * GIVEAWAY_ITEM_EMOJIS.length)] ?? "📦" };
+function pickEmoji(): PileContent {
+  const item = GIVEAWAY_ITEMS[Math.floor(Math.random() * GIVEAWAY_ITEMS.length)]!;
+  return { kind: "emoji", emoji: item.emoji, ...(item.category ? { category: item.category } : {}) };
+}
+
+/** Shared shuffled deck: slots draw without repeating a photo until the whole
+ * sample has been dealt, then it reshuffles. */
+function makePileDeck() {
+  let items: PilePhotoSample[] = [];
+  let order: number[] = [];
+  return function draw(): PileContent {
+    if (Math.random() < GEM_CHANCE) return { kind: "gem" };
+    const current = getPilePhotoItems();
+    if (current !== items) {
+      items = current;
+      order = [];
+    }
+    if (items.length === 0) return pickEmoji();
+    if (order.length === 0) {
+      order = items.map((_, index) => index);
+      for (let i = order.length - 1; i > 0; i -= 1) {
+        const j = Math.floor(Math.random() * (i + 1));
+        const swap = order[i]!;
+        order[i] = order[j]!;
+        order[j] = swap;
+      }
+    }
+    const photo = items[order.pop()!]!;
+    return { kind: "photo", uri: photo.url, ...(photo.category ? { category: photo.category } : {}) };
+  };
 }
 
 type PileSlot = {
@@ -63,11 +111,10 @@ const DEPTH_OPACITY = { back: 0.5, mid: 0.8, front: 1 } as const;
 const DEPTH_Z = { back: 1, mid: 2, front: 3 } as const;
 const tossEase = Easing.bezier(0.23, 1, 0.32, 1);
 
-function PileItem({ slot, fieldWidth, fieldHeight }: { slot: PileSlot; fieldWidth: number; fieldHeight: number }) {
+function PileItem({ slot, fieldWidth, fieldHeight, draw }: { slot: PileSlot; fieldWidth: number; fieldHeight: number; draw: () => PileContent }) {
   const colorTokens = useColorTokens();
   const reduced = useReducedMotion();
-  const photoUrls = useSyncExternalStore(subscribePilePhotos, getPilePhotoUrls);
-  const [item, setItem] = useState<PileContent>(() => drawPileContent(photoUrls));
+  const [item, setItem] = useState<PileContent>(draw);
   const [showKeeper, setShowKeeper] = useState(false);
   const busyRef = useRef(false);
 
@@ -81,7 +128,7 @@ function PileItem({ slot, fieldWidth, fieldHeight }: { slot: PileSlot; fieldWidt
   const respawnMs = duration + 80;
 
   const respawn = useCallback(() => {
-    setItem(drawPileContent(photoUrls));
+    setItem(draw());
     translateX.set(0);
     rotate.set(slot.rot);
     translateY.set(slot.size * 0.5);
@@ -91,12 +138,13 @@ function PileItem({ slot, fieldWidth, fieldHeight }: { slot: PileSlot; fieldWidt
     scale.set(withTiming(1, { duration: 340, easing: tossEase }));
     opacity.set(withTiming(DEPTH_OPACITY[slot.depth], { duration: 220 }));
     busyRef.current = false;
-  }, [opacity, photoUrls, rotate, scale, slot.depth, slot.rot, slot.size, translateX, translateY]);
+  }, [draw, opacity, rotate, scale, slot.depth, slot.rot, slot.size, translateX, translateY]);
 
   const handlePress = useCallback(() => {
     if (busyRef.current) return;
     busyRef.current = true;
     if (item.kind === "gem") {
+      recordPileGem();
       setShowKeeper(true);
       scale.set(withSequence(
         withTiming(1.35, { duration: 160, easing: tossEase }),
@@ -108,6 +156,7 @@ function PileItem({ slot, fieldWidth, fieldHeight }: { slot: PileSlot; fieldWidt
       }, 900);
       return;
     }
+    recordPileTap(item.category);
     const direction = slot.x < 0.45 ? -1 : slot.x > 0.55 ? 1 : Math.random() < 0.5 ? -1 : 1;
     translateX.set(withTiming(direction * fieldWidth * 0.8, { duration, easing: Easing.linear }));
     translateY.set(withSequence(
@@ -122,15 +171,16 @@ function PileItem({ slot, fieldWidth, fieldHeight }: { slot: PileSlot; fieldWidt
     setTimeout(respawn, respawnMs);
   }, [duration, item, fieldHeight, fieldWidth, opacity, respawn, respawnMs, rotate, scale, slot.depth, slot.rot, slot.x, translateX, translateY]);
 
-  // When photo URLs arrive after mount, emoji placeholders upgrade to real
+  // When photo items arrive after mount, emoji placeholders upgrade to real
   // listing photos — staggered so the pile fills in rather than snapping.
+  const photoItems = useSyncExternalStore(subscribePilePhotos, getPilePhotoItems);
   useEffect(() => {
-    if (item.kind !== "emoji" || photoUrls.length === 0) return;
+    if (item.kind !== "emoji" || photoItems.length === 0) return;
     const timeout = setTimeout(() => {
-      setItem((current) => (current.kind === "emoji" ? drawPileContent(photoUrls) : current));
+      setItem((current) => (current.kind === "emoji" ? draw() : current));
     }, Math.random() * 700);
     return () => clearTimeout(timeout);
-  }, [item.kind, photoUrls]);
+  }, [draw, item.kind, photoItems.length]);
 
   useEffect(() => {
     const interval = setInterval(() => {
@@ -217,6 +267,8 @@ function PileItem({ slot, fieldWidth, fieldHeight }: { slot: PileSlot; fieldWidt
 
 export function AuthItemPile() {
   const [area, setArea] = useState<{ width: number; height: number }>();
+  const drawRef = useRef<(() => PileContent) | undefined>(undefined);
+  drawRef.current ??= makePileDeck();
   const ready = area !== undefined && area.height > 0;
 
   return (
@@ -230,7 +282,7 @@ export function AuthItemPile() {
     >
       {ready
         ? PILE_SLOTS.map((slot, index) => (
-          <PileItem key={index} slot={slot} fieldWidth={area.width} fieldHeight={area.height} />
+          <PileItem key={index} slot={slot} fieldWidth={area.width} fieldHeight={area.height} draw={drawRef.current!} />
         ))
         : null}
     </View>

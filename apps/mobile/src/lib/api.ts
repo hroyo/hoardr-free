@@ -123,10 +123,24 @@ export async function fetchPublicListing(id: string): Promise<PublicListingView>
   return data.listing;
 }
 
+export type PilePhotoSample = { url: string; category?: string };
+
 /** Anonymous thumbnail sample for the guest sign-in pile — decorative only. */
-export async function fetchPilePhotoSample(limit = 24): Promise<string[]> {
-  const data = await request<{ urls?: unknown }>(`/v1/supply/public/photo-sample?limit=${limit}`);
-  return Array.isArray(data.urls) ? data.urls.filter((url): url is string => typeof url === "string") : [];
+export async function fetchPilePhotoSample(limit = 24): Promise<PilePhotoSample[]> {
+  const data = await request<{ items?: unknown; urls?: unknown }>(`/v1/supply/public/photo-sample?limit=${limit}`);
+  if (Array.isArray(data.items)) {
+    return data.items
+      .map((item): PilePhotoSample | undefined => {
+        if (typeof item !== "object" || item === null) return undefined;
+        const record = item as Record<string, unknown>;
+        if (typeof record.url !== "string") return undefined;
+        return typeof record.category === "string" ? { url: record.url, category: record.category } : { url: record.url };
+      })
+      .filter((item): item is PilePhotoSample => Boolean(item));
+  }
+  return Array.isArray(data.urls)
+    ? data.urls.filter((url): url is string => typeof url === "string").map((url) => ({ url }))
+    : [];
 }
 
 export async function fetchListing(id: string): Promise<ListingWithPhotos & { version?: number }> {

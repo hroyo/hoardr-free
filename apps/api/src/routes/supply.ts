@@ -693,13 +693,18 @@ export const supplyRoutes = new Hono<{ Variables: Variables }>()
       sampled[i] = sampled[j]!;
       sampled[j] = swap;
     }
+    const categoryByListing = new Map(visible.map((listing) => [String(listing.id), listing.category ?? undefined]));
     const storage = getApiServices().storage;
-    const urls = await Promise.all(sampled.slice(0, limit).map(async (photo) => {
+    const items = await Promise.all(sampled.slice(0, limit).map(async (photo) => {
       const variant = photo.variants.thumb ?? photo.variants.card ?? photo.variants.full;
-      return variant ? storage.createSignedReadUrl(variant.key, 60 * 60 * 24 * 7) : undefined;
+      if (!variant) return undefined;
+      const url = await storage.createSignedReadUrl(variant.key, 60 * 60 * 24 * 7);
+      const category = photo.listingId ? categoryByListing.get(String(photo.listingId)) : undefined;
+      return { url, ...(category ? { category } : {}) };
     }));
+    const resolved = items.filter((item): item is { url: string; category?: string } => Boolean(item));
     c.header("Cache-Control", "public, max-age=300");
-    return c.json({ urls: urls.filter((url): url is string => Boolean(url)) }, 200);
+    return c.json({ items: resolved, urls: resolved.map((item) => item.url) }, 200);
   })
   .get("/listings/:id", async (c) => {
     if (!hasScope(c, "supply:read")) return forbidden(c, "supply:read");

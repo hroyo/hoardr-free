@@ -1,12 +1,13 @@
 import { useState } from "react";
-import { Image, KeyboardAvoidingView, ScrollView, Text, View } from "react-native";
+import { Image, KeyboardAvoidingView, Pressable, ScrollView, Text, View } from "react-native";
 import { useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { fontFamilyTokens, typeScaleTokens } from "@hoardr/brand";
+import { fontFamilyTokens, radiusTokens, typeScaleTokens } from "@hoardr/brand";
 import { KeeperCard, useColorTokens } from "@hoardr/ui";
 import { createWant } from "@/lib/api";
 import { updateCurrentUserName, useAuthSession } from "@/lib/auth-session";
 import { markPostOnboardingComplete } from "@/lib/onboarding";
+import { clearTasteSignals, readTasteSummary } from "@/lib/taste-signals";
 import { ActionButton, ErrorText, FormField } from "@/components/controls";
 
 const raccoonImage = require("../../../assets/images/raccoon-pawsup-520.webp");
@@ -50,6 +51,8 @@ export default function PostOnboardingScreen() {
   const [answers, setAnswers] = useState<Partial<Record<AnswerField, string>>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
+  // Anonymous pile taps captured pre-auth, surfaced once as opt-in want seeds.
+  const [taste] = useState(() => readTasteSummary());
 
   const step = SETUP_STEPS[stepIndex];
   if (!step || !user?.id) return null;
@@ -74,6 +77,7 @@ export default function PostOnboardingScreen() {
       const what = nextAnswers.what?.trim() ?? "";
       const where = nextAnswers.where?.trim() ?? "";
       await createWant({ query: where ? `${what} near ${where}` : what });
+      clearTasteSignals();
       markPostOnboardingComplete(user.id);
       router.replace("/wants");
     } catch (cause) {
@@ -165,6 +169,48 @@ export default function PostOnboardingScreen() {
                   returnKeyType={lastStep ? "send" : "next"}
                   onSubmitEditing={submit}
                 />
+                {step.field === "what" && taste.categories.length > 0 ? (
+                  <View style={{ gap: 8 }}>
+                    <Text
+                      style={{
+                        color: colorTokens.inkMuted,
+                        fontFamily: fontFamilyTokens.functionalMono,
+                        fontSize: typeScaleTokens.caption.size,
+                        letterSpacing: 0.4
+                      }}
+                    >
+                      from your pile{taste.gemCount > 0 ? ` · ${taste.gemCount} keeper${taste.gemCount === 1 ? "" : "s"} found` : ""}
+                    </Text>
+                    <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+                      {taste.categories.slice(0, 4).map(({ category }) => (
+                        <Pressable
+                          key={category}
+                          onPress={() => setInput(category)}
+                          accessibilityRole="button"
+                          accessibilityLabel={`watch for ${category}`}
+                          style={{
+                            paddingHorizontal: 12,
+                            paddingVertical: 6,
+                            borderRadius: radiusTokens.chip,
+                            borderWidth: 1,
+                            borderColor: colorTokens.scanCyan,
+                            backgroundColor: colorTokens.surfaceRaised
+                          }}
+                        >
+                          <Text
+                            style={{
+                              color: colorTokens.scanCyanText,
+                              fontFamily: fontFamilyTokens.functionalMono,
+                              fontSize: typeScaleTokens.caption.size
+                            }}
+                          >
+                            {category}
+                          </Text>
+                        </Pressable>
+                      ))}
+                    </View>
+                  </View>
+                ) : null}
                 {error ? <ErrorText>{error}</ErrorText> : null}
                 <ActionButton
                   label={lastStep ? "start watching" : "continue"}

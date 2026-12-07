@@ -1,5 +1,5 @@
 import { Image } from "expo-image";
-import { fetchPilePhotoSample } from "@/lib/api";
+import { fetchPilePhotoSample, type PilePhotoSample } from "@/lib/api";
 
 // Decorative pre-auth content: the splash gate may wait on this briefly, but
 // the cap below guarantees it can never hold startup. A failed or slow fetch
@@ -8,11 +8,11 @@ import { fetchPilePhotoSample } from "@/lib/api";
 const PRELOAD_CAP_MS = 1200;
 
 const listeners = new Set<() => void>();
-let urls: string[] = [];
+let items: PilePhotoSample[] = [];
 let preloadPromise: Promise<void> | null = null;
 
-export function getPilePhotoUrls(): string[] {
-  return urls;
+export function getPilePhotoItems(): PilePhotoSample[] {
+  return items;
 }
 
 export function subscribePilePhotos(listener: () => void): () => void {
@@ -27,9 +27,9 @@ export function preloadPilePhotos(): Promise<void> {
     const fetcher = fetchPilePhotoSample()
       .then((next) => {
         if (next.length === 0) return;
-        urls = next;
+        items = next;
         for (const listener of listeners) listener();
-        void Image.prefetch(next).catch(() => undefined);
+        void Image.prefetch(next.map((item) => item.url)).catch(() => undefined);
       })
       .catch(() => undefined);
     preloadPromise = Promise.race([
