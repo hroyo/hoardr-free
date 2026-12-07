@@ -677,6 +677,7 @@ export default function OnboardingScreen() {
   const tapPromptBottom = mascotPose === "searchNear"
     ? insets.bottom + Math.max(132, screenHeight * 0.16)
     : insets.bottom + 12;
+  const coverTextInset = Math.round(screenHeight * 0.12);
 
   return (
     <View style={{ flex: 1, backgroundColor: colorTokens.background }}>
@@ -686,7 +687,12 @@ export default function OnboardingScreen() {
       </View>
       {activeBurst !== undefined ? <FlyingCards key={`burst-${activeBurst}-near`} burst={activeBurst} specs={nearBurstSpecs} /> : null}
       <View style={{ flex: 1, paddingHorizontal: 24, paddingTop: insets.top + 18, paddingBottom: insets.bottom + 12 }}>
-        <View style={{ flex: 1, justifyContent: "center", paddingBottom: 24 }}>
+        <View style={{
+          flex: 1,
+          justifyContent: step.pose === "cover" ? "flex-start" : "center",
+          paddingTop: step.pose === "cover" ? coverTextInset : 0,
+          paddingBottom: 24
+        }}>
           <View style={{ minHeight: 132, justifyContent: "center" }}>
             <TypewriterLine key={stepIndex} text={step.text} delay={typingDelay} onDone={handleLineDone} />
           </View>
