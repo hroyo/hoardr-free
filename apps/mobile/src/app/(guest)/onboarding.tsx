@@ -312,7 +312,7 @@ function HeldDiamond({ pose }: { pose: Pose }) {
 function FullRaccoon({ pose }: { pose: Pose }) {
   const { height: screenHeight } = useWindowDimensions();
   const frame = RACCOON_POSES[pose];
-  const coverScale = (screenHeight * 1.08) / raccoonHeight;
+  const coverScale = (screenHeight * 1.08 * 0.7) / raccoonHeight;
   const targetScale = pose === "cover" ? coverScale : frame.scale;
   const bottomCrop = 30;
   const target = {
