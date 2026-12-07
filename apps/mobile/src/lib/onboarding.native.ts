@@ -45,6 +45,13 @@ export function clearPendingWant(): void {
   void SecureStore.deleteItemAsync(pendingWantKey).catch(() => undefined);
 }
 
+export function resetOnboardingState(): void {
+  memory.delete(onboardedKey);
+  memory.delete(pendingWantKey);
+  void SecureStore.deleteItemAsync(onboardedKey).catch(() => undefined);
+  void SecureStore.deleteItemAsync(pendingWantKey).catch(() => undefined);
+}
+
 /** Hydrate both protected onboarding keys before route guards evaluate. A
  * storage failure fails open toward the funnel, which is recoverable and
  * never traps a user outside the product. */

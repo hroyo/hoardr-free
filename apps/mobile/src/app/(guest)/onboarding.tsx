@@ -4,7 +4,7 @@ import { useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Animated, { Easing, useAnimatedStyle, useReducedMotion, useSharedValue, withDelay, withSequence, withSpring, withTiming } from "react-native-reanimated";
 import { colorTokens, fontFamilyTokens, radiusTokens, typeScaleTokens } from "@hoardr/brand";
-import { markOnboarded, stashPendingWant } from "@/lib/onboarding";
+import { markOnboarded, resetOnboardingState, stashPendingWant } from "@/lib/onboarding";
 
 type Pose = "searchNear" | "searchSide" | "searchFar" | "hidden" | "triumphant" | "cover" | "full";
 type Step =
@@ -571,6 +571,16 @@ export default function OnboardingScreen() {
     router.replace({ pathname: "/sign-in", params: { mode: "sign-up" } });
   };
 
+  const resetFlow = () => {
+    resetOnboardingState();
+    setStepIndex(0);
+    setLineReady(false);
+    setTapPromptVisible(false);
+    setRevealTriggered(false);
+    setAnswers({});
+    setInput("");
+  };
+
   if (!step) return null;
   const canSubmit = Boolean(input.trim());
   const tapPrompt = "tap";
@@ -671,6 +681,28 @@ export default function OnboardingScreen() {
             {tapPrompt}
           </Text>
         </View>
+      ) : null}
+      {process.env.NODE_ENV !== "production" ? (
+        <Pressable
+          onPress={resetFlow}
+          accessibilityRole="button"
+          accessibilityLabel="Reset onboarding"
+          style={({ pressed }) => ({
+            position: "absolute",
+            top: insets.top + 8,
+            right: 14,
+            zIndex: 100,
+            paddingHorizontal: 10,
+            paddingVertical: 6,
+            borderRadius: radiusTokens.chip,
+            backgroundColor: colorTokens.surfaceRaised,
+            opacity: pressed ? 0.65 : 0.42
+          })}
+        >
+          <Text style={{ color: colorTokens.inkMuted, fontFamily: fontFamilyTokens.functionalMono, fontSize: typeScaleTokens.caption.size }}>
+            reset
+          </Text>
+        </Pressable>
       ) : null}
     </View>
   );

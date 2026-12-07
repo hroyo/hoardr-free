@@ -22,4 +22,10 @@ export function readPendingWant(): PendingWant | undefined {
 export function clearPendingWant(): void {
   try { localStorage.removeItem(pendingWantKey); } catch { /* best effort */ }
 }
+export function resetOnboardingState(): void {
+  try {
+    localStorage.removeItem(onboardedKey);
+    localStorage.removeItem(pendingWantKey);
+  } catch { /* best effort */ }
+}
 export async function hydrateOnboardingState(): Promise<void> {}
