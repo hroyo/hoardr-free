@@ -118,12 +118,12 @@ const THIRD_CARD_BURST: FlyingCardSpec[] = [
   { width: 62, height: 42, startX: 22, startOffset: 36, endX: -110, endY: -270, rotate: -128, delay: 94, endScale: 0.48, depth: "far", tiltX: 24, tiltY: -18, skewX: -8, skewY: 4, tone: "mid" },
   { width: 72, height: 52, startX: -4, startOffset: 20, endX: 44, endY: -190, rotate: 210, delay: 116, endScale: 2.15, depth: "near", tiltX: 42, tiltY: -36, skewX: -14, skewY: 8, tone: "light" },
   { width: 48, height: 64, startX: 8, startOffset: 28, endX: -32, endY: -410, rotate: -176, delay: 132, endScale: 1.5, depth: "near", tiltX: -36, tiltY: 28, skewX: 12, skewY: -7, tone: "light" },
-  { width: 60, height: 66, startX: -18, startOffset: 18, endX: -206, endY: 342, rotate: -182, delay: 4, endScale: 1.52, depth: "near", tiltX: 28, tiltY: -30, skewX: -12, skewY: 6, tone: "mid", emoji: "🗑️" },
-  { width: 52, height: 58, startX: 12, startOffset: 30, endX: 148, endY: 310, rotate: 226, delay: 26, endScale: 1.3, depth: "near", tiltX: -30, tiltY: 24, skewX: 12, skewY: -5, tone: "light", emoji: "🍌" },
-  { width: 50, height: 56, startX: -4, startOffset: 24, endX: -112, endY: 392, rotate: -276, delay: 48, endScale: 1.24, depth: "near", tiltX: -34, tiltY: -22, skewX: 14, skewY: 4, tone: "dark", emoji: "🧻" },
-  { width: 54, height: 58, startX: 22, startOffset: 36, endX: 82, endY: 372, rotate: 286, delay: 72, endScale: 1.1, depth: "far", tiltX: 22, tiltY: 32, skewX: -9, skewY: -6, tone: "mid", emoji: "📦" },
-  { width: 46, height: 52, startX: 6, startOffset: 40, endX: -154, endY: 282, rotate: 318, delay: 98, endScale: 1.44, depth: "near", tiltX: 36, tiltY: -24, skewX: -14, skewY: -6, tone: "light", emoji: "🥤" },
-  { width: 44, height: 50, startX: -14, startOffset: 44, endX: 58, endY: 432, rotate: -344, delay: 122, endScale: 1.36, depth: "near", tiltX: -38, tiltY: 26, skewX: 14, skewY: -7, tone: "mid", emoji: "🧸" }
+  { width: 60, height: 66, startX: -18, startOffset: 18, endX: -206, endY: -342, rotate: -182, delay: 4, endScale: 1.52, depth: "near", tiltX: 28, tiltY: -30, skewX: -12, skewY: 6, tone: "mid", emoji: "🗑️" },
+  { width: 52, height: 58, startX: 12, startOffset: 30, endX: 148, endY: -310, rotate: 226, delay: 26, endScale: 1.3, depth: "near", tiltX: -30, tiltY: 24, skewX: 12, skewY: -5, tone: "light", emoji: "🍌" },
+  { width: 50, height: 56, startX: -4, startOffset: 24, endX: -112, endY: -392, rotate: -276, delay: 48, endScale: 1.24, depth: "near", tiltX: -34, tiltY: -22, skewX: 14, skewY: 4, tone: "dark", emoji: "🧻" },
+  { width: 54, height: 58, startX: 22, startOffset: 36, endX: 82, endY: -372, rotate: 286, delay: 72, endScale: 1.1, depth: "far", tiltX: 22, tiltY: 32, skewX: -9, skewY: -6, tone: "mid", emoji: "📦" },
+  { width: 46, height: 52, startX: 6, startOffset: 40, endX: -154, endY: -282, rotate: 318, delay: 98, endScale: 1.44, depth: "near", tiltX: 36, tiltY: -24, skewX: -14, skewY: -6, tone: "light", emoji: "🥤" },
+  { width: 44, height: 50, startX: -14, startOffset: 44, endX: 58, endY: -432, rotate: -344, delay: 122, endScale: 1.36, depth: "near", tiltX: -38, tiltY: 26, skewX: 14, skewY: -7, tone: "mid", emoji: "🧸" }
 ];
 
 type CardBurstOrigin = {
@@ -207,7 +207,7 @@ function FlyingCard({ spec, origin }: { spec: FlyingCardSpec; origin: CardBurstO
   const scale = useSharedValue(0.74);
 
   useEffect(() => {
-    const duration = reduced ? 260 : 420;
+    const duration = reduced ? 300 : spec.emoji ? 680 : 420;
     const specDirection = spec.endX === 0 ? (spec.startX < 0 ? -1 : 1) : Math.sign(spec.endX);
     const direction = origin.horizontalDirection ?? specDirection;
     const targetX = reduced
@@ -255,6 +255,15 @@ function FlyingCard({ spec, origin }: { spec: FlyingCardSpec; origin: CardBurstO
       { scale: scale.get() }
     ]
   }));
+  const emojiStyle = useAnimatedStyle(() => ({
+    opacity: opacity.get() * (spec.depth === "near" ? 1 : 0.85),
+    transform: [
+      { translateX: translateX.get() },
+      { translateY: translateY.get() },
+      { rotate: `${rotate.get()}deg` },
+      { scale: scale.get() }
+    ]
+  }));
 
   const startLeft = screenWidth * origin.xRatio + spec.startX - spec.width / 2;
   const startTop = screenHeight * origin.yRatio + spec.startOffset - 44 - spec.height / 2;
@@ -273,10 +282,10 @@ function FlyingCard({ spec, origin }: { spec: FlyingCardSpec; origin: CardBurstO
           justifyContent: "center",
           backgroundColor: spec.emoji ? "transparent" : spec.tone === "light" ? colorTokens.ink : spec.tone === "mid" ? colorTokens.raccoonGray : colorTokens.surfaceInputEnd
         },
-        animatedStyle
+        spec.emoji ? emojiStyle : animatedStyle
       ]}
     >
-      {spec.emoji ? <Text style={{ fontSize: spec.width * 0.78, lineHeight: spec.height, textAlign: "center" }}>{spec.emoji}</Text> : null}
+      {spec.emoji ? <Text style={{ fontSize: spec.width, lineHeight: spec.height, textAlign: "center" }}>{spec.emoji}</Text> : null}
     </Animated.View>
   );
 }
