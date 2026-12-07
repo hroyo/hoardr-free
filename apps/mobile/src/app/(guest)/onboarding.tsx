@@ -8,12 +8,15 @@ import { markOnboarded, stashPendingWant } from "@/lib/onboarding";
 
 type Pose = "hidden" | "peek" | "full";
 type Step =
-  | { kind: "line"; text: string; pose: Pose }
+  | { kind: "line"; text: string; pose: Pose; burst?: number }
   | { kind: "ask"; id: "what" | "where" | "name"; prompt: string; placeholder: string; pose: Pose }
   | { kind: "finale"; text: string; pose: Pose };
 
 const STEPS: Step[] = [
-  { kind: "line", pose: "hidden", text: "hey. psst. down here." },
+  { kind: "line", pose: "hidden", text: "it's down here…" },
+  { kind: "line", pose: "hidden", text: "i swear it was here…", burst: 1 },
+  { kind: "line", pose: "hidden", text: "i know it's here…", burst: 2 },
+  { kind: "line", pose: "peek", text: "AH-HA!", burst: 3 },
   { kind: "line", pose: "peek", text: "oh no. act natural." },
   { kind: "line", pose: "full", text: "hi. i'm hoardr. i find free stuff." },
   { kind: "ask", id: "what", pose: "full", prompt: "what brings you here?", placeholder: "moving, a crib, camping gear…" },
@@ -32,7 +35,6 @@ const POSES: Record<Pose, { opacity: number; y: number; scale: number }> = {
 };
 
 const raccoonImage = require("../../../assets/images/raccoon-pawsup-520.webp");
-const raccoonPawImage = require("../../../assets/images/raccoon-paw-raised-320.webp");
 
 type FlyingCardSpec = {
   width: number;
@@ -70,6 +72,18 @@ const SECOND_CARD_BURST: FlyingCardSpec[] = [
   { width: 60, height: 42, startX: 20, bottom: 36, endX: -96, endY: -244, rotate: -118, delay: 116, endScale: 0.5, depth: "far", tiltX: 22, tiltY: -18, skewX: -8, skewY: 4, tone: "mid" }
 ];
 
+const THIRD_CARD_BURST: FlyingCardSpec[] = SECOND_CARD_BURST.slice(0, 6).map((spec, index) => ({
+  ...spec,
+  startX: -spec.startX,
+  endX: -spec.endX,
+  endY: spec.endY * 0.86,
+  rotate: -spec.rotate,
+  delay: index * 18,
+  tiltX: -spec.tiltX,
+  tiltY: -spec.tiltY,
+  skewX: -spec.skewX
+}));
+
 const tossEase = Easing.bezier(0.23, 1, 0.32, 1);
 
 function TypewriterLine({ text, onDone }: { text: string; onDone: () => void }) {
@@ -106,34 +120,6 @@ function TypewriterLine({ text, onDone }: { text: string; onDone: () => void }) 
       {text.slice(0, shown)}
       {shown < text.length ? <Text style={{ color: colorTokens.scanCyan }}>▍</Text> : null}
     </Text>
-  );
-}
-
-function HandPeek({ retracted }: { retracted: boolean }) {
-  const { width } = useWindowDimensions();
-  const reduced = useReducedMotion();
-  const translateY = useSharedValue(0);
-  const pawWidth = Math.min(105, width * 0.27);
-
-  useEffect(() => {
-    translateY.set(withTiming(retracted ? 120 : 0, { duration: reduced ? 100 : 180, easing: tossEase }));
-  }, [retracted, reduced, translateY]);
-
-  const animatedStyle = useAnimatedStyle(() => ({
-    transform: [{ translateY: translateY.get() }]
-  }));
-
-  return (
-    <View pointerEvents="none" style={{ position: "absolute", bottom: -22, left: 0, right: 0, alignItems: "center" }}>
-      <Animated.View style={animatedStyle}>
-        <Image
-          source={raccoonPawImage}
-          style={{ width: pawWidth, height: pawWidth * (421 / 320) }}
-          resizeMode="contain"
-          accessibilityIgnoresInvertColors
-        />
-      </Animated.View>
-    </View>
   );
 }
 
@@ -210,7 +196,7 @@ function FlyingCard({ spec }: { spec: FlyingCardSpec }) {
 }
 
 function FlyingCards({ burst }: { burst: number }) {
-  const specs = burst === 1 ? FIRST_CARD_BURST : SECOND_CARD_BURST;
+  const specs = burst === 1 ? FIRST_CARD_BURST : burst === 2 ? SECOND_CARD_BURST : THIRD_CARD_BURST;
   return (
     <View pointerEvents="none" style={{ position: "absolute", top: 0, bottom: 0, left: 0, right: 0 }}>
       {specs.map((spec, index) => <FlyingCard key={`${burst}-${index}`} spec={spec} />)}
@@ -280,8 +266,6 @@ export default function OnboardingScreen() {
   const router = useRouter();
   const [stepIndex, setStepIndex] = useState(0);
   const [lineReady, setLineReady] = useState(false);
-  const [teaseTapCount, setTeaseTapCount] = useState(0);
-  const teaseTapCountRef = useRef(0);
   const [answers, setAnswers] = useState<{ what?: string; where?: string; name?: string }>({});
   const [input, setInput] = useState("");
   const insets = useSafeAreaInsets();
@@ -297,15 +281,6 @@ export default function OnboardingScreen() {
     setLineReady(false);
     setInput("");
     setStepIndex((current) => current + 1);
-  };
-
-  const handleLinePress = () => {
-    if (stepIndex === 0 && teaseTapCountRef.current < 2) {
-      teaseTapCountRef.current += 1;
-      setTeaseTapCount(teaseTapCountRef.current);
-      return;
-    }
-    advance();
   };
 
   const submitAnswer = () => {
@@ -324,23 +299,14 @@ export default function OnboardingScreen() {
 
   if (!step) return null;
   const canSubmit = Boolean(input.trim());
-  const tapPrompt = stepIndex === 0
-    ? teaseTapCount === 0
-      ? "tap"
-      : teaseTapCount === 1
-        ? "again"
-        : "once more"
-    : "tap to continue →";
+  const tapPrompt = "tap";
 
   return (
     <View style={{ flex: 1, backgroundColor: colorTokens.background }}>
       <View pointerEvents="none" style={{ position: "absolute", bottom: 0, left: 0, right: 0, height: 330, overflow: "hidden", alignItems: "center", justifyContent: "flex-end" }}>
         <Mascot pose={step.pose} />
       </View>
-      {step.pose === "hidden" ? <HandPeek retracted={teaseTapCount > 0} /> : null}
-      {step.pose === "hidden"
-        ? Array.from({ length: teaseTapCount }, (_, index) => <FlyingCards key={index + 1} burst={index + 1} />)
-        : null}
+      {step.kind === "line" && step.burst ? <FlyingCards key={`${stepIndex}-${step.burst}`} burst={step.burst} /> : null}
       <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
         <ScrollView
           contentContainerStyle={{ flexGrow: 1, paddingHorizontal: 24, paddingTop: insets.top + 18, paddingBottom: insets.bottom + 12 }}
@@ -424,7 +390,7 @@ export default function OnboardingScreen() {
       </KeyboardAvoidingView>
       {step.kind === "line" && lineReady ? (
         <Pressable
-          onPress={handleLinePress}
+          onPress={advance}
           accessibilityRole="button"
           accessibilityLabel={tapPrompt}
           style={{ position: "absolute", top: 0, bottom: 0, left: 0, right: 0 }}
