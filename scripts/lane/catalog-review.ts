@@ -65,6 +65,7 @@ type ReviewRow = {
   updated_at: Date | string;
   cluster_id: string;
   source_id: string;
+  source_kind: string | null;
   pricing_mode: string;
   ask_price_cents: number;
   latitude: number | null;
@@ -301,7 +302,7 @@ function rowHtml(row: ReviewRow, photos: PhotoView[], webBaseUrl: string | undef
       </div>
       <div class="links">
         ${replay ? "" : (row.status === "ACTIVE" && hoardrUrl ? `<a href="${escapeHtml(hoardrUrl)}" target="_blank" rel="noreferrer">Hoardr web</a>` : `<span class="muted small">not public · ${escapeHtml(row.status)}</span>`)}
-        ${originalUrl ? `<a href="${escapeHtml(originalUrl)}" target="_blank" rel="noreferrer">original ${escapeHtml(sourceName(attributes))}</a>` : ""}
+        ${originalUrl ? `<a href="${escapeHtml(originalUrl)}" target="_blank" rel="noreferrer">original ${escapeHtml(sourceName(attributes))}</a>` : `<span class="muted small">${escapeHtml(row.source_kind ?? "source")} post — no external source</span>`}
       </div>
     </header>
     <div class="photos">${photoHtml}</div>
@@ -568,6 +569,7 @@ try {
       l.updated_at,
       l.cluster_id,
       l.source_id,
+      s.kind as source_kind,
       l.pricing_mode,
       l.ask_price_cents,
       l.latitude,
@@ -586,6 +588,7 @@ try {
       r.veto_reasons,
       r.evidence_refs
     from listings l
+    left join sources s on s.id = l.source_id
     left join verdicts v on v.listing_id = l.id and v.policy_version_id = ${promotedPolicyVersionId}
     left join judge_receipts r on r.verdict_id = v.id
     where (${deterministicMode} or l.canonical_category is not null)
