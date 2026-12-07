@@ -2,10 +2,10 @@ import { useEffect, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { colorTokens, fontFamilyTokens, typeScaleTokens } from "@hoardr/brand";
+import { colorTokens, fontFamilyTokens, radiusTokens, typeScaleTokens } from "@hoardr/brand";
 import { adoptReturningSession, sendPhoneOtp, signInEmail, signInGoogle, signUpEmail, verifyPhoneOtp, updateCurrentUserName } from "@/lib/auth-session";
 import { createWant } from "@/lib/api";
-import { clearPendingWant, readPendingWant } from "@/lib/onboarding";
+import { clearPendingWant, readPendingWant, resetOnboardingState } from "@/lib/onboarding";
 import { SignInForm } from "@/components/sign-in-form";
 import { AuthChooser } from "@/components/auth-chooser";
 import { PhoneAuthForm } from "@/components/phone-auth-form";
@@ -143,6 +143,11 @@ export default function SignInScreen() {
     signInGoogle().catch((cause) => setError(cause instanceof Error ? cause.message : "Google sign-in failed."));
   };
 
+  const resetOnboarding = () => {
+    resetOnboardingState();
+    router.replace("/onboarding");
+  };
+
   return (
     <View style={{ flex: 1, backgroundColor: colorTokens.background }}>
       {surface === "email" ? (
@@ -215,6 +220,28 @@ export default function SignInScreen() {
           }}
         />
       )}
+      {process.env.NODE_ENV !== "production" ? (
+        <Pressable
+          onPress={resetOnboarding}
+          accessibilityRole="button"
+          accessibilityLabel="Reset onboarding"
+          style={({ pressed }) => ({
+            position: "absolute",
+            top: insets.top + 8,
+            right: 14,
+            zIndex: 100,
+            paddingHorizontal: 10,
+            paddingVertical: 6,
+            borderRadius: radiusTokens.chip,
+            backgroundColor: colorTokens.surfaceRaised,
+            opacity: pressed ? 0.65 : 0.5
+          })}
+        >
+          <Text style={{ color: colorTokens.inkMuted, fontFamily: fontFamilyTokens.functionalMono, fontSize: typeScaleTokens.caption.size }}>
+            reset
+          </Text>
+        </Pressable>
+      ) : null}
     </View>
   );
 }
