@@ -182,7 +182,8 @@ try {
         version: policy.version,
         status: policy.status,
         promotedAt: policy.promotedAt,
-        goldenAgreementRate: readGoldenEvaluationArtifactForCorpus(policy.metricsJson)?.metrics.agreementRate,
+        goldenVerdictAgreementRate: readGoldenEvaluationArtifactForCorpus(policy.metricsJson)?.metrics.verdictAgreementRate,
+        goldenCompositeAgreementRate: readGoldenEvaluationArtifactForCorpus(policy.metricsJson)?.metrics.agreementRate,
         lifecycleEntries: Array.isArray(policy.metricsJson.lifecycle) ? policy.metricsJson.lifecycle.length : 0
       }))
     }, null, 2));
@@ -227,7 +228,9 @@ try {
       incumbentBootstrap,
       corpusHash: artifact.corpusHash,
       fixtureCount: artifact.fixtureCount,
-      agreementRate: artifact.metrics.agreementRate,
+      verdictAgreementRate: artifact.metrics.verdictAgreementRate,
+      compositeAgreementRate: artifact.metrics.agreementRate,
+      extractionAgreementRate: artifact.metrics.extractionAgreementRate,
       injectionOutcomeImprovedCount: artifact.metrics.injectionOutcomeImprovedCount,
       schemaFailures: artifact.metrics.schemaFailures
     }, null, 2));
@@ -277,13 +280,19 @@ try {
     if (!["DRAFT", "EVALUATING"].includes(candidate.status)) throw new Error(`promote expects a DRAFT or EVALUATING candidate; ${id} is ${candidate.status}. Use rollback for a prior ROLLED_BACK version.`);
     requireValidConfig(candidate);
     requireValidConfig(incumbent);
-    const incumbentGolden = requireGolden(incumbent);
-    const candidateGolden = requireGolden(candidate);
+    // Stored artifacts prove that evaluation happened and preserve immutable
+    // history, but promotion never trusts their summary numbers. Golden replay
+    // is fixture-backed and zero-cost, so recompute both sides at the gate and
+    // compare the fresh evidence.
+    requireGolden(incumbent);
+    requireGolden(candidate);
+    const incumbentGolden = await evaluateJudgePolicyGolden({ ...incumbent, incumbentBootstrap: true });
+    const candidateGolden = await evaluateJudgePolicyGolden(candidate);
     const failures = promotionGateFailures({ incumbent: incumbentGolden, candidate: candidateGolden, candidateMetricsJson: candidate.metricsJson });
-    if (failures.length > 0) throw new Error(`Promotion refused by hard gates:\n- ${failures.join("\n- ")}`);
+    if (failures.length > 0) throw new Error(`Promotion refused by freshly recomputed hard gates:\n- ${failures.join("\n- ")}`);
     const comparison = compareGoldenEvaluations(incumbentGolden, candidateGolden);
     const result = await transitionPromoted({ action: "promote", candidate, incumbent, allowedCandidateStatuses: ["DRAFT", "EVALUATING"], comparison });
-    console.log(JSON.stringify({ lane, action: "promote", ...result }, null, 2));
+    console.log(JSON.stringify({ lane, action: "promote", goldenEvidence: "freshly_recomputed_at_promotion", ...result }, null, 2));
   } else if (command === "rollback") {
     const [id] = commandArgs;
     if (!id || commandArgs.length !== 1) usage();

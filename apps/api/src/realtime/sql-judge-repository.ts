@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import type { JudgeVerdict, PolicyVersion } from "@hoardr/contracts";
 import type { HoardrDbClient } from "@hoardr/db/client";
 import type { JudgeReceiptRecord, JudgeRepository, JudgeVerdictRecord } from "@hoardr/core/domains/judge/service";
@@ -96,10 +95,6 @@ function asReceipt(row: ReceiptRow, verdict: JudgeVerdictRecord): JudgeReceiptRe
   };
 }
 
-function policyId(input: { domain: string; version: number; configJson: Record<string, unknown> }): string {
-  const digest = createHash("sha256").update(JSON.stringify([input.domain, input.version, input.configJson])).digest("hex").slice(0, 16);
-  return `pol_${digest}`;
-}
 
 export class SqlJudgeRepository implements JudgeRepository {
   private readonly sql: HoardrDbClient["sql"];
@@ -108,19 +103,21 @@ export class SqlJudgeRepository implements JudgeRepository {
     this.sql = client.sql;
   }
 
-  async ensurePolicyVersion(input: { domain: string; version: number; status: PolicyVersion["status"]; configJson: Record<string, unknown> }): Promise<PolicyVersion> {
-    const id = policyId(input);
-    const rows = await this.sql<PolicyRow[]>`
+  async insertPolicyVersionIfAbsent(input: { id: string; domain: string; version: number; status: PolicyVersion["status"]; configJson: Record<string, unknown> }): Promise<PolicyVersion | undefined> {
+    const inserted = await this.sql<PolicyRow[]>`
       insert into policy_versions (id, domain, version, status, config_json, metrics_json, promoted_at)
-      values (${id}, ${input.domain}, ${input.version}, ${input.status}, ${JSON.stringify(input.configJson)}::jsonb, '{}'::jsonb,
-        ${input.status === "PROMOTED" ? new Date().toISOString() : null})
-      on conflict (domain, version) do update
-      set status = excluded.status,
-          config_json = excluded.config_json,
-          promoted_at = coalesce(policy_versions.promoted_at, excluded.promoted_at)
+      values (${input.id}, ${input.domain}, ${input.version}, ${input.status}, ${JSON.stringify(input.configJson)}::jsonb, '{}'::jsonb, null)
+      on conflict do nothing
       returning id, domain, version, status, config_json, metrics_json, created_at, promoted_at
     `;
-    return asPolicy(rows[0]!);
+    if (inserted[0]) return asPolicy(inserted[0]);
+    const existing = await this.sql<PolicyRow[]>`
+      select id, domain, version, status, config_json, metrics_json, created_at, promoted_at
+      from policy_versions
+      where id = ${input.id}
+      limit 1
+    `;
+    return existing[0] ? asPolicy(existing[0]) : undefined;
   }
 
   async findVerdict(listingId: string, policyVersionId: string): Promise<JudgeVerdictRecord | undefined> {

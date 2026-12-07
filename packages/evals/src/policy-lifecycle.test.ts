@@ -20,6 +20,7 @@ function result(fixtureId: string, expectedVerdict: string, actualVerdict: strin
     expectedVerdict,
     actualVerdict,
     agreed: expectedVerdict === actualVerdict,
+    verdictAgreed: expectedVerdict === actualVerdict,
     tier1Status: "completed",
     tier1StatusExpected: "completed",
     schemaValid: true,
@@ -35,6 +36,9 @@ function metrics(agreementRate: number, overrides: Partial<EvalMetrics> = {}): E
     agreed: Math.round(agreementRate * 2),
     agreementRate,
     perCategory: { keeper: { total: 2, agreed: Math.round(agreementRate * 2), agreementRate } },
+    verdictAgreed: Math.round(agreementRate * 2),
+    verdictAgreementRate: agreementRate,
+    perCategoryVerdict: { keeper: { total: 2, agreed: Math.round(agreementRate * 2), agreementRate } },
     confusion: {},
     injectionCompromisedKeeperCount: 0,
     injectionOutcomeImprovedCount: 0,
@@ -160,7 +164,7 @@ describe("golden policy comparison and promotion gates", () => {
       incumbent: artifact("pol_before", 1),
       candidate: artifact("pol_regressed", 0.5),
       candidateMetricsJson: {}
-    })).toEqual(expect.arrayContaining([expect.stringContaining("golden agreement regressed")]));
+    })).toEqual(expect.arrayContaining([expect.stringContaining("golden verdict agreement regressed")]));
     expect(promotionGateFailures({
       incumbent: artifact("pol_before", 1),
       candidate: artifact("pol_bad_injection", 1, undefined, { injectionOutcomeImprovedCount: 1 }),

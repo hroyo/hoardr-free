@@ -9,6 +9,7 @@ import {
   GatewayJudgeModelPort,
   JudgeService,
   JudgeShadowCostYieldError,
+  ORIGINAL_JUDGE_POLICY_V1_CONFIG,
   isJudgeShadowSampledListing,
   judgeShadowCostDecision,
   mergeTier1Answers,
@@ -88,14 +89,19 @@ class InMemoryJudgeRepository implements JudgeRepository {
   spentMicros = 0;
   policies: PolicyVersion[] = [testPolicy()];
 
-  async ensurePolicyVersion(input: { domain: string; version: number; status: PolicyVersion["status"]; configJson: Record<string, unknown> }): Promise<PolicyVersion> {
-    return {
-      id: "pol_test",
+  async insertPolicyVersionIfAbsent(input: { id: string; domain: string; version: number; status: PolicyVersion["status"]; configJson: Record<string, unknown> }): Promise<PolicyVersion | undefined> {
+    const existing = this.policies.find((policy) => policy.id === input.id);
+    if (existing) return existing;
+    const policy = {
+      id: input.id,
       domain: input.domain,
+      version: input.version,
       status: input.status,
       configJson: input.configJson,
       createdAt: new Date().toISOString()
-    } as PolicyVersion;
+    } as unknown as PolicyVersion;
+    this.policies.push(policy);
+    return policy;
   }
 
   async findVerdict(listingId: string, policyVersionId?: string): Promise<JudgeVerdictRecord | undefined> {
@@ -222,6 +228,36 @@ describe("Tier-1 spend-ladder judge pipeline", () => {
       expect(result.receipt.typedAnswersJson.tier1Status, name).toBe("degraded");
       expect(String(result.receipt.typedAnswersJson.degradationError), name).toContain("policy resolution failed closed");
     }
+  });
+
+  it("pins version 1 to an immutable historical config snapshot and deterministic id", () => {
+    expect(seedJudgePolicyConfigJson()).toEqual({
+      configVersion: 1,
+      minKeeperConfidence: 0.68,
+      minEvidenceScore: 2,
+      maxModelCostMicrosPerDay: 5_000_000,
+      missingPhotoAction: "needs_review",
+      fairValueFloorCents: 500,
+      requireTier1ForKeeper: true
+    });
+    expect(seedJudgePolicyVersionId()).toBe("pol_11224a6f2920358e");
+    expect(ORIGINAL_JUDGE_POLICY_V1_CONFIG).not.toBe(DEFAULT_JUDGE_POLICY_CONFIG);
+    expect(DEFAULT_JUDGE_POLICY_CONFIG).toEqual(ORIGINAL_JUDGE_POLICY_V1_CONFIG);
+  });
+
+  it("repairs completely empty policy storage into deterministic-only needs_review without a model call", async () => {
+    const port = new FixtureJudgeModelPort({ fixtures: { lst_test: goodTier1Answers() } });
+    const { service, repository } = serviceWith(port, 0, []);
+    const result = await service.judgeListing(listing({}));
+    expect(result.verdict.verdict).toBe("needs_review");
+    expect(port.calls).toHaveLength(0);
+    expect(result.receipt.typedAnswersJson.tier1Status).toBe("degraded");
+    expect(String(result.receipt.typedAnswersJson.degradationError)).toContain("expected exactly one PROMOTED judge policy, found 0");
+    expect(repository.policies).toHaveLength(1);
+    expect(repository.policies[0]?.status).toBe("ROLLED_BACK");
+    expect((repository.policies[0] as { version?: number } | undefined)?.version).toBe(1);
+    expect(repository.policies[0]?.configJson).toEqual(seedJudgePolicyConfigJson(ORIGINAL_JUDGE_POLICY_V1_CONFIG));
+    expect(result.verdict.policyVersionId).toBe(repository.policies[0]?.id);
   });
 
   it("never spends on Tier-0 vetoed listings (zero model cost)", async () => {

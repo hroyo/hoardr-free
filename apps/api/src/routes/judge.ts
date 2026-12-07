@@ -59,6 +59,40 @@ function internalWorkerOnly(c: ApiContext): Response | undefined {
   return undefined;
 }
 
+
+type OpsAlarmWebhookResult =
+  | { configured: false; delivery: "not_configured" }
+  | { configured: true; delivered: true; status: number }
+  | { configured: true; delivered: false; error: string };
+
+async function publishOpsAlarmWebhook(payload: Record<string, unknown>): Promise<OpsAlarmWebhookResult> {
+  const rawUrl = process.env.OPS_ALARM_WEBHOOK_URL;
+  if (!rawUrl) return { configured: false, delivery: "not_configured" };
+  try {
+    const url = new URL(rawUrl);
+    const localhost = url.hostname === "localhost" || url.hostname === "127.0.0.1";
+    if (url.protocol !== "https:" && !(localhost && url.protocol === "http:")) {
+      return { configured: true, delivered: false, error: "OPS_ALARM_WEBHOOK_URL must use https (localhost http is allowed for lane testing)" };
+    }
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 5_000);
+    try {
+      const response = await fetch(url, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(payload),
+        signal: controller.signal
+      });
+      if (!response.ok) return { configured: true, delivered: false, error: `ops alarm webhook returned HTTP ${response.status}` };
+      return { configured: true, delivered: true, status: response.status };
+    } finally {
+      clearTimeout(timeout);
+    }
+  } catch (error) {
+    return { configured: true, delivered: false, error: error instanceof Error ? error.message : String(error) };
+  }
+}
+
 type PromotedPolicySqlRow = {
   id: string;
   domain: string;
@@ -597,7 +631,13 @@ async function executeWorldDriftCheck(c: ApiContext): Promise<Record<string, unk
       eventPayload: (response) => ({ ...response, occurredAt: command.occurredAt }),
       execute: async () => command.executeResult
     });
-    alarm = { alarmEventId: written.event.id, alarmReplayed: written.replayed };
+    const notification = await publishOpsAlarmWebhook({
+      type: "ops.judge_world_drift_detected",
+      eventId: written.event.id,
+      occurredAt: command.occurredAt,
+      evidence: command.executeResult
+    });
+    alarm = { alarmEventId: written.event.id, alarmReplayed: written.replayed, alarmNotification: notification };
   }
   return { ...drift, promotedPolicyVersionId: policy.id, windowHours: 24, baselineWindowHours: 168, rowCount: current.total + baseline.total, ...alarm };
 }
@@ -605,7 +645,8 @@ async function executeWorldDriftCheck(c: ApiContext): Promise<Record<string, unk
 async function worldDriftHandler(c: ApiContext): Promise<Response> {
   const denied = internalWorkerOnly(c);
   if (denied) return denied;
-  return c.json({ ...(await executeWorldDriftCheck(c)), verifiedAt: new Date().toISOString() }, 200);
+  const result = await executeWorldDriftCheck(c);
+  return c.json({ ...result, verifiedAt: new Date().toISOString() }, result.status === "failed" ? 500 : 200);
 }
 
 async function regressionBackcheckHandler(c: ApiContext): Promise<Response> {
@@ -631,7 +672,8 @@ async function regressionBackcheckHandler(c: ApiContext): Promise<Response> {
   const worldDrift = await executeWorldDriftCheck(c);
   const shadow = await executeShadowSweep(c);
   if (backcheck.status === "passed") {
-    return c.json({ status: "passed", ...regressionResponseShape(backcheck), rescue, worldDrift, shadow, verifiedAt: new Date().toISOString() }, 200);
+    const worldDriftFailed = worldDrift.status === "failed";
+    return c.json({ status: worldDriftFailed ? "world_drift_detected" : "passed", ...regressionResponseShape(backcheck), rescue, worldDrift, shadow, verifiedAt: new Date().toISOString() }, worldDriftFailed ? 500 : 200);
   }
 
   const alarmCommand = buildJudgeRegressionAlarmCommand(backcheck);
@@ -644,16 +686,23 @@ async function regressionBackcheckHandler(c: ApiContext): Promise<Response> {
     eventPayload: (response) => ({ ...response, occurredAt: alarmCommand.occurredAt }),
     execute: async () => alarmCommand.executeResult
   });
+  const notification = await publishOpsAlarmWebhook({
+    type: "ops.judge_regression_detected",
+    eventId: alarm.event.id,
+    occurredAt: alarmCommand.occurredAt,
+    evidence: alarmCommand.executeResult
+  });
   return c.json({
     status: "regression_detected",
     ...regressionResponseShape(backcheck),
     alarmEventId: alarm.event.id,
     alarmReplayed: alarm.replayed,
+    alarmNotification: notification,
     rescue,
     worldDrift,
     shadow,
     verifiedAt: new Date().toISOString()
-  }, 200);
+  }, 500);
 }
 
 export const judgeRoutes = new Hono<{ Variables: Variables }>()

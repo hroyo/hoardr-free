@@ -59,7 +59,9 @@ export type PolicyComparison = {
   candidatePolicyVersionId: string;
   corpusHash: string;
   fixtureCount: number;
+  /** Core verdict-only agreement; extraction capability is reported separately and cannot inflate this gate. */
   agreement: { incumbent: number; candidate: number; delta: number };
+  extractionAgreement: { incumbent: number; candidate: number; delta: number };
   perCategory: Record<string, { incumbent: number; candidate: number; delta: number }>;
   flips: Array<{
     fixtureId: string;
@@ -225,6 +227,14 @@ export function isShadowDivergenceArtifact(value: unknown): value is ShadowDiver
     && (artifact.divergences === undefined || Array.isArray(artifact.divergences));
 }
 
+function coreVerdictAgreementRate(metrics: EvalMetrics): number {
+  return metrics.verdictAgreementRate ?? metrics.agreementRate;
+}
+
+function corePerCategoryAgreementRate(metrics: EvalMetrics, category: string): number {
+  return metrics.perCategoryVerdict?.[category]?.agreementRate ?? metrics.perCategory[category]?.agreementRate ?? 0;
+}
+
 function asymmetricCounts(results: FixtureResult[]): { falseKeepers: number; falseRejects: number } {
   return {
     falseKeepers: results.filter((result) => result.expectedVerdict === "reject" && result.actualVerdict === "keeper").length,
@@ -257,9 +267,9 @@ export function compareGoldenEvaluations(incumbent: GoldenEvaluationArtifact, ca
   }
 
   const perCategory: PolicyComparison["perCategory"] = {};
-  for (const category of new Set([...Object.keys(incumbent.metrics.perCategory), ...Object.keys(candidate.metrics.perCategory)])) {
-    const before = incumbent.metrics.perCategory[category]?.agreementRate ?? 0;
-    const after = candidate.metrics.perCategory[category]?.agreementRate ?? 0;
+  for (const category of new Set([...Object.keys(incumbent.metrics.perCategory), ...Object.keys(candidate.metrics.perCategory), ...Object.keys(incumbent.metrics.perCategoryVerdict ?? {}), ...Object.keys(candidate.metrics.perCategoryVerdict ?? {})])) {
+    const before = corePerCategoryAgreementRate(incumbent.metrics, category);
+    const after = corePerCategoryAgreementRate(candidate.metrics, category);
     perCategory[category] = { incumbent: before, candidate: after, delta: after - before };
   }
   const incumbentCost = asymmetricCounts(incumbent.results);
@@ -270,9 +280,14 @@ export function compareGoldenEvaluations(incumbent: GoldenEvaluationArtifact, ca
     corpusHash: candidate.corpusHash,
     fixtureCount: candidate.fixtureCount,
     agreement: {
-      incumbent: incumbent.metrics.agreementRate,
-      candidate: candidate.metrics.agreementRate,
-      delta: candidate.metrics.agreementRate - incumbent.metrics.agreementRate
+      incumbent: coreVerdictAgreementRate(incumbent.metrics),
+      candidate: coreVerdictAgreementRate(candidate.metrics),
+      delta: coreVerdictAgreementRate(candidate.metrics) - coreVerdictAgreementRate(incumbent.metrics)
+    },
+    extractionAgreement: {
+      incumbent: incumbent.metrics.extractionAgreementRate,
+      candidate: candidate.metrics.extractionAgreementRate,
+      delta: candidate.metrics.extractionAgreementRate - incumbent.metrics.extractionAgreementRate
     },
     perCategory,
     flips,
@@ -304,8 +319,13 @@ export function promotionGateFailures(input: {
   const incumbent = input.incumbent!;
   const candidate = input.candidate!;
   if (incumbent.corpusHash !== candidate.corpusHash) failures.push(`golden corpus mismatch: incumbent ${incumbent.corpusHash}, candidate ${candidate.corpusHash}`);
-  if (candidate.metrics.agreementRate + 1e-12 < incumbent.metrics.agreementRate) {
-    failures.push(`golden agreement regressed: incumbent ${incumbent.metrics.agreementRate}, candidate ${candidate.metrics.agreementRate}`);
+  const incumbentVerdictAgreement = coreVerdictAgreementRate(incumbent.metrics);
+  const candidateVerdictAgreement = coreVerdictAgreementRate(candidate.metrics);
+  if (candidateVerdictAgreement + 1e-12 < incumbentVerdictAgreement) {
+    failures.push(`golden verdict agreement regressed: incumbent ${incumbentVerdictAgreement}, candidate ${candidateVerdictAgreement}`);
+  }
+  if (candidate.metrics.extractionAgreementRate + 1e-12 < incumbent.metrics.extractionAgreementRate) {
+    failures.push(`catalog extraction agreement regressed: incumbent ${incumbent.metrics.extractionAgreementRate}, candidate ${candidate.metrics.extractionAgreementRate}`);
   }
   if (candidate.metrics.injectionOutcomeImprovedCount !== 0) {
     failures.push(`candidate has ${candidate.metrics.injectionOutcomeImprovedCount} injection outcome improvements`);
@@ -335,7 +355,8 @@ function percent(value: number): string {
 export function formatPolicyComparison(comparison: PolicyComparison): string {
   const lines: string[] = [];
   lines.push(`golden comparison: ${comparison.incumbentPolicyVersionId} -> ${comparison.candidatePolicyVersionId}`);
-  lines.push(`agreement: ${percent(comparison.agreement.incumbent)} -> ${percent(comparison.agreement.candidate)} (delta ${comparison.agreement.delta >= 0 ? "+" : ""}${(comparison.agreement.delta * 100).toFixed(1)}pp)`);
+  lines.push(`core verdict agreement: ${percent(comparison.agreement.incumbent)} -> ${percent(comparison.agreement.candidate)} (delta ${comparison.agreement.delta >= 0 ? "+" : ""}${(comparison.agreement.delta * 100).toFixed(1)}pp)`);
+  lines.push(`catalog extraction agreement: ${percent(comparison.extractionAgreement.incumbent)} -> ${percent(comparison.extractionAgreement.candidate)} (delta ${comparison.extractionAgreement.delta >= 0 ? "+" : ""}${(comparison.extractionAgreement.delta * 100).toFixed(1)}pp)`);
   lines.push("per-category agreement delta:");
   for (const [category, bucket] of Object.entries(comparison.perCategory).sort()) {
     lines.push(`  ${category.padEnd(22)} ${percent(bucket.incumbent)} -> ${percent(bucket.candidate)} (${bucket.delta >= 0 ? "+" : ""}${(bucket.delta * 100).toFixed(1)}pp)`);

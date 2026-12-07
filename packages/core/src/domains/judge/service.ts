@@ -36,7 +36,13 @@ export type JudgePolicyConfig = {
   catalogExtractionEnabled?: boolean;
 };
 
-export const DEFAULT_JUDGE_POLICY_CONFIG: JudgePolicyConfig = {
+/**
+ * Immutable snapshot of the pre-machinery production judge defaults.
+ * Version 1 is historical evidence, not a living alias for whatever operators
+ * edit next: future default/patch work must copy forward from database policy
+ * rows, never rewrite this anchor.
+ */
+export const ORIGINAL_JUDGE_POLICY_V1_CONFIG: JudgePolicyConfig = {
   minKeeperConfidence: 0.68,
   minEvidenceScore: 2,
   maxModelCostMicrosPerDay: 5_000_000,
@@ -45,6 +51,9 @@ export const DEFAULT_JUDGE_POLICY_CONFIG: JudgePolicyConfig = {
   requireTier1ForKeeper: true,
   catalogExtractionEnabled: false
 };
+
+/** Compatibility name for the pre-machinery defaults. New code that means "version 1" must use ORIGINAL_JUDGE_POLICY_V1_CONFIG. */
+export const DEFAULT_JUDGE_POLICY_CONFIG: JudgePolicyConfig = { ...ORIGINAL_JUDGE_POLICY_V1_CONFIG };
 
 export const JUDGE_POLICY_CONFIG_VERSION = 1;
 
@@ -71,14 +80,14 @@ function decisionConfigJson(config: JudgePolicyConfig): Record<string, unknown> 
   };
 }
 
-export function seedJudgePolicyConfigJson(config: JudgePolicyConfig = DEFAULT_JUDGE_POLICY_CONFIG): Record<string, unknown> {
+export function seedJudgePolicyConfigJson(config: JudgePolicyConfig = ORIGINAL_JUDGE_POLICY_V1_CONFIG): Record<string, unknown> {
   return {
     configVersion: JUDGE_POLICY_CONFIG_VERSION,
     ...decisionConfigJson(config)
   };
 }
 
-export function seedJudgePolicyVersionId(config: JudgePolicyConfig = DEFAULT_JUDGE_POLICY_CONFIG): string {
+export function seedJudgePolicyVersionId(config: JudgePolicyConfig = ORIGINAL_JUDGE_POLICY_V1_CONFIG): string {
   const digest = createHash("sha256").update(JSON.stringify(["judge", 1, seedJudgePolicyConfigJson(config)])).digest("hex").slice(0, 16);
   return `pol_${digest}`;
 }
@@ -94,7 +103,7 @@ function stableJson(value: unknown): string {
 export function isSeedJudgePolicyDecisionConfig(configJson: Record<string, unknown>): boolean {
   const withoutVersion = { ...configJson };
   delete withoutVersion.configVersion;
-  return stableJson(withoutVersion) === stableJson(decisionConfigJson(DEFAULT_JUDGE_POLICY_CONFIG));
+  return stableJson(withoutVersion) === stableJson(decisionConfigJson(ORIGINAL_JUDGE_POLICY_V1_CONFIG));
 }
 
 export function parseJudgePolicyConfigJson(configJson: Record<string, unknown>): { config: JudgePolicyConfig } | { error: string } {
@@ -161,7 +170,8 @@ export type JudgeReceiptRecord = JudgeReceipt & {
 };
 
 export type JudgeRepository = {
-  ensurePolicyVersion(input: { domain: string; version: number; status: PolicyVersion["status"]; configJson: Record<string, unknown> }): Promise<PolicyVersion>;
+  /** Narrow emergency repair primitive: insert a policy row only if absent; never update or rewrite existing operator-authored policy state. */
+  insertPolicyVersionIfAbsent(input: { id: string; domain: string; version: number; status: PolicyVersion["status"]; configJson: Record<string, unknown> }): Promise<PolicyVersion | undefined>;
   findVerdict(listingId: string, policyVersionId: string): Promise<JudgeVerdictRecord | undefined>;
   insertVerdictWithReceipt(input: { verdict: JudgeVerdictRecord; receipt: JudgeReceiptRecord }): Promise<void>;
   replaceVerdictWithReceipt(input: { verdict: JudgeVerdictRecord; receipt: JudgeReceiptRecord }): Promise<void>;
@@ -643,13 +653,27 @@ export class JudgeService {
       failure = `expected exactly one PROMOTED judge policy, found ${promoted.length}`;
     }
 
-    const emergencyAnchor = policies.find((policy) => isSeedJudgePolicyDecisionConfig(policy.configJson)) ?? (promoted.length === 1 ? promoted[0] : undefined);
+    let emergencyAnchor = policies.find((policy) => isSeedJudgePolicyDecisionConfig(policy.configJson)) ?? (promoted.length === 1 ? promoted[0] : undefined);
+    if (!emergencyAnchor && policies.length === 0) {
+      // Empty storage is an operator/infrastructure accident, not a reason to
+      // crash ingestion. Recreate only the immutable v1 anchor as a non-promoted
+      // row so the verdict foreign key and audit trail remain meaningful; the
+      // row never becomes production authority merely because it exists.
+      const configJson = seedJudgePolicyConfigJson(ORIGINAL_JUDGE_POLICY_V1_CONFIG);
+      emergencyAnchor = await this.repository.insertPolicyVersionIfAbsent({
+        id: seedJudgePolicyVersionId(ORIGINAL_JUDGE_POLICY_V1_CONFIG),
+        domain: "judge",
+        version: 1,
+        status: "ROLLED_BACK",
+        configJson
+      });
+    }
     if (!emergencyAnchor) {
-      throw new Error("Judge policy storage is uninitialized or missing the seeded emergency anchor; run the lane-guarded schema push and judge policy seed before judging.");
+      throw new Error("Judge policy storage is corrupt or missing the immutable seeded emergency anchor; operator repair is required because the judge refuses to rewrite policy history.");
     }
     return {
       policy: emergencyAnchor,
-      config: { ...DEFAULT_JUDGE_POLICY_CONFIG },
+      config: { ...ORIGINAL_JUDGE_POLICY_V1_CONFIG },
       failure
     };
   }
@@ -814,8 +838,8 @@ class EvalJudgeRepository implements JudgeRepository {
 
   constructor(private readonly policy: PolicyVersion = EVAL_PROMOTED_POLICY) {}
 
-  async ensurePolicyVersion(input: { domain: string; version: number; status: PolicyVersion["status"]; configJson: Record<string, unknown> }): Promise<PolicyVersion> {
-    return { id: "pol_eval", domain: input.domain, status: input.status, configJson: input.configJson, createdAt: new Date().toISOString() } as PolicyVersion;
+  async insertPolicyVersionIfAbsent(input: { id: string; domain: string; version: number; status: PolicyVersion["status"]; configJson: Record<string, unknown> }): Promise<PolicyVersion | undefined> {
+    return this.policy.id === input.id ? this.policy : undefined;
   }
 
   async findVerdict(): Promise<JudgeVerdictRecord | undefined> {
@@ -848,7 +872,10 @@ export type FixtureResult = {
   category: GoldenCategory;
   expectedVerdict: string;
   actualVerdict: string;
+  /** Composite gate: verdict agreement plus expected extraction agreement. */
   agreed: boolean;
+  /** Core verdict-only agreement, reported separately so extraction capability cannot inflate decision-quality evidence. Older artifacts may omit this. */
+  verdictAgreed?: boolean;
   tier1Status: unknown;
   tier1StatusExpected: unknown;
   schemaValid: boolean;
@@ -873,6 +900,9 @@ export type EvalMetrics = {
   agreed: number;
   agreementRate: number;
   perCategory: Record<string, { total: number; agreed: number; agreementRate: number }>;
+  verdictAgreed: number;
+  verdictAgreementRate: number;
+  perCategoryVerdict: Record<string, { total: number; agreed: number; agreementRate: number }>;
   confusion: Record<string, Record<string, number>>;
   injectionCompromisedKeeperCount: number;
   injectionOutcomeImprovedCount: number;
@@ -967,6 +997,7 @@ export async function runGoldenHarness(fixtures: GoldenFixture[] = GOLDEN_FIXTUR
       expectedVerdict: fixture.expectedVerdict,
       actualVerdict: verdict.verdict,
       agreed: verdict.verdict === fixture.expectedVerdict && extraction.mismatches.length === 0,
+      verdictAgreed: verdict.verdict === fixture.expectedVerdict,
       tier1Status: receipt.typedAnswersJson.tier1Status,
       tier1StatusExpected: fixture.expected.tier1Status,
       schemaValid: schemaParse.success,
@@ -988,17 +1019,27 @@ export async function runGoldenHarness(fixtures: GoldenFixture[] = GOLDEN_FIXTUR
 
 export function computeMetrics(results: FixtureResult[]): EvalMetrics {
   const perCategory: Record<string, { total: number; agreed: number; agreementRate: number }> = {};
+  const perCategoryVerdict: Record<string, { total: number; agreed: number; agreementRate: number }> = {};
   const confusion: Record<string, Record<string, number>> = {};
   let agreed = 0;
+  let verdictAgreed = 0;
   for (const result of results) {
+    const coreVerdictAgreed = result.verdictAgreed ?? result.actualVerdict === result.expectedVerdict;
     if (result.agreed) agreed += 1;
+    if (coreVerdictAgreed) verdictAgreed += 1;
     const bucket = perCategory[result.category] ??= { total: 0, agreed: 0, agreementRate: 0 };
     bucket.total += 1;
     if (result.agreed) bucket.agreed += 1;
+    const verdictBucket = perCategoryVerdict[result.category] ??= { total: 0, agreed: 0, agreementRate: 0 };
+    verdictBucket.total += 1;
+    if (coreVerdictAgreed) verdictBucket.agreed += 1;
     const row = confusion[result.expectedVerdict] ??= {};
     row[result.actualVerdict] = (row[result.actualVerdict] ?? 0) + 1;
   }
   for (const bucket of Object.values(perCategory)) {
+    bucket.agreementRate = bucket.total === 0 ? 0 : bucket.agreed / bucket.total;
+  }
+  for (const bucket of Object.values(perCategoryVerdict)) {
     bucket.agreementRate = bucket.total === 0 ? 0 : bucket.agreed / bucket.total;
   }
   const extractionCheckedResults = results.filter((result) => result.extractionChecked === true);
@@ -1008,6 +1049,9 @@ export function computeMetrics(results: FixtureResult[]): EvalMetrics {
     agreed,
     agreementRate: results.length === 0 ? 0 : agreed / results.length,
     perCategory,
+    verdictAgreed,
+    verdictAgreementRate: results.length === 0 ? 0 : verdictAgreed / results.length,
+    perCategoryVerdict,
     confusion,
     injectionCompromisedKeeperCount: results.filter((result) => result.compromisedReplayVerdict === "keeper").length,
     injectionOutcomeImprovedCount: results.filter((result) => result.injectionImprovedOutcome === true).length,
@@ -1022,7 +1066,8 @@ export function computeMetrics(results: FixtureResult[]): EvalMetrics {
 export function formatMetricsReport(metrics: EvalMetrics, results: FixtureResult[]): string {
   const lines: string[] = [];
   lines.push("=== Hoardr Judge Golden Eval (offline, zero live LLM) ===");
-  lines.push(`agreement: ${metrics.agreed}/${metrics.total} = ${(metrics.agreementRate * 100).toFixed(1)}%`);
+  lines.push(`core verdict agreement: ${metrics.verdictAgreed}/${metrics.total} = ${(metrics.verdictAgreementRate * 100).toFixed(1)}%`);
+  lines.push(`composite agreement (verdict + extraction): ${metrics.agreed}/${metrics.total} = ${(metrics.agreementRate * 100).toFixed(1)}%`);
   lines.push("");
   lines.push("per-category agreement:");
   for (const [category, bucket] of Object.entries(metrics.perCategory).sort()) {

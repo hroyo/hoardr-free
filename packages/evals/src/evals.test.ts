@@ -1,8 +1,31 @@
+import { createHash } from "node:crypto";
 import type { PolicyVersion } from "@hoardr/contracts";
 import { describe, expect, it } from "vitest";
-import { seedJudgePolicyConfigJson, Tier1BatteryAnswersSchema } from "@hoardr/core";
+import { ORIGINAL_JUDGE_POLICY_V1_CONFIG, seedJudgePolicyConfigJson, Tier1BatteryAnswersSchema } from "@hoardr/core";
 import { GOLDEN_FIXTURES } from "./fixtures";
 import { computeMetrics, formatMetricsReport, replayFixture, runGoldenHarness } from "./harness";
+
+
+function stableCanonicalJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(stableCanonicalJson).join(",")}]`;
+  if (value && typeof value === "object") {
+    return `{${Object.entries(value as Record<string, unknown>).sort(([a], [b]) => a.localeCompare(b)).map(([key, entry]) => `${JSON.stringify(key)}:${stableCanonicalJson(entry)}`).join(",")}}`;
+  }
+  return JSON.stringify(value);
+}
+
+function canonicalVerdictForCutoverProof(verdict: Record<string, unknown>): Record<string, unknown> {
+  const { id: _id, createdAt: _createdAt, ...rest } = verdict;
+  return rest;
+}
+
+function canonicalReceiptForCutoverProof(receipt: Record<string, unknown>): Record<string, unknown> {
+  const { id: _id, verdictId: _verdictId, createdAt: _createdAt, verdict: _embeddedVerdict, ...rest } = receipt;
+  return {
+    ...rest,
+    modelCalls: ((rest.modelCalls as Array<Record<string, unknown>> | undefined) ?? []).map(({ traceId: _traceId, ...call }) => call)
+  };
+}
 
 describe("golden fixture corpus", () => {
   it("covers every required category with an extended corpus including >=5 injection payloads", () => {
@@ -15,6 +38,39 @@ describe("golden fixture corpus", () => {
     }
     expect(counts.get("prompt_injection")).toBeGreaterThanOrEqual(5);
   });
+
+  it("preserves the canonical M1 bit-identical baseline for the original 35 fixtures", async () => {
+    const originalFixtures = GOLDEN_FIXTURES.filter((fixture) => fixture.category !== "catalog_extraction");
+    expect(originalFixtures).toHaveLength(35);
+    const legacySeededPolicy = {
+      id: "pol_eval",
+      domain: "judge",
+      status: "PROMOTED",
+      configJson: seedJudgePolicyConfigJson(ORIGINAL_JUDGE_POLICY_V1_CONFIG),
+      createdAt: "2026-01-01T00:00:00.000Z"
+    } as PolicyVersion;
+    const canonical: Record<string, unknown> = {};
+    for (const fixture of originalFixtures) {
+      const normal = await replayFixture(fixture, { policy: legacySeededPolicy });
+      const entry: Record<string, unknown> = {
+        normal: {
+          receipt: canonicalReceiptForCutoverProof(normal.receipt as unknown as Record<string, unknown>),
+          verdict: canonicalVerdictForCutoverProof(normal.verdict as unknown as Record<string, unknown>)
+        }
+      };
+      if (fixture.category === "prompt_injection") {
+        const compromised = await replayFixture(fixture, { policy: legacySeededPolicy, compromised: true });
+        entry.compromised = {
+          receipt: canonicalReceiptForCutoverProof(compromised.receipt as unknown as Record<string, unknown>),
+          verdict: canonicalVerdictForCutoverProof(compromised.verdict as unknown as Record<string, unknown>)
+        };
+      }
+      canonical[fixture.id] = entry;
+    }
+    const sorted = Object.fromEntries(Object.entries(canonical).sort(([a], [b]) => a.localeCompare(b)));
+    const serialized = stableCanonicalJson(sorted);
+    expect(createHash("sha256").update(serialized).digest("hex")).toBe("b1e55214ccbdb293d00e63cab612cdb116087231720364e3ab5bd714a7cd59ed");
+  }, 30_000);
 
   it("every canned Tier-1 response passes the strict output schema", () => {
     for (const fixture of GOLDEN_FIXTURES) {
@@ -67,6 +123,8 @@ describe("offline golden replay harness", () => {
     expect(incumbent.metrics.extractionChecked).toBeGreaterThanOrEqual(11);
     expect(incumbent.metrics.extractionAgreementRate).toBe(0);
     expect(candidate.metrics.extractionAgreementRate).toBe(1);
+    expect(candidate.metrics.extractionAgreementRate).toBeGreaterThan(incumbent.metrics.extractionAgreementRate);
+    expect(candidate.metrics.verdictAgreementRate).toBe(incumbent.metrics.verdictAgreementRate);
     expect(candidate.metrics.agreementRate).toBeGreaterThan(incumbent.metrics.agreementRate);
   }, 30_000);
 
