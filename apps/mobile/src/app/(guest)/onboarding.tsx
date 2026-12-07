@@ -140,20 +140,27 @@ function FlyingCard({ spec }: { spec: FlyingCardSpec }) {
   const scale = useSharedValue(0.74);
 
   useEffect(() => {
-    const spread = Math.min(1.15, Math.max(0.86, screenWidth / 390));
     const duration = reduced ? 260 : 420;
-    const targetX = reduced ? spec.endX * spread * 0.18 : spec.endX * spread;
-    const targetY = reduced ? -72 : spec.endY;
-    const targetRotate = reduced ? spec.rotate * 0.08 : spec.rotate;
+    const direction = spec.endX === 0 ? (spec.startX < 0 ? -1 : 1) : Math.sign(spec.endX);
+    const targetX = reduced
+      ? direction * screenWidth * 0.12
+      : direction * screenWidth * (0.68 + Math.min(0.28, Math.abs(spec.endX) / 500));
+    const targetY = reduced ? -36 : spec.endY * 0.55;
+    const dropY = reduced ? -12 : 120 + (spec.height % 34);
+    const riseDuration = Math.round(duration * 0.38);
+    const targetRotate = reduced ? spec.rotate * 0.08 : spec.rotate * 3;
     const targetScale = reduced ? Math.min(0.9, spec.endScale) : spec.endScale;
 
     opacity.set(withDelay(spec.delay, withSequence(
       withTiming(1, { duration: 35, easing: tossEase }),
       withDelay(duration - 105, withTiming(0, { duration: 70, easing: tossEase }))
     )));
-    translateX.set(withDelay(spec.delay, withTiming(targetX, { duration, easing: tossEase })));
-    translateY.set(withDelay(spec.delay, withTiming(targetY, { duration, easing: tossEase })));
-    rotate.set(withDelay(spec.delay, withTiming(targetRotate, { duration, easing: tossEase })));
+    translateX.set(withDelay(spec.delay, withTiming(targetX, { duration, easing: Easing.linear })));
+    translateY.set(withDelay(spec.delay, withSequence(
+      withTiming(targetY, { duration: riseDuration, easing: tossEase }),
+      withTiming(dropY, { duration: duration - riseDuration, easing: Easing.bezier(0.55, 0, 0.85, 0.36) })
+    )));
+    rotate.set(withDelay(spec.delay, withTiming(targetRotate, { duration, easing: Easing.linear })));
     scale.set(withDelay(spec.delay, withTiming(targetScale, { duration, easing: tossEase })));
   }, [opacity, reduced, rotate, scale, screenWidth, spec, translateX, translateY]);
 
@@ -177,10 +184,7 @@ function FlyingCard({ spec }: { spec: FlyingCardSpec }) {
           width: spec.width,
           height: spec.height,
           marginLeft: spec.startX - spec.width / 2,
-          borderRadius: radiusTokens.control,
-          borderWidth: 1,
-          borderColor: spec.tone === "light" ? colorTokens.ink : colorTokens.borderStrong,
-          backgroundColor: spec.tone === "light" ? colorTokens.ink : spec.tone === "mid" ? colorTokens.surfaceInputEnd : colorTokens.surfaceRaised
+          backgroundColor: spec.tone === "light" ? colorTokens.ink : spec.tone === "mid" ? colorTokens.raccoonGray : colorTokens.surfaceInputEnd
         },
         animatedStyle
       ]}
