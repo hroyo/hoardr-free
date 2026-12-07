@@ -444,14 +444,6 @@ export default function OnboardingScreen() {
               <TypewriterLine text={step.kind === "ask" ? step.prompt : interpolate(step.text)} onDone={handleLineDone} />
             </View>
             <View style={{ minHeight: 58, justifyContent: "flex-start" }}>
-              {step.kind === "line" && lineReady ? (
-                <View style={{ paddingVertical: 14, alignItems: "center" }}>
-                  <Text style={{ color: colorTokens.scanCyan, fontFamily: fontFamilyTokens.functionalMono, fontSize: typeScaleTokens.caption.size }}>
-                    {tapPrompt}
-                  </Text>
-                </View>
-              ) : null}
-
               {step.kind === "finale" && lineReady ? (
                 <Pressable
                   onPress={finish}
@@ -522,6 +514,13 @@ export default function OnboardingScreen() {
           accessibilityLabel={tapPrompt}
           style={{ position: "absolute", top: 0, bottom: 0, left: 0, right: 0 }}
         />
+      ) : null}
+      {step.kind === "line" && lineReady ? (
+        <View pointerEvents="none" style={{ position: "absolute", left: 0, right: 0, bottom: insets.bottom + 12, alignItems: "center" }}>
+          <Text style={{ color: colorTokens.scanCyan, fontFamily: fontFamilyTokens.functionalMono, fontSize: typeScaleTokens.caption.size }}>
+            {tapPrompt}
+          </Text>
+        </View>
       ) : null}
     </View>
   );
