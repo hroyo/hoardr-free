@@ -1,6 +1,6 @@
-import { Image, KeyboardAvoidingView, Pressable, ScrollView, Text, View } from "react-native";
+import { KeyboardAvoidingView, Pressable, ScrollView, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { fontFamilyTokens, radiusTokens, typeScaleTokens } from "@hoardr/brand";
+import { fontFamilyTokens, typeScaleTokens } from "@hoardr/brand";
 import { useColorTokens } from "@hoardr/ui";
 import { ActionButton, ErrorText, FormField } from "./controls";
 
@@ -14,7 +14,7 @@ export type SignInFormProps = {
   onEmailChange: (value: string) => void;
   onPasswordChange: (value: string) => void;
   onSubmit: () => void;
-  onGoogle: () => void;
+  onGoogle?: () => void;
 };
 
 export function SignInForm({
@@ -26,8 +26,7 @@ export function SignInForm({
   onModeChange,
   onEmailChange,
   onPasswordChange,
-  onSubmit,
-  onGoogle
+  onSubmit
 }: SignInFormProps) {
   const insets = useSafeAreaInsets();
   const colorTokens = useColorTokens();
@@ -78,45 +77,14 @@ export function SignInForm({
 
           {error ? <ErrorText>{error}</ErrorText> : null}
 
-          <View style={{ gap: 14 }}>
-            <ActionButton
-              label={signingUp ? "create account" : "sign in"}
-              onPress={onSubmit}
-              disabled={invalid}
-              busy={busy}
-              tone="brand"
-              accessibilityHint={signingUp ? "Creates your Hoardr account" : "Signs in to Hoardr"}
-            />
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
-              <View style={{ flex: 1, height: 1, backgroundColor: colorTokens.borderSubtle }} />
-              <Text style={{ color: colorTokens.inkMuted, fontFamily: fontFamilyTokens.functionalMono, fontSize: typeScaleTokens.caption.size }}>
-                or
-              </Text>
-              <View style={{ flex: 1, height: 1, backgroundColor: colorTokens.borderSubtle }} />
-            </View>
-            <Pressable
-              onPress={onGoogle}
-              disabled={busy}
-              accessibilityRole="button"
-              style={({ pressed }) => ({
-                minHeight: 52,
-                borderRadius: radiusTokens.control,
-                borderWidth: 1,
-                borderColor: colorTokens.borderSubtle,
-                backgroundColor: colorTokens.surfaceRaised,
-                alignItems: "center",
-                justifyContent: "center",
-                opacity: busy ? 0.45 : pressed ? 0.78 : 1
-              })}
-            >
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
-                <Image source={require("../../assets/images/google-icon.png")} style={{ width: 19, height: 19 }} resizeMode="contain" />
-                <Text style={{ color: colorTokens.ink, fontFamily: fontFamilyTokens.brandSans, fontSize: typeScaleTokens.label.size, fontWeight: "800" }}>
-                  continue with google
-                </Text>
-              </View>
-            </Pressable>
-          </View>
+          <ActionButton
+            label={signingUp ? "create account" : "sign in"}
+            onPress={onSubmit}
+            disabled={invalid}
+            busy={busy}
+            tone="brand"
+            accessibilityHint={signingUp ? "Creates your Hoardr account" : "Signs in to Hoardr"}
+          />
 
           <Pressable
             onPress={() => onModeChange(signingUp ? "sign-in" : "sign-up")}
