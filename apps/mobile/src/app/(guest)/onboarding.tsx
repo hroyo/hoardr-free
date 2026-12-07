@@ -47,7 +47,7 @@ const RACCOON_POSES: Record<Pose, PoseFrame> = {
 };
 
 const PAW_POSES: Record<Pose, PawPoseFrame> = {
-  searchNear: { opacity: 1, y: 80, scale: 0.48, rotate: -18, xRatio: -0.28 },
+  searchNear: { opacity: 1, y: 68, scale: 0.68, rotate: -14, xRatio: -0.02 },
   searchSide: { opacity: 1, y: 20, scale: 0.36, rotate: -45, xRatio: -0.42 },
   searchFar: { opacity: 0, y: -160, scale: 0.22, rotate: -85, xRatio: -0.52 },
   hidden: { opacity: 0, y: 270, scale: 0.62, rotate: -14, xRatio: 0 },
@@ -443,10 +443,12 @@ export default function OnboardingScreen() {
   const router = useRouter();
   const [stepIndex, setStepIndex] = useState(0);
   const [lineReady, setLineReady] = useState(false);
+  const [tapPromptVisible, setTapPromptVisible] = useState(false);
   const [revealTriggered, setRevealTriggered] = useState(false);
   const [answers, setAnswers] = useState<{ what?: string; where?: string; name?: string }>({});
   const [input, setInput] = useState("");
   const insets = useSafeAreaInsets();
+  const { height: screenHeight } = useWindowDimensions();
   const reducedMotion = useReducedMotion();
 
   const step = STEPS[stepIndex];
@@ -461,6 +463,13 @@ export default function OnboardingScreen() {
     const timeout = setTimeout(() => setLineReady(true), reducedMotion ? 140 : 700);
     return () => clearTimeout(timeout);
   }, [revealTriggered, stepIndex, reducedMotion]);
+
+  useEffect(() => {
+    setTapPromptVisible(false);
+    if (!lineReady) return;
+    const timeout = setTimeout(() => setTapPromptVisible(true), 2000);
+    return () => clearTimeout(timeout);
+  }, [lineReady, stepIndex]);
 
   const mascotPose: Pose = step?.kind === "line" && step.revealPose
     ? revealTriggered ? step.revealPose : step.pose
@@ -498,11 +507,15 @@ export default function OnboardingScreen() {
   if (!step) return null;
   const canSubmit = Boolean(input.trim());
   const tapPrompt = "tap";
+  const idleMascotPose: Pose = mascotPose === "searchNear" && !tapPromptVisible ? "hidden" : mascotPose;
+  const tapPromptBottom = mascotPose === "searchNear"
+    ? insets.bottom + Math.max(132, screenHeight * 0.16)
+    : insets.bottom + 12;
 
   return (
     <View style={{ flex: 1, backgroundColor: colorTokens.background }}>
       <View pointerEvents="none" style={{ position: "absolute", top: 0, bottom: 0, left: 0, right: 0, overflow: "hidden", alignItems: "center", justifyContent: "flex-end" }}>
-        <Mascot pose={mascotPose} />
+        <Mascot pose={idleMascotPose} />
       </View>
       {step.kind === "line" && step.burst ? <FlyingCards key={`${stepIndex}-${step.burst}`} burst={step.burst} /> : null}
       <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
@@ -586,8 +599,8 @@ export default function OnboardingScreen() {
           style={{ position: "absolute", top: 0, bottom: 0, left: 0, right: 0 }}
         />
       ) : null}
-      {step.kind === "line" && lineReady ? (
-        <View pointerEvents="none" style={{ position: "absolute", left: 0, right: 0, bottom: insets.bottom + 12, alignItems: "center" }}>
+      {step.kind === "line" && lineReady && tapPromptVisible ? (
+        <View pointerEvents="none" style={{ position: "absolute", left: 0, right: 0, bottom: tapPromptBottom, alignItems: "center" }}>
           <Text style={{ color: colorTokens.scanCyan, fontFamily: fontFamilyTokens.functionalMono, fontSize: typeScaleTokens.caption.size }}>
             {tapPrompt}
           </Text>
