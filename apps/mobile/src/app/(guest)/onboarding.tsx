@@ -6,7 +6,7 @@ import Animated, { Easing, useAnimatedStyle, useReducedMotion, useSharedValue, w
 import { colorTokens, fontFamilyTokens, radiusTokens, typeScaleTokens } from "@hoardr/brand";
 import { markOnboarded, stashPendingWant } from "@/lib/onboarding";
 
-type Pose = "hidden" | "triumphant" | "full";
+type Pose = "hidden" | "triumphant" | "cover" | "full";
 type Step =
   | { kind: "line"; text: string; pose: Pose; burst?: number; revealPose?: Pose }
   | { kind: "ask"; id: "what" | "where" | "name"; prompt: string; placeholder: string; pose: Pose }
@@ -18,7 +18,7 @@ const STEPS: Step[] = [
   { kind: "line", pose: "hidden", text: "looks fake.", burst: 2 },
   { kind: "line", pose: "hidden", text: "AH-HA!", burst: 3, revealPose: "triumphant" },
   { kind: "line", pose: "triumphant", text: "you wouldn't believe what some people give away for free." },
-  { kind: "line", pose: "full", text: "hi. i'm hoardr. i find free stuff humans no longer want and give it to humans who do." },
+  { kind: "line", pose: "cover", text: "hi. i'm hoardr. i find free stuff humans no longer want and give it to humans who do." },
   { kind: "ask", id: "what", pose: "full", prompt: "what brings you here?", placeholder: "moving, a crib, camping gear…" },
   { kind: "ask", id: "where", pose: "full", prompt: "where do you live?", placeholder: "san francisco, oakland, near the lake…" },
   { kind: "ask", id: "name", pose: "full", prompt: "and what should we call you?", placeholder: "your name" },
@@ -36,12 +36,14 @@ const HIDDEN_RACCOON_FRAME: PoseFrame = { opacity: 0, y: 280, scale: 0.62, rotat
 const RACCOON_POSES: Record<Pose, PoseFrame> = {
   hidden: HIDDEN_RACCOON_FRAME,
   triumphant: HIDDEN_RACCOON_FRAME,
+  cover: { opacity: 1, y: 0, scale: 1, rotate: 0 },
   full: { opacity: 1, y: 52, scale: 0.86, rotate: 0 }
 };
 
 const PAW_POSES: Record<Pose, PoseFrame> = {
   hidden: { opacity: 0, y: 270, scale: 0.62, rotate: -14 },
   triumphant: { opacity: 1, y: 10, scale: 1.08, rotate: -7 },
+  cover: { opacity: 0, y: 170, scale: 0.72, rotate: 5 },
   full: { opacity: 0, y: 170, scale: 0.72, rotate: 5 }
 };
 
@@ -129,7 +131,7 @@ function TypewriterLine({ text, onDone }: { text: string; onDone: () => void }) 
   }, [text]);
 
   return (
-    <Text style={{ color: colorTokens.ink, fontFamily: fontFamilyTokens.brandSans, fontSize: 22, lineHeight: 30, fontWeight: "700", letterSpacing: -0.4 }}>
+    <Text style={{ color: colorTokens.ink, fontFamily: fontFamilyTokens.brandSans, fontSize: 22, lineHeight: 30, fontWeight: "700", letterSpacing: -0.4, textShadowColor: colorTokens.background, textShadowOffset: { width: 0, height: 1 }, textShadowRadius: 5 }}>
       {text.slice(0, shown)}
       {shown < text.length ? <Text style={{ color: colorTokens.scanCyan }}>▍</Text> : null}
     </Text>
@@ -270,7 +272,16 @@ function HeldDiamond({ pose }: { pose: Pose }) {
 }
 
 function FullRaccoon({ pose }: { pose: Pose }) {
-  const target = RACCOON_POSES[pose];
+  const { height: screenHeight } = useWindowDimensions();
+  const frame = RACCOON_POSES[pose];
+  const coverScale = (screenHeight * 1.08) / raccoonHeight;
+  const targetScale = pose === "cover" ? coverScale : frame.scale;
+  const bottomCrop = 30;
+  const target = {
+    ...frame,
+    scale: targetScale,
+    y: pose === "cover" ? bottomCrop - (raccoonHeight * (targetScale - 1)) / 2 : frame.y
+  };
   const reduced = useReducedMotion();
   const opacity = useSharedValue(target.opacity);
   const translateY = useSharedValue(target.y);
@@ -279,7 +290,7 @@ function FullRaccoon({ pose }: { pose: Pose }) {
 
   useEffect(() => {
     const easing = Easing.bezier(0.23, 1, 0.32, 1);
-    const duration = reduced ? 90 : pose === "full" ? 320 : 180;
+    const duration = reduced ? 90 : pose === "cover" ? 420 : pose === "full" ? 320 : 180;
     opacity.set(withTiming(target.opacity, { duration, easing }));
     translateY.set(withTiming(target.y, { duration, easing }));
     scale.set(withTiming(target.scale, { duration, easing }));
@@ -333,7 +344,7 @@ function RevealPaw({ pose }: { pose: Pose }) {
       return;
     }
 
-    const duration = reduced ? 90 : pose === "full" ? 150 : 220;
+    const duration = reduced ? 90 : pose === "cover" || pose === "full" ? 150 : 220;
     opacity.set(withTiming(target.opacity, { duration, easing }));
     translateY.set(withTiming(target.y, { duration, easing }));
     scale.set(withTiming(target.scale, { duration, easing }));
@@ -430,7 +441,7 @@ export default function OnboardingScreen() {
 
   return (
     <View style={{ flex: 1, backgroundColor: colorTokens.background }}>
-      <View pointerEvents="none" style={{ position: "absolute", bottom: 0, left: 0, right: 0, height: 330, overflow: "hidden", alignItems: "center", justifyContent: "flex-end" }}>
+      <View pointerEvents="none" style={{ position: "absolute", top: 0, bottom: 0, left: 0, right: 0, overflow: "hidden", alignItems: "center", justifyContent: "flex-end" }}>
         <Mascot pose={mascotPose} />
       </View>
       {step.kind === "line" && step.burst ? <FlyingCards key={`${stepIndex}-${step.burst}`} burst={step.burst} /> : null}
