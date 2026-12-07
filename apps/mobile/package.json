@@ -5,6 +5,7 @@
   "dependencies": {
     "@better-auth/expo": "1.7.29",
     "@expo/ui": "~58.1.0",
+    "@expo/vector-icons": "^15.0.2",
     "@hoardr/brand": "workspace:*",
     "@hoardr/contracts": "workspace:*",
     "@hoardr/ui": "workspace:^",

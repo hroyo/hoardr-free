@@ -487,6 +487,7 @@ Receipts are the trust centerpiece.
 - Expo/system primitives before custom visual clones.
 - Simulator verification runs exclusively through EAS Cloud; never local Xcode, `simctl`, `adb`, or local dev builds.
 - **System glass stays on chrome, never on content.** Whatever translucency the platform applies to nav/tab bars is fine, but keeper feeds, receipts, approval cards, and any dense data surface render on solid fills. Blur under dense content kills legibility, and iOS Reduce Transparency strips it anyway — a surface that only reads well through glass reads badly for someone.
+- **Navigation chrome is platform-native, always.** Back buttons, close buttons, and toolbar controls use the platform's own idioms through `NativeBackButton`-style platform variants: liquid glass chevron (`GlassView isInteractive` + SF Symbol `chevron.left`) on iOS 26+, plain native symbol button on older iOS, Material ripple icon button on Android. Never colored text links as back controls (`← back` in an accent color is doubly wrong: hand-rolled chrome plus a misused status color), never SF Symbols on Android or Material glyphs on iOS, and never one platform's chrome idiom on the other.
 
 ### Web (Next.js)
 
@@ -527,6 +528,7 @@ Consolidated off-limits — the per-section rules above remain canonical, this l
 - No film grain outside marketing collage zones. (§9)
 - No hardcoded colors/radii/durations in app code — values come from `@hoardr/brand` tokens. New mobile code uses `useColorTokens()`; new static `colorTokens` imports are ratcheted by `check:tokens`. (enforced by `check:tokens`)
 - No `Platform.OS` branching in shared mobile components — platform file variants only. (§11, AGENTS.md)
+- No text-link or hand-drawn back controls in product UI — navigation chrome is platform-native: liquid glass chevron on iOS, Material ripple icon on Android. (§11)
 - No raw scraped PII in public UI, receipts, SEO pages, or marketing. (§4, §11)
 - No parallel vocabulary for strictness tiers — Chill / Picky / Full Raccoon only. (§4)
 
