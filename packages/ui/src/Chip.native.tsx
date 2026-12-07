@@ -1,10 +1,12 @@
-import { colorTokens, fontFamilyTokens, radiusTokens, spacingTokens, typeScaleTokens } from "@hoardr/brand";
+import { fontFamilyTokens, radiusTokens, spacingTokens, typeScaleTokens } from "@hoardr/brand";
 import { Text, View } from "react-native";
 import type { ChipProps } from "./props";
+import { useColorTokens } from "./color-scheme";
 import { chipColors } from "./tone";
 
 export function Chip({ label, tone = "muted" }: ChipProps) {
-  const colors = chipColors(tone);
+  const themeColors = useColorTokens();
+  const colors = chipColors(themeColors, tone);
   return (
     <View
       style={{
@@ -14,7 +16,7 @@ export function Chip({ label, tone = "muted" }: ChipProps) {
         borderRadius: radiusTokens.chip,
         borderWidth: 1,
         borderColor: colors.border,
-        backgroundColor: colorTokens.surface
+        backgroundColor: themeColors.surface
       }}
     >
       <Text

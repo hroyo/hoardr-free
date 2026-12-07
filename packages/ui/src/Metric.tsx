@@ -1,13 +1,16 @@
-import { colorTokens, spacingTokens, typeScaleTokens } from "@hoardr/brand";
+import { spacingTokens, typeScaleTokens } from "@hoardr/brand";
 import type { MetricProps } from "./props";
-import { accentColors } from "./tone";
+import { useColorTokens } from "./color-scheme";
+import { accentTextColors } from "./tone";
 
 export function Metric({ label, value, accent }: MetricProps) {
+  const colors = useColorTokens();
+  const accents = accentTextColors(colors);
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: spacingTokens[1] }}>
       <span
         style={{
-          color: colorTokens.inkMuted,
+          color: colors.inkMuted,
           fontFamily: '"Geist Mono", ui-monospace, monospace',
           fontSize: typeScaleTokens.caption.size,
           lineHeight: `${typeScaleTokens.caption.lineHeight}px`,
@@ -19,7 +22,7 @@ export function Metric({ label, value, accent }: MetricProps) {
       </span>
       <span
         style={{
-          color: accent ? accentColors[accent] : colorTokens.ink,
+          color: accent ? accents[accent] : colors.ink,
           fontFamily: '"Geist Mono", ui-monospace, monospace',
           fontSize: typeScaleTokens.headline.size,
           lineHeight: `${typeScaleTokens.headline.lineHeight}px`,

@@ -43,8 +43,8 @@
 }
 
 .mkt-pill-strong {
-  background: #ffd84d;
-  /* tokens:allow — curb-alert amber */
+  background: var(--hoardr-color-brand-orange);
+  /* tokens:allow — brand-orange accent */
   color: #0e1118;
   /* tokens:allow */
   font-size: 16px;
@@ -84,8 +84,8 @@
   font-style: normal;
   display: inline-block;
   position: relative;
-  background: #f5f0e4;
-  /* tokens:allow — warm-off-white paper sticker */
+  background: var(--hoardr-color-brand-paper);
+  /* tokens:allow — brand-paper sticker */
   color: #16130c;
   /* tokens:allow */
   padding: 0.02em 0.22em 0.06em;
@@ -101,8 +101,8 @@
   position: absolute;
   width: 0.7em;
   height: 0.22em;
-  background: rgba(255, 216, 77, 0.55);
-  /* tokens:allow — amber tape */
+  background: color-mix(in srgb, var(--hoardr-color-brand-orange) 55%, transparent);
+  /* tokens:allow — brand-orange tape */
   top: -0.1em;
 }
 
@@ -177,7 +177,7 @@
 }
 
 .mkt-input:focus {
-  border-color: #ffd84d;
+  border-color: var(--hoardr-color-brand-orange);
   /* tokens:allow */
 }
 

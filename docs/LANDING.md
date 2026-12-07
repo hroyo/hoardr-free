@@ -184,8 +184,8 @@ Token authority: [`../UI_GUIDELINES.md`](../UI_GUIDELINES.md) is canonical for p
 
 | Token | Direction |
 |---|---|
-| Background | marketing: hyperlink blue `#0B35F1` with white type — passes AA at all sizes (~7.5:1). Editorial/long-form zones may still flip to white with off-black ink for reading comfort. Product UI stays on the dark tokens in UI_GUIDELINES |
-| Accent | hyperlink blue is the brand color; status accents (`free-green` verified, `keeper-pink` gem moments) per UI_GUIDELINES, used sparingly on blue |
+| Background | marketing: `brand-blue` `#0B35F1` with white type — passes AA at all sizes (~7.5:1). Editorial/long-form zones use `brand-paper` `#D7D5CA` with black/off-black ink for reading comfort. Product UI uses the adaptive product tokens in UI_GUIDELINES and remains dark by default during migration |
+| Accent | `brand-orange` `#FF5800` is the primary CTA/found-value accent; status accents (`free-green` verified, `keeper-pink` gem moments) per UI_GUIDELINES, used sparingly on blue or paper |
 | Text | `#FAFAFA` primary, `#A1A1AA` secondary — verify 4.5:1 AA for body, 3:1 for large |
 | Type | Onest variable everything — Black/ExtraBold lowercase wordmark + display, 400/500 body; single-voice system, no second sans. VT323 (≥18px) for hit counters, scan tickers, and rail labels — theater only, never facts (facts are Geist Mono per UI_GUIDELINES). Full pairing rules in UI_GUIDELINES §6. |
 | Radius | chunky radii on cards/stickers (16–24px), pill CTAs; product specimens use larger continuous-feeling iOS radii |

@@ -100,32 +100,49 @@ Avoid:
 
 ### Canvas decision (locked)
 
-**Dark-only for product v0.** The app, receipts, and approval flows ship dark-only in v0; light mode is an explicit post-v0 decision, not an accident. Public web pages (shared receipts, SEO) render dark regardless of system preference — verify legibility in light-mode browsers with bright surroundings. Marketing surfaces use `brand-blue` and collage zones, not the product dark canvas.
+**Adaptive product neutrals; fixed brand colors.** Product v0 still ships with `userInterfaceStyle: "dark"` while screens migrate, but light and dark are now canonical token modes rather than a post-v0 afterthought. New mobile code must use the scheme-aware resolver (`useColorTokens()` from `@hoardr/ui`), never the static `colorTokens` dark alias. The activation sequence is deliberate: migrate navigation and pilot screens first, verify both schemes, then switch the app to `automatic` and add splash/icon/status-bar variants. Theme selection is system-by-default with a future explicit `system / light / dark` user override.
+
+Brand identity colors do not invert or otherwise change across schemes. Product neutrals do adapt. Light mode is paper-influenced but not a mechanical inversion and does not use full `#D7D5CA` as the whole-app canvas. Public web pages and marketing surfaces remain fixed-brand compositions until their own explicit theme migration; they must not accidentally inherit product light/dark behavior.
 
 ### Product neutrals
 
-| Token | Value | Use |
-|---|---:|---|
-| `background` | `#000000` | Primary product canvas |
-| `surface` | `#1A1A1A` | Cards, tiles, navigation shells |
-| `surface-raised` | `#232323` | Sheets, drawers, hovered cards |
-| `surface-input-start` | `#222222` | Input/top gradient stop |
-| `surface-input-end` | `#343434` | Input/bottom gradient stop |
-| `border-subtle` | `rgba(255,255,255,0.10)` | Default card dividers |
-| `border-strong` | `rgba(255,255,255,0.15)` | Focused or elevated boundaries |
-| `ink` | `#FFFFFF` | Primary text |
-| `ink-muted` | `rgba(255,255,255,0.60)` | Secondary text |
-| `ink-placeholder` | `#8A8A8A` | Placeholder text ONLY — fails AA on input backgrounds; never reuse for helper or body copy |
+| Token | Dark value | Light value | Use |
+|---|---:|---:|---|
+| `background` | `#000000` | `#F6F5F0` | Primary product canvas |
+| `surface` | `#1A1A1A` | `#EFEDE6` | Cards, tiles, navigation shells |
+| `surface-raised` | `#232323` | `#FFFFFF` | Sheets, drawers, hovered cards |
+| `surface-input-start` | `#222222` | `#FFFFFF` | Input/top gradient stop |
+| `surface-input-end` | `#343434` | `#E4E2D9` | Input/bottom gradient stop |
+| `border-subtle` | `rgba(255,255,255,0.10)` | `rgba(23,21,16,0.08)` | Default card dividers |
+| `border-strong` | `rgba(255,255,255,0.15)` | `rgba(23,21,16,0.14)` | Focused or elevated boundaries |
+| `ink` | `#FFFFFF` | `#171510` | Primary text |
+| `ink-muted` | `rgba(255,255,255,0.60)` | `rgba(23,21,16,0.62)` | Secondary text |
+| `ink-placeholder` | `#8A8A8A` | `#6D6860` | Placeholder text only — never reuse for helper or body copy |
+| `ink-inverse` | `#000000` | `#000000` | Text/icons on bright filled accents in both schemes |
+
+### Adaptive accent text tokens
+
+Fixed accent fills remain bright in both schemes. Text-sized accent usage must use these scheme-aware tokens so light mode remains AA-legible:
+
+| Token | Dark value | Light value | Use |
+|---|---:|---:|---|
+| `keeper-pink-text` | `#FF6B87` | `#C81E4F` | Keeper text, chips, metadata |
+| `free-green-text` | `#54EE7A` | `#157A3C` | Verified/positive text, chips, metadata |
+| `scan-cyan-text` | `#38D6F6` | `#006C84` | Scanning/informational text, chips, metadata |
+| `danger-red-text` | `#FF6568` | `#C52228` | Error/destructive text |
+| `raccoon-gray` | `#9B9B9B` | `#6D6860` | Neutral illustration/secondary accent |
 
 ### Brand and accent colorways
 
 | Token | Value | Use |
 |---|---:|---|
-| `brand-blue` | `#0B35F1` | Marketing canvas, brand moments, OG cards. Not used inside product UI except small brand marks. |
+| `brand-blue` | `#0B35F1` | Primary marketing canvas, brand moments, OG cards. Not used inside product UI except small brand marks. |
+| `brand-paper` | `#D7D5CA` | Collage paper, editorial/newsprint zones, receipt stock. Pair with black/off-black ink. |
+| `brand-orange` | `#FF5800` | Primary product/marketing CTA and found-value accent. Pair with `ink-inverse` black. |
 | `keeper-pink` | `#FF6B87` | Keeper moments, gem badges, celebratory accents |
-| `free-green` | `#54EE7A` | Verified availability, successful claim/redemption, positive freshness |
+| `free-green` | `#54EE7A` | Verified availability, successful claim/redemption, positive freshness. Status semantics only — not the generic primary CTA. |
 | `scan-cyan` | `#38D6F6` | Scanning, informational states, agent/system activity |
-| `raccoon-gray` | `#9B9B9B` | Neutral illustration/secondary accent |
+| `raccoon-gray` | scheme-aware | Neutral illustration/secondary accent; see adaptive table above. |
 | `danger-red` | `#FF6568` | Errors, veto failures, destructive warnings |
 
 ### Approved contrast pairings (pre-verified — use these, don't improvise)
@@ -137,18 +154,23 @@ Avoid:
 | `ink-placeholder` | input gradient | ~2.9:1 | Placeholders only — never helper/body text ✗ for real content |
 | black `#000000` | `free-green` | ~12:1 | Buttons, badges ✓ |
 | black `#000000` | `scan-cyan` | ~11:1 | Buttons, badges ✓ |
+| black/off-black | `brand-paper` | ~14.3:1 | Editorial/paper zones, all text sizes ✓ |
+| black `#000000` | `brand-orange` | ~6.6:1 | Buttons, badges, large graphic accents ✓ |
 | black `#000000` | `keeper-pink` | ~7:1 | Buttons, badges ✓ |
 | `ink` white | `keeper-pink` | ~3.1:1 | ✗ fails for text — decorative badges only |
 | `ink` white | `brand-blue` `#0B35F1` | ~7.5:1 | All text sizes ✓ — passes AA even at body size |
 | `ink` white | `danger-red` | ~3.4:1 | Large/bold only — pair with icon |
 | black `#000000` | `danger-red` | ~6:1 | Buttons ✓ |
+| light `ink` `#171510` | light `background`/`surface`/`surface-raised` | >15:1 | All text sizes ✓ |
+| light `ink-muted` | light `surface` family | ≥4.7:1 | Body and secondary text ✓ |
+| light `*-text` accents | light `background`/`surface` | ≥4.5:1 | Text-sized accent usage ✓ |
 
 Rules:
 
 - Use one dominant accent per screen. Do not combine pink, green, and cyan at full strength in the same card cluster.
 - White text on `brand-blue` `#0B35F1` passes AA at all sizes (~7.5:1). Long-form reading zones may still flip to white with off-black ink for comfort, but it's a design choice, not a contrast requirement.
 - Never encode meaning by color alone; pair status color with an icon or label (`Verified`, `Stale`, `Vetoed`).
-- **60-30-10 canvas budget.** Product screens: ~60% `background`, ~30% `surface`-family neutrals, ~10% single accent. Marketing: ~60% `brand-blue`, ~30% collage/white space, ~10% accent. If a screen reads as more than ~10% accent color, the accent is doing layout work — pull it back.
+- **60-30-10 canvas budget.** Product screens: ~60% `background`, ~30% `surface`-family neutrals, ~10% single accent. Marketing: ~60% `brand-blue` or `brand-paper`, ~30% collage/negative space, ~10% `brand-orange` or one status accent. If a screen reads as more than ~10% accent color, the accent is doing layout work — pull it back.
 
 ---
 
@@ -343,7 +365,7 @@ Receipts are the trust centerpiece.
 ### Web (Next.js)
 
 - Marketing pages use the collage/blue/brutalist treatment — dramatic spacing, side rails, hit-counter motifs. Crude decoration, precise engineering: rails labels must be functional (anchors, live tickers), never decorative noise.
-- Product/public utility pages — receipts, giver replies, takedown, agent connection — are compact and task-oriented, dark product tokens.
+- Product/public utility pages — receipts, giver replies, takedown, agent connection — are compact and task-oriented, using product tokens (dark by default until their explicit adaptive migration).
 - Public receipt and SEO pages must render useful content without sign-in, with no dependence on JS animation for content visibility.
 - Demand pages lead with aggregate proof (`14 people in San Francisco want a crib`) and a clear giver CTA.
 - Do not publish raw scraped PII in any SEO, public receipt, or marketing surface.
@@ -367,7 +389,7 @@ Consolidated off-limits — the per-section rules above remain canonical, this l
 - No VT323 below 18px, and never for facts — facts are Geist Mono. (§6)
 - No duotone, filters, or heavy treatment on listing photography. (§9)
 - No raccoon cutouts over listing photography. (§9)
-- No `brand-blue` inside product UI except small brand marks. (§5)
+- No `brand-blue` inside product UI except small brand marks; `brand-orange` is the primary product CTA. (§5)
 - No unapproved foreground/background pairings — use the pre-verified contrast table. (§5)
 - No more than one dominant accent per screen; never combine pink+green+cyan at full strength in one cluster. (§5)
 - No all-caps for long explanatory text; tiny metadata labels only. (§6)
@@ -375,7 +397,7 @@ Consolidated off-limits — the per-section rules above remain canonical, this l
 - No instant silent resolution of critical actions — confirmation beats required. (§8)
 - No decorative motion in product UI; no bounce in trust-critical flows. (§8)
 - No film grain outside marketing collage zones. (§9)
-- No hardcoded colors/radii/durations in app code — values come from `@hoardr/brand` tokens. (enforced by `check:tokens`)
+- No hardcoded colors/radii/durations in app code — values come from `@hoardr/brand` tokens. New mobile code uses `useColorTokens()`; new static `colorTokens` imports are ratcheted by `check:tokens`. (enforced by `check:tokens`)
 - No `Platform.OS` branching in shared mobile components — platform file variants only. (§11, AGENTS.md)
 - No raw scraped PII in public UI, receipts, SEO pages, or marketing. (§4, §11)
 - No parallel vocabulary for strictness tiers — Chill / Picky / Full Raccoon only. (§4)

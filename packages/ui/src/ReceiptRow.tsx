@@ -1,8 +1,11 @@
-import { colorTokens, spacingTokens, typeScaleTokens } from "@hoardr/brand";
+import { spacingTokens, typeScaleTokens } from "@hoardr/brand";
 import type { ReceiptRowProps } from "./props";
-import { accentColors } from "./tone";
+import { useColorTokens } from "./color-scheme";
+import { accentTextColors } from "./tone";
 
 export function ReceiptRow({ label, value, accent, divider = false }: ReceiptRowProps) {
+  const colors = useColorTokens();
+  const accents = accentTextColors(colors);
   return (
     <div
       style={{
@@ -12,12 +15,12 @@ export function ReceiptRow({ label, value, accent, divider = false }: ReceiptRow
         alignItems: "baseline",
         gap: spacingTokens[4],
         padding: `${spacingTokens[2]}px 0`,
-        ...(divider ? { borderBottom: `1px solid ${colorTokens.borderSubtle}` } : {})
+        ...(divider ? { borderBottom: `1px solid ${colors.borderSubtle}` } : {})
       }}
     >
       <span
         style={{
-          color: colorTokens.inkMuted,
+          color: colors.inkMuted,
           fontFamily: '"Geist Mono", ui-monospace, monospace',
           fontSize: typeScaleTokens.caption.size,
           lineHeight: `${typeScaleTokens.caption.lineHeight}px`
@@ -27,7 +30,7 @@ export function ReceiptRow({ label, value, accent, divider = false }: ReceiptRow
       </span>
       <span
         style={{
-          color: accent ? accentColors[accent] : colorTokens.ink,
+          color: accent ? accents[accent] : colors.ink,
           fontFamily: '"Geist Mono", ui-monospace, monospace',
           fontSize: typeScaleTokens.body.size,
           lineHeight: `${typeScaleTokens.body.lineHeight}px`,

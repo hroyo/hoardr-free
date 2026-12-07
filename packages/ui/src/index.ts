@@ -9,7 +9,8 @@ export { Stack } from "./Stack";
 export { Text } from "./Text";
 export { genuiComponents } from "./genui";
 export type { GenuiComponent, GenuiComponentName } from "./genui";
-export { accentColors, accentFillText, chipColors, inkColors, surfaceColors, textColors } from "./tone";
+export { useColorSchemeName, useColorTokens } from "./color-scheme";
+export { accentColors, accentFillText, accentTextColors, chipColors, inkColors, surfaceColors, textColors } from "./tone";
 export type {
   AccentTone,
   ButtonProps,

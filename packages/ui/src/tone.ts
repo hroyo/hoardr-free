@@ -1,38 +1,47 @@
-import { colorTokens } from "@hoardr/brand";
+import type { ColorTokens } from "@hoardr/brand";
 import type { AccentTone, ChipTone, InkTone, SurfaceTone, TextTone } from "./props";
 
-export const accentColors: Record<AccentTone, string> = {
-  keeper: colorTokens.keeperPink,
-  free: colorTokens.freeGreen,
-  scan: colorTokens.scanCyan,
-  danger: colorTokens.dangerRed,
-  brand: colorTokens.brandBlue
-};
+export const accentColors = (colors: ColorTokens): Record<AccentTone, string> => ({
+  keeper: colors.keeperPink,
+  free: colors.freeGreen,
+  scan: colors.scanCyan,
+  danger: colors.dangerRed,
+  brand: colors.brandOrange
+});
 
-export const surfaceColors: Record<SurfaceTone, string> = {
-  surface: colorTokens.surface,
-  raised: colorTokens.surfaceRaised
-};
+export const accentTextColors = (colors: ColorTokens): Record<AccentTone, string> => ({
+  keeper: colors.keeperPinkText,
+  free: colors.freeGreenText,
+  scan: colors.scanCyanText,
+  danger: colors.dangerRedText,
+  brand: colors.brandOrange
+});
 
-export const chipColors = (tone: ChipTone): { border: string; text: string } =>
+export const surfaceColors = (colors: ColorTokens): Record<SurfaceTone, string> => ({
+  surface: colors.surface,
+  raised: colors.surfaceRaised
+});
+
+export const chipColors = (colors: ColorTokens, tone: ChipTone): { border: string; text: string } =>
   tone === "muted"
-    ? { border: colorTokens.borderSubtle, text: colorTokens.inkMuted }
-    : { border: accentColors[tone], text: accentColors[tone] };
+    ? { border: colors.borderSubtle, text: colors.inkMuted }
+    : { border: accentTextColors(colors)[tone], text: accentTextColors(colors)[tone] };
 
-export const inkColors: Record<InkTone, string> = {
-  ink: colorTokens.ink,
-  muted: colorTokens.inkMuted,
-  placeholder: colorTokens.inkPlaceholder
-};
+export const inkColors = (colors: ColorTokens): Record<InkTone, string> => ({
+  ink: colors.ink,
+  muted: colors.inkMuted,
+  placeholder: colors.inkPlaceholder
+});
 
-export const textColors: Record<TextTone, string> = { ...inkColors, ...accentColors };
+export const textColors = (colors: ColorTokens): Record<TextTone, string> => ({
+  ...inkColors(colors),
+  ...accentTextColors(colors)
+});
 
-// Filled-accent buttons need the pre-verified contrast partner: bright accents
-// take black text, the dark brand blue takes white.
-export const accentFillText: Record<AccentTone, string> = {
-  keeper: colorTokens.background,
-  free: colorTokens.background,
-  scan: colorTokens.background,
-  danger: colorTokens.background,
-  brand: colorTokens.ink
-};
+export const accentFillText = (colors: ColorTokens): Record<AccentTone, string> => ({
+  keeper: colors.inkInverse,
+  free: colors.inkInverse,
+  scan: colors.inkInverse,
+  danger: colors.inkInverse,
+  brand: colors.inkInverse
+});

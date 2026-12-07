@@ -1,3 +1,5 @@
+import { primitiveColorTokens } from "./tokens";
+
 export const mascotAssetPipeline = {
   inputDirectory: "assets/mascot/character-sheet",
   edgeCleanedDirectory: "assets/mascot/edge-cleaned",
@@ -7,5 +9,5 @@ export const mascotAssetPipeline = {
   exportFormat: "webp",
   keylineWidthRatio: { min: 0.03, max: 0.04 },
   namingConvention: "mascot/<pose>/<density>/raccoon-<pose>-<density>.webp",
-  requiredPreviewBackgrounds: ["#0B35F1", "#000000"]
+  requiredPreviewBackgrounds: [primitiveColorTokens.blue600, primitiveColorTokens.black]
 } as const;

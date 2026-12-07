@@ -1,5 +1,6 @@
 import { Image, ScrollView } from "react-native";
-import { colorTokens, radiusTokens } from "@hoardr/brand";
+import { radiusTokens } from "@hoardr/brand";
+import { useColorTokens } from "@hoardr/ui";
 
 export type PostPhoto = { uri: string; base64: string };
 
@@ -24,6 +25,7 @@ export type PostFormProps = {
 };
 
 export function PostPhotoStrip({ photos }: { photos: PostPhoto[] }) {
+  const colorTokens = useColorTokens();
   if (photos.length === 0) return null;
   return (
     <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 10 }} style={{ height: 96 }}>

@@ -1,41 +1,41 @@
 import { describe, expect, it } from "vitest";
-import { colorTokens } from "@hoardr/brand";
+import { colorTokens, lightColorTokens } from "@hoardr/brand";
 import { accentColors, accentFillText, chipColors, genuiComponents, inkColors, surfaceColors, textColors } from "@hoardr/ui";
 
 describe("ui primitives tone mapping", () => {
   it("maps every accent tone to a brand token value", () => {
-    expect(accentColors).toEqual({
+    expect(accentColors(colorTokens)).toEqual({
       keeper: colorTokens.keeperPink,
       free: colorTokens.freeGreen,
       scan: colorTokens.scanCyan,
       danger: colorTokens.dangerRed,
-      brand: colorTokens.brandBlue
+      brand: colorTokens.brandOrange
     });
   });
 
   it("maps surface tones to the two approved surfaces", () => {
-    expect(surfaceColors).toEqual({
+    expect(surfaceColors(colorTokens)).toEqual({
       surface: colorTokens.surface,
       raised: colorTokens.surfaceRaised
     });
   });
 
   it("resolves muted chips to the inkMuted + borderSubtle pair", () => {
-    expect(chipColors("muted")).toEqual({
+    expect(chipColors(colorTokens, "muted")).toEqual({
       border: colorTokens.borderSubtle,
       text: colorTokens.inkMuted
     });
   });
 
   it("resolves accent chips to accent-colored border and text", () => {
-    expect(chipColors("keeper")).toEqual({
+    expect(chipColors(colorTokens, "keeper")).toEqual({
       border: colorTokens.keeperPink,
       text: colorTokens.keeperPink
     });
   });
 
   it("maps ink tones to the three approved text colors", () => {
-    expect(inkColors).toEqual({
+    expect(inkColors(colorTokens)).toEqual({
       ink: colorTokens.ink,
       muted: colorTokens.inkMuted,
       placeholder: colorTokens.inkPlaceholder
@@ -43,14 +43,21 @@ describe("ui primitives tone mapping", () => {
   });
 
   it("textColors covers both ink and accent tones", () => {
-    expect(textColors.muted).toBe(colorTokens.inkMuted);
-    expect(textColors.scan).toBe(colorTokens.scanCyan);
+    expect(textColors(colorTokens).muted).toBe(colorTokens.inkMuted);
+    expect(textColors(colorTokens).scan).toBe(colorTokens.scanCyan);
+  });
+
+  it("uses light-safe accent text tokens without changing fixed accent fills", () => {
+    expect(textColors(lightColorTokens).free).toBe(lightColorTokens.freeGreenText);
+    expect(chipColors(lightColorTokens, "scan").text).toBe(lightColorTokens.scanCyanText);
+    expect(accentColors(lightColorTokens).free).toBe(lightColorTokens.freeGreen);
+    expect(accentColors(lightColorTokens).brand).toBe(lightColorTokens.brandOrange);
   });
 
   it("filled accents pair with the approved contrast ink", () => {
-    expect(accentFillText.brand).toBe(colorTokens.ink);
-    expect(accentFillText.free).toBe(colorTokens.background);
-    expect(accentFillText.keeper).toBe(colorTokens.background);
+    expect(accentFillText(colorTokens).brand).toBe(colorTokens.inkInverse);
+    expect(accentFillText(colorTokens).free).toBe(colorTokens.inkInverse);
+    expect(accentFillText(colorTokens).keeper).toBe(colorTokens.inkInverse);
   });
 });
 

@@ -1,9 +1,13 @@
 import { fontFamilyTokens, radiusTokens, spacingTokens, typeScaleTokens } from "@hoardr/brand";
 import { Pressable, Text } from "react-native";
 import type { ButtonProps } from "./props";
+import { useColorTokens } from "./color-scheme";
 import { accentColors, accentFillText } from "./tone";
 
 export function Button({ label, tone = "brand", onAction }: ButtonProps) {
+  const colors = useColorTokens();
+  const accents = accentColors(colors);
+  const fillText = accentFillText(colors);
   return (
     <Pressable
       onPress={onAction}
@@ -13,13 +17,13 @@ export function Button({ label, tone = "brand", onAction }: ButtonProps) {
         justifyContent: "center",
         paddingHorizontal: spacingTokens[5],
         borderRadius: radiusTokens.control,
-        backgroundColor: accentColors[tone],
+        backgroundColor: accents[tone],
         opacity: pressed ? 0.8 : 1
       })}
     >
       <Text
         style={{
-          color: accentFillText[tone],
+          color: fillText[tone],
           fontFamily: fontFamilyTokens.brandSans,
           fontSize: typeScaleTokens.label.size,
           lineHeight: typeScaleTokens.label.lineHeight,
