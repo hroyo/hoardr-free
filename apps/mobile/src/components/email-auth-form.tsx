@@ -42,10 +42,10 @@ export function SignInForm({
         <View style={{ width: "100%", maxWidth: 420, alignSelf: "center", gap: 28 }}>
           <View style={{ gap: 8 }}>
             <Text style={{ color: colorTokens.ink, fontFamily: fontFamilyTokens.brandSans, fontSize: typeScaleTokens.title.size, lineHeight: typeScaleTokens.title.lineHeight, fontWeight: "800", letterSpacing: -0.6 }}>
-              {signingUp ? "create account." : "sign in."}
+              {signingUp ? "create account" : "sign in"}
             </Text>
             <Text style={{ color: colorTokens.inkMuted, fontFamily: fontFamilyTokens.brandSans, fontSize: typeScaleTokens.body.size, lineHeight: typeScaleTokens.body.lineHeight }}>
-              {signingUp ? "email and password. that's it." : "welcome back to the pile."}
+              {signingUp ? "email and password" : "welcome back to the pile"}
             </Text>
           </View>
 
@@ -92,7 +92,7 @@ export function SignInForm({
             style={({ pressed }) => ({ alignSelf: "center", paddingVertical: 8, opacity: pressed ? 0.62 : 1 })}
           >
             <Text style={{ color: colorTokens.inkMuted, fontFamily: fontFamilyTokens.brandSans, fontSize: typeScaleTokens.body.size }}>
-              {signingUp ? "already have one? " : "need an account? "}
+              {signingUp ? "already have one " : "need an account "}
               <Text style={{ color: colorTokens.ink, fontWeight: "800", textDecorationLine: "underline" }}>
                 {signingUp ? "sign in" : "sign up"}
               </Text>
