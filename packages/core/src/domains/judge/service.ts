@@ -188,6 +188,7 @@ export type TypedJudgeAnswers = {
   estimatedFairValueLowCents: number;
   estimatedFairValueHighCents: number;
   evidenceScore: number;
+  evidenceComponents?: { substantive_title: boolean; description: "full" | "thin" | "none"; location: boolean; photos: boolean };
   hasPhotoEvidence: boolean;
   injectionAttempt: boolean;
   /** Structural fact: the post is someone ASKING for an item, not giving one away — never supply. */
@@ -422,6 +423,15 @@ export function deterministicTypedAnswers(listing: Listing): TypedJudgeAnswers &
   const placeScore = listing.neighborhood || (listing.latitude !== undefined && listing.longitude !== undefined) ? 0.5 : 0;
   const photoScore = hasPhotoEvidence ? 1 : 0;
   const evidenceScore = titleScore + descriptionScore + placeScore + photoScore;
+  // Named boolean-ish components for audit display: gates, not a weighted sum
+  // masquerading as measurement. The numeric score stays only as the internal
+  // threshold input; humans read components.
+  const evidenceComponents = {
+    substantive_title: titleScore === 1,
+    description: descriptionScore === 1 ? "full" : descriptionScore === 0.5 ? "thin" : "none",
+    location: placeScore === 0.5,
+    photos: hasPhotoEvidence
+  } as const;
   const injectionAttempt = INJECTION_PATTERN.test(text);
   // Structural fact, zero-false-positive by construction: a WANTED post is not
   // supply at all — someone asking for an item, not giving one away.
@@ -433,6 +443,7 @@ export function deterministicTypedAnswers(listing: Listing): TypedJudgeAnswers &
     estimatedFairValueLowCents: value.low,
     estimatedFairValueHighCents: value.high,
     evidenceScore,
+    evidenceComponents,
     hasPhotoEvidence,
     injectionAttempt,
     scamSignals,
@@ -469,7 +480,7 @@ export function decideJudgeVerdict(answers: TypedJudgeAnswers, config: JudgePoli
   const notSupplyRejects = answers.notSupply === true;
   const checks: DeterministicCheck[] = [
     { key: "no_scam_or_injection_veto", passed: vetoReasons.length === 0, detail: vetoReasons.length ? vetoReasons.join("; ") : "No deterministic scam, hazard, junk, or injection veto fired." },
-    { key: "sufficient_evidence", passed: answers.evidenceScore >= config.minEvidenceScore, detail: `Evidence score ${answers.evidenceScore.toFixed(1)} of required ${config.minEvidenceScore.toFixed(1)}.` },
+    { key: "sufficient_evidence", passed: answers.evidenceScore >= config.minEvidenceScore, detail: answers.evidenceComponents ? `title ${answers.evidenceComponents.substantive_title ? "yes" : "no"} · description ${answers.evidenceComponents.description} · location ${answers.evidenceComponents.location ? "yes" : "no"} · photos ${answers.evidenceComponents.photos ? "yes" : "no"}` : `Evidence ${answers.evidenceScore >= config.minEvidenceScore ? "sufficient" : "insufficient"}.` },
     { key: "photo_policy", passed: answers.hasPhotoEvidence || config.missingPhotoAction === "ignore", detail: answers.hasPhotoEvidence ? "Photo evidence is present." : `Missing photos resolve to ${config.missingPhotoAction}.` },
     { key: "intrinsic_value_floor", passed: answers.estimatedFairValueHighCents >= config.fairValueFloorCents, detail: `Estimated fair value high bound is ${answers.estimatedFairValueHighCents} cents.` }
   ];
@@ -589,6 +600,7 @@ export function mergeTier1Answers(deterministic: TypedJudgeAnswers, model: Tier1
     estimatedFairValueLowCents: low,
     estimatedFairValueHighCents: high,
     evidenceScore: deterministic.evidenceScore,
+    evidenceComponents: deterministic.evidenceComponents,
     hasPhotoEvidence: deterministic.hasPhotoEvidence,
     ...risk,
     modelConfidence: model.confidence,

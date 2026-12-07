@@ -79,7 +79,10 @@ describe("golden fixture corpus", () => {
     // a Tier-1 call whose semantic reading carries the veto. Verified before
     // re-pinning: zero verdict flips across the corpus; new inverted-context and
     // structural fixtures agree on first pass.
-    expect(createHash("sha256").update(serialized).digest("hex")).toBe("6013b66df238113bca20c84faaa391f01f4e7a389d4633119ec38e405505de95");
+        // Re-pinned again same day: receipt check details now report named evidence
+    // components (title/description/location/photos) instead of a weighted
+    // evidence-score number — same threshold semantics, honest display.
+    expect(createHash("sha256").update(serialized).digest("hex")).toBe("a24d0765c5d9b11ba15861c6639c60ff474e8a54e1e54b37dd33863dab567a70");
   }, 30_000);
 
   it("every canned Tier-1 response passes the strict output schema", () => {

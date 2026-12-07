@@ -153,6 +153,7 @@ type DeterministicReplay = {
   confidence: number;
   vetoReasons: string[];
   evidenceScore: number;
+  evidenceComponents: { substantive_title: boolean; description: "full" | "thin" | "none"; location: boolean; photos: boolean } | undefined;
   explanation: string;
   checks: Array<{ key: string; passed: boolean; detail: string }>;
 };
@@ -196,6 +197,7 @@ function replayDeterministicOnly(row: ReviewRow, config: JudgePolicyConfig): Det
     confidence: decision.confidence,
     vetoReasons: decision.vetoReasons,
     evidenceScore: answers.evidenceScore,
+    evidenceComponents: answers.evidenceComponents,
     explanation: decision.explanation,
     checks: decision.checks
   };
@@ -334,9 +336,11 @@ function rowHtml(row: ReviewRow, photos: PhotoView[], webBaseUrl: string | undef
     ${replay ? `<section class="detpanel ${replay.outcome}">
       <h3>Deterministic pre-filter replay <span class="muted small">zero model cost — no Tier-1 involved</span></h3>
       <div class="kv"><span>outcome</span><strong>${replay.outcome === "veto_reject" ? "REJECT — veto, model never called" : replay.outcome === "pass_to_model" ? "PASS — would pay for a model call" : "NEEDS_REVIEW — evidence too thin, model skipped"}</strong></div>
-      <div class="kv"><span>evidence score</span><strong>${replay.evidenceScore.toFixed(1)}</strong></div>
+      <div class="kv"><span>evidence gates</span><strong>${replay.evidenceComponents ? `title ${replay.evidenceComponents.substantive_title ? "yes" : "NO"} · description ${replay.evidenceComponents.description} · location ${replay.evidenceComponents.location ? "yes" : "NO"} · photos ${replay.evidenceComponents.photos ? "yes" : "NO"}` : "—"}</strong></div>
       ${replay.vetoReasons.length > 0 ? `<div class="kv"><span>veto patterns hit</span><strong>${escapeHtml(replay.vetoReasons.join("; "))}</strong></div>` : '<div class="kv"><span>veto patterns hit</span><strong>none — deterministic tier has no objection</strong></div>'}
-      <p class="explain">${escapeHtml(replay.explanation)}</p>
+      ${replay.outcome === "pass_to_model"
+        ? '<p class="explain">No deterministic objection. In production this listing would go straight to the model — nothing here decides whether it is good, only that the cheap gates do not kill it.</p>'
+        : `<p class="explain">${escapeHtml(replay.explanation)}</p>`}
       ${vetoReasons.length > 0 ? `<div class="livekill"><strong>why the live pipeline rejected this:</strong> ${escapeHtml(vetoReasons.join("; "))}${row.worth_explanation && !row.worth_explanation.includes(vetoReasons[0] as string) ? `<br><span class="muted small">${escapeHtml(row.worth_explanation)}</span>` : ""}</div>` : row.verdict === "reject" ? `<div class="livekill"><strong>why the live pipeline rejected this:</strong> ${escapeHtml(row.worth_explanation ?? "no explanation recorded")}</div>` : ""}
       ${row.verdict && ((replay.outcome === "veto_reject") !== (row.verdict === "reject"))
         ? `<div class="divergence">divergence: deterministic tier says <strong>${replay.outcome === "veto_reject" ? "reject" : "no objection"}</strong> but the live pipeline verdict is <strong>${escapeHtml(row.verdict)}</strong>${replay.outcome !== "veto_reject" && row.verdict === "reject" ? " — the model, not the deterministic filter, killed this listing" : ""}</div>`
@@ -345,12 +349,12 @@ function rowHtml(row: ReviewRow, photos: PhotoView[], webBaseUrl: string | undef
     </section>` : ""}
     <div class="grid">
       <section>
-        <h3>Source evidence</h3>
+        <h3>Source evidence — the only input the pre-filter sees</h3>
         <div class="kv"><span>neighborhood</span><strong>${escapeHtml(row.neighborhood ?? "not listed")}</strong></div>
         <div class="kv"><span>source category</span><strong>${escapeHtml(row.source_category ?? "uncategorized")}</strong></div>
-        <details><summary>description</summary><p>${escapeHtml(description)}</p></details>
+        <details open><summary>description</summary><p>${escapeHtml(description)}</p></details>
       </section>
-      <section>
+      ${replay ? "" : `<section>
         <h3>Judge verdict</h3>
         <div class="kv"><span>verdict</span><strong>${escapeHtml(verdict)}</strong></div>
         <div class="kv"><span>condition</span><strong>${escapeHtml(row.condition_grade ?? "unknown")}</strong></div>
@@ -359,7 +363,8 @@ function rowHtml(row: ReviewRow, photos: PhotoView[], webBaseUrl: string | undef
         <p class="explain">${escapeHtml(row.worth_explanation ?? "no explanation")}</p>
         <details><summary>receipt signals</summary><h4>vetoes</h4>${renderList(vetoReasons)}<h4>evidence refs</h4>${renderList(evidenceRefs)}</details>
       </section>
-      <section>
+      `}
+      ${replay ? "" : `<section>
         <h3>Catalog extraction</h3>
         <div class="kv"><span>canonical</span><strong>${escapeHtml(row.canonical_category ?? "—")}</strong></div>
         <div class="kv"><span>subcategory</span><strong>${escapeHtml(row.subcategory ?? "—")}</strong></div>
@@ -367,16 +372,17 @@ function rowHtml(row: ReviewRow, photos: PhotoView[], webBaseUrl: string | undef
         <h4>attrs</h4>
         ${renderKeyValues(attrs)}
       </section>
-      <section>
+      `}
+      ${replay ? "" : `<section>
         <h3>Projection</h3>
         ${renderKeyValues(projectionValue)}
         <h4>bundle affinity</h4>
         ${renderList(Array.isArray(composition.bundleAffinityKeys) ? composition.bundleAffinityKeys : [])}
-      </section>
+      </section>`}
     </div>
     <section class="review" data-review-for="${id}">
       <h3>Human review</h3>
-      <label>extraction
+      ${replay ? "" : `<label>extraction
         <select data-field="extraction">
           <option value="">unreviewed</option>
           <option value="correct">correct</option>
@@ -384,8 +390,8 @@ function rowHtml(row: ReviewRow, photos: PhotoView[], webBaseUrl: string | undef
           <option value="materially-wrong">materially wrong</option>
           <option value="unclear">unclear</option>
         </select>
-      </label>
-      <label>judge decision
+      </label>`}
+      <label>${replay ? "was rejecting this correct?" : "judge decision"}
         <select data-field="judgment">
           <option value="">unreviewed</option>
           <option value="agree">agree</option>
