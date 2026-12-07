@@ -149,7 +149,7 @@ const TYPING_DELAY_BY_POSE: Partial<Record<Pose, number>> = {
 
 const tossEase = Easing.bezier(0.23, 1, 0.32, 1);
 
-function TypewriterLine({ text, delay = 0, onDone }: { text: string; delay?: number; onDone: () => void }) {
+function TypewriterLine({ text, delay = 0, onDone, centered = false }: { text: string; delay?: number; onDone: () => void; centered?: boolean }) {
   const [shown, setShown] = useState(0);
   const [started, setStarted] = useState(false);
   const doneRef = useRef(false);
@@ -194,6 +194,7 @@ function TypewriterLine({ text, delay = 0, onDone }: { text: string; delay?: num
     lineHeight: 30,
     fontWeight: "700" as const,
     letterSpacing: -0.4,
+    textAlign: centered ? "center" as const : "left" as const,
     textShadowColor: colorTokens.background,
     textShadowOffset: { width: 0, height: 1 },
     textShadowRadius: 5
@@ -694,7 +695,7 @@ export default function OnboardingScreen() {
           paddingBottom: 24
         }}>
           <View style={{ minHeight: 132, justifyContent: "center" }}>
-            <TypewriterLine key={stepIndex} text={step.text} delay={typingDelay} onDone={handleLineDone} />
+            <TypewriterLine key={stepIndex} text={step.text} delay={typingDelay} onDone={handleLineDone} centered={step.pose === "cover"} />
           </View>
         </View>
       </View>
