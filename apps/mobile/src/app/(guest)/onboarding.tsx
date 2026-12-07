@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Image, KeyboardAvoidingView, Pressable, ScrollView, Text, TextInput, useWindowDimensions, View } from "react-native";
 import { useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import Animated, { Easing, useAnimatedStyle, useReducedMotion, useSharedValue, withDelay, withSequence, withTiming } from "react-native-reanimated";
+import Animated, { Easing, useAnimatedStyle, useReducedMotion, useSharedValue, withDelay, withSequence, withSpring, withTiming } from "react-native-reanimated";
 import { colorTokens, fontFamilyTokens, radiusTokens, typeScaleTokens } from "@hoardr/brand";
 import { markOnboarded, stashPendingWant } from "@/lib/onboarding";
 
@@ -218,6 +218,36 @@ function FlyingCards({ burst }: { burst: number }) {
   );
 }
 
+function HeldDiamond({ pose }: { pose: Pose }) {
+  const visible = pose !== "hidden";
+  const reduced = useReducedMotion();
+  const opacity = useSharedValue(0);
+  const scale = useSharedValue(0.72);
+
+  useEffect(() => {
+    opacity.set(withTiming(visible ? 1 : 0, { duration: visible ? 120 : 90, easing: tossEase }));
+    scale.set(visible
+      ? withSpring(1, { duration: reduced ? 160 : 320, dampingRatio: 0.72 })
+      : withTiming(0.72, { duration: 90, easing: tossEase }));
+  }, [visible, reduced, opacity, scale]);
+
+  const animatedStyle = useAnimatedStyle(() => ({
+    opacity: opacity.get(),
+    transform: [{ rotate: "-12deg" }, { scale: scale.get() }]
+  }));
+
+  return (
+    <Animated.View
+      pointerEvents="none"
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+      style={[{ position: "absolute", left: 4, top: 9, width: 44, height: 44, alignItems: "center", justifyContent: "center", zIndex: 4 }, animatedStyle]}
+    >
+      <Text style={{ fontSize: 30, lineHeight: 34 }}>💎</Text>
+    </Animated.View>
+  );
+}
+
 function Mascot({ pose }: { pose: Pose }) {
   const target = POSES[pose];
   const opacity = useSharedValue(target.opacity);
@@ -240,6 +270,7 @@ function Mascot({ pose }: { pose: Pose }) {
     <View style={{ alignItems: "center", justifyContent: "flex-end" }} pointerEvents="none">
       <Animated.View style={animatedStyle}>
         <Image source={raccoonImage} style={{ width: raccoonWidth, height: raccoonHeight }} resizeMode="contain" accessibilityIgnoresInvertColors />
+        <HeldDiamond pose={pose} />
       </Animated.View>
     </View>
   );
