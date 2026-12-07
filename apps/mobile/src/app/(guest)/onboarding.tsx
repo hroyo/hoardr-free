@@ -48,7 +48,7 @@ const RACCOON_POSES: Record<Pose, PoseFrame> = {
 
 const PAW_POSES: Record<Pose, PawPoseFrame> = {
   searchNear: { opacity: 1, y: 68, scale: 0.68, rotate: -14, xRatio: -0.02 },
-  searchSide: { opacity: 1, y: -230, scale: 0.36, rotate: -15, xRatio: 0.42 },
+  searchSide: { opacity: 1, y: -230, scale: 0.36, rotate: -45, xRatio: 0.42 },
   searchFar: { opacity: 0, y: -160, scale: 0.22, rotate: 85, xRatio: 0.52 },
   hidden: { opacity: 0, y: 270, scale: 0.62, rotate: -14, xRatio: 0 },
   triumphant: { opacity: 1, y: 10, scale: 1.08, rotate: -7, xRatio: 0 },
