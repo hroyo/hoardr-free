@@ -1,6 +1,7 @@
-import type { ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import { ActivityIndicator, Pressable, Text, TextInput, View, type TextInputProps, type StyleProp, type ViewStyle } from "react-native";
-import { fontFamilyTokens, radiusTokens, typeScaleTokens, type ColorTokens } from "@hoardr/brand";
+import Animated, { Easing, useAnimatedStyle, useReducedMotion, useSharedValue, withSequence, withTiming } from "react-native-reanimated";
+import { easingTokens, fontFamilyTokens, radiusTokens, typeScaleTokens, type ColorTokens } from "@hoardr/brand";
 import { useColorTokens } from "@hoardr/ui";
 
 export type ActionTone = "free" | "scan" | "keeper" | "danger" | "brand" | "value" | "muted";
@@ -42,7 +43,26 @@ export function ActionButton({
   const colorTokens = useColorTokens();
   const inactive = disabled || busy;
   const accent = tone === "muted" ? colorTokens.inkMuted : toneColors(colorTokens)[tone];
+  const reducedMotion = useReducedMotion();
+  const activationScale = useSharedValue(1);
+  const wasDisabled = useRef(disabled);
+
+  useEffect(() => {
+    if (wasDisabled.current && !disabled && !reducedMotion) {
+      activationScale.value = withSequence(
+        withTiming(1.035, { duration: 80, easing: Easing.bezier(easingTokens.enter[0], easingTokens.enter[1], easingTokens.enter[2], easingTokens.enter[3]) }),
+        withTiming(1, { duration: 140, easing: Easing.bezier(easingTokens.standard[0], easingTokens.standard[1], easingTokens.standard[2], easingTokens.standard[3]) })
+      );
+    }
+    wasDisabled.current = disabled;
+  }, [disabled, reducedMotion, activationScale]);
+
+  const activationStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: activationScale.value }]
+  }));
+
   return (
+    <Animated.View style={[{ alignSelf: fullWidth ? "stretch" : "flex-start" }, activationStyle]}>
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={label}
@@ -57,7 +77,6 @@ export function ActionButton({
         borderRadius: radiusTokens.control,
         paddingHorizontal: 18,
         paddingVertical: 13,
-        alignSelf: fullWidth ? "stretch" : "flex-start",
         backgroundColor: variant === "filled" ? (inactive ? colorTokens.surfaceRaised : accent) : "transparent",
         borderWidth: variant === "outline" ? 1 : 0,
         borderColor: inactive && variant !== "filled" ? colorTokens.borderSubtle : accent,
@@ -84,6 +103,7 @@ export function ActionButton({
         </Text>
       )}
     </Pressable>
+    </Animated.View>
   );
 }
 
@@ -101,8 +121,8 @@ export function FormField({
   return (
     <View style={{ gap: 7 }}>
       {label ? (
-        <Text style={{ color: colorTokens.inkMuted, fontFamily: fontFamilyTokens.brandSans, fontSize: typeScaleTokens.caption.size, fontWeight: "600" }}>
-          {label}
+        <Text style={{ color: colorTokens.inkMuted, fontFamily: fontFamilyTokens.functionalMono, fontSize: typeScaleTokens.caption.size, letterSpacing: 0.4 }}>
+          {`// ${label.toLowerCase()}`}
         </Text>
       ) : null}
       {children ?? (
