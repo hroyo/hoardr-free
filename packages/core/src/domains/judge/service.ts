@@ -600,7 +600,7 @@ export function mergeTier1Answers(deterministic: TypedJudgeAnswers, model: Tier1
     estimatedFairValueLowCents: low,
     estimatedFairValueHighCents: high,
     evidenceScore: deterministic.evidenceScore,
-    evidenceComponents: deterministic.evidenceComponents,
+    ...(deterministic.evidenceComponents ? { evidenceComponents: deterministic.evidenceComponents } : {}),
     hasPhotoEvidence: deterministic.hasPhotoEvidence,
     ...risk,
     modelConfidence: model.confidence,
@@ -804,7 +804,10 @@ export class JudgeService {
       fairValueLowCents: answers.estimatedFairValueLowCents,
       fairValueHighCents: answers.estimatedFairValueHighCents,
       conditionGrade: answers.conditionGrade,
-      scamRisk: decision.verdict === "reject" ? 0.9 : answers.scamSignals.length > 0 ? 0.6 : 0.05,
+      // Honest boolean in a float column: 1 exactly when a scam or injection
+      // gate fired, 0 otherwise. Rejects for other reasons (junk, wanted
+      // posts, missing photos) are not scam risk and must not inherit it.
+      scamRisk: answers.scamSignals.length > 0 || answers.injectionAttempt ? 1 : 0,
       structuredAttributesJson: {
         normalizedCategory: answers.normalizedCategory,
         ...(answers.catalogExtraction ? { catalogExtraction: answers.catalogExtraction } : {}),
