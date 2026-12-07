@@ -354,6 +354,10 @@ Expo ships breaking changes every SDK; better-auth and Legend evolve fast. Imple
 - Paywall/monetization of any kind — free MVP per 2026-12-06 founder decision.
 - Thonk's spritesheet/paywall/RevenueCat/Firebase machinery — rejected prior art, not aspirational.
 - Android-specific work beyond keeping platform variants compiling (iOS-first per the pass's intent).
+- **Pile taste-signal expansion beyond the local log (revisit pin, 2026-12-07).** The sign-in pile records anonymous, device-local taps (`lib/taste-signals.*`, capped at 60 events) that surface once as opt-in want seeds on post-onboarding's "what" step, then clear. Two deliberate deferrals, both worth a pin:
+  - *Anonymous aggregate analytics* (a public `POST` signal endpoint keyed to nothing, for "what do guests dig" data including non-converters) — deferred because it adds a public write surface + spam/privacy surface for marginal early value. Revisit once conversion data proves the mechanic.
+  - *Taste-weighted judge/matching* (pile categories biasing downstream verdicts beyond the seeded want) — deferred; the want already carries the signal into matching, a second taste channel is future work. Revisit when the want model matures.
+  - *Known signal gap:* taps only record a category when the sampled listing has one (`inferCraigslistCategory` misses many CL posts), and photo quality varies — revisit pile-sample curation (e.g. verdict=keeper bias, category backfill) if the suggestion chips come out sparse.
 
 ## 10. Founder decisions (resolved 2026-12-06)
 
