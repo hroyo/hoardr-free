@@ -6,7 +6,7 @@ import Animated, { Easing, useAnimatedStyle, useReducedMotion, useSharedValue, w
 import { colorTokens, fontFamilyTokens, radiusTokens, typeScaleTokens } from "@hoardr/brand";
 import { markOnboarded, stashPendingWant } from "@/lib/onboarding";
 
-type Pose = "hidden" | "triumphant" | "guilty" | "full";
+type Pose = "hidden" | "triumphant" | "full";
 type Step =
   | { kind: "line"; text: string; pose: Pose; burst?: number; revealPose?: Pose }
   | { kind: "ask"; id: "what" | "where" | "name"; prompt: string; placeholder: string; pose: Pose }
@@ -17,7 +17,7 @@ const STEPS: Step[] = [
   { kind: "line", pose: "hidden", text: "looks broken.", burst: 1 },
   { kind: "line", pose: "hidden", text: "looks fake.", burst: 2 },
   { kind: "line", pose: "hidden", text: "AH-HA!", burst: 3, revealPose: "triumphant" },
-  { kind: "line", pose: "guilty", text: "found nothing." },
+  { kind: "line", pose: "triumphant", text: "you wouldn't believe what some people give away for free." },
   { kind: "line", pose: "full", text: "hi. i'm hoardr. i find free stuff." },
   { kind: "ask", id: "what", pose: "full", prompt: "what brings you here?", placeholder: "moving, a crib, camping gear…" },
   { kind: "ask", id: "where", pose: "full", prompt: "where do you live?", placeholder: "san francisco, oakland, near the lake…" },
@@ -27,15 +27,26 @@ const STEPS: Step[] = [
 
 const raccoonWidth = 220;
 const raccoonHeight = raccoonWidth * (888 / 520);
+const pawWidth = 176;
+const pawHeight = pawWidth * (421 / 320);
 
-const POSES: Record<Pose, { opacity: number; y: number; scale: number; rotate: number }> = {
-  hidden: { opacity: 0, y: 280, scale: 0.62, rotate: -10 },
-  triumphant: { opacity: 1, y: 34, scale: 0.98, rotate: -4 },
-  guilty: { opacity: 1, y: 68, scale: 0.78, rotate: 1.5 },
+type PoseFrame = { opacity: number; y: number; scale: number; rotate: number };
+
+const HIDDEN_RACCOON_FRAME: PoseFrame = { opacity: 0, y: 280, scale: 0.62, rotate: -10 };
+const RACCOON_POSES: Record<Pose, PoseFrame> = {
+  hidden: HIDDEN_RACCOON_FRAME,
+  triumphant: HIDDEN_RACCOON_FRAME,
   full: { opacity: 1, y: 52, scale: 0.86, rotate: 0 }
 };
 
+const PAW_POSES: Record<Pose, PoseFrame> = {
+  hidden: { opacity: 0, y: 270, scale: 0.62, rotate: -14 },
+  triumphant: { opacity: 1, y: 10, scale: 1.08, rotate: -7 },
+  full: { opacity: 0, y: 170, scale: 0.72, rotate: 5 }
+};
+
 const raccoonImage = require("../../../assets/images/raccoon-pawsup-520.webp");
+const pawImage = require("../../../assets/images/raccoon-paw-raised-320.webp");
 
 type FlyingCardSpec = {
   width: number;
@@ -251,15 +262,15 @@ function HeldDiamond({ pose }: { pose: Pose }) {
       pointerEvents="none"
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants"
-      style={[{ position: "absolute", left: 0, top: 4, width: 52, height: 52, alignItems: "center", justifyContent: "center", zIndex: 4 }, animatedStyle]}
+      style={[{ position: "absolute", left: 30, top: 24, width: 64, height: 64, alignItems: "center", justifyContent: "center", zIndex: 4 }, animatedStyle]}
     >
-      <Text style={{ fontSize: 36, lineHeight: 40 }}>💎</Text>
+      <Text style={{ fontSize: 44, lineHeight: 48 }}>💎</Text>
     </Animated.View>
   );
 }
 
-function Mascot({ pose }: { pose: Pose }) {
-  const target = POSES[pose];
+function FullRaccoon({ pose }: { pose: Pose }) {
+  const target = RACCOON_POSES[pose];
   const reduced = useReducedMotion();
   const opacity = useSharedValue(target.opacity);
   const translateY = useSharedValue(target.y);
@@ -268,26 +279,7 @@ function Mascot({ pose }: { pose: Pose }) {
 
   useEffect(() => {
     const easing = Easing.bezier(0.23, 1, 0.32, 1);
-
-    if (pose === "triumphant") {
-      const delay = reduced ? 0 : 170;
-      opacity.set(withDelay(delay, withTiming(target.opacity, { duration: reduced ? 80 : 90, easing })));
-      translateY.set(withDelay(delay, withSequence(
-        withTiming(reduced ? target.y : target.y - 18, { duration: reduced ? 100 : 190, easing }),
-        withSpring(target.y, { duration: reduced ? 100 : 260, dampingRatio: 0.58 })
-      )));
-      scale.set(withDelay(delay, withSequence(
-        withTiming(reduced ? target.scale : target.scale * 1.18, { duration: reduced ? 100 : 190, easing }),
-        withSpring(target.scale, { duration: reduced ? 100 : 280, dampingRatio: 0.62 })
-      )));
-      rotate.set(withDelay(delay, withSequence(
-        withTiming(reduced ? target.rotate : target.rotate + 7, { duration: reduced ? 100 : 190, easing }),
-        withSpring(target.rotate, { duration: reduced ? 100 : 260, dampingRatio: 0.62 })
-      )));
-      return;
-    }
-
-    const duration = reduced ? 90 : pose === "guilty" ? 150 : 280;
+    const duration = reduced ? 90 : pose === "full" ? 320 : 180;
     opacity.set(withTiming(target.opacity, { duration, easing }));
     translateY.set(withTiming(target.y, { duration, easing }));
     scale.set(withTiming(target.scale, { duration, easing }));
@@ -304,11 +296,74 @@ function Mascot({ pose }: { pose: Pose }) {
   }));
 
   return (
-    <View style={{ alignItems: "center", justifyContent: "flex-end" }} pointerEvents="none">
+    <View pointerEvents="none" style={{ position: "absolute", bottom: 0, left: 0, right: 0, alignItems: "center" }}>
       <Animated.View style={animatedStyle}>
         <Image source={raccoonImage} style={{ width: raccoonWidth, height: raccoonHeight }} resizeMode="contain" accessibilityIgnoresInvertColors />
+      </Animated.View>
+    </View>
+  );
+}
+
+function RevealPaw({ pose }: { pose: Pose }) {
+  const target = PAW_POSES[pose];
+  const reduced = useReducedMotion();
+  const opacity = useSharedValue(target.opacity);
+  const translateY = useSharedValue(target.y);
+  const scale = useSharedValue(target.scale);
+  const rotate = useSharedValue(target.rotate);
+
+  useEffect(() => {
+    const easing = Easing.bezier(0.23, 1, 0.32, 1);
+
+    if (pose === "triumphant") {
+      const delay = reduced ? 0 : 170;
+      opacity.set(withDelay(delay, withTiming(target.opacity, { duration: reduced ? 80 : 90, easing })));
+      translateY.set(withDelay(delay, withSequence(
+        withTiming(reduced ? target.y : target.y - 24, { duration: reduced ? 100 : 190, easing }),
+        withSpring(target.y, { duration: reduced ? 100 : 260, dampingRatio: 0.58 })
+      )));
+      scale.set(withDelay(delay, withSequence(
+        withTiming(reduced ? target.scale : target.scale * 1.16, { duration: reduced ? 100 : 190, easing }),
+        withSpring(target.scale, { duration: reduced ? 100 : 280, dampingRatio: 0.62 })
+      )));
+      rotate.set(withDelay(delay, withSequence(
+        withTiming(reduced ? target.rotate : target.rotate + 8, { duration: reduced ? 100 : 190, easing }),
+        withSpring(target.rotate, { duration: reduced ? 100 : 260, dampingRatio: 0.62 })
+      )));
+      return;
+    }
+
+    const duration = reduced ? 90 : pose === "full" ? 150 : 220;
+    opacity.set(withTiming(target.opacity, { duration, easing }));
+    translateY.set(withTiming(target.y, { duration, easing }));
+    scale.set(withTiming(target.scale, { duration, easing }));
+    rotate.set(withTiming(target.rotate, { duration, easing }));
+  }, [pose, target, reduced, opacity, translateY, scale, rotate]);
+
+  const animatedStyle = useAnimatedStyle(() => ({
+    opacity: opacity.get(),
+    transform: [
+      { translateY: translateY.get() },
+      { rotate: `${rotate.get()}deg` },
+      { scale: scale.get() }
+    ]
+  }));
+
+  return (
+    <View pointerEvents="none" style={{ position: "absolute", bottom: 0, left: 0, right: 0, alignItems: "center" }}>
+      <Animated.View style={animatedStyle}>
+        <Image source={pawImage} style={{ width: pawWidth, height: pawHeight }} resizeMode="contain" accessibilityIgnoresInvertColors />
         <HeldDiamond pose={pose} />
       </Animated.View>
+    </View>
+  );
+}
+
+function Mascot({ pose }: { pose: Pose }) {
+  return (
+    <View style={{ position: "absolute", top: 0, bottom: 0, left: 0, right: 0 }} pointerEvents="none">
+      <FullRaccoon pose={pose} />
+      <RevealPaw pose={pose} />
     </View>
   );
 }
