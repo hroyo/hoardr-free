@@ -22,12 +22,17 @@ Craigslist / first-party listing
         │
         ▼
  ingest + dedupe + photo processing
+        │      (Tier-2 dedupe: identical photos cluster the same item even
+        │       across repost weeks; a repost attaching re-asserts the item,
+        │       extending ACTIVE siblings' fresh_until — cluster freshness)
         │
         ▼
  judge listing using the current PROMOTED policy
         │
-        ├── Tier-0 deterministic checks
-        │      injection vetoes + evidence gates
+        ├── Tier-0 deterministic pre-filter — five gates, ALL reject-
+        │      consequence: prompt_injection, is_supply, photo_evidence,
+        │      location_known, posted_recently (maxPostAgeHours knob).
+        │      The pre-filter can never hold: HOLD exists only post-model.
         │      (model-flagged scam/hazard/junk only hold, never veto)
         │
         ├── cost breaker
@@ -35,6 +40,8 @@ Craigslist / first-party listing
         │
         └── Tier-1 typed model battery
                model extracts evidence, but does not decide
+               (post-model hold gates: model_confirmation,
+                model_flags_concern, evidence_sufficient, strictness)
         │
         ▼
  deterministic decision code produces:
@@ -375,7 +382,9 @@ f11ae676fafd95167453472d7c889ade935dec67
 
 Working:
 
-- production judging from database policy
+- production judging from database policy (v8 promoted: five-gate pure-veto
+  pre-filter including posted_recently at maxPostAgeHours=336 — ancient
+  posts die at zero model cost)
 - catalog extraction and write-back
 - policy lifecycle CLI
 - promotion/rollback machinery
@@ -385,6 +394,8 @@ Working:
 - world-drift measurement
 - corpus-mining machinery
 - durable receipts and audit evidence
+- cluster-aware freshness (repost attach extends ACTIVE siblings) +
+  stale/revalidation sweeps
 
 Current live proof:
 

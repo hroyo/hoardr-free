@@ -35,7 +35,13 @@ Craigslist post (or first-party post)
    EVERYTHING enters the database — no pre-DB filter exists.
    Junk becomes rows deliberately: rejected listings are evidence.
    Dedupe: exact external-key (update in place, refresh freshness TTL)
-   or Tier-2 near-duplicate clustering (title similarity + pHash/dhash)
+   or Tier-2 near-duplicate clustering (title similarity + pHash/dhash;
+   image-hash matches are time-unbounded — identical photos are identity
+   evidence that does not decay, only title-only matches keep a time guard).
+   Attaching to an existing cluster is a giver re-assertion: ACTIVE
+   siblings inherit the new observation's fresh_until/last_seen_at window.
+   STALE members are untouched — post-level liveness belongs to the
+   revalidation sweep, not to association.
    │
    ▼
 3. PHOTO PIPELINE (same transaction)
@@ -44,8 +50,13 @@ Craigslist post (or first-party post)
    │
    ▼
 4. JUDGE — inline per listing (same transaction)          ◄── THIS PLAN
-   Tier-0: free deterministic scan (injection veto regex +
-           supply/photo/evidence gates) — hard veto ends it here, zero LLM cost.
+   Tier-0: free deterministic pre-filter — five named gates, ALL
+           reject-consequence: prompt_injection (regex on text),
+           is_supply (WANTED posts), photo_evidence (policy knob:
+           missingPhotoAction), location_known (hard input boundary),
+           posted_recently (policy knob: maxPostAgeHours — spend-shaping
+           on ancient posts). A failed gate kills at zero LLM cost; the
+           pre-filter can never hold — HOLD exists only post-model.
            Model-emitted scam/hazard/junk signals never execute: they park the
            listing for human review instead (signal arrays split by origin).
    Cost breaker: daily model spend cap — degrade, never crash

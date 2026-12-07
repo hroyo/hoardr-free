@@ -149,3 +149,16 @@ Running log of judgment calls made without a human available. Canonical docs win
 - Promotion compares core verdict agreement separately from catalog extraction agreement so new extraction capability cannot inflate decision-quality evidence.
 - Hourly regression/world-drift checks return visible failure and write durable ops evidence; `OPS_ALARM_WEBHOOK_URL` is the external notification path when a lane chooses to configure it.
 - Mined corpus cases remain drafts until a human labels them. The system must never label its own homework.
+
+## 2026-12-07 — Pre-filter is a pure structural veto; staleness is cluster-aware
+
+**Decision:** the deterministic judge pre-filter is a fixed list of named gates — `prompt_injection`, `is_supply`, `photo_evidence`, `location_known`, `posted_recently` — every one reject-consequence. The deterministic tier may only kill or pass; it can never hold. HOLD as an outcome exists exclusively post-model (`model_confirmation`, `model_flags_concern`, `model_finds_evidence_sufficient`, `model_strictness`). Scam/junk/hazard judgment belongs to the review channel, not to regexes or length floors — `substantive_title`, `substantive_description`, and the scam/junk/hazard pattern lists were removed as false-positive machines.
+
+**Why:** a deterministic gate is only honest when it verifies a structural fact (presence of photos, a location, a supply post, no injection payload, a recent-enough source timestamp). "Substantive" text length and keyword lists are semantic judgments wearing regex clothing — they held real listings ("Sony TV", "Couch") while missing the judgment they pretended to make. Semantic concerns route to the model, which flags them for human review — the review channel owns everything judgment-shaped.
+
+**Consequences:**
+- `posted_recently` rejects posts older than `maxPostAgeHours` (policy v8: 336h) at zero model cost — spend-shaping on corpses, not a verdict on the item. Post age is measured at ingest (`createdAt − sourcePostedAt`) so it stays a stable fact; missing post dates pass rather than veto.
+- Staleness over time is a lifecycle job, not a gate: `fresh_until` → STALE sweep → revalidation re-fetch → GONE. `EXPIRED`/`GONE`/`REJECTED` stay terminal and distinct.
+- Cluster-aware freshness: a Tier-2 dedupe attach is a giver re-assertion — ACTIVE siblings inherit the new observation's freshness window. STALE members are NOT revived by association; their own post's liveness is re-fetched by the revalidation sweep.
+- Image-hash dedupe matches are exempt from the time bucket: identical photos are identity evidence that does not decay. Title-only matches keep the time guard — same words describing a different physical item is a real coincidence class.
+- Deferred pins: `has_reach_path` (contact-channel presence booleans at ingest, never contact harvesting — Craigslist's ToU explicitly tariffs contact capture at $500/use), first-party location enforcement at intake, daily scrape cadence wiring for the existing sweep endpoints.
