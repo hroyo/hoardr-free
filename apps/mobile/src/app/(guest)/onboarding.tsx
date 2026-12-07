@@ -7,9 +7,7 @@ import { colorTokens, fontFamilyTokens, radiusTokens, typeScaleTokens } from "@h
 import { markOnboarded, resetOnboardingState } from "@/lib/onboarding";
 
 type Pose = "searchNear" | "searchSide" | "searchFar" | "hidden" | "triumphant" | "proof" | "cover" | "full";
-type Step =
-  | { kind: "line"; text: string; pose: Pose; burst?: number; revealPose?: Pose }
-  | { kind: "finale"; text: string; pose: Pose };
+type Step = { kind: "line"; text: string; pose: Pose; burst?: number; revealPose?: Pose };
 
 const STEPS: Step[] = [
   { kind: "line", pose: "searchNear", text: "just crap", burst: 1 },
@@ -17,8 +15,7 @@ const STEPS: Step[] = [
   { kind: "line", pose: "searchFar", text: "seriously", burst: 3 },
   { kind: "line", pose: "hidden", text: "AH-HA!", revealPose: "triumphant" },
   { kind: "line", pose: "proof", text: "can you believe a human is giving this away?" },
-  { kind: "line", pose: "cover", text: "i'm hoardr by the way. i find the best free stuff." },
-  { kind: "finale", pose: "full", text: "when i find something worth your time, i need somewhere to send the proof. no account, no loot — those are the rules of the curb." }
+  { kind: "line", pose: "cover", text: "i'm hoardr by the way. i find the best free stuff." }
 ];
 
 const raccoonWidth = 220;
@@ -644,6 +641,10 @@ export default function OnboardingScreen() {
       }, reducedMotion ? 420 : 620);
       return;
     }
+    if (stepIndex === STEPS.length - 1) {
+      finish();
+      return;
+    }
     advance();
   };
 
@@ -686,26 +687,8 @@ export default function OnboardingScreen() {
       {activeBurst !== undefined ? <FlyingCards key={`burst-${activeBurst}-near`} burst={activeBurst} specs={nearBurstSpecs} /> : null}
       <View style={{ flex: 1, paddingHorizontal: 24, paddingTop: insets.top + 18, paddingBottom: insets.bottom + 12 }}>
         <View style={{ flex: 1, justifyContent: "center", paddingBottom: 24 }}>
-          <View style={{ minHeight: 132, justifyContent: "center", marginBottom: 18 }}>
+          <View style={{ minHeight: 132, justifyContent: "center" }}>
             <TypewriterLine key={stepIndex} text={step.text} delay={typingDelay} onDone={handleLineDone} />
-          </View>
-          <View style={{ minHeight: 58, justifyContent: "flex-start" }}>
-            {step.kind === "finale" && lineReady ? (
-              <Pressable
-                onPress={finish}
-                style={({ pressed }) => ({
-                  backgroundColor: colorTokens.freeGreen,
-                  borderRadius: radiusTokens.cardCompact,
-                  paddingVertical: 15,
-                  alignItems: "center",
-                  opacity: pressed ? 0.85 : 1
-                })}
-              >
-                <Text style={{ color: colorTokens.background, fontFamily: fontFamilyTokens.brandSans, fontWeight: "800", fontSize: 16 }}>
-                  set up my drop point
-                </Text>
-              </Pressable>
-            ) : null}
           </View>
         </View>
       </View>
