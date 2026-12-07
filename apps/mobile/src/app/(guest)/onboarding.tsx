@@ -502,7 +502,7 @@ function SearchFeet({ pose }: { pose: Pose }) {
 function BottomUpsideDownFace({ pose }: { pose: Pose }) {
   const visible = pose === "proof";
   const { width: screenWidth } = useWindowDimensions();
-  const width = screenWidth * 1.08;
+  const width = screenWidth * 2.16;
   const height = width * bottomFaceAspectRatio;
   const reduced = useReducedMotion();
   const opacity = useSharedValue(0);
