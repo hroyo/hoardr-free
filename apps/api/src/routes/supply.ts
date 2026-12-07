@@ -672,6 +672,35 @@ export const supplyRoutes = new Hono<{ Variables: Variables }>()
       }
     }, 200);
   })
+  .get("/public/photo-sample", async (c) => {
+    // Deliberately unauthenticated: decorative listing thumbnails for the guest
+    // sign-in pile. Same public read surface as /public/listings/:id — keys come
+    // back as 7-day signed URLs, no listing fields are exposed.
+    const limit = numericLimit(c, 24, 48);
+    const listings = await getApiServices().supply.searchListings({ limit: 80 });
+    const visible = listings.filter(publiclyVisible);
+    const photos = await getApiServices().supply.listPhotosForListings(visible.map((listing) => listing.id));
+    const firstByListing = new Map<string, ListingPhoto>();
+    for (const photo of photos) {
+      if (!photo.listingId || photo.status !== "ready") continue;
+      const existing = firstByListing.get(photo.listingId);
+      if (!existing || photo.position < existing.position) firstByListing.set(photo.listingId, photo);
+    }
+    const sampled = [...firstByListing.values()];
+    for (let i = sampled.length - 1; i > 0; i -= 1) {
+      const j = Math.floor(Math.random() * (i + 1));
+      const swap = sampled[i]!;
+      sampled[i] = sampled[j]!;
+      sampled[j] = swap;
+    }
+    const storage = getApiServices().storage;
+    const urls = await Promise.all(sampled.slice(0, limit).map(async (photo) => {
+      const variant = photo.variants.thumb ?? photo.variants.card ?? photo.variants.full;
+      return variant ? storage.createSignedReadUrl(variant.key, 60 * 60 * 24 * 7) : undefined;
+    }));
+    c.header("Cache-Control", "public, max-age=300");
+    return c.json({ urls: urls.filter((url): url is string => Boolean(url)) }, 200);
+  })
   .get("/listings/:id", async (c) => {
     if (!hasScope(c, "supply:read")) return forbidden(c, "supply:read");
     const listing = await getApiServices().supply.getListing(c.req.param("id"));

@@ -1,34 +1,41 @@
-import { useEffect, useState } from "react";
-import { DarkTheme, Slot, ThemeProvider } from "expo-router";
+import { useEffect, useMemo, useState } from "react";
+import { DarkTheme, DefaultTheme, Slot, ThemeProvider } from "expo-router";
 import { useFonts } from "expo-font";
 import * as SplashScreen from "expo-splash-screen";
-import { colorTokens } from "@hoardr/brand";
+import { useColorSchemeName, useColorTokens } from "@hoardr/ui";
 import { hydrateOnboardingState } from "@/lib/onboarding";
 import { useAuthSession } from "@/lib/auth-session";
+import { preloadPilePhotos } from "@/lib/pile-photos";
 
 void SplashScreen.preventAutoHideAsync().catch(() => undefined);
 
-const hoardrNavigationTheme = {
-  ...DarkTheme,
-  colors: {
-    ...DarkTheme.colors,
-    primary: colorTokens.freeGreen,
-    background: colorTokens.background,
-    card: colorTokens.background,
-    text: colorTokens.ink,
-    border: colorTokens.borderSubtle,
-    notification: colorTokens.keeperPink
-  }
-};
-
 export default function RootLayout() {
+  const scheme = useColorSchemeName();
+  const colorTokens = useColorTokens();
   const { status: authStatus } = useAuthSession();
   const [bootstrapHydrated, setBootstrapHydrated] = useState(false);
+  const [pilePreloaded, setPilePreloaded] = useState(false);
   const [fontsLoaded, fontError] = useFonts({
-    Onest: require("../../assets/fonts/Onest-Variable.ttf"),
-    "Geist Mono": require("../../assets/fonts/GeistMono-Variable.ttf"),
-    VT323: require("../../assets/fonts/VT323-Regular.ttf")
+    Onest: require("@hoardr/brand/assets/fonts/Onest-Variable.ttf"),
+    "Geist Mono": require("@hoardr/brand/assets/fonts/GeistMono-Variable.ttf"),
+    VT323: require("@hoardr/brand/assets/fonts/VT323-Regular.ttf")
   });
+
+  const hoardrNavigationTheme = useMemo(() => {
+    const platformTheme = scheme === "dark" ? DarkTheme : DefaultTheme;
+    return {
+      ...platformTheme,
+      colors: {
+        ...platformTheme.colors,
+        primary: colorTokens.brandOrange,
+        background: colorTokens.background,
+        card: colorTokens.background,
+        text: colorTokens.ink,
+        border: colorTokens.borderSubtle,
+        notification: colorTokens.keeperPink
+      }
+    };
+  }, [scheme, colorTokens]);
 
   useEffect(() => {
     void hydrateOnboardingState()
@@ -36,7 +43,12 @@ export default function RootLayout() {
       .finally(() => setBootstrapHydrated(true));
   }, []);
 
-  const appReady = (fontsLoaded || Boolean(fontError)) && bootstrapHydrated && authStatus !== "pending";
+  useEffect(() => {
+    // Capped internally (~1.2s) — decorative photos can never hold the splash.
+    void preloadPilePhotos().finally(() => setPilePreloaded(true));
+  }, []);
+
+  const appReady = (fontsLoaded || Boolean(fontError)) && bootstrapHydrated && authStatus !== "pending" && pilePreloaded;
   useEffect(() => {
     if (appReady) void SplashScreen.hideAsync().catch(() => undefined);
   }, [appReady]);

@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Pressable, Text, View, type LayoutChangeEvent } from "react-native";
+import { Image } from "expo-image";
 import Animated, {
   Easing,
   interpolate,
@@ -11,6 +12,7 @@ import Animated, {
 } from "react-native-reanimated";
 import { fontFamilyTokens, radiusTokens, typeScaleTokens } from "@hoardr/brand";
 import { useColorTokens } from "@hoardr/ui";
+import { getPilePhotoUrls, subscribePilePhotos } from "@/lib/pile-photos";
 
 const GIVEAWAY_ITEM_EMOJIS = [
   "🖼️", "🎹", "🐈", "🐕", "🐇", "🛋️", "🪑", "📚", "🪴", "👕", "🧸", "🚲", "📺", "🖥️", "👟", "🧺", "📦", "🎸",
@@ -20,9 +22,12 @@ const GIVEAWAY_ITEM_EMOJIS = [
 const GEM_EMOJI = "💎";
 const GEM_CHANCE = 0.12;
 
-function drawItemEmoji() {
-  if (Math.random() < GEM_CHANCE) return GEM_EMOJI;
-  return GIVEAWAY_ITEM_EMOJIS[Math.floor(Math.random() * GIVEAWAY_ITEM_EMOJIS.length)] ?? "📦";
+type PileContent = { kind: "emoji"; emoji: string } | { kind: "photo"; uri: string } | { kind: "gem" };
+
+function drawPileContent(photos: string[]): PileContent {
+  if (Math.random() < GEM_CHANCE) return { kind: "gem" };
+  if (photos.length > 0) return { kind: "photo", uri: photos[Math.floor(Math.random() * photos.length)]! };
+  return { kind: "emoji", emoji: GIVEAWAY_ITEM_EMOJIS[Math.floor(Math.random() * GIVEAWAY_ITEM_EMOJIS.length)] ?? "📦" };
 }
 
 type PileSlot = {
@@ -57,7 +62,8 @@ const tossEase = Easing.bezier(0.23, 1, 0.32, 1);
 function PileItem({ slot, fieldWidth, fieldHeight }: { slot: PileSlot; fieldWidth: number; fieldHeight: number }) {
   const colorTokens = useColorTokens();
   const reduced = useReducedMotion();
-  const [emoji, setEmoji] = useState(drawItemEmoji);
+  const photoUrls = useSyncExternalStore(subscribePilePhotos, getPilePhotoUrls);
+  const [item, setItem] = useState<PileContent>(() => drawPileContent(photoUrls));
   const [showKeeper, setShowKeeper] = useState(false);
   const busyRef = useRef(false);
 
@@ -71,7 +77,7 @@ function PileItem({ slot, fieldWidth, fieldHeight }: { slot: PileSlot; fieldWidt
   const respawnMs = duration + 80;
 
   const respawn = useCallback(() => {
-    setEmoji(drawItemEmoji());
+    setItem(drawPileContent(photoUrls));
     translateX.set(0);
     rotate.set(0);
     translateY.set(slot.size * 0.5);
@@ -81,12 +87,12 @@ function PileItem({ slot, fieldWidth, fieldHeight }: { slot: PileSlot; fieldWidt
     scale.set(withTiming(1, { duration: 340, easing: tossEase }));
     opacity.set(withTiming(DEPTH_OPACITY[slot.depth], { duration: 220 }));
     busyRef.current = false;
-  }, [opacity, rotate, scale, slot.depth, slot.size, translateX, translateY]);
+  }, [opacity, photoUrls, rotate, scale, slot.depth, slot.size, translateX, translateY]);
 
   const handlePress = useCallback(() => {
     if (busyRef.current) return;
     busyRef.current = true;
-    if (emoji === GEM_EMOJI) {
+    if (item.kind === "gem") {
       setShowKeeper(true);
       scale.set(withSequence(
         withTiming(1.35, { duration: 160, easing: tossEase }),
@@ -110,7 +116,17 @@ function PileItem({ slot, fieldWidth, fieldHeight }: { slot: PileSlot; fieldWidt
       withTiming(0, { duration: duration - Math.round(duration * 0.5) })
     ));
     setTimeout(respawn, respawnMs);
-  }, [duration, emoji, fieldHeight, fieldWidth, opacity, respawn, respawnMs, rotate, scale, slot.depth, slot.x, translateX, translateY]);
+  }, [duration, item, fieldHeight, fieldWidth, opacity, respawn, respawnMs, rotate, scale, slot.depth, slot.x, translateX, translateY]);
+
+  // When photo URLs arrive after mount, emoji placeholders upgrade to real
+  // listing photos — staggered so the pile fills in rather than snapping.
+  useEffect(() => {
+    if (item.kind !== "emoji" || photoUrls.length === 0) return;
+    const timeout = setTimeout(() => {
+      setItem((current) => (current.kind === "emoji" ? drawPileContent(photoUrls) : current));
+    }, Math.random() * 700);
+    return () => clearTimeout(timeout);
+  }, [item.kind, photoUrls]);
 
   useEffect(() => {
     const interval = setInterval(() => {
@@ -147,7 +163,7 @@ function PileItem({ slot, fieldWidth, fieldHeight }: { slot: PileSlot; fieldWidt
       <Pressable
         onPress={handlePress}
         accessibilityRole="button"
-        accessibilityLabel={`dig out ${emoji}`}
+        accessibilityLabel={item.kind === "photo" ? "dig out item photo" : item.kind === "gem" ? "dig out gem" : `dig out ${item.emoji}`}
         style={{ flex: 1 }}
       >
         <View
@@ -159,9 +175,14 @@ function PileItem({ slot, fieldWidth, fieldHeight }: { slot: PileSlot; fieldWidt
             borderColor: colorTokens.borderSubtle,
             alignItems: "center",
             justifyContent: "center",
-            overflow: "visible"
+            overflow: "hidden"
           }}
         >
+          {item.kind === "photo" ? (
+            <Image source={item.uri} style={{ width: "100%", height: "100%" }} contentFit="cover" recyclingKey={item.uri} />
+          ) : (
+            <Text style={{ fontSize: slot.size * 0.5, lineHeight: slot.size * 0.62 }}>{item.kind === "gem" ? GEM_EMOJI : item.emoji}</Text>
+          )}
           <View
             style={{
               position: "absolute",
@@ -175,27 +196,26 @@ function PileItem({ slot, fieldWidth, fieldHeight }: { slot: PileSlot; fieldWidt
               transform: [{ rotate: "-24deg" }]
             }}
           />
-          <Text style={{ fontSize: slot.size * 0.5, lineHeight: slot.size * 0.62 }}>{emoji}</Text>
-          {showKeeper ? (
-            <View
-              style={{
-                position: "absolute",
-                top: -slot.size * 0.34,
-                alignSelf: "center",
-                paddingHorizontal: 10,
-                paddingVertical: 3,
-                borderRadius: radiusTokens.chip,
-                backgroundColor: colorTokens.surfaceRaised,
-                borderWidth: 1,
-                borderColor: colorTokens.scanCyan
-              }}
-            >
-              <Text style={{ color: colorTokens.scanCyan, fontFamily: fontFamilyTokens.functionalMono, fontSize: typeScaleTokens.caption.size }}>
-                keeper
-              </Text>
-            </View>
-          ) : null}
         </View>
+        {showKeeper ? (
+          <View
+            style={{
+              position: "absolute",
+              top: -slot.size * 0.34,
+              alignSelf: "center",
+              paddingHorizontal: 10,
+              paddingVertical: 3,
+              borderRadius: radiusTokens.chip,
+              backgroundColor: colorTokens.surfaceRaised,
+              borderWidth: 1,
+              borderColor: colorTokens.scanCyan
+            }}
+          >
+            <Text style={{ color: colorTokens.scanCyan, fontFamily: fontFamilyTokens.functionalMono, fontSize: typeScaleTokens.caption.size }}>
+              keeper
+            </Text>
+          </View>
+        ) : null}
       </Pressable>
     </Animated.View>
   );

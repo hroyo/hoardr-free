@@ -13,7 +13,7 @@ export type NotificationView = {
 };
 
 export async function fetchNotifications(): Promise<NotificationView[]> {
-  const data = await request<{ notifications: NotificationView[] }>("/v1/identity/notifications", );
+  const data = await request<{ notifications: NotificationView[] }>("/v1/identity/notifications",);
   return data.notifications;
 }
 
@@ -87,7 +87,7 @@ export async function postAuthed<T>(path: string, body: unknown, idempotencyKey:
 
 export async function fetchListings(query?: string): Promise<ListingWithPhotos[]> {
   const suffix = query ? `?query=${encodeURIComponent(query)}` : "";
-  const data = await request<{ listings: ListingWithPhotos[] }>(`/v1/supply/listings${suffix}`, );
+  const data = await request<{ listings: ListingWithPhotos[] }>(`/v1/supply/listings${suffix}`,);
   return data.listings;
 }
 
@@ -123,8 +123,14 @@ export async function fetchPublicListing(id: string): Promise<PublicListingView>
   return data.listing;
 }
 
+/** Anonymous thumbnail sample for the guest sign-in pile — decorative only. */
+export async function fetchPilePhotoSample(limit = 24): Promise<string[]> {
+  const data = await request<{ urls?: unknown }>(`/v1/supply/public/photo-sample?limit=${limit}`);
+  return Array.isArray(data.urls) ? data.urls.filter((url): url is string => typeof url === "string") : [];
+}
+
 export async function fetchListing(id: string): Promise<ListingWithPhotos & { version?: number }> {
-  const data = await request<{ listing: ListingWithPhotos & { version?: number } }>(`/v1/supply/listings/${encodeURIComponent(id)}`, );
+  const data = await request<{ listing: ListingWithPhotos & { version?: number } }>(`/v1/supply/listings/${encodeURIComponent(id)}`,);
   return data.listing;
 }
 
@@ -163,12 +169,12 @@ export type MatchWithContext = {
 };
 
 export async function fetchWants(): Promise<Want[]> {
-  const data = await request<{ wants: Want[] }>("/v1/demand/wants", );
+  const data = await request<{ wants: Want[] }>("/v1/demand/wants",);
   return data.wants;
 }
 
 export async function fetchMatches(): Promise<MatchWithContext[]> {
-  const data = await request<{ matches: MatchWithContext[] }>("/v1/demand/matches", );
+  const data = await request<{ matches: MatchWithContext[] }>("/v1/demand/matches",);
   return data.matches;
 }
 
@@ -275,7 +281,7 @@ export type ExchangeView = {
 };
 
 export async function fetchClaims(): Promise<ParticipantClaimView[]> {
-  const data = await request<{ claims: ParticipantClaimView[] }>("/v1/transactions/claims", );
+  const data = await request<{ claims: ParticipantClaimView[] }>("/v1/transactions/claims",);
   return data.claims;
 }
 
@@ -289,7 +295,7 @@ export async function cancelClaim(claimId: string): Promise<void> {
 }
 
 export async function fetchExchange(claimId: string): Promise<ExchangeView> {
-  const data = await request<{ exchange: ExchangeView }>(`/v1/transactions/claims/${encodeURIComponent(claimId)}/exchange`, );
+  const data = await request<{ exchange: ExchangeView }>(`/v1/transactions/claims/${encodeURIComponent(claimId)}/exchange`,);
   return data.exchange;
 }
 
