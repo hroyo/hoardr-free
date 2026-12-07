@@ -44,9 +44,11 @@ export function SignInForm({
             <Text style={{ color: colorTokens.ink, fontFamily: fontFamilyTokens.brandSans, fontSize: typeScaleTokens.title.size, lineHeight: typeScaleTokens.title.lineHeight, fontWeight: "800", letterSpacing: -0.6 }}>
               {signingUp ? "create account" : "sign in"}
             </Text>
-            <Text style={{ color: colorTokens.inkMuted, fontFamily: fontFamilyTokens.brandSans, fontSize: typeScaleTokens.body.size, lineHeight: typeScaleTokens.body.lineHeight }}>
-              {signingUp ? "email and password" : "welcome back to the pile"}
-            </Text>
+            {signingUp ? (
+              <Text style={{ color: colorTokens.inkMuted, fontFamily: fontFamilyTokens.brandSans, fontSize: typeScaleTokens.body.size, lineHeight: typeScaleTokens.body.lineHeight }}>
+                email and password
+              </Text>
+            ) : null}
           </View>
 
           <View style={{ gap: 16 }}>
