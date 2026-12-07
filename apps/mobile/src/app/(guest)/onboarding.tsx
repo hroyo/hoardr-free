@@ -6,18 +6,18 @@ import Animated, { Easing, useAnimatedStyle, useReducedMotion, useSharedValue, w
 import { colorTokens, fontFamilyTokens, radiusTokens, typeScaleTokens } from "@hoardr/brand";
 import { markOnboarded, stashPendingWant } from "@/lib/onboarding";
 
-type Pose = "hidden" | "peek" | "full";
+type Pose = "hidden" | "triumphant" | "guilty" | "full";
 type Step =
-  | { kind: "line"; text: string; pose: Pose; burst?: number }
+  | { kind: "line"; text: string; pose: Pose; burst?: number; revealPose?: Pose }
   | { kind: "ask"; id: "what" | "where" | "name"; prompt: string; placeholder: string; pose: Pose }
   | { kind: "finale"; text: string; pose: Pose };
 
 const STEPS: Step[] = [
-  { kind: "line", pose: "hidden", text: "it's down here…" },
-  { kind: "line", pose: "hidden", text: "i swear it was here…", burst: 1 },
-  { kind: "line", pose: "hidden", text: "i know it's here…", burst: 2 },
-  { kind: "line", pose: "peek", text: "AH-HA!", burst: 3 },
-  { kind: "line", pose: "peek", text: "oh no. act natural." },
+  { kind: "line", pose: "hidden", text: "down here…" },
+  { kind: "line", pose: "hidden", text: "looks broken.", burst: 1 },
+  { kind: "line", pose: "hidden", text: "looks fake.", burst: 2 },
+  { kind: "line", pose: "hidden", text: "AH-HA!", burst: 3, revealPose: "triumphant" },
+  { kind: "line", pose: "guilty", text: "found nothing." },
   { kind: "line", pose: "full", text: "hi. i'm hoardr. i find free stuff." },
   { kind: "ask", id: "what", pose: "full", prompt: "what brings you here?", placeholder: "moving, a crib, camping gear…" },
   { kind: "ask", id: "where", pose: "full", prompt: "where do you live?", placeholder: "san francisco, oakland, near the lake…" },
@@ -28,10 +28,11 @@ const STEPS: Step[] = [
 const raccoonWidth = 220;
 const raccoonHeight = raccoonWidth * (888 / 520);
 
-const POSES: Record<Pose, { opacity: number; y: number; scale: number }> = {
-  hidden: { opacity: 0, y: 250, scale: 0.66 },
-  peek: { opacity: 1, y: 224, scale: 0.66 },
-  full: { opacity: 1, y: 48, scale: 0.82 }
+const POSES: Record<Pose, { opacity: number; y: number; scale: number; rotate: number }> = {
+  hidden: { opacity: 0, y: 280, scale: 0.62, rotate: -10 },
+  triumphant: { opacity: 1, y: 34, scale: 0.98, rotate: -4 },
+  guilty: { opacity: 1, y: 68, scale: 0.78, rotate: 1.5 },
+  full: { opacity: 1, y: 52, scale: 0.86, rotate: 0 }
 };
 
 const raccoonImage = require("../../../assets/images/raccoon-pawsup-520.webp");
@@ -72,17 +73,18 @@ const SECOND_CARD_BURST: FlyingCardSpec[] = [
   { width: 60, height: 42, startX: 20, bottom: 36, endX: -96, endY: -244, rotate: -118, delay: 116, endScale: 0.5, depth: "far", tiltX: 22, tiltY: -18, skewX: -8, skewY: 4, tone: "mid" }
 ];
 
-const THIRD_CARD_BURST: FlyingCardSpec[] = SECOND_CARD_BURST.slice(0, 6).map((spec, index) => ({
-  ...spec,
-  startX: -spec.startX,
-  endX: -spec.endX,
-  endY: spec.endY * 0.86,
-  rotate: -spec.rotate,
-  delay: index * 18,
-  tiltX: -spec.tiltX,
-  tiltY: -spec.tiltY,
-  skewX: -spec.skewX
-}));
+const THIRD_CARD_BURST: FlyingCardSpec[] = [
+  { width: 50, height: 64, startX: -22, bottom: 34, endX: -180, endY: -330, rotate: -138, delay: 0, endScale: 0.48, depth: "far", tiltX: -22, tiltY: 30, skewX: 9, skewY: -5, tone: "mid" },
+  { width: 60, height: 46, startX: 18, bottom: 50, endX: 164, endY: -290, rotate: 104, delay: 12, endScale: 1.48, depth: "near", tiltX: 30, tiltY: -32, skewX: -11, skewY: 6, tone: "light" },
+  { width: 42, height: 58, startX: 0, bottom: 24, endX: -92, endY: -390, rotate: -152, delay: 28, endScale: 1.3, depth: "near", tiltX: -32, tiltY: -24, skewX: 13, skewY: -3, tone: "light" },
+  { width: 56, height: 46, startX: 30, bottom: 42, endX: 96, endY: -370, rotate: 136, delay: 44, endScale: 0.42, depth: "far", tiltX: 18, tiltY: 36, skewX: -7, skewY: 8, tone: "dark" },
+  { width: 38, height: 52, startX: -10, bottom: 52, endX: 34, endY: -430, rotate: 168, delay: 56, endScale: 1.62, depth: "near", tiltX: 36, tiltY: 18, skewX: -13, skewY: -6, tone: "mid" },
+  { width: 52, height: 42, startX: 14, bottom: 32, endX: -142, endY: -250, rotate: -92, delay: 70, endScale: 0.36, depth: "far", tiltX: -17, tiltY: -32, skewX: 7, skewY: 5, tone: "dark" },
+  { width: 44, height: 58, startX: -26, bottom: 48, endX: 118, endY: -315, rotate: 142, delay: 82, endScale: 1.38, depth: "near", tiltX: -27, tiltY: 25, skewX: 10, skewY: -8, tone: "light" },
+  { width: 62, height: 42, startX: 22, bottom: 36, endX: -110, endY: -270, rotate: -128, delay: 94, endScale: 0.48, depth: "far", tiltX: 24, tiltY: -18, skewX: -8, skewY: 4, tone: "mid" },
+  { width: 72, height: 52, startX: -4, bottom: 20, endX: 44, endY: -190, rotate: 210, delay: 116, endScale: 2.15, depth: "near", tiltX: 42, tiltY: -36, skewX: -14, skewY: 8, tone: "light" },
+  { width: 48, height: 64, startX: 8, bottom: 28, endX: -32, endY: -410, rotate: -176, delay: 132, endScale: 1.5, depth: "near", tiltX: -36, tiltY: 28, skewX: 12, skewY: -7, tone: "light" }
+];
 
 const tossEase = Easing.bezier(0.23, 1, 0.32, 1);
 
@@ -205,21 +207,43 @@ function FlyingCards({ burst }: { burst: number }) {
 }
 
 function HeldDiamond({ pose }: { pose: Pose }) {
-  const visible = pose !== "hidden";
+  const visible = pose === "triumphant";
   const reduced = useReducedMotion();
   const opacity = useSharedValue(0);
-  const scale = useSharedValue(0.72);
+  const scale = useSharedValue(0.18);
+  const translateX = useSharedValue(8);
+  const translateY = useSharedValue(10);
+  const rotate = useSharedValue(26);
 
   useEffect(() => {
-    opacity.set(withTiming(visible ? 1 : 0, { duration: visible ? 120 : 90, easing: tossEase }));
-    scale.set(visible
-      ? withSpring(1, { duration: reduced ? 160 : 320, dampingRatio: 0.72 })
-      : withTiming(0.72, { duration: 90, easing: tossEase }));
-  }, [visible, reduced, opacity, scale]);
+    if (visible) {
+      const delay = reduced ? 0 : 230;
+      opacity.set(withDelay(delay, withTiming(1, { duration: 70, easing: tossEase })));
+      scale.set(withDelay(delay, withSequence(
+        withTiming(reduced ? 1 : 1.22, { duration: reduced ? 80 : 150, easing: tossEase }),
+        withSpring(1, { duration: reduced ? 80 : 240, dampingRatio: 0.58 })
+      )));
+      translateX.set(withDelay(delay, withTiming(0, { duration: 130, easing: tossEase })));
+      translateY.set(withDelay(delay, withTiming(0, { duration: 130, easing: tossEase })));
+      rotate.set(withDelay(delay, withTiming(-12, { duration: 150, easing: tossEase })));
+      return;
+    }
+
+    opacity.set(withTiming(0, { duration: 70, easing: tossEase }));
+    scale.set(withTiming(0.18, { duration: 120, easing: tossEase }));
+    translateX.set(withTiming(8, { duration: 120, easing: tossEase }));
+    translateY.set(withTiming(10, { duration: 120, easing: tossEase }));
+    rotate.set(withTiming(26, { duration: 120, easing: tossEase }));
+  }, [visible, reduced, opacity, scale, translateX, translateY, rotate]);
 
   const animatedStyle = useAnimatedStyle(() => ({
     opacity: opacity.get(),
-    transform: [{ rotate: "-12deg" }, { scale: scale.get() }]
+    transform: [
+      { translateX: translateX.get() },
+      { translateY: translateY.get() },
+      { rotate: `${rotate.get()}deg` },
+      { scale: scale.get() }
+    ]
   }));
 
   return (
@@ -227,29 +251,56 @@ function HeldDiamond({ pose }: { pose: Pose }) {
       pointerEvents="none"
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants"
-      style={[{ position: "absolute", left: 4, top: 9, width: 44, height: 44, alignItems: "center", justifyContent: "center", zIndex: 4 }, animatedStyle]}
+      style={[{ position: "absolute", left: 0, top: 4, width: 52, height: 52, alignItems: "center", justifyContent: "center", zIndex: 4 }, animatedStyle]}
     >
-      <Text style={{ fontSize: 30, lineHeight: 34 }}>💎</Text>
+      <Text style={{ fontSize: 36, lineHeight: 40 }}>💎</Text>
     </Animated.View>
   );
 }
 
 function Mascot({ pose }: { pose: Pose }) {
   const target = POSES[pose];
+  const reduced = useReducedMotion();
   const opacity = useSharedValue(target.opacity);
   const translateY = useSharedValue(target.y);
   const scale = useSharedValue(target.scale);
+  const rotate = useSharedValue(target.rotate);
 
   useEffect(() => {
     const easing = Easing.bezier(0.23, 1, 0.32, 1);
-    opacity.set(withTiming(target.opacity, { duration: 280, easing }));
-    translateY.set(withTiming(target.y, { duration: 280, easing }));
-    scale.set(withTiming(target.scale, { duration: 280, easing }));
-  }, [target, opacity, translateY, scale]);
+
+    if (pose === "triumphant") {
+      const delay = reduced ? 0 : 170;
+      opacity.set(withDelay(delay, withTiming(target.opacity, { duration: reduced ? 80 : 90, easing })));
+      translateY.set(withDelay(delay, withSequence(
+        withTiming(reduced ? target.y : target.y - 18, { duration: reduced ? 100 : 190, easing }),
+        withSpring(target.y, { duration: reduced ? 100 : 260, dampingRatio: 0.58 })
+      )));
+      scale.set(withDelay(delay, withSequence(
+        withTiming(reduced ? target.scale : target.scale * 1.18, { duration: reduced ? 100 : 190, easing }),
+        withSpring(target.scale, { duration: reduced ? 100 : 280, dampingRatio: 0.62 })
+      )));
+      rotate.set(withDelay(delay, withSequence(
+        withTiming(reduced ? target.rotate : target.rotate + 7, { duration: reduced ? 100 : 190, easing }),
+        withSpring(target.rotate, { duration: reduced ? 100 : 260, dampingRatio: 0.62 })
+      )));
+      return;
+    }
+
+    const duration = reduced ? 90 : pose === "guilty" ? 150 : 280;
+    opacity.set(withTiming(target.opacity, { duration, easing }));
+    translateY.set(withTiming(target.y, { duration, easing }));
+    scale.set(withTiming(target.scale, { duration, easing }));
+    rotate.set(withTiming(target.rotate, { duration, easing }));
+  }, [pose, target, reduced, opacity, translateY, scale, rotate]);
 
   const animatedStyle = useAnimatedStyle(() => ({
     opacity: opacity.get(),
-    transform: [{ translateY: translateY.get() }, { scale: scale.get() }]
+    transform: [
+      { translateY: translateY.get() },
+      { rotate: `${rotate.get()}deg` },
+      { scale: scale.get() }
+    ]
   }));
 
   return (
@@ -266,9 +317,11 @@ export default function OnboardingScreen() {
   const router = useRouter();
   const [stepIndex, setStepIndex] = useState(0);
   const [lineReady, setLineReady] = useState(false);
+  const [revealTriggered, setRevealTriggered] = useState(false);
   const [answers, setAnswers] = useState<{ what?: string; where?: string; name?: string }>({});
   const [input, setInput] = useState("");
   const insets = useSafeAreaInsets();
+  const reducedMotion = useReducedMotion();
 
   const step = STEPS[stepIndex];
   const interpolate = (text: string) =>
@@ -277,8 +330,27 @@ export default function OnboardingScreen() {
       .replace("{{where}}", answers.where?.trim() || "the neighborhood")
       .replace("{{name}}", answers.name?.trim() || "friend");
 
+  useEffect(() => {
+    if (!revealTriggered) return;
+    const timeout = setTimeout(() => setLineReady(true), reducedMotion ? 140 : 700);
+    return () => clearTimeout(timeout);
+  }, [revealTriggered, stepIndex, reducedMotion]);
+
+  const mascotPose: Pose = step?.kind === "line" && step.revealPose
+    ? revealTriggered ? step.revealPose : step.pose
+    : step?.pose ?? "hidden";
+
+  const handleLineDone = () => {
+    if (step?.kind === "line" && step.revealPose) {
+      setRevealTriggered(true);
+      return;
+    }
+    setLineReady(true);
+  };
+
   const advance = () => {
     setLineReady(false);
+    setRevealTriggered(false);
     setInput("");
     setStepIndex((current) => current + 1);
   };
@@ -304,7 +376,7 @@ export default function OnboardingScreen() {
   return (
     <View style={{ flex: 1, backgroundColor: colorTokens.background }}>
       <View pointerEvents="none" style={{ position: "absolute", bottom: 0, left: 0, right: 0, height: 330, overflow: "hidden", alignItems: "center", justifyContent: "flex-end" }}>
-        <Mascot pose={step.pose} />
+        <Mascot pose={mascotPose} />
       </View>
       {step.kind === "line" && step.burst ? <FlyingCards key={`${stepIndex}-${step.burst}`} burst={step.burst} /> : null}
       <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
@@ -314,7 +386,7 @@ export default function OnboardingScreen() {
         >
           <View style={{ flex: 1, justifyContent: "center", paddingBottom: 24 }}>
             <View style={{ minHeight: 132, justifyContent: "flex-end", marginBottom: 18 }}>
-              <TypewriterLine text={step.kind === "ask" ? step.prompt : interpolate(step.text)} onDone={() => setLineReady(true)} />
+              <TypewriterLine text={step.kind === "ask" ? step.prompt : interpolate(step.text)} onDone={handleLineDone} />
             </View>
             <View style={{ minHeight: 58, justifyContent: "flex-start" }}>
               {step.kind === "line" && lineReady ? (
