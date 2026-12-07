@@ -128,10 +128,19 @@ const CARD_BURST_ORIGINS: Record<number, CardBurstOrigin> = {
   3: { xRatio: 0.6, yRatio: 0.12, vertical: "down" }
 };
 
+const TYPING_DELAY_BY_POSE: Partial<Record<Pose, number>> = {
+  searchSide: 380,
+  searchFar: 380,
+  proof: 430,
+  cover: 500,
+  full: 340
+};
+
 const tossEase = Easing.bezier(0.23, 1, 0.32, 1);
 
-function TypewriterLine({ text, onDone }: { text: string; onDone: () => void }) {
+function TypewriterLine({ text, delay = 0, onDone }: { text: string; delay?: number; onDone: () => void }) {
   const [shown, setShown] = useState(0);
+  const [started, setStarted] = useState(false);
   const doneRef = useRef(false);
   const onDoneRef = useRef(onDone);
 
@@ -141,28 +150,36 @@ function TypewriterLine({ text, onDone }: { text: string; onDone: () => void }) 
 
   useEffect(() => {
     let current = 0;
+    let interval: ReturnType<typeof setInterval> | undefined;
     setShown(0);
+    setStarted(false);
     doneRef.current = false;
-    const interval = setInterval(() => {
-      current += 2;
-      if (current >= text.length) {
-        setShown(text.length);
-        clearInterval(interval);
-        if (!doneRef.current) {
-          doneRef.current = true;
-          onDoneRef.current();
+    const timeout = setTimeout(() => {
+      setStarted(true);
+      interval = setInterval(() => {
+        current += 2;
+        if (current >= text.length) {
+          setShown(text.length);
+          if (interval !== undefined) clearInterval(interval);
+          if (!doneRef.current) {
+            doneRef.current = true;
+            onDoneRef.current();
+          }
+          return;
         }
-        return;
-      }
-      setShown(current);
-    }, 24);
-    return () => clearInterval(interval);
-  }, [text]);
+        setShown(current);
+      }, 24);
+    }, delay);
+    return () => {
+      clearTimeout(timeout);
+      if (interval !== undefined) clearInterval(interval);
+    };
+  }, [text, delay]);
 
   return (
     <Text style={{ color: colorTokens.ink, fontFamily: fontFamilyTokens.brandSans, fontSize: 22, lineHeight: 30, fontWeight: "700", letterSpacing: -0.4, textShadowColor: colorTokens.background, textShadowOffset: { width: 0, height: 1 }, textShadowRadius: 5 }}>
       {text.slice(0, shown)}
-      {shown < text.length ? <Text style={{ color: colorTokens.scanCyan }}>▍</Text> : null}
+      {started && shown < text.length ? <Text style={{ color: colorTokens.scanCyan }}>▍</Text> : null}
     </Text>
   );
 }
@@ -589,6 +606,7 @@ export default function OnboardingScreen() {
   const mascotPose: Pose = step?.kind === "line" && step.revealPose
     ? revealTriggered ? step.revealPose : step.pose
     : step?.pose ?? "hidden";
+  const typingDelay = stepIndex === 0 ? 0 : Math.round((TYPING_DELAY_BY_POSE[step.pose] ?? 0) * (reducedMotion ? 0.45 : 1));
 
   const handleLineDone = () => {
     if (step?.kind === "line" && step.revealPose) {
@@ -668,7 +686,7 @@ export default function OnboardingScreen() {
         >
           <View style={{ flex: 1, justifyContent: "center", paddingBottom: 24 }}>
             <View style={{ minHeight: 132, justifyContent: "flex-start", marginBottom: 18 }}>
-              <TypewriterLine text={step.kind === "ask" ? step.prompt : interpolate(step.text)} onDone={handleLineDone} />
+              <TypewriterLine text={step.kind === "ask" ? step.prompt : interpolate(step.text)} delay={typingDelay} onDone={handleLineDone} />
             </View>
             <View style={{ minHeight: 58, justifyContent: "flex-start" }}>
               {step.kind === "finale" && lineReady ? (
