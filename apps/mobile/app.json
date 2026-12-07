@@ -30,6 +30,73 @@
     "plugins": [
       "expo-router",
       [
+        "expo-font",
+        {
+          "ios": {
+            "fonts": [
+              "node_modules/@hoardr/brand/assets/fonts/Onest-Variable.ttf",
+              "node_modules/@hoardr/brand/assets/fonts/GeistMono-Variable.ttf",
+              "node_modules/@hoardr/brand/assets/fonts/VT323-Regular.ttf"
+            ]
+          },
+          "android": {
+            "fonts": [
+              {
+                "fontFamily": "Onest",
+                "path": "node_modules/@hoardr/brand/assets/fonts/Onest-Variable.ttf",
+                "fontDefinitions": [
+                  {
+                    "weight": 400
+                  },
+                  {
+                    "weight": 500
+                  },
+                  {
+                    "weight": 600
+                  },
+                  {
+                    "weight": 700
+                  },
+                  {
+                    "weight": 800
+                  },
+                  {
+                    "weight": 900
+                  }
+                ]
+              },
+              {
+                "fontFamily": "Geist Mono",
+                "path": "node_modules/@hoardr/brand/assets/fonts/GeistMono-Variable.ttf",
+                "fontDefinitions": [
+                  {
+                    "weight": 400
+                  },
+                  {
+                    "weight": 500
+                  },
+                  {
+                    "weight": 600
+                  },
+                  {
+                    "weight": 700
+                  }
+                ]
+              },
+              {
+                "fontFamily": "VT323",
+                "path": "node_modules/@hoardr/brand/assets/fonts/VT323-Regular.ttf",
+                "fontDefinitions": [
+                  {
+                    "weight": 400
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      [
         "expo-splash-screen",
         {
           "image": "./assets/images/splash-icon.png",
