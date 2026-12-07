@@ -29,30 +29,21 @@ Automation can prove the machinery runs. It cannot prove the judgments feel corr
 
 ### 1. Catalog extraction spot-check
 
-- [ ] Pick 10–15 recent judged listings across different kinds of inventory: furniture, appliance, electronics, outdoor, materials, miscellaneous.
+- [ ] Generate the local web worksheet from the dev lane:
+
+```sh
+pnpm exec tsx scripts/lane/catalog-review.ts --dev --limit=18 --per-category=2
+open artifacts/catalog-review-dev.html
+```
+
+The worksheet intentionally balances keeper / needs_review / reject examples instead of showing only recently touched keepers. It embeds temporary signed photo URLs, source evidence, verdict evidence, extracted fields, and per-listing review controls. The artifact is gitignored; signed URLs expire, so regenerate it for a fresh pass.
+- [ ] Review the generated sample across different kinds of inventory: furniture, appliance, electronics, outdoor, materials, miscellaneous.
 - [ ] For each one, compare the source title/description/photos with the extracted database fields:
   - `canonical_category`
   - `subcategory`
   - sparse `attrs`
   - `catalog_projection`
-- [ ] Useful inspection query for the dev database:
-
-```sql
-select
-  id,
-  title,
-  status,
-  canonical_category,
-  subcategory,
-  attrs,
-  catalog_projection
-from listings
-where canonical_category is not null
-order by updated_at desc
-limit 25;
-```
-
-- [ ] Mark each extraction as: correct / incomplete but harmless / materially wrong.
+- [ ] Mark each extraction in the worksheet as: correct / incomplete but harmless / materially wrong.
 - [ ] Pay special attention to sofas vs sectionals, mattresses vs bed frames, moving boxes vs miscellaneous, bikes, desks, chairs, and items with missing dimensions.
 - [ ] Judge whether uncertainty is honest: unknown fields should stay absent/unknown rather than hallucinated.
 
