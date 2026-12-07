@@ -294,7 +294,7 @@ describe("Tier-1 spend-ladder judge pipeline", () => {
     expect(result.verdict.modelCostMicros).toBe(0);
     expect(port.calls).toHaveLength(0);
     expect(result.receipt.typedAnswersJson.tier1Status).toBe("skipped_cost_breaker");
-    expect(result.verdict.worthExplanation).toContain("needs_review");
+    expect(result.verdict.worthExplanation).toContain("no completed model confirmation");
     expect(warnings.some((entry) => entry.message.includes("spend cap"))).toBe(true);
   });
 

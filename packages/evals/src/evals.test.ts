@@ -69,7 +69,16 @@ describe("golden fixture corpus", () => {
     }
     const sorted = Object.fromEntries(Object.entries(canonical).sort(([a], [b]) => a.localeCompare(b)));
     const serialized = stableCanonicalJson(sorted);
-    expect(createHash("sha256").update(serialized).digest("hex")).toBe("b1e55214ccbdb293d00e63cab612cdb116087231720364e3ab5bd714a7cd59ed");
+    // Baseline consciously re-pinned 2026-12-07 for the boolean-gate redesign:
+    // the deterministic tier no longer computes arithmetic confidence (rejects
+    // are now a rule-certain 1.0, keepers carry only the model's own confidence)
+    // and the unreliable bare-keyword "mold" hazard pattern was removed, so
+    // hazard_moldy_mattress now pays a Tier-1 call whose semantic reading (not
+    // a keyword) carries the hazard signal. Verified before re-pinning: zero
+    // verdict flips across all 35 original fixtures; only confidence values,
+    // explanation text, check details, and the mold fixture's now-richer merged
+    // answers changed.
+    expect(createHash("sha256").update(serialized).digest("hex")).toBe("2171776da0aa594ed39d6f5f637d8bcf456699daf565944593ac9c5120d983e6");
   }, 30_000);
 
   it("every canned Tier-1 response passes the strict output schema", () => {

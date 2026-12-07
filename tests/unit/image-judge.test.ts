@@ -52,11 +52,21 @@ describe("deterministic judge filter", () => {
     expect(decision.explanation).toContain("Needs review");
   });
 
-  it("keeps a well-evidenced valuable listing", () => {
+  it("never confirms a keeper from deterministic gates alone, even for a well-evidenced valuable listing", () => {
     const answers = deterministicTypedAnswers(listing({}));
     const decision = decideJudgeVerdict(answers, DEFAULT_JUDGE_POLICY_CONFIG);
-    expect(decision.verdict).toBe("keeper");
-    expect(decision.confidence).toBeGreaterThanOrEqual(DEFAULT_JUDGE_POLICY_CONFIG.minKeeperConfidence);
+    expect(decision.verdict).toBe("needs_review");
+    expect(decision.explanation).toContain("no completed model confirmation");
+  });
+
+  it("confirms a keeper only when the model's own confidence clears the strictness threshold", () => {
+    const deterministic = deterministicTypedAnswers(listing({}));
+    const confident = decideJudgeVerdict({ ...deterministic, modelConfidence: 0.85 }, DEFAULT_JUDGE_POLICY_CONFIG);
+    expect(confident.verdict).toBe("keeper");
+    expect(confident.confidence).toBe(0.85);
+    const unsure = decideJudgeVerdict({ ...deterministic, modelConfidence: 0.2 }, DEFAULT_JUDGE_POLICY_CONFIG);
+    expect(unsure.verdict).toBe("needs_review");
+    expect(unsure.explanation).toContain("below the strictness threshold");
   });
 });
 

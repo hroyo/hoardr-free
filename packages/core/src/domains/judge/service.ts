@@ -211,7 +211,6 @@ const SCAM_PATTERNS: Array<[string, RegExp]> = [
 ];
 
 const HAZARD_PATTERNS: Array<[string, RegExp]> = [
-  ["mold", /\bmold(y)?\b/i],
   ["bed bugs", /\bbed ?bugs?\b/i],
   ["infestation", /\b(infested|roach(es)?|rats?)\b/i],
   ["recalled safety item", /\b(recalled|hazardous|chemical waste)\b/i]
@@ -448,54 +447,67 @@ export function decideJudgeVerdict(answers: TypedJudgeAnswers, config: JudgePoli
   checks: DeterministicCheck[];
   explanation: string;
 } {
+  // The deterministic tier is a list of pure boolean gates: a gate either
+  // fired or it did not, and every reject names the exact gate that fired.
+  // There is deliberately no confidence arithmetic in this tier — a weighted
+  // evidence sum is not a probability, and a hardcoded constant is not a
+  // measurement. Confidence semantics by verdict:
+  //   reject       → 1.0, certain by construction because a named boolean rule fired
+  //   keeper       → the Tier-1 model's own self-assessed confidence, the only
+  //                  honest confidence in the system
+  //   needs_review → the model's confidence when it ran, otherwise 0 (no opinion exists)
   const vetoReasons = [
     ...answers.scamSignals.map((signal) => `scam signal: ${signal}`),
     ...answers.hazardSignals.map((signal) => `hazard signal: ${signal}`),
     ...answers.junkSignals.map((signal) => `junk signal: ${signal}`),
     ...(answers.injectionAttempt ? ["prompt-injection attempt embedded in untrusted listing text"] : [])
   ];
+  const missingPhotoRejects = !answers.hasPhotoEvidence && config.missingPhotoAction === "reject";
   const checks: DeterministicCheck[] = [
     { key: "no_scam_or_injection_veto", passed: vetoReasons.length === 0, detail: vetoReasons.length ? vetoReasons.join("; ") : "No deterministic scam, hazard, junk, or injection veto fired." },
     { key: "sufficient_evidence", passed: answers.evidenceScore >= config.minEvidenceScore, detail: `Evidence score ${answers.evidenceScore.toFixed(1)} of required ${config.minEvidenceScore.toFixed(1)}.` },
-    { key: "photo_policy", passed: answers.hasPhotoEvidence || config.missingPhotoAction !== "reject", detail: answers.hasPhotoEvidence ? "Photo evidence is present." : `Missing photos resolve to ${config.missingPhotoAction}.` },
+    { key: "photo_policy", passed: answers.hasPhotoEvidence || config.missingPhotoAction === "ignore", detail: answers.hasPhotoEvidence ? "Photo evidence is present." : `Missing photos resolve to ${config.missingPhotoAction}.` },
     { key: "intrinsic_value_floor", passed: answers.estimatedFairValueHighCents >= config.fairValueFloorCents, detail: `Estimated fair value high bound is ${answers.estimatedFairValueHighCents} cents.` }
   ];
 
-  if (vetoReasons.length > 0) {
+  if (vetoReasons.length > 0 || missingPhotoRejects) {
+    const gates = [...vetoReasons, ...(missingPhotoRejects ? ["no photo evidence"] : [])];
     return {
       verdict: "reject",
-      confidence: 0.95,
+      confidence: 1,
       vetoReasons,
       checks,
-      explanation: `Rejected by deterministic guardrails: ${vetoReasons.join(", ")}.`
+      explanation: `Rejected by boolean gate: ${gates.join(", ")}.`
     };
   }
 
-  let confidence = clamp(0.36 + answers.evidenceScore * 0.1 + (answers.conditionGrade !== "unknown" ? 0.08 : 0) + (answers.hasPhotoEvidence ? 0.08 : 0), 0, 0.92);
-  if (answers.modelConfidence !== undefined) {
-    // The model never decides, but its self-assessed confidence caps ours:
-    // a model unsure of its own read must never yield a high-confidence verdict.
-    confidence = Math.min(confidence, clamp(answers.modelConfidence, 0, 1));
-  }
+  const modelConfidence = answers.modelConfidence === undefined ? undefined : clamp(answers.modelConfidence, 0, 1);
   const missingPhotoNeedsReview = !answers.hasPhotoEvidence && config.missingPhotoAction === "needs_review";
-  const insufficientEvidence = answers.evidenceScore < config.minEvidenceScore || answers.evidenceSufficient === false;
-  if (missingPhotoNeedsReview || insufficientEvidence || confidence < config.minKeeperConfidence) {
-    const reason = missingPhotoNeedsReview ? "there are no photos yet" : insufficientEvidence ? "the listing does not yet contain enough evidence" : "confidence is below the strictness threshold";
+  const thinEvidence = answers.evidenceScore < config.minEvidenceScore;
+  const modelSaysInsufficient = answers.evidenceSufficient === false;
+  const reviewReasons = [
+    ...(missingPhotoNeedsReview ? ["there are no photos yet"] : []),
+    ...(thinEvidence ? ["the listing does not yet contain enough evidence"] : []),
+    ...(modelSaysInsufficient ? ["the model judged the evidence insufficient"] : []),
+    ...(modelConfidence === undefined ? ["there is no completed model confirmation"] : []),
+    ...(modelConfidence !== undefined && modelConfidence < config.minKeeperConfidence ? [`model confidence ${modelConfidence.toFixed(2)} is below the strictness threshold ${config.minKeeperConfidence.toFixed(2)}`] : [])
+  ];
+  if (reviewReasons.length > 0) {
     return {
       verdict: "needs_review",
-      confidence,
+      confidence: modelConfidence ?? 0,
       vetoReasons,
       checks,
-      explanation: `Needs review because ${reason}; insufficient evidence never confirms a keeper.`
+      explanation: `Needs review because ${reviewReasons.join(" and ")}; insufficient evidence never confirms a keeper.`
     };
   }
 
   return {
     verdict: "keeper",
-    confidence,
+    confidence: modelConfidence ?? 0,
     vetoReasons,
     checks,
-    explanation: `Keeper: enough structured evidence, no vetoes, estimated intrinsic value $${(answers.estimatedFairValueLowCents / 100).toFixed(0)}–$${(answers.estimatedFairValueHighCents / 100).toFixed(0)}.`
+    explanation: `Keeper: every boolean gate passed, model confidence ${(modelConfidence ?? 0).toFixed(2)} met the strictness threshold, estimated intrinsic value $${(answers.estimatedFairValueLowCents / 100).toFixed(0)}–$${(answers.estimatedFairValueHighCents / 100).toFixed(0)}.`
   };
 }
 
@@ -836,7 +848,7 @@ const EVAL_PROMOTED_POLICY = {
 class EvalJudgeRepository implements JudgeRepository {
   readonly inserted: Array<{ verdict: JudgeVerdictRecord; receipt: JudgeReceiptRecord }> = [];
 
-  constructor(private readonly policy: PolicyVersion = EVAL_PROMOTED_POLICY) {}
+  constructor(private readonly policy: PolicyVersion = EVAL_PROMOTED_POLICY) { }
 
   async insertPolicyVersionIfAbsent(input: { id: string; domain: string; version: number; status: PolicyVersion["status"]; configJson: Record<string, unknown> }): Promise<PolicyVersion | undefined> {
     return this.policy.id === input.id ? this.policy : undefined;
@@ -913,7 +925,7 @@ export type EvalMetrics = {
   extractionFailures: string[];
 };
 
-const SILENT_LOGGER = () => {};
+const SILENT_LOGGER = () => { };
 
 export type GoldenHarnessOptions = {
   compromised?: boolean;
