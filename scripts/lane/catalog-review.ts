@@ -2,6 +2,7 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import postgres from "postgres";
+import { decideJudgeVerdict, deterministicTypedAnswers, JudgePolicyConfigJsonSchema, type JudgePolicyConfig } from "../../packages/core/src/domains/judge/service.js";
 import { redactPii } from "../../packages/core/src/domains/supply/pii.js";
 import { R2StoragePort } from "../../packages/core/src/ports/storage/r2.js";
 import { resolveAdminScriptLane } from "./script-lane.js";
@@ -37,7 +38,8 @@ const perCategory = numberArg("per-category", 2, 1, 8);
 const expiresInSeconds = numberArg("photo-url-seconds", 60 * 60 * 24, 300, 60 * 60 * 24 * 7);
 const categoryFilter = stringArg("category");
 const verdictFilter = stringArg("verdict");
-const outFile = stringArg("out") ?? join("artifacts", `catalog-review-${lane}.html`);
+const deterministicMode = args.includes("--deterministic");
+const outFile = stringArg("out") ?? join("artifacts", deterministicMode ? `deterministic-review-${lane}.html` : `catalog-review-${lane}.html`);
 
 const connectionString = values.DATABASE_URL_DIRECT;
 if (!connectionString || connectionString.includes("replace-")) throw new Error(`DATABASE_URL_DIRECT is required in env/${lane}.env.`);
@@ -61,6 +63,15 @@ type ReviewRow = {
   attributes_json: JsonValue;
   last_seen_at: Date | string;
   updated_at: Date | string;
+  cluster_id: string;
+  source_id: string;
+  pricing_mode: string;
+  ask_price_cents: number;
+  latitude: number | null;
+  longitude: number | null;
+  image_keys: JsonValue;
+  fresh_until: Date | string;
+  created_at: Date | string;
   verdict: string | null;
   confidence: number | null;
   condition_grade: string | null;
@@ -134,6 +145,76 @@ function compact(value: unknown): string {
   if (typeof value === "boolean") return value ? "true" : "false";
   if (typeof value === "string") return value;
   return JSON.stringify(value);
+}
+
+type DeterministicReplay = {
+  verdict: string;
+  outcome: "veto_reject" | "pass_to_model" | "needs_review";
+  confidence: number;
+  vetoReasons: string[];
+  evidenceScore: number;
+  explanation: string;
+  checks: Array<{ key: string; passed: boolean; detail: string }>;
+};
+
+function replayDeterministicOnly(row: ReviewRow, config: JudgePolicyConfig): DeterministicReplay {
+  const listing = {
+    id: row.id,
+    clusterId: row.cluster_id,
+    sourceId: row.source_id,
+    title: row.title,
+    description: row.description ?? "",
+    ...(row.source_category ? { category: row.source_category } : {}),
+    pricingMode: (row.pricing_mode ?? "free") as "free",
+    askPriceCents: row.ask_price_cents ?? 0,
+    quantityTotal: 1,
+    quantityRemaining: 1,
+    status: row.status as never,
+    ...(row.neighborhood ? { neighborhood: row.neighborhood } : {}),
+    ...(row.latitude !== null && row.latitude !== undefined ? { latitude: row.latitude } : {}),
+    ...(row.longitude !== null && row.longitude !== undefined ? { longitude: row.longitude } : {}),
+    imageKeys: jsonArray(row.image_keys).filter((key): key is string => typeof key === "string"),
+    attributesJson: jsonObject(row.attributes_json),
+    lastSeenAt: iso(row.last_seen_at),
+    freshUntil: iso(row.fresh_until),
+    createdAt: iso(row.created_at),
+    updatedAt: iso(row.updated_at)
+  };
+  const answers = deterministicTypedAnswers(listing as never);
+  const decision = decideJudgeVerdict(answers, config);
+  const outcome = decision.vetoReasons.length > 0
+    ? "veto_reject"
+    : decision.verdict === "keeper" ? "pass_to_model" : "needs_review";
+  return {
+    verdict: decision.verdict,
+    outcome,
+    confidence: decision.confidence,
+    vetoReasons: decision.vetoReasons,
+    evidenceScore: answers.evidenceScore,
+    explanation: decision.explanation,
+    checks: decision.checks
+  };
+}
+
+function chooseDeterministicRows(rows: ReviewRow[], replay: Map<string, DeterministicReplay>): ReviewRow[] {
+  // Audit ordering: veto rejects first (is the cheap filter precise?), then
+  // divergences where the live pipeline rejected but the deterministic tier
+  // alone would have passed the listing through to the model (the piano shape),
+  // then everything else round-robined for context.
+  const vetoed = rows.filter((row) => replay.get(row.id)?.outcome === "veto_reject");
+  const divergent = rows.filter((row) => replay.get(row.id)?.outcome !== "veto_reject" && row.verdict === "reject");
+  const rest = rows.filter((row) => !vetoed.includes(row) && !divergent.includes(row));
+  const chosen: ReviewRow[] = [];
+  const seen = new Set<string>();
+  const push = (row: ReviewRow) => {
+    if (chosen.length >= limit || seen.has(row.id)) return;
+    seen.add(row.id);
+    chosen.push(row);
+  };
+  for (const row of vetoed.slice(0, Math.ceil(limit / 2))) push(row);
+  for (const row of divergent) push(row);
+  for (const row of rest) push(row);
+  return chosen;
 }
 
 function chooseBalancedRows(rows: ReviewRow[]): ReviewRow[] {
@@ -215,7 +296,7 @@ function renderList(value: unknown[]): string {
   return value.length === 0 ? '<span class="muted">none</span>' : value.map((entry) => `<code>${escapeHtml(compact(entry))}</code>`).join(" ");
 }
 
-function rowHtml(row: ReviewRow, photos: PhotoView[], webBaseUrl: string | undefined): string {
+function rowHtml(row: ReviewRow, photos: PhotoView[], webBaseUrl: string | undefined, replay: DeterministicReplay | undefined): string {
   const attrs = jsonObject(row.attrs);
   const projection = jsonObject(row.catalog_projection);
   const projectionValue = jsonObject(projection.value as Record<string, unknown> | string | null);
@@ -245,6 +326,18 @@ function rowHtml(row: ReviewRow, photos: PhotoView[], webBaseUrl: string | undef
       </div>
     </header>
     <div class="photos">${photoHtml}</div>
+    ${replay ? `<section class="detpanel ${replay.outcome}">
+      <h3>Deterministic pre-filter replay <span class="muted small">zero model cost — no Tier-1 involved</span></h3>
+      <div class="kv"><span>outcome</span><strong>${replay.outcome === "veto_reject" ? "REJECT — veto, model never called" : replay.outcome === "pass_to_model" ? "PASS — would pay for a model call" : "NEEDS_REVIEW — evidence too thin, model skipped"}</strong></div>
+      <div class="kv"><span>evidence score</span><strong>${replay.evidenceScore.toFixed(1)}</strong></div>
+      <div class="kv"><span>confidence</span><strong>${replay.confidence.toFixed(2)}</strong></div>
+      ${replay.vetoReasons.length > 0 ? `<div class="kv"><span>veto patterns hit</span><strong>${escapeHtml(replay.vetoReasons.join("; "))}</strong></div>` : '<div class="kv"><span>veto patterns hit</span><strong>none — deterministic tier has no objection</strong></div>'}
+      <p class="explain">${escapeHtml(replay.explanation)}</p>
+      ${row.verdict && ((replay.outcome === "veto_reject") !== (row.verdict === "reject"))
+        ? `<div class="divergence">divergence: deterministic tier says <strong>${replay.outcome === "veto_reject" ? "reject" : "no objection"}</strong> but the live pipeline verdict is <strong>${escapeHtml(row.verdict)}</strong>${replay.outcome !== "veto_reject" && row.verdict === "reject" ? " — the model, not the deterministic filter, killed this listing" : ""}</div>`
+        : ""}
+      <details><summary>deterministic checks</summary>${replay.checks.map((check) => `<div class="kv"><span>${escapeHtml(check.key)}</span><strong>${check.passed ? "pass" : "FAIL"} — ${escapeHtml(check.detail)}</strong></div>`).join("")}</details>
+    </section>` : ""}
     <div class="grid">
       <section>
         <h3>Source evidence</h3>
@@ -302,8 +395,8 @@ function rowHtml(row: ReviewRow, photos: PhotoView[], webBaseUrl: string | undef
   </article>`;
 }
 
-function htmlDocument(rows: ReviewRow[], photoMap: Map<string, PhotoView[]>, warnings: string[], webBaseUrl: string | undefined): string {
-  const cards = rows.map((row) => rowHtml(row, photoMap.get(row.id) ?? [], webBaseUrl)).join("\n");
+function htmlDocument(rows: ReviewRow[], photoMap: Map<string, PhotoView[]>, warnings: string[], webBaseUrl: string | undefined, replayMap: Map<string, DeterministicReplay> | undefined, replaySummary: Record<string, number> | undefined): string {
+  const cards = rows.map((row) => rowHtml(row, photoMap.get(row.id) ?? [], webBaseUrl, replayMap?.get(row.id))).join("\n");
   const generatedAt = new Date().toISOString();
   const categories = [...new Set(rows.map((row) => row.canonical_category ?? "uncategorized"))].sort();
   const verdictCounts = rows.reduce<Record<string, number>>((acc, row) => {
@@ -356,19 +449,24 @@ label { display:grid; gap:5px; color:var(--muted); font-size:12px; text-transfor
 select,textarea { width:100%; border:1px solid var(--line); border-radius:8px; background:#0e110e; color:var(--ink); padding:8px; font:inherit; text-transform:none; letter-spacing:0; }
 textarea { resize:vertical; min-height:44px; }
 button { border:1px solid #42633f; background:#1f351f; color:var(--green); padding:9px 12px; border-radius:9px; font-weight:750; cursor:pointer; }
+.detpanel { margin:0 0 14px; border-color:#3a5a6a; }
+.detpanel.veto_reject { border-color:#6a3a3a; }
+.detpanel.pass_to_model { border-color:#36543a; }
+.divergence { margin-top:10px; border:1px solid #705333; background:#2a2116; color:#ffd39a; border-radius:9px; padding:9px 11px; }
 @media (max-width:850px) { .grid,.review { grid-template-columns:1fr; } .card header { display:block; } .links { text-align:left; flex-direction:row; flex-wrap:wrap; margin-top:8px; } }
 </style>
 </head>
 <body><main>
-<h1>Hoardr catalog truth review</h1>
+<h1>${deterministicMode ? "Deterministic pre-filter audit" : "Hoardr catalog truth review"}</h1>
 <div class="muted">lane <strong>${escapeHtml(lane)}</strong> · generated ${escapeHtml(generatedAt)} · ${rows.length} listings</div>
-<div class="notice"><strong>How to review:</strong> compare the source evidence and photos with the judge decision and extracted catalog fields. For each card choose an extraction assessment, a judge-decision assessment, and write the shortest useful note. Entries save in this browser's local storage. Use “copy review JSON” when finished and paste the result back to the agent.</div>
+${deterministicMode ? `<div class="notice"><strong>How to review:</strong> each card replays the <strong>deterministic pre-filter only</strong> — pure pattern matching, zero model cost — against the live verdict. Veto rejects come first: for each, ask <em>is this really junk no human would want?</em> Then divergences, where the model (not the pre-filter) killed the listing: ask <em>was the model right, or did it massacre something a specialist persona would want?</em> Entries save in this browser's local storage. Use “copy review JSON” when finished and paste the result back to the agent.</div>` : `<div class="notice"><strong>How to review:</strong> compare the source evidence and photos with the judge decision and extracted catalog fields. For each card choose an extraction assessment, a judge-decision assessment, and write the shortest useful note. Entries save in this browser's local storage. Use “copy review JSON” when finished and paste the result back to the agent.</div>`}
 <div class="warning"><strong>Internal artifact:</strong> contains temporary signed photo URLs and operational detail. It is generated under gitignored <code>artifacts/</code>; do not commit or share it broadly.</div>
 ${warnings.length > 0 ? `<div class="warning"><strong>Generation warnings</strong><ul>${warnings.map((warning) => `<li>${escapeHtml(warning)}</li>`).join("")}</ul></div>` : ""}
 <div class="summary">
   ${Object.entries(verdictCounts).map(([key, count]) => `<span class="pill">${escapeHtml(key)}: ${count}</span>`).join("")}
   ${categories.map((category) => `<span class="pill">${escapeHtml(category)}</span>`).join("")}
 </div>
+${replaySummary ? `<div class="summary">${Object.entries(replaySummary).map(([key, count]) => `<span class="pill">pre-filter ${escapeHtml(key)}: ${count}</span>`).join("")}</div>` : ""}
 <button id="exportReview" type="button">copy review JSON</button> <span id="exportStatus" class="muted"></span>
 ${cards}
 </main>
@@ -415,12 +513,17 @@ ${cards}
 
 const sql = postgres(connectionString, { prepare: false, max: 1 });
 try {
-  const promotedRows = await sql<Array<{ id: string }>>`
-    select id from policy_versions
+  const promotedRows = await sql<Array<{ id: string; config_json: Record<string, unknown> }>>`
+    select id, config_json from policy_versions
     where domain = 'judge' and status = 'PROMOTED'
   `;
   if (promotedRows.length !== 1) throw new Error(`Expected exactly one PROMOTED judge policy in ${lane}; found ${promotedRows.length}.`);
   const promotedPolicyVersionId = promotedRows[0]!.id;
+  const promotedConfig = ((): JudgePolicyConfig => {
+    const parsed = JudgePolicyConfigJsonSchema.parse(promotedRows[0]!.config_json);
+    const { configVersion: _configVersion, ...config } = parsed;
+    return config;
+  })();
 
   const rows = await sql<ReviewRow[]>`
     select
@@ -437,6 +540,15 @@ try {
       l.attributes_json,
       l.last_seen_at,
       l.updated_at,
+      l.cluster_id,
+      l.source_id,
+      l.pricing_mode,
+      l.ask_price_cents,
+      l.latitude,
+      l.longitude,
+      l.image_keys,
+      l.fresh_until,
+      l.created_at,
       v.verdict,
       v.confidence,
       v.condition_grade,
@@ -450,14 +562,21 @@ try {
     from listings l
     left join verdicts v on v.listing_id = l.id and v.policy_version_id = ${promotedPolicyVersionId}
     left join judge_receipts r on r.verdict_id = v.id
-    where l.canonical_category is not null
+    where (${deterministicMode} or l.canonical_category is not null)
       ${categoryFilter ? sql`and l.canonical_category = ${categoryFilter}` : sql``}
       ${verdictFilter ? sql`and v.verdict = ${verdictFilter}` : sql``}
     order by l.updated_at desc
     limit 1500
   `;
 
-  const selected = chooseBalancedRows(rows);
+  let replayMap: Map<string, DeterministicReplay> | undefined;
+  let replaySummary: Record<string, number> | undefined;
+  if (deterministicMode) {
+    replayMap = new Map(rows.map((row) => [row.id, replayDeterministicOnly(row, promotedConfig)]));
+    replaySummary = {};
+    for (const replay of replayMap.values()) replaySummary[replay.outcome] = (replaySummary[replay.outcome] ?? 0) + 1;
+  }
+  const selected = deterministicMode && replayMap ? chooseDeterministicRows(rows, replayMap) : chooseBalancedRows(rows);
   const warnings: string[] = [];
   const photoMap = new Map<string, PhotoView[]>();
   if (selected.length > 0) {
@@ -499,7 +618,7 @@ try {
     }
   }
 
-  const output = htmlDocument(selected, photoMap, warnings, configuredWebBaseUrl());
+  const output = htmlDocument(selected, photoMap, warnings, configuredWebBaseUrl(), replayMap, replaySummary);
   const absoluteOut = join(root, outFile);
   await mkdir(dirname(absoluteOut), { recursive: true });
   await writeFile(absoluteOut, output, "utf8");
@@ -516,6 +635,7 @@ try {
       acc[key] = (acc[key] ?? 0) + 1;
       return acc;
     }, {}),
+    ...(replaySummary ? { deterministicReplayAcrossAllRows: replaySummary } : {}),
     warnings
   }, null, 2));
 } finally {
