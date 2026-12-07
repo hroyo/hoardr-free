@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Image, KeyboardAvoidingView, Pressable, ScrollView, Text, TextInput, useWindowDimensions, View } from "react-native";
 import { useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
+import Animated, { Easing, useAnimatedStyle, useReducedMotion, useSharedValue, withDelay, withSequence, withTiming } from "react-native-reanimated";
 import { colorTokens, fontFamilyTokens, radiusTokens, typeScaleTokens } from "@hoardr/brand";
 import { markOnboarded, stashPendingWant } from "@/lib/onboarding";
 
@@ -33,6 +33,37 @@ const POSES: Record<Pose, { opacity: number; y: number; scale: number }> = {
 
 const raccoonImage = require("../../../assets/images/raccoon-pawsup-520.webp");
 const raccoonPawImage = require("../../../assets/images/raccoon-paw-raised-320.webp");
+
+type FlyingCardSpec = {
+  width: number;
+  height: number;
+  startX: number;
+  bottom: number;
+  endX: number;
+  endY: number;
+  rotate: number;
+  delay: number;
+  endScale: number;
+  tone: "light" | "mid" | "dark";
+};
+
+const FIRST_CARD_BURST: FlyingCardSpec[] = [
+  { width: 46, height: 60, startX: -18, bottom: 42, endX: -122, endY: -255, rotate: -74, delay: 0, endScale: 0.92, tone: "light" },
+  { width: 54, height: 42, startX: 16, bottom: 52, endX: 112, endY: -218, rotate: 66, delay: 30, endScale: 0.86, tone: "mid" },
+  { width: 40, height: 54, startX: 2, bottom: 30, endX: -48, endY: -314, rotate: -102, delay: 58, endScale: 0.96, tone: "dark" },
+  { width: 56, height: 44, startX: 26, bottom: 46, endX: 64, endY: -282, rotate: 92, delay: 84, endScale: 0.82, tone: "light" }
+];
+
+const SECOND_CARD_BURST: FlyingCardSpec[] = [
+  { width: 48, height: 62, startX: -20, bottom: 38, endX: -154, endY: -296, rotate: -108, delay: 0, endScale: 0.9, tone: "mid" },
+  { width: 58, height: 44, startX: 18, bottom: 54, endX: 148, endY: -258, rotate: 88, delay: 18, endScale: 0.84, tone: "light" },
+  { width: 42, height: 56, startX: 0, bottom: 28, endX: -82, endY: -352, rotate: -132, delay: 38, endScale: 1.02, tone: "light" },
+  { width: 54, height: 46, startX: 28, bottom: 44, endX: 86, endY: -334, rotate: 116, delay: 58, endScale: 0.88, tone: "dark" },
+  { width: 38, height: 50, startX: -8, bottom: 50, endX: 22, endY: -390, rotate: 148, delay: 76, endScale: 1.06, tone: "mid" },
+  { width: 52, height: 42, startX: 12, bottom: 34, endX: -126, endY: -226, rotate: -76, delay: 92, endScale: 0.78, tone: "dark" }
+];
+
+const tossEase = Easing.bezier(0.23, 1, 0.32, 1);
 
 function TypewriterLine({ text, onDone }: { text: string; onDone: () => void }) {
   const [shown, setShown] = useState(0);
@@ -71,17 +102,97 @@ function TypewriterLine({ text, onDone }: { text: string; onDone: () => void }) 
   );
 }
 
-function HandPeek() {
+function HandPeek({ retracted }: { retracted: boolean }) {
   const { width } = useWindowDimensions();
+  const reduced = useReducedMotion();
+  const translateY = useSharedValue(0);
   const pawWidth = Math.min(105, width * 0.27);
+
+  useEffect(() => {
+    translateY.set(withTiming(retracted ? 120 : 0, { duration: reduced ? 100 : 180, easing: tossEase }));
+  }, [retracted, reduced, translateY]);
+
+  const animatedStyle = useAnimatedStyle(() => ({
+    transform: [{ translateY: translateY.get() }]
+  }));
+
   return (
     <View pointerEvents="none" style={{ position: "absolute", bottom: -22, left: 0, right: 0, alignItems: "center" }}>
-      <Image
-        source={raccoonPawImage}
-        style={{ width: pawWidth, height: pawWidth * (421 / 320) }}
-        resizeMode="contain"
-        accessibilityIgnoresInvertColors
-      />
+      <Animated.View style={animatedStyle}>
+        <Image
+          source={raccoonPawImage}
+          style={{ width: pawWidth, height: pawWidth * (421 / 320) }}
+          resizeMode="contain"
+          accessibilityIgnoresInvertColors
+        />
+      </Animated.View>
+    </View>
+  );
+}
+
+function FlyingCard({ spec }: { spec: FlyingCardSpec }) {
+  const { width: screenWidth } = useWindowDimensions();
+  const reduced = useReducedMotion();
+  const opacity = useSharedValue(0);
+  const translateX = useSharedValue(0);
+  const translateY = useSharedValue(0);
+  const rotate = useSharedValue(spec.rotate * 0.14);
+  const scale = useSharedValue(0.74);
+
+  useEffect(() => {
+    const spread = Math.min(1.15, Math.max(0.86, screenWidth / 390));
+    const duration = reduced ? 260 : 420;
+    const targetX = reduced ? spec.endX * spread * 0.18 : spec.endX * spread;
+    const targetY = reduced ? -72 : spec.endY;
+    const targetRotate = reduced ? spec.rotate * 0.08 : spec.rotate;
+    const targetScale = reduced ? Math.min(0.9, spec.endScale) : spec.endScale;
+
+    opacity.set(withDelay(spec.delay, withSequence(
+      withTiming(1, { duration: 35, easing: tossEase }),
+      withDelay(duration - 105, withTiming(0, { duration: 70, easing: tossEase }))
+    )));
+    translateX.set(withDelay(spec.delay, withTiming(targetX, { duration, easing: tossEase })));
+    translateY.set(withDelay(spec.delay, withTiming(targetY, { duration, easing: tossEase })));
+    rotate.set(withDelay(spec.delay, withTiming(targetRotate, { duration, easing: tossEase })));
+    scale.set(withDelay(spec.delay, withTiming(targetScale, { duration, easing: tossEase })));
+  }, [opacity, reduced, rotate, scale, screenWidth, spec, translateX, translateY]);
+
+  const animatedStyle = useAnimatedStyle(() => ({
+    opacity: opacity.get(),
+    transform: [
+      { translateX: translateX.get() },
+      { translateY: translateY.get() },
+      { rotate: `${rotate.get()}deg` },
+      { scale: scale.get() }
+    ]
+  }));
+
+  return (
+    <Animated.View
+      style={[
+        {
+          position: "absolute",
+          left: "50%",
+          bottom: spec.bottom,
+          width: spec.width,
+          height: spec.height,
+          marginLeft: spec.startX - spec.width / 2,
+          borderRadius: radiusTokens.control,
+          borderWidth: 1,
+          borderColor: spec.tone === "light" ? colorTokens.ink : colorTokens.borderStrong,
+          backgroundColor: spec.tone === "light" ? colorTokens.ink : spec.tone === "mid" ? colorTokens.surfaceInputEnd : colorTokens.surfaceRaised
+        },
+        animatedStyle
+      ]}
+    />
+  );
+}
+
+function FlyingCards({ burst }: { burst: number }) {
+  const specs = burst === 1 ? FIRST_CARD_BURST : SECOND_CARD_BURST;
+  return (
+    <View pointerEvents="none" style={{ position: "absolute", top: 0, bottom: 0, left: 0, right: 0 }}>
+      {specs.map((spec, index) => <FlyingCard key={`${burst}-${index}`} spec={spec} />)}
     </View>
   );
 }
@@ -117,6 +228,8 @@ export default function OnboardingScreen() {
   const router = useRouter();
   const [stepIndex, setStepIndex] = useState(0);
   const [lineReady, setLineReady] = useState(false);
+  const [teaseTapCount, setTeaseTapCount] = useState(0);
+  const teaseTapCountRef = useRef(0);
   const [answers, setAnswers] = useState<{ what?: string; where?: string; name?: string }>({});
   const [input, setInput] = useState("");
   const insets = useSafeAreaInsets();
@@ -132,6 +245,15 @@ export default function OnboardingScreen() {
     setLineReady(false);
     setInput("");
     setStepIndex((current) => current + 1);
+  };
+
+  const handleLinePress = () => {
+    if (stepIndex === 0 && teaseTapCountRef.current < 2) {
+      teaseTapCountRef.current += 1;
+      setTeaseTapCount(teaseTapCountRef.current);
+      return;
+    }
+    advance();
   };
 
   const submitAnswer = () => {
@@ -150,13 +272,23 @@ export default function OnboardingScreen() {
 
   if (!step) return null;
   const canSubmit = Boolean(input.trim());
+  const tapPrompt = stepIndex === 0
+    ? teaseTapCount === 0
+      ? "tap"
+      : teaseTapCount === 1
+        ? "again"
+        : "once more"
+    : "tap to continue →";
 
   return (
     <View style={{ flex: 1, backgroundColor: colorTokens.background }}>
       <View pointerEvents="none" style={{ position: "absolute", bottom: 0, left: 0, right: 0, height: 330, overflow: "hidden", alignItems: "center", justifyContent: "flex-end" }}>
         <Mascot pose={step.pose} />
       </View>
-      {step.pose === "hidden" ? <HandPeek /> : null}
+      {step.pose === "hidden" ? <HandPeek retracted={teaseTapCount > 0} /> : null}
+      {step.pose === "hidden"
+        ? Array.from({ length: teaseTapCount }, (_, index) => <FlyingCards key={index + 1} burst={index + 1} />)
+        : null}
       <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
         <ScrollView
           contentContainerStyle={{ flexGrow: 1, paddingHorizontal: 24, paddingTop: insets.top + 18, paddingBottom: insets.bottom + 12 }}
@@ -168,11 +300,11 @@ export default function OnboardingScreen() {
             </View>
             <View style={{ minHeight: 58, justifyContent: "flex-start" }}>
               {step.kind === "line" && lineReady ? (
-                <Pressable onPress={advance} style={({ pressed }) => ({ paddingVertical: 14, alignItems: "center", opacity: pressed ? 0.7 : 1 })}>
+                <View style={{ paddingVertical: 14, alignItems: "center" }}>
                   <Text style={{ color: colorTokens.scanCyan, fontFamily: fontFamilyTokens.functionalMono, fontSize: typeScaleTokens.caption.size }}>
-                    tap to continue →
+                    {tapPrompt}
                   </Text>
-                </Pressable>
+                </View>
               ) : null}
 
               {step.kind === "finale" && lineReady ? (
@@ -238,6 +370,14 @@ export default function OnboardingScreen() {
           ) : null}
         </ScrollView>
       </KeyboardAvoidingView>
+      {step.kind === "line" && lineReady ? (
+        <Pressable
+          onPress={handleLinePress}
+          accessibilityRole="button"
+          accessibilityLabel={tapPrompt}
+          style={{ position: "absolute", top: 0, bottom: 0, left: 0, right: 0 }}
+        />
+      ) : null}
     </View>
   );
 }
