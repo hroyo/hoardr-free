@@ -507,7 +507,6 @@ export default function OnboardingScreen() {
   if (!step) return null;
   const canSubmit = Boolean(input.trim());
   const tapPrompt = "tap";
-  const idleMascotPose: Pose = mascotPose === "searchNear" && !tapPromptVisible ? "hidden" : mascotPose;
   const tapPromptBottom = mascotPose === "searchNear"
     ? insets.bottom + Math.max(132, screenHeight * 0.16)
     : insets.bottom + 12;
@@ -515,7 +514,7 @@ export default function OnboardingScreen() {
   return (
     <View style={{ flex: 1, backgroundColor: colorTokens.background }}>
       <View pointerEvents="none" style={{ position: "absolute", top: 0, bottom: 0, left: 0, right: 0, overflow: "hidden", alignItems: "center", justifyContent: "flex-end" }}>
-        <Mascot pose={idleMascotPose} />
+        <Mascot pose={mascotPose} />
       </View>
       {step.kind === "line" && step.burst ? <FlyingCards key={`${stepIndex}-${step.burst}`} burst={step.burst} /> : null}
       <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
