@@ -92,7 +92,9 @@ describe("golden fixture corpus", () => {
     // photo_policy are the only remaining vetoes.
     // Re-pinned: substantive_title gate removed — its length floor was a false-
     // positive machine (held "Sony TV", "Couch"); artifacts lose the field.
-    expect(createHash("sha256").update(serialized).digest("hex")).toBe("51a746e3f89d45a55b3b0feea3924ab223e51cc9cc33de142655f0f8772d0dd7");
+    // Re-pinned: substantive_description removed for the same reason — photo'd
+    // listings with real titles were being held over <12-char descriptions.
+    expect(createHash("sha256").update(serialized).digest("hex")).toBe("3bd75ce2367259f2eac4e596df1b173d9cc7aa1f2540c8e7cb7d21f5a7f98850");
   }, 30_000);
 
   it("every canned Tier-1 response passes the strict output schema", () => {

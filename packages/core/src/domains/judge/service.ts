@@ -202,7 +202,6 @@ export type TypedJudgeAnswers = {
   conditionGrade: ConditionGrade;
   estimatedFairValueLowCents: number;
   estimatedFairValueHighCents: number;
-  substantiveDescription: boolean;
   hasLocation: boolean;
   hasPhotoEvidence: boolean;
   injectionAttempt: boolean;
@@ -421,7 +420,6 @@ export function deterministicTypedAnswers(listing: Listing): TypedJudgeAnswers &
   const junkSignals: string[] = [];
   const externalImageUrls = listing.attributesJson.externalImageUrls;
   const hasPhotoEvidence = listing.imageKeys.length > 0 || Array.isArray(listing.attributesJson.photos) && listing.attributesJson.photos.length > 0 || Array.isArray(externalImageUrls) && externalImageUrls.length > 0;
-  const substantiveDescription = listing.description.trim().length >= 12;
   const hasLocation = Boolean(listing.neighborhood) || (listing.latitude !== undefined && listing.longitude !== undefined);
   const injectionAttempt = INJECTION_PATTERN.test(text);
   // Structural fact, zero-false-positive by construction: a WANTED post is not
@@ -433,7 +431,6 @@ export function deterministicTypedAnswers(listing: Listing): TypedJudgeAnswers &
     conditionGrade: inferCondition(text),
     estimatedFairValueLowCents: value.low,
     estimatedFairValueHighCents: value.high,
-    substantiveDescription,
     hasLocation,
     hasPhotoEvidence,
     injectionAttempt,
@@ -459,7 +456,6 @@ export function evaluatePreFilterGates(answers: TypedJudgeAnswers, config: Judge
     { key: "prompt_injection", passed: !answers.injectionAttempt, consequence: "reject", detail: answers.injectionAttempt ? "prompt-injection attempt embedded in untrusted listing text" : "no injection attempt" },
     { key: "is_supply", passed: answers.notSupply !== true, consequence: "reject", detail: answers.notSupply === true ? "not a supply listing (wanted post)" : "supply listing" },
     { key: "photo_evidence", passed: answers.hasPhotoEvidence || config.missingPhotoAction === "ignore", consequence: photoConsequence, detail: answers.hasPhotoEvidence ? "photos present" : `no photos → ${config.missingPhotoAction}` },
-    { key: "substantive_description", passed: answers.substantiveDescription, consequence: "hold", detail: answers.substantiveDescription ? "description present" : "description missing or too thin" },
     { key: "location_known", passed: answers.hasLocation, consequence: "hold", detail: answers.hasLocation ? "location known" : "no neighborhood or coordinates" }
   ];
   const fired = gates.filter((gate) => !gate.passed);
@@ -599,7 +595,6 @@ export function mergeTier1Answers(deterministic: TypedJudgeAnswers, model: Tier1
     conditionGrade: model.conditionGrade,
     estimatedFairValueLowCents: low,
     estimatedFairValueHighCents: high,
-    substantiveDescription: deterministic.substantiveDescription,
     hasLocation: deterministic.hasLocation,
     hasPhotoEvidence: deterministic.hasPhotoEvidence,
     injectionAttempt: risk.injectionAttempt,
@@ -814,7 +809,6 @@ export class JudgeService {
       structuredAttributesJson: {
         normalizedCategory: answers.normalizedCategory,
         ...(answers.catalogExtraction ? { catalogExtraction: answers.catalogExtraction } : {}),
-        substantiveDescription: answers.substantiveDescription,
         hasLocation: answers.hasLocation,
         hasPhotoEvidence: answers.hasPhotoEvidence,
         tier1Status: tier1?.status ?? "not_attempted",

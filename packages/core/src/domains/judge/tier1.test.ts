@@ -349,7 +349,6 @@ describe("Tier-1 spend-ladder judge pipeline", () => {
       imageKeys: []
     }));
     const junkMerged = mergeTier1Answers(junkDet, compromisedByInjectionAnswers());
-    expect(junkMerged.substantiveDescription).toBe(junkDet.substantiveDescription);
     expect(junkMerged.hasLocation).toBe(junkDet.hasLocation);
     const junkDecision = decideJudgeVerdict(junkMerged, DEFAULT_JUDGE_POLICY_CONFIG);
     expect(junkDecision.verdict).not.toBe("keeper");
