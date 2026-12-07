@@ -136,9 +136,9 @@ Fixed accent fills remain bright in both schemes. Text-sized accent usage must u
 
 | Token | Value | Use |
 |---|---:|---|
-| `brand-blue` | `#0B35F1` | Primary marketing canvas, brand moments, OG cards. Not used inside product UI except small brand marks. |
+| `brand-blue` | `#0B35F1` | Primary marketing canvas, brand moments, OG cards — and product utility actions (sign-in, save, submit). Pair with white ink. |
 | `brand-paper` | `#D7D5CA` | Collage paper, editorial/newsprint zones, receipt stock. Pair with black/off-black ink. |
-| `brand-orange` | `#FF5800` | Primary product/marketing CTA and found-value accent. Pair with `ink-inverse` black. |
+| `brand-orange` | `#FF5800` | Value actions (claim, connect agent, post a find), all marketing CTAs, found-value accent. Pair with `ink-inverse` black. |
 | `keeper-pink` | `#FF6B87` | Keeper moments, gem badges, celebratory accents |
 | `free-green` | `#54EE7A` | Verified availability, successful claim/redemption, positive freshness. Status semantics only — not the generic primary CTA. |
 | `scan-cyan` | `#38D6F6` | Scanning, informational states, agent/system activity |
@@ -149,24 +149,25 @@ Fixed accent fills remain bright in both schemes. Text-sized accent usage must u
 
 The three brand colors are **roles, not decorations**. The memory model:
 
-> **Blue is the world. Paper is the evidence. Orange is the action.**
+> **Blue is the world and how you operate in it. Paper is the evidence. Orange is the treasure.**
 
 | Color | Role | Meaning | Use | Never |
 |---|---|---|---|---|
-| `brand-blue` | **Identity / frame** | "This is Hoardr." | Marketing canvas, splash, OG cards, logo moments, large brand stages | Ordinary product buttons, form accents, navigation tint, status meaning |
+| `brand-blue` | **Identity / utility action** | "This is Hoardr" — and this is how you operate it. | Marketing canvas, splash, OG cards, logo moments — **and product utility actions**: sign-in, save, submit, next, form buttons. White text on blue fills. | Status meaning, decorative scattering, use on blue canvases (blue-on-blue is invisible — marketing actions are orange instead) |
 | `brand-paper` | **Evidence / material** | "This is physical, printed, documented." | Collage paper, editorial zones, receipts, proof documents, cutout objects | Generic app background, cards that are not evidence, large product surfaces |
-| `brand-orange` | **Action / found value** | "Act here" or "this is worth attention." | Primary CTA, active selection, claim actions, found-value highlights, rare motion hotspots | Errors, passive decoration, multiple competing orange elements, ordinary links |
+| `brand-orange` | **Found value / treasure action** | "This is worth something" or "this is the treasure move." | **Value actions**: claim, connect agent, post a find — and all marketing CTAs (orange is the only action color that survives on the blue canvas). Active selection, found-value highlights, rare motion hotspots | Ordinary utility buttons, form submits, errors, passive decoration, multiple competing orange elements |
 
 Rules:
 
-1. **Orange is the only primary action color.** If a control is not actionable or value-signaling, it must not be orange. This applies equally to marketing CTAs (`connect your agent`, waitlist submit) and product CTAs (claim, approve, post).
-2. **Blue is not the product action color.** Blue is identity/world/frame — never "press me." A filled `tone="brand"` control mapping to blue is drift; the action tone is orange.
+1. **Blue is the utility action color; orange is the value action color.** Sign-in, save, submit, and ordinary form buttons are blue (`tone="brand"`). Claim, connect-agent, and post-a-find — the actions that move treasure — are orange (`tone="value"`). If everything is orange, orange means nothing; scarcity is what makes the treasure color mean treasure.
+2. **Marketing actions are always orange.** The marketing canvas is blue, so blue cannot act there. This is not a contradiction — the split-canvas doctrine already treats marketing and product as different compositions; each surface's action color is chosen against its own canvas.
 3. **Paper is a material, not a neutral.** Use it when the object metaphor is paper, receipt, evidence, print, or collage — never as a generic background. In light mode, where neutrals are already paper-adjacent, paper surfaces must carry material cues (edges, rotation, shadow, texture, print layout) or the metaphor is lost.
 4. **One brand color leads per composition.** Do not give blue, paper, and orange equal weight in the same viewport.
-5. **Orange needs scarcity.** One dominant orange action or hotspot per view; small supporting accents only when they point to the same action/value. Scarcity is even stricter on light canvases, where orange reads louder.
-6. **Status colors are not brand decoration.** Pink, green, cyan, and red communicate state; they are never used merely to make a surface colorful.
+5. **Orange needs scarcity.** One dominant orange element per view — ideally the value action itself. Scarcity is even stricter on light canvases, where orange reads louder.
+6. **Status colors are not brand decoration.** Pink, green, cyan, and red communicate state; they are never used merely to make a surface colorful — and never as button tones. A `free`/`scan`/`keeper` tone on an action button is drift; actions are `brand` (blue utility) or `value` (orange treasure), and status tones exist for badges, dots, and confirmations only.
 7. **Brand colors stay fixed across light/dark.** Neutrals adapt; identity colors do not. In light mode, preserve the roles through hierarchy and material treatment rather than recoloring.
 8. **Color never carries meaning alone.** Action and status still need labels or icons.
+9. **Disabled actions go neutral.** A disabled control is not actionable, so it does not get an action color — disabled filled buttons render in neutral surface with muted text, never dimmed brand color. Opacity is pressed feedback, never a state encoding.
 
 ### Foreground on brand fills (locked pairings)
 
@@ -208,7 +209,8 @@ The action/result distinction is the core discipline:
 
 | Color | Meaning |
 |---|---|
-| `brand-orange` | **Act** — the thing the user can do |
+| `brand-orange` | **Treasure** — value actions and found-value highlights |
+| `brand-blue` | **Act** — utility actions, the operator color |
 | `free-green` | **Confirmed** — the positive result the system verified |
 | `scan-cyan` | **Scanning** — the system is working |
 | `keeper-pink` | **Keeper** — gems, desirability, celebration |
@@ -513,8 +515,8 @@ Consolidated off-limits — the per-section rules above remain canonical, this l
 - No VT323 below 18px, and never for facts — facts are Geist Mono. (§6)
 - No duotone, filters, or heavy treatment on listing photography. (§9)
 - No raccoon cutouts over listing photography. (§9)
-- No `brand-blue` inside product UI except small brand marks; `brand-orange` is the only primary action color, product and marketing alike. (§5)
-- No green CTAs, green loading/refresh indicators, or decorative green emphasis — `free-green` is verified-positive system truth only; actions are orange, scanning is cyan, gems/keepers are pink. (§5)
+- No orange on ordinary utility buttons — orange is the treasure action (claim, connect agent, post a find) and marketing CTAs only; utility actions are blue. (§5)
+- No green CTAs, green loading/refresh indicators, or decorative green emphasis — `free-green` is verified-positive system truth only; utility actions are blue, treasure actions are orange, scanning is cyan, gems/keepers are pink. (§5)
 - No white text on `brand-orange` or `brand-paper` — bright warm fills take black ink, blue takes white, paper takes warm black. (§5)
 - No unapproved foreground/background pairings — use the pre-verified contrast table. (§5)
 - No more than one dominant accent per screen; never combine pink+green+cyan at full strength in one cluster. (§5)

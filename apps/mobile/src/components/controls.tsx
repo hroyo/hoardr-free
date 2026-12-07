@@ -2,18 +2,19 @@ import type { ReactNode } from "react";
 import { ActivityIndicator, Pressable, Text, TextInput, View, type TextInputProps, type StyleProp, type ViewStyle } from "react-native";
 import { colorTokens, fontFamilyTokens, radiusTokens, typeScaleTokens } from "@hoardr/brand";
 
-export type ActionTone = "free" | "scan" | "keeper" | "danger" | "brand" | "muted";
+export type ActionTone = "free" | "scan" | "keeper" | "danger" | "brand" | "value" | "muted";
 
 const toneColors: Record<Exclude<ActionTone, "muted">, string> = {
   free: colorTokens.freeGreen,
   scan: colorTokens.scanCyan,
   keeper: colorTokens.keeperPink,
   danger: colorTokens.dangerRed,
-  brand: colorTokens.brandBlue
+  brand: colorTokens.brandBlue,
+  value: colorTokens.brandOrange
 };
 
-function filledTextColor(tone: Exclude<ActionTone, "muted">): string {
-  return tone === "brand" ? colorTokens.ink : colorTokens.background;
+function filledTextColor(tone: ActionTone): string {
+  return tone === "brand" ? "#FFFFFF" : colorTokens.inkInverse;
 }
 
 export function ActionButton({
@@ -53,18 +54,22 @@ export function ActionButton({
         paddingHorizontal: 18,
         paddingVertical: 13,
         alignSelf: fullWidth ? "stretch" : "flex-start",
-        backgroundColor: variant === "filled" ? accent : "transparent",
+        backgroundColor: variant === "filled" ? (inactive ? colorTokens.surfaceRaised : accent) : "transparent",
         borderWidth: variant === "outline" ? 1 : 0,
-        borderColor: accent,
-        opacity: inactive ? 0.45 : pressed ? 0.78 : 1
+        borderColor: inactive && variant !== "filled" ? colorTokens.borderSubtle : accent,
+        opacity: pressed && !inactive ? 0.78 : 1
       })}
     >
       {busy ? (
-        <ActivityIndicator color={variant === "filled" && tone !== "muted" ? filledTextColor(tone as Exclude<ActionTone, "muted">) : accent} />
+        <ActivityIndicator color={variant === "filled" && tone !== "muted" ? filledTextColor(tone) : accent} />
       ) : (
         <Text
           style={{
-            color: variant === "filled" && tone !== "muted" ? filledTextColor(tone as Exclude<ActionTone, "muted">) : accent,
+            color: inactive
+              ? colorTokens.inkMuted
+              : variant === "filled" && tone !== "muted"
+                ? filledTextColor(tone)
+                : accent,
             fontFamily: fontFamilyTokens.brandSans,
             fontSize: typeScaleTokens.label.size,
             lineHeight: typeScaleTokens.label.lineHeight,
