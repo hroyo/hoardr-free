@@ -76,47 +76,47 @@ type FlyingCardSpec = {
   rotate: number;
   delay: number;
   endScale: number;
-  depth: "near" | "far";
+  depth: "near" | "mid" | "far";
   emoji: string;
 };
 
 const FIRST_CARD_BURST: FlyingCardSpec[] = [
-  { width: 54, height: 60, startX: -10, startOffset: 34, endX: -164, endY: -274, rotate: -126, delay: 8, endScale: 1.36, depth: "near", emoji: "🗑️" },
-  { width: 48, height: 52, startX: 20, startOffset: 44, endX: 138, endY: -306, rotate: 184, delay: 42, endScale: 1.18, depth: "near", emoji: "🍌" },
-  { width: 44, height: 50, startX: 4, startOffset: 26, endX: -72, endY: -344, rotate: -216, delay: 72, endScale: 1.28, depth: "near", emoji: "🧦" },
-  { width: 46, height: 54, startX: 30, startOffset: 48, endX: 66, endY: -238, rotate: 268, delay: 96, endScale: 0.92, depth: "far", emoji: "🥫" },
-  { width: 52, height: 58, startX: -18, startOffset: 46, endX: -118, endY: -310, rotate: 312, delay: 128, endScale: 1.18, depth: "far", emoji: "📦" },
+  { width: 54, height: 60, startX: -10, startOffset: 34, endX: -164, endY: -274, rotate: -126, delay: 8, endScale: 1.36, depth: "near", emoji: "🖼️" },
+  { width: 48, height: 52, startX: 20, startOffset: 44, endX: 138, endY: -306, rotate: 184, delay: 42, endScale: 1.18, depth: "near", emoji: "🪑" },
+  { width: 44, height: 50, startX: 4, startOffset: 26, endX: -72, endY: -344, rotate: -216, delay: 72, endScale: 1.28, depth: "near", emoji: "📚" },
+  { width: 46, height: 54, startX: 30, startOffset: 48, endX: 66, endY: -238, rotate: 268, delay: 96, endScale: 0.92, depth: "far", emoji: "🪴" },
+  { width: 52, height: 58, startX: -18, startOffset: 46, endX: -118, endY: -310, rotate: 312, delay: 128, endScale: 1.18, depth: "far", emoji: "👕" },
   { width: 50, height: 56, startX: 14, startOffset: 38, endX: 92, endY: -356, rotate: -294, delay: 158, endScale: 1.34, depth: "near", emoji: "🧸" },
-  { width: 54, height: 58, startX: -24, startOffset: 42, endX: -142, endY: -326, rotate: 338, delay: 190, endScale: 1.22, depth: "near", emoji: "👟" },
-  { width: 56, height: 62, startX: 24, startOffset: 52, endX: 108, endY: -276, rotate: -252, delay: 216, endScale: 1.02, depth: "far", emoji: "🧺" }
+  { width: 54, height: 58, startX: -24, startOffset: 42, endX: -142, endY: -326, rotate: 338, delay: 190, endScale: 1.22, depth: "near", emoji: "🚲" },
+  { width: 56, height: 62, startX: 24, startOffset: 52, endX: 108, endY: -276, rotate: -252, delay: 216, endScale: 1.02, depth: "far", emoji: "📺" }
 ];
 
 const SECOND_CARD_BURST: FlyingCardSpec[] = [
-  { width: 58, height: 64, startX: -4, startOffset: 20, endX: -172, endY: -276, rotate: -164, delay: 6, endScale: 1.46, depth: "near", emoji: "🗑️" },
-  { width: 52, height: 58, startX: 14, startOffset: 42, endX: -136, endY: -336, rotate: 216, delay: 48, endScale: 1.3, depth: "near", emoji: "🍌" },
-  { width: 54, height: 60, startX: 8, startOffset: 32, endX: -96, endY: -386, rotate: -256, delay: 86, endScale: 1.2, depth: "near", emoji: "🧻" },
-  { width: 58, height: 48, startX: 24, startOffset: 50, endX: -78, endY: -218, rotate: 188, delay: 124, endScale: 0.92, depth: "far", emoji: "📰" },
-  { width: 46, height: 54, startX: -12, startOffset: 46, endX: -158, endY: -246, rotate: 304, delay: 158, endScale: 1.38, depth: "near", emoji: "🥤" },
-  { width: 50, height: 56, startX: 4, startOffset: 38, endX: -118, endY: -312, rotate: -328, delay: 198, endScale: 1.26, depth: "far", emoji: "🧸" },
-  { width: 54, height: 58, startX: -18, startOffset: 54, endX: -148, endY: -354, rotate: 274, delay: 224, endScale: 1.18, depth: "near", emoji: "🐟" },
-  { width: 48, height: 54, startX: 18, startOffset: 28, endX: -104, endY: -282, rotate: -238, delay: 244, endScale: 1.08, depth: "far", emoji: "🪀" }
+  { width: 58, height: 64, startX: -4, startOffset: 20, endX: -172, endY: -276, rotate: -164, delay: 6, endScale: 1.46, depth: "near", emoji: "🎹" },
+  { width: 52, height: 58, startX: 14, startOffset: 42, endX: -136, endY: -336, rotate: 216, delay: 48, endScale: 1.3, depth: "near", emoji: "🐈" },
+  { width: 54, height: 60, startX: 8, startOffset: 32, endX: -96, endY: -386, rotate: -256, delay: 86, endScale: 1.2, depth: "near", emoji: "🛋️" },
+  { width: 58, height: 48, startX: 24, startOffset: 50, endX: -78, endY: -218, rotate: 188, delay: 124, endScale: 0.92, depth: "far", emoji: "👟" },
+  { width: 46, height: 54, startX: -12, startOffset: 46, endX: -158, endY: -246, rotate: 304, delay: 158, endScale: 1.38, depth: "near", emoji: "🖥️" },
+  { width: 50, height: 56, startX: 4, startOffset: 38, endX: -118, endY: -312, rotate: -328, delay: 198, endScale: 1.26, depth: "far", emoji: "🧺" },
+  { width: 54, height: 58, startX: -18, startOffset: 54, endX: -148, endY: -354, rotate: 274, delay: 224, endScale: 1.18, depth: "near", emoji: "📦" },
+  { width: 48, height: 54, startX: 18, startOffset: 28, endX: -104, endY: -282, rotate: -238, delay: 244, endScale: 1.08, depth: "far", emoji: "🐕" }
 ];
 
 const THIRD_CARD_BURST: FlyingCardSpec[] = [
-  { width: 72, height: 78, startX: -160, startOffset: 4, endX: -260, endY: -360, rotate: -220, delay: 0, endScale: 3.2, depth: "near", emoji: "🗑️" },
-  { width: 82, height: 90, startX: -70, startOffset: 10, endX: -180, endY: -390, rotate: 264, delay: 40, endScale: 3.6, depth: "near", emoji: "📦" },
-  { width: 78, height: 84, startX: 20, startOffset: 0, endX: 60, endY: -410, rotate: -286, delay: 80, endScale: 3.8, depth: "near", emoji: "🧸" },
-  { width: 70, height: 76, startX: 100, startOffset: 20, endX: 220, endY: -360, rotate: 318, delay: 110, endScale: 3.4, depth: "near", emoji: "🍌" },
-  { width: 76, height: 80, startX: 160, startOffset: 10, endX: 280, endY: -390, rotate: -342, delay: 150, endScale: 3.7, depth: "near", emoji: "👟" },
-  { width: 58, height: 64, startX: -130, startOffset: 50, endX: -240, endY: -320, rotate: 296, delay: 180, endScale: 2.2, depth: "near", emoji: "🥤" },
-  { width: 62, height: 68, startX: 90, startOffset: 60, endX: 160, endY: -420, rotate: -272, delay: 210, endScale: 2.4, depth: "near", emoji: "🐟" },
-  { width: 56, height: 62, startX: -90, startOffset: 28, endX: -120, endY: -300, rotate: -252, delay: 20, endScale: 1.3, depth: "far", emoji: "🧻" },
-  { width: 60, height: 50, startX: 40, startOffset: 34, endX: 90, endY: -280, rotate: 212, delay: 70, endScale: 1.1, depth: "far", emoji: "📰" },
-  { width: 50, height: 56, startX: 120, startOffset: 42, endX: 130, endY: -350, rotate: -308, delay: 120, endScale: 1.4, depth: "far", emoji: "🧦" },
-  { width: 62, height: 68, startX: -40, startOffset: 52, endX: -60, endY: -410, rotate: 276, delay: 170, endScale: 1.5, depth: "far", emoji: "🧺" },
-  { width: 48, height: 54, startX: 140, startOffset: 46, endX: 170, endY: -300, rotate: -236, delay: 220, endScale: 1.2, depth: "far", emoji: "🪀" },
-  { width: 50, height: 56, startX: -150, startOffset: 58, endX: -180, endY: -260, rotate: 332, delay: 250, endScale: 1.0, depth: "far", emoji: "🥫" },
-  { width: 60, height: 66, startX: 70, startOffset: 64, endX: 200, endY: -430, rotate: -384, delay: 280, endScale: 2.8, depth: "near", emoji: "🛋️" }
+  { width: 72, height: 78, startX: -160, startOffset: 4, endX: -260, endY: -360, rotate: -220, delay: 0, endScale: 3.0, depth: "near", emoji: "🖼️" },
+  { width: 82, height: 90, startX: -70, startOffset: 10, endX: -180, endY: -390, rotate: 264, delay: 50, endScale: 3.4, depth: "near", emoji: "📦" },
+  { width: 78, height: 84, startX: 20, startOffset: 0, endX: 60, endY: -410, rotate: -286, delay: 105, endScale: 3.6, depth: "near", emoji: "🐈" },
+  { width: 76, height: 80, startX: 160, startOffset: 10, endX: 280, endY: -390, rotate: -342, delay: 165, endScale: 3.5, depth: "near", emoji: "🛋️" },
+  { width: 60, height: 66, startX: 70, startOffset: 64, endX: 200, endY: -430, rotate: -384, delay: 250, endScale: 2.5, depth: "near", emoji: "🎹" },
+  { width: 70, height: 76, startX: 100, startOffset: 20, endX: 220, endY: -360, rotate: 318, delay: 25, endScale: 1.9, depth: "mid", emoji: "🐕" },
+  { width: 58, height: 64, startX: -130, startOffset: 50, endX: -240, endY: -320, rotate: 296, delay: 145, endScale: 1.7, depth: "mid", emoji: "📚" },
+  { width: 62, height: 68, startX: 90, startOffset: 60, endX: 160, endY: -420, rotate: -272, delay: 205, endScale: 1.8, depth: "mid", emoji: "🪑" },
+  { width: 56, height: 62, startX: -90, startOffset: 28, endX: -120, endY: -300, rotate: -252, delay: 15, endScale: 1.15, depth: "far", emoji: "🪴" },
+  { width: 60, height: 50, startX: 40, startOffset: 34, endX: 90, endY: -280, rotate: 212, delay: 70, endScale: 1.05, depth: "far", emoji: "👕" },
+  { width: 50, height: 56, startX: 120, startOffset: 42, endX: 130, endY: -350, rotate: -308, delay: 125, endScale: 1.2, depth: "far", emoji: "📺" },
+  { width: 62, height: 68, startX: -40, startOffset: 52, endX: -60, endY: -410, rotate: 276, delay: 180, endScale: 1.25, depth: "far", emoji: "🖥️" },
+  { width: 48, height: 54, startX: 140, startOffset: 46, endX: 170, endY: -300, rotate: -236, delay: 230, endScale: 1.1, depth: "far", emoji: "🧸" },
+  { width: 50, height: 56, startX: -150, startOffset: 58, endX: -180, endY: -260, rotate: 332, delay: 275, endScale: 1.0, depth: "far", emoji: "🚲" }
 ];
 
 type CardBurstOrigin = {
@@ -195,11 +195,13 @@ function FlyingCard({ spec, origin }: { spec: FlyingCardSpec; origin: CardBurstO
   const translateX = useSharedValue(0);
   const translateY = useSharedValue(0);
   const rotate = useSharedValue(spec.rotate * 0.14);
-  const scale = useSharedValue(spec.depth === "far" ? 0.56 : 0.82);
+  const isNear = spec.depth === "near";
+  const isMid = spec.depth === "mid";
+  const scale = useSharedValue(isNear ? 0.82 : isMid ? 0.68 : 0.56);
 
   useEffect(() => {
-    const depthMotion = spec.depth === "far" ? 0.68 : 1.12;
-    const duration = reduced ? 300 : spec.depth === "far" ? 740 : 680;
+    const depthMotion = isNear ? 1.12 : isMid ? 0.94 : 0.68;
+    const duration = reduced ? 300 : isNear ? 680 : isMid ? 710 : 740;
     const specDirection = spec.endX === 0 ? (spec.startX < 0 ? -1 : 1) : Math.sign(spec.endX);
     const direction = origin.horizontalDirection ?? specDirection;
     const targetX = reduced
@@ -211,10 +213,10 @@ function FlyingCard({ spec, origin }: { spec: FlyingCardSpec; origin: CardBurstO
       : origin.vertical === "down" ? -upwardY : upwardY;
     const dropY = reduced
       ? (origin.vertical === "down" ? 72 : -12)
-      : screenHeight * (origin.vertical === "down" ? (spec.depth === "far" ? 0.86 : 0.96) : (spec.depth === "far" ? 0.74 : 0.86));
+      : screenHeight * (origin.vertical === "down" ? (isNear ? 0.96 : isMid ? 0.91 : 0.86) : (isNear ? 0.86 : isMid ? 0.8 : 0.74));
     const riseDuration = Math.round(duration * 0.38);
-    const targetRotate = reduced ? spec.rotate * 0.08 : spec.rotate * (spec.depth === "far" ? 2.2 : 3.4);
-    const targetScale = reduced ? Math.min(0.9, spec.endScale) : spec.endScale * (spec.depth === "far" ? 0.62 : 1.12);
+    const targetRotate = reduced ? spec.rotate * 0.08 : spec.rotate * (isNear ? 3.4 : isMid ? 2.8 : 2.2);
+    const targetScale = reduced ? Math.min(0.9, spec.endScale) : spec.endScale * (isNear ? 1.12 : isMid ? 0.88 : 0.62);
 
     opacity.set(withDelay(spec.delay, withTiming(1, { duration: 1 })));
     translateX.set(withDelay(spec.delay, withTiming(targetX, { duration, easing: Easing.linear })));
@@ -224,10 +226,10 @@ function FlyingCard({ spec, origin }: { spec: FlyingCardSpec; origin: CardBurstO
     )));
     rotate.set(withDelay(spec.delay, withTiming(targetRotate, { duration, easing: Easing.linear })));
     scale.set(withDelay(spec.delay, withTiming(targetScale, { duration, easing: tossEase })));
-  }, [opacity, origin, reduced, rotate, scale, screenWidth, spec, translateX, translateY]);
+  }, [isMid, isNear, opacity, origin, reduced, rotate, scale, screenWidth, spec, translateX, translateY]);
 
   const emojiStyle = useAnimatedStyle(() => ({
-    opacity: opacity.get() * (spec.depth === "near" ? 1 : 0.55),
+    opacity: opacity.get() * (isNear ? 1 : isMid ? 0.82 : 0.55),
     transform: [
       { translateX: translateX.get() },
       { translateY: translateY.get() },
@@ -248,7 +250,7 @@ function FlyingCard({ spec, origin }: { spec: FlyingCardSpec; origin: CardBurstO
           top: startTop,
           width: spec.width,
           height: spec.height,
-          zIndex: spec.depth === "near" ? 30 : 8,
+          zIndex: isNear ? 30 : isMid ? 14 : 8,
           alignItems: "center",
           justifyContent: "center",
           backgroundColor: "transparent"
@@ -262,7 +264,8 @@ function FlyingCard({ spec, origin }: { spec: FlyingCardSpec; origin: CardBurstO
 }
 
 function FlyingCards({ burst, depth }: { burst: number; depth: FlyingCardSpec["depth"] }) {
-  const specs = (burst === 1 ? FIRST_CARD_BURST : burst === 2 ? SECOND_CARD_BURST : THIRD_CARD_BURST).filter((spec) => spec.depth === depth);
+  const allSpecs = burst === 1 ? FIRST_CARD_BURST : burst === 2 ? SECOND_CARD_BURST : THIRD_CARD_BURST;
+  const specs = allSpecs.filter((spec) => depth === "near" ? spec.depth === "near" : spec.depth !== "near");
   const origin = CARD_BURST_ORIGINS[burst] ?? CARD_BURST_ORIGINS[3];
   return (
     <View pointerEvents="none" style={{ position: "absolute", top: 0, bottom: 0, left: 0, right: 0 }}>
