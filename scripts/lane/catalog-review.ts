@@ -182,9 +182,14 @@ function replayDeterministicOnly(row: ReviewRow, config: JudgePolicyConfig): Det
   };
   const answers = deterministicTypedAnswers(listing as never);
   const decision = decideJudgeVerdict(answers, config);
-  const outcome = decision.vetoReasons.length > 0
+  // Outcome classification reflects what the deterministic GATES decide, not
+  // the final verdict: with no model in the replay, a gate-passing listing
+  // always reads needs_review ("no completed model confirmation") even though
+  // the pre-filter's actual answer is "no objection — pay for the model call".
+  const missingPhotoBlocks = !answers.hasPhotoEvidence && config.missingPhotoAction !== "ignore";
+  const outcome = decision.vetoReasons.length > 0 || (!answers.hasPhotoEvidence && config.missingPhotoAction === "reject")
     ? "veto_reject"
-    : decision.verdict === "keeper" ? "pass_to_model" : "needs_review";
+    : (answers.evidenceScore < config.minEvidenceScore || missingPhotoBlocks) ? "needs_review" : "pass_to_model";
   return {
     verdict: decision.verdict,
     outcome,
@@ -316,7 +321,7 @@ function rowHtml(row: ReviewRow, photos: PhotoView[], webBaseUrl: string | undef
   return `<article class="card" data-listing-card="${id}">
     <header>
       <div>
-        <div class="eyebrow">${escapeHtml(verdict)} · ${escapeHtml(row.status)} · confidence ${row.confidence ?? "—"}</div>
+        <div class="eyebrow">live verdict: ${escapeHtml(verdict)} <span class="eyebrow-dim">· listing status ${escapeHtml(row.status)}</span></div>
         <h2>${escapeHtml(row.title)}</h2>
         <div class="muted small">${id} · updated ${escapeHtml(iso(row.updated_at))}</div>
       </div>
@@ -330,9 +335,9 @@ function rowHtml(row: ReviewRow, photos: PhotoView[], webBaseUrl: string | undef
       <h3>Deterministic pre-filter replay <span class="muted small">zero model cost — no Tier-1 involved</span></h3>
       <div class="kv"><span>outcome</span><strong>${replay.outcome === "veto_reject" ? "REJECT — veto, model never called" : replay.outcome === "pass_to_model" ? "PASS — would pay for a model call" : "NEEDS_REVIEW — evidence too thin, model skipped"}</strong></div>
       <div class="kv"><span>evidence score</span><strong>${replay.evidenceScore.toFixed(1)}</strong></div>
-      <div class="kv"><span>confidence</span><strong>${replay.confidence.toFixed(2)}</strong></div>
       ${replay.vetoReasons.length > 0 ? `<div class="kv"><span>veto patterns hit</span><strong>${escapeHtml(replay.vetoReasons.join("; "))}</strong></div>` : '<div class="kv"><span>veto patterns hit</span><strong>none — deterministic tier has no objection</strong></div>'}
       <p class="explain">${escapeHtml(replay.explanation)}</p>
+      ${vetoReasons.length > 0 ? `<div class="livekill"><strong>why the live pipeline rejected this:</strong> ${escapeHtml(vetoReasons.join("; "))}${row.worth_explanation && !row.worth_explanation.includes(vetoReasons[0] as string) ? `<br><span class="muted small">${escapeHtml(row.worth_explanation)}</span>` : ""}</div>` : row.verdict === "reject" ? `<div class="livekill"><strong>why the live pipeline rejected this:</strong> ${escapeHtml(row.worth_explanation ?? "no explanation recorded")}</div>` : ""}
       ${row.verdict && ((replay.outcome === "veto_reject") !== (row.verdict === "reject"))
         ? `<div class="divergence">divergence: deterministic tier says <strong>${replay.outcome === "veto_reject" ? "reject" : "no objection"}</strong> but the live pipeline verdict is <strong>${escapeHtml(row.verdict)}</strong>${replay.outcome !== "veto_reject" && row.verdict === "reject" ? " — the model, not the deterministic filter, killed this listing" : ""}</div>`
         : ""}
@@ -453,6 +458,8 @@ button { border:1px solid #42633f; background:#1f351f; color:var(--green); paddi
 .detpanel.veto_reject { border-color:#6a3a3a; }
 .detpanel.pass_to_model { border-color:#36543a; }
 .divergence { margin-top:10px; border:1px solid #705333; background:#2a2116; color:#ffd39a; border-radius:9px; padding:9px 11px; }
+.livekill { margin-top:10px; border:1px solid #6a3a3a; background:#2a1616; color:#ffb3ae; border-radius:9px; padding:9px 11px; }
+.eyebrow-dim { color:var(--muted); font-weight:500; }
 @media (max-width:850px) { .grid,.review { grid-template-columns:1fr; } .card header { display:block; } .links { text-align:left; flex-direction:row; flex-wrap:wrap; margin-top:8px; } }
 </style>
 </head>
