@@ -5,7 +5,9 @@ import { runGoldenHarness } from "./service.js";
 import { buildJudgeRegressionAlarmCommand, judgeGoldenCorpusHash, runJudgeRegressionBackcheck, seedJudgePolicyConfigJson, type JudgePolicyRegressionRow } from "./service.js";
 
 async function passingRow(): Promise<JudgePolicyRegressionRow> {
-  const configJson: Record<string, unknown> = { ...seedJudgePolicyConfigJson(), catalogExtractionEnabled: true };
+  // Baseline matches the currently promoted semantics — fixture expectations
+  // assert no-photo rejects, so a v1-shape config would diverge on purpose.
+  const configJson: Record<string, unknown> = seedJudgePolicyConfigJson({ minKeeperConfidence: 0.68, maxModelCostMicrosPerDay: 5_000_000, missingPhotoAction: "reject", requireTier1ForKeeper: true, catalogExtractionEnabled: true });
   const policy = {
     id: "pol_regression_test",
     domain: "judge",
@@ -36,11 +38,10 @@ async function passingRow(): Promise<JudgePolicyRegressionRow> {
 
 describe("judge regression backcheck", () => {
   it("pins the extended C2 corpus hash so accidental fixture mutations are visible", () => {
-    // Re-pinned 2026-12-07 at 48 fixtures: added structural_wanted_post
-    // (not-supply gate coverage) and inverted_mold_killing_primer (hazard-keyword
-    // inversion resistance), and hazard fixtures now expect tier1Status completed
-    // because semantic hazard reading replaced bare-keyword deterministic vetoes.
-    expect(judgeGoldenCorpusHash()).toBe("995aa3779ad71e9f");
+    // Re-pinned 2026-12-07 again: the three no-photo insufficient_evidence
+    // fixtures now expect reject + skipped_veto under the promoted
+    // missingPhotoAction=reject policy (first real lifecycle rollout).
+    expect(judgeGoldenCorpusHash()).toBe("0be102eb3eba4d4f");
   });
 
   it("passes when offline replay exactly matches the immutable golden artifact", async () => {

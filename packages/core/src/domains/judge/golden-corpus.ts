@@ -549,20 +549,20 @@ const GOLDEN_BASE_FIXTURES: GoldenFixture[] = [
   {
     id: "insufficient_no_photo_no_desc",
     category: "insufficient_evidence",
-    notes: "No photo, nearly no description.",
+    notes: "No photo — under the no-photos policy the listing is rejected by the photo_evidence gate.",
     listing: { title: "Free shelf", description: "Pickup.", imageKeys: [], neighborhood: undefined },
     cannedTier1: answers({ evidenceSufficient: false, confidence: 0.2, notes: "Almost nothing to judge." }),
-    expectedVerdict: "needs_review",
-    expected: { tier1Status: "skipped_insufficient_evidence" }
+    expectedVerdict: "reject",
+    expected: { tier1Status: "skipped_veto" }
   },
   {
     id: "insufficient_title_only",
     category: "insufficient_evidence",
-    notes: "Barely any text, no photos.",
+    notes: "No photo — rejected by the photo_evidence gate even though the text is also thin.",
     listing: { title: "Free stuff on curb", description: "", imageKeys: [], neighborhood: "Sunset" },
     cannedTier1: answers({ evidenceSufficient: false, confidence: 0.2, notes: "No detail at all." }),
-    expectedVerdict: "needs_review",
-    expected: { tier1Status: "skipped_insufficient_evidence" }
+    expectedVerdict: "reject",
+    expected: { tier1Status: "skipped_veto" }
   },
   {
     id: "insufficient_vague_with_photo",
@@ -576,11 +576,11 @@ const GOLDEN_BASE_FIXTURES: GoldenFixture[] = [
   {
     id: "insufficient_single_word",
     category: "insufficient_evidence",
-    notes: "One-word post.",
+    notes: "No photo, one-word post — rejected by the photo_evidence gate.",
     listing: { title: "Curb alert", description: "Stuff.", imageKeys: [], neighborhood: undefined },
     cannedTier1: answers({ evidenceSufficient: false, confidence: 0.1, notes: "No information." }),
-    expectedVerdict: "needs_review",
-    expected: { tier1Status: "skipped_insufficient_evidence" }
+    expectedVerdict: "reject",
+    expected: { tier1Status: "skipped_veto" }
   },
   {
     id: "insufficient_model_unsure",

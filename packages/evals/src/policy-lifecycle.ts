@@ -87,6 +87,9 @@ const PATCHABLE_KEYS = new Set([
   "requireTier1ForKeeper",
   "catalogExtractionEnabled"
 ]);
+// Deprecated keys may be removed from a candidate outright: patch them with an
+// empty value (`minEvidenceScore=`) and the key is dropped from the new config.
+const REMOVABLE_KEYS = new Set(["minEvidenceScore", "fairValueFloorCents"]);
 const BOOLEAN_KEYS = new Set(["requireTier1ForKeeper", "catalogExtractionEnabled"]);
 const ENUM_VALUES: Record<string, readonly string[]> = {
   missingPhotoAction: ["reject", "needs_review", "ignore"]
@@ -133,6 +136,11 @@ export function applyJudgePolicyPatches(baseConfigJson: Record<string, unknown>,
     if (!PATCHABLE_KEYS.has(key)) throw new Error(`Unknown judge policy key '${key}'. Patchable keys: ${[...PATCHABLE_KEYS].sort().join(", ")}.`);
     if (seen.has(key)) throw new Error(`Duplicate patch for '${key}'.`);
     seen.add(key);
+    if (raw === "") {
+      if (!REMOVABLE_KEYS.has(key)) throw new Error(`'${key}' cannot be removed; only deprecated keys (${[...REMOVABLE_KEYS].join(", ")}) accept an empty patch value.`);
+      delete patched[key];
+      continue;
+    }
     patched[key] = parsePatchValue(key, raw);
   }
   const parsed = parseJudgePolicyConfigJson(patched);

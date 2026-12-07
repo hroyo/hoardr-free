@@ -876,11 +876,15 @@ export class JudgeService {
   }
 }
 
+// The corpus's baseline eval policy tracks the semantics fixtures assert —
+// the currently promoted production shape, not the frozen v1 anchor. When a
+// policy rollout intentionally changes behavior, update this baseline AND the
+// affected fixture expectations together (that pair IS the rebase).
 const EVAL_PROMOTED_POLICY = {
   id: "pol_eval",
   domain: "judge",
   status: "PROMOTED",
-  configJson: seedJudgePolicyConfigJson({ ...DEFAULT_JUDGE_POLICY_CONFIG, catalogExtractionEnabled: true }),
+  configJson: seedJudgePolicyConfigJson({ minKeeperConfidence: 0.68, maxModelCostMicrosPerDay: 5_000_000, missingPhotoAction: "reject", requireTier1ForKeeper: true, catalogExtractionEnabled: true }),
   createdAt: "2026-01-01T00:00:00.000Z"
 } as PolicyVersion;
 
