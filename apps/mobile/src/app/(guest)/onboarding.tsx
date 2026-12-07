@@ -705,7 +705,7 @@ export default function OnboardingScreen() {
         >
           <View style={{ flex: 1, justifyContent: "center", paddingBottom: 24 }}>
             <View style={{ minHeight: 132, justifyContent: "flex-start", marginBottom: 18 }}>
-              <TypewriterLine text={step.kind === "ask" ? step.prompt : interpolate(step.text)} delay={typingDelay} onDone={handleLineDone} />
+              <TypewriterLine key={stepIndex} text={step.kind === "ask" ? step.prompt : interpolate(step.text)} delay={typingDelay} onDone={handleLineDone} />
             </View>
             <View style={{ minHeight: 58, justifyContent: "flex-start" }}>
               {step.kind === "finale" && lineReady ? (
