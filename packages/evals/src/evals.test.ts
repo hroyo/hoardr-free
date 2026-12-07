@@ -87,7 +87,10 @@ describe("golden fixture corpus", () => {
     // scam/hazard/junk signals land in model* fields feeding a hold gate, so the
     // nine hazard/junk fixtures flip reject→needs_review as designed; deterministic
     // regexes keep veto power for scam/injection only.
-    expect(createHash("sha256").update(serialized).digest("hex")).toBe("99b5483f043f12ca99267ae972091c7c3acc3eba823a576a0c8145ae0f6642ea");
+    // Re-pinned again: the deterministic scam regexes were removed too — the six
+    // scam fixtures flip reject→needs_review; prompt_injection, is_supply, and
+    // photo_policy are the only remaining vetoes.
+    expect(createHash("sha256").update(serialized).digest("hex")).toBe("56a8067fe40448f34aeadaf8f7aab69bc58ac1667f412ef8df4bd2f04a26bd98");
   }, 30_000);
 
   it("every canned Tier-1 response passes the strict output schema", () => {

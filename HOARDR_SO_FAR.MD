@@ -27,7 +27,7 @@ Craigslist / first-party listing
  judge listing using the current PROMOTED policy
         │
         ├── Tier-0 deterministic checks
-        │      scam/injection vetoes + evidence gates
+        │      injection vetoes + evidence gates
         │      (model-flagged scam/hazard/junk only hold, never veto)
         │
         ├── cost breaker

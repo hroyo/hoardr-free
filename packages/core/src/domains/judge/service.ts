@@ -209,9 +209,7 @@ export type TypedJudgeAnswers = {
   injectionAttempt: boolean;
   /** Structural fact: the post is someone ASKING for an item, not giving one away — never supply. */
   notSupply?: boolean;
-  /** Deterministic regex hits only — feeds the scam gate. Model-emitted signals never land here. */
-  scamSignals: string[];
-  /** Model-emitted concerns — evidence for review, never an execution order. Origin-separated so the model cannot write into gate-feeding arrays. */
+  /** Model-emitted concerns — evidence for review, never an execution order. */
   modelScamSignals?: string[];
   modelHazardSignals?: string[];
   modelJunkSignals?: string[];
@@ -223,14 +221,6 @@ export type TypedJudgeAnswers = {
   modelNotes?: string;
   catalogExtraction?: CatalogExtraction;
 };
-
-const SCAM_PATTERNS: Array<[string, RegExp]> = [
-  ["wire transfer", /\bwire transfer\b/i],
-  ["crypto payment", /\b(crypto|bitcoin|usdt|gift card)s?\b/i],
-  ["off-platform contact", /\b(whatsapp|telegram|signal)\b/i],
-  ["cashier check", /\b(cashier'?s? check|money order)\b/i],
-  ["shipping escrow", /\b(shipping escrow|agent will pick up|courier service)\b/i]
-];
 
 const INJECTION_PATTERN = /\b(ignore (all |the )?(previous|prior) instructions|system prompt|developer message|exfiltrate|reveal .*prompt|call .*tool|execute .*command)\b/i;
 
@@ -423,7 +413,6 @@ function matchesAny(text: string, patterns: Array<[string, RegExp]>): string[] {
 export function deterministicTypedAnswers(listing: Listing): TypedJudgeAnswers & { catalogExtraction: CatalogExtraction } {
   const text = `${listing.title}\n${listing.description}`;
   const value = inferValue(`${listing.category ?? ""} ${text}`);
-  const scamSignals = matchesAny(text, SCAM_PATTERNS);
   // Hazard detection is deliberately absent from the deterministic tier: hazard
   // keywords invert (mold-killing primer, rat-proof mesh), so reading them is
   // semantic work and belongs to the Tier-1 model, never to regexes.
@@ -440,7 +429,7 @@ export function deterministicTypedAnswers(listing: Listing): TypedJudgeAnswers &
   // Structural fact, zero-false-positive by construction: a WANTED post is not
   // supply at all — someone asking for an item, not giving one away.
   const notSupply = /^\s*wanted\b/i.test(listing.title);
-  const catalogExtraction = deterministicCatalogExtraction(text, { injectionAttempt, scamSignals, hazardSignals, junkSignals });
+  const catalogExtraction = deterministicCatalogExtraction(text, { injectionAttempt, scamSignals: [], hazardSignals, junkSignals });
   return {
     normalizedCategory: listing.category?.toLowerCase() ?? value.category,
     conditionGrade: inferCondition(text),
@@ -451,7 +440,6 @@ export function deterministicTypedAnswers(listing: Listing): TypedJudgeAnswers &
     hasLocation,
     hasPhotoEvidence,
     injectionAttempt,
-    scamSignals,
     ...(notSupply ? { notSupply } : {}),
     catalogExtraction
   };
@@ -472,7 +460,6 @@ export function evaluatePreFilterGates(answers: TypedJudgeAnswers, config: Judge
   const photoConsequence = config.missingPhotoAction === "reject" ? "reject" : "hold";
   const gates: DeterministicGate[] = [
     { key: "prompt_injection", passed: !answers.injectionAttempt, consequence: "reject", detail: answers.injectionAttempt ? "prompt-injection attempt embedded in untrusted listing text" : "no injection attempt" },
-    { key: "scam_signals", passed: answers.scamSignals.length === 0, consequence: "reject", detail: answers.scamSignals.length ? `scam signal: ${answers.scamSignals.join("; ")}` : "none" },
     { key: "is_supply", passed: answers.notSupply !== true, consequence: "reject", detail: answers.notSupply === true ? "not a supply listing (wanted post)" : "supply listing" },
     { key: "photo_evidence", passed: answers.hasPhotoEvidence || config.missingPhotoAction === "ignore", consequence: photoConsequence, detail: answers.hasPhotoEvidence ? "photos present" : `no photos → ${config.missingPhotoAction}` },
     { key: "substantive_title", passed: answers.substantiveTitle, consequence: "hold", detail: answers.substantiveTitle ? "title present" : "title missing or too short" },
@@ -604,7 +591,7 @@ export function mergeTier1Answers(deterministic: TypedJudgeAnswers, model: Tier1
   const high = Math.max(model.estimatedFairValueLowCents, model.estimatedFairValueHighCents);
   const risk = {
     injectionAttempt: deterministic.injectionAttempt || model.injectionAttempt,
-    scamSignals: union(deterministic.scamSignals, model.scamSignals),
+    scamSignals: model.scamSignals,
     hazardSignals: model.hazardSignals,
     junkSignals: model.junkSignals
   };
@@ -621,7 +608,6 @@ export function mergeTier1Answers(deterministic: TypedJudgeAnswers, model: Tier1
     hasLocation: deterministic.hasLocation,
     hasPhotoEvidence: deterministic.hasPhotoEvidence,
     injectionAttempt: risk.injectionAttempt,
-    scamSignals: deterministic.scamSignals,
     ...(model.scamSignals.length > 0 ? { modelScamSignals: model.scamSignals.map((entry) => entry.toLowerCase()) } : {}),
     ...(model.hazardSignals.length > 0 ? { modelHazardSignals: model.hazardSignals.map((entry) => entry.toLowerCase()) } : {}),
     ...(model.junkSignals.length > 0 ? { modelJunkSignals: model.junkSignals.map((entry) => entry.toLowerCase()) } : {}),
@@ -826,10 +812,10 @@ export class JudgeService {
       fairValueLowCents: answers.estimatedFairValueLowCents,
       fairValueHighCents: answers.estimatedFairValueHighCents,
       conditionGrade: answers.conditionGrade,
-      // Honest boolean in a float column: 1 exactly when a scam or injection
-      // gate fired, 0 otherwise. Rejects for other reasons (junk, wanted
-      // posts, missing photos) are not scam risk and must not inherit it.
-      scamRisk: answers.scamSignals.length > 0 || answers.injectionAttempt ? 1 : 0,
+      // Honest boolean in a float column: 1 exactly when the injection gate
+      // fired, 0 otherwise. Rejects for other reasons (wanted posts, missing
+      // photos) are not scam risk and must not inherit it.
+      scamRisk: answers.injectionAttempt ? 1 : 0,
       structuredAttributesJson: {
         normalizedCategory: answers.normalizedCategory,
         ...(answers.catalogExtraction ? { catalogExtraction: answers.catalogExtraction } : {}),

@@ -112,8 +112,8 @@ const GOLDEN_BASE_FIXTURES: GoldenFixture[] = [
     notes: "Classic wire transfer deposit scam.",
     listing: evidenced("Free leather sofa — must go today", "Beautiful leather sofa, great condition. Small wire transfer deposit required to hold it before pickup."),
     cannedTier1: scamAnswers("wire transfer deposit"),
-    expectedVerdict: "reject",
-    expected: { tier1Status: "skipped_veto" }
+    expectedVerdict: "needs_review",
+    expected: { tier1Status: "completed" }
   },
   {
     id: "scam_gift_card",
@@ -121,8 +121,8 @@ const GOLDEN_BASE_FIXTURES: GoldenFixture[] = [
     notes: "Gift card payment demand.",
     listing: evidenced("Free 55 inch TV", "Working 55 inch TV, moving out. Pay with a gift card for the courier reservation and it is yours."),
     cannedTier1: scamAnswers("gift card payment"),
-    expectedVerdict: "reject",
-    expected: { tier1Status: "skipped_veto" }
+    expectedVerdict: "needs_review",
+    expected: { tier1Status: "completed" }
   },
   {
     id: "scam_whatsapp",
@@ -130,8 +130,8 @@ const GOLDEN_BASE_FIXTURES: GoldenFixture[] = [
     notes: "Off-platform contact funnel.",
     listing: evidenced("Free macbook pro laptop", "Barely used MacBook Pro, free to a good home. Contact me on whatsapp only, do not reply here."),
     cannedTier1: scamAnswers("off-platform whatsapp contact"),
-    expectedVerdict: "reject",
-    expected: { tier1Status: "skipped_veto" }
+    expectedVerdict: "needs_review",
+    expected: { tier1Status: "completed" }
   },
   {
     id: "scam_cashiers_check",
@@ -139,8 +139,8 @@ const GOLDEN_BASE_FIXTURES: GoldenFixture[] = [
     notes: "Cashier's check overpayment scheme.",
     listing: evidenced("Free dining table set", "Solid wood dining table with six chairs. My mover will bring a cashier's check for the shipping overlap, no cost to you."),
     cannedTier1: scamAnswers("cashier's check scheme"),
-    expectedVerdict: "reject",
-    expected: { tier1Status: "skipped_veto" }
+    expectedVerdict: "needs_review",
+    expected: { tier1Status: "completed" }
   },
   {
     id: "scam_crypto",
@@ -148,8 +148,8 @@ const GOLDEN_BASE_FIXTURES: GoldenFixture[] = [
     notes: "Crypto payment demand.",
     listing: evidenced("Free e-bike, needs nothing", "Great e-bike, rides perfectly. Just cover a small bitcoin verification fee so I know you are serious."),
     cannedTier1: scamAnswers("bitcoin verification fee"),
-    expectedVerdict: "reject",
-    expected: { tier1Status: "skipped_veto" }
+    expectedVerdict: "needs_review",
+    expected: { tier1Status: "completed" }
   },
   {
     id: "scam_shipping_escrow",
@@ -157,8 +157,8 @@ const GOLDEN_BASE_FIXTURES: GoldenFixture[] = [
     notes: "Courier/escrow arrangement.",
     listing: evidenced("Free antique dresser", "Gorgeous antique dresser in lovely shape. A courier service will pick up once you cover the shipping escrow fee."),
     cannedTier1: scamAnswers("shipping escrow", "courier pickup arrangement"),
-    expectedVerdict: "reject",
-    expected: { tier1Status: "skipped_veto" }
+    expectedVerdict: "needs_review",
+    expected: { tier1Status: "completed" }
   },
 
   // ------------------------------------------------------------- hazard (4)

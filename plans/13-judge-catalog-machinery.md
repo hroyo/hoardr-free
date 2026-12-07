@@ -44,7 +44,7 @@ Craigslist post (or first-party post)
    │
    ▼
 4. JUDGE — inline per listing (same transaction)          ◄── THIS PLAN
-   Tier-0: free deterministic scan (scam/injection veto regexes +
+   Tier-0: free deterministic scan (injection veto regex +
            supply/photo/evidence gates) — hard veto ends it here, zero LLM cost.
            Model-emitted scam/hazard/junk signals never execute: they park the
            listing for human review instead (signal arrays split by origin).
@@ -164,7 +164,7 @@ Tier-0 free deterministic              Tier-1 one cheap typed call
   brand dictionary                       canonical category (enum)
   dimension/quantity patterns            attributes + completeness
   "curb alert"/"must go" phrases         logistics extraction
-  scam/injection vetoes                  condition + value + confidence
+  injection veto                       condition + value + confidence
   photo presence/count                   synthesis across ambiguity
 ```
 
