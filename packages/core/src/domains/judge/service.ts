@@ -1154,6 +1154,16 @@ function regressionResult(input: Omit<JudgeRegressionBackcheckResult, "checkedAt
   };
 }
 
+function normalizeRegressionResultForComparison(entry: Record<string, unknown>): Record<string, unknown> {
+  // `verdictAgreed` was additive hardening evidence. Immutable artifacts written
+  // before that field existed are still valid behavioral evidence: derive the
+  // field from the verdicts they did record instead of manufacturing a regression.
+  if (entry.verdictAgreed === undefined && typeof entry.expectedVerdict === "string" && typeof entry.actualVerdict === "string") {
+    return { ...entry, verdictAgreed: entry.actualVerdict === entry.expectedVerdict };
+  }
+  return entry;
+}
+
 function compareRegressionResults(expectedResults: unknown, actualResults: FixtureResult[]): RegressionMismatch[] {
   if (!Array.isArray(expectedResults)) {
     return [{ fixtureId: "*", field: "results", expected: "array", actual: typeof expectedResults }];
@@ -1162,9 +1172,9 @@ function compareRegressionResults(expectedResults: unknown, actualResults: Fixtu
   const expectedById = new Map<string, Record<string, unknown>>();
   for (const entry of expectedResults) {
     const object = asObject(entry);
-    if (object && typeof object.fixtureId === "string") expectedById.set(object.fixtureId, object);
+    if (object && typeof object.fixtureId === "string") expectedById.set(object.fixtureId, normalizeRegressionResultForComparison(object));
   }
-  const actualById = new Map(actualResults.map((entry) => [entry.fixtureId, entry as unknown as Record<string, unknown>]));
+  const actualById = new Map(actualResults.map((entry) => [entry.fixtureId, normalizeRegressionResultForComparison(entry as unknown as Record<string, unknown>)]));
 
   for (const [fixtureId, expected] of [...expectedById.entries()].sort()) {
     const actual = actualById.get(fixtureId);
@@ -1189,6 +1199,18 @@ function compareRegressionResults(expectedResults: unknown, actualResults: Fixtu
   return mismatches;
 }
 
+
+
+function normalizeRegressionMetricsForComparison(metrics: Record<string, unknown>, normalizedResults: Array<Record<string, unknown>>): Record<string, unknown> {
+  if (metrics.verdictAgreed !== undefined && metrics.verdictAgreementRate !== undefined && metrics.perCategoryVerdict !== undefined) return metrics;
+  const derived = computeMetrics(normalizedResults as unknown as FixtureResult[]);
+  return {
+    ...metrics,
+    verdictAgreed: metrics.verdictAgreed ?? derived.verdictAgreed,
+    verdictAgreementRate: metrics.verdictAgreementRate ?? derived.verdictAgreementRate,
+    perCategoryVerdict: metrics.perCategoryVerdict ?? derived.perCategoryVerdict
+  };
+}
 
 export type JudgeRegressionAlarmCommand = {
   commandName: "judge.regressionBackcheckAlarm";
@@ -1298,8 +1320,16 @@ export async function runJudgeRegressionBackcheck(rows: JudgePolicyRegressionRow
   const artifactResults = artifact?.results;
   const mismatches = artifact && Array.isArray(artifactResults) ? compareRegressionResults(artifactResults, replay.results) : [];
   if (mismatches.length > 0) failures.push(`golden replay behavior diverged in ${mismatches.length} field(s)`);
-  if (artifact && asObject(artifact.metrics) && stableGoldenJson(artifact.metrics) !== stableGoldenJson(replay.metrics)) {
-    failures.push("golden replay metrics diverged from the immutable promotion-time artifact");
+  const artifactMetrics = artifact ? asObject(artifact.metrics) : undefined;
+  if (artifact && artifactMetrics && Array.isArray(artifactResults)) {
+    const normalizedArtifactResults = artifactResults
+      .map((entry) => asObject(entry))
+      .filter((entry): entry is Record<string, unknown> => !!entry)
+      .map(normalizeRegressionResultForComparison);
+    const comparableArtifactMetrics = normalizeRegressionMetricsForComparison(artifactMetrics, normalizedArtifactResults);
+    if (stableGoldenJson(comparableArtifactMetrics) !== stableGoldenJson(replay.metrics)) {
+      failures.push("golden replay metrics diverged from the immutable promotion-time artifact");
+    }
   }
 
   return regressionResult({

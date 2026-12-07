@@ -49,6 +49,20 @@ describe("judge regression backcheck", () => {
     expect(backcheck.currentMetrics?.agreementRate).toBe(1);
   });
 
+  it("treats pre-hardening artifacts without additive verdict metrics as compatible evidence", async () => {
+    const row = await passingRow();
+    const golden = row.metricsJson.golden as { metrics: Record<string, unknown>; results: Array<Record<string, unknown>> };
+    delete golden.metrics.verdictAgreed;
+    delete golden.metrics.verdictAgreementRate;
+    delete golden.metrics.perCategoryVerdict;
+    for (const result of golden.results) delete result.verdictAgreed;
+
+    const backcheck = await runJudgeRegressionBackcheck([row]);
+    expect(backcheck.status).toBe("passed");
+    expect(backcheck.failures).toEqual([]);
+    expect(backcheck.mismatches).toEqual([]);
+  });
+
   it("fails closed with field-level evidence when replay behavior diverges", async () => {
     const row = await passingRow();
     const golden = row.metricsJson.golden as { results: Array<Record<string, unknown>> };
