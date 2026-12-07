@@ -16,7 +16,7 @@ const STEPS: Step[] = [
   { kind: "line", pose: "searchSide", text: "junk", burst: 2 },
   { kind: "line", pose: "searchFar", text: "seriously", burst: 3 },
   { kind: "line", pose: "hidden", text: "AH-HA!", revealPose: "triumphant" },
-  { kind: "line", pose: "proof", text: "can you believe someone is giving this gem away?" },
+  { kind: "line", pose: "proof", text: "can you believe a human is giving this away?" },
   { kind: "line", pose: "cover", text: "hi. i'm hoardr. i find free stuff humans no longer want and give it to humans who do." },
   { kind: "finale", pose: "full", text: "when i find something worth your time, i need somewhere to send the proof. no account, no loot — those are the rules of the curb." }
 ];
