@@ -13,10 +13,10 @@ type Step =
   | { kind: "finale"; text: string; pose: Pose };
 
 const STEPS: Step[] = [
-  { kind: "line", pose: "searchNear", text: "down here" },
-  { kind: "line", pose: "searchSide", text: "looks broken.", burst: 1 },
-  { kind: "line", pose: "searchFar", text: "looks fake.", burst: 2 },
-  { kind: "line", pose: "hidden", text: "AH-HA!", burst: 3, revealPose: "triumphant" },
+  { kind: "line", pose: "searchNear", text: "down here", burst: 1 },
+  { kind: "line", pose: "searchSide", text: "looks broken.", burst: 2 },
+  { kind: "line", pose: "searchFar", text: "looks fake.", burst: 3 },
+  { kind: "line", pose: "hidden", text: "AH-HA!", revealPose: "triumphant" },
   { kind: "line", pose: "triumphant", text: "you wouldn't believe what some people give away for free." },
   { kind: "line", pose: "cover", text: "hi. i'm hoardr. i find free stuff humans no longer want and give it to humans who do." },
   { kind: "ask", id: "what", pose: "full", prompt: "what brings you here?", placeholder: "moving, a crib, camping gear…" },
@@ -119,9 +119,9 @@ type CardBurstOrigin = {
 };
 
 const CARD_BURST_ORIGINS: Record<number, CardBurstOrigin> = {
-  1: { xRatio: 0.9, yRatio: 0.6, horizontalDirection: -1, vertical: "up" },
-  2: { xRatio: 0.61, yRatio: 0.07, vertical: "down" },
-  3: { xRatio: 0.5, yRatio: 0.96, vertical: "up" }
+  1: { xRatio: 0.5, yRatio: 0.96, vertical: "up" },
+  2: { xRatio: 0.9, yRatio: 0.6, horizontalDirection: -1, vertical: "up" },
+  3: { xRatio: 0.6, yRatio: 0.12, vertical: "down" }
 };
 
 const tossEase = Easing.bezier(0.23, 1, 0.32, 1);
@@ -512,8 +512,10 @@ export default function OnboardingScreen() {
   const [lineReady, setLineReady] = useState(false);
   const [tapPromptVisible, setTapPromptVisible] = useState(false);
   const [revealTriggered, setRevealTriggered] = useState(false);
+  const [activeBurst, setActiveBurst] = useState<number>();
   const [answers, setAnswers] = useState<{ what?: string; where?: string; name?: string }>({});
   const [input, setInput] = useState("");
+  const advanceTimeoutRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const insets = useSafeAreaInsets();
   const { height: screenHeight } = useWindowDimensions();
   const reducedMotion = useReducedMotion();
@@ -524,6 +526,10 @@ export default function OnboardingScreen() {
       .replace("{{what}}", answers.what?.trim() || "treasure")
       .replace("{{where}}", answers.where?.trim() || "the neighborhood")
       .replace("{{name}}", answers.name?.trim() || "friend");
+
+  useEffect(() => () => {
+    if (advanceTimeoutRef.current !== undefined) clearTimeout(advanceTimeoutRef.current);
+  }, []);
 
   useEffect(() => {
     if (!revealTriggered) return;
@@ -557,6 +563,20 @@ export default function OnboardingScreen() {
     setStepIndex((current) => current + 1);
   };
 
+  const handleLineAdvance = () => {
+    if (activeBurst !== undefined) return;
+    if (step.kind === "line" && step.burst) {
+      setActiveBurst(step.burst);
+      advanceTimeoutRef.current = setTimeout(() => {
+        advanceTimeoutRef.current = undefined;
+        setActiveBurst(undefined);
+        advance();
+      }, reducedMotion ? 420 : 620);
+      return;
+    }
+    advance();
+  };
+
   const submitAnswer = () => {
     if (!input.trim() || step?.kind !== "ask") return;
     setAnswers((current) => ({ ...current, [step.id]: input.trim() }));
@@ -572,11 +592,16 @@ export default function OnboardingScreen() {
   };
 
   const resetFlow = () => {
+    if (advanceTimeoutRef.current !== undefined) {
+      clearTimeout(advanceTimeoutRef.current);
+      advanceTimeoutRef.current = undefined;
+    }
     resetOnboardingState();
     setStepIndex(0);
     setLineReady(false);
     setTapPromptVisible(false);
     setRevealTriggered(false);
+    setActiveBurst(undefined);
     setAnswers({});
     setInput("");
   };
@@ -593,7 +618,7 @@ export default function OnboardingScreen() {
       <View pointerEvents="none" style={{ position: "absolute", top: 0, bottom: 0, left: 0, right: 0, overflow: "hidden", alignItems: "center", justifyContent: "flex-end" }}>
         <Mascot pose={mascotPose} />
       </View>
-      {step.kind === "line" && step.burst ? <FlyingCards key={`${stepIndex}-${step.burst}`} burst={step.burst} /> : null}
+      {activeBurst !== undefined ? <FlyingCards key={`${stepIndex}-${activeBurst}`} burst={activeBurst} /> : null}
       <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
         <ScrollView
           contentContainerStyle={{ flexGrow: 1, paddingHorizontal: 24, paddingTop: insets.top + 18, paddingBottom: insets.bottom + 12 }}
@@ -669,7 +694,7 @@ export default function OnboardingScreen() {
       </KeyboardAvoidingView>
       {step.kind === "line" && lineReady ? (
         <Pressable
-          onPress={advance}
+          onPress={handleLineAdvance}
           accessibilityRole="button"
           accessibilityLabel={tapPrompt}
           style={{ position: "absolute", top: 0, bottom: 0, left: 0, right: 0 }}
