@@ -18,7 +18,7 @@ const STEPS: Step[] = [
   { kind: "line", pose: "hidden", text: "looks fake.", burst: 2 },
   { kind: "line", pose: "hidden", text: "AH-HA!", burst: 3, revealPose: "triumphant" },
   { kind: "line", pose: "triumphant", text: "you wouldn't believe what some people give away for free." },
-  { kind: "line", pose: "full", text: "hi. i'm hoardr. i find free stuff." },
+  { kind: "line", pose: "full", text: "hi. i'm hoardr. i find free stuff humans no longer want and give it to humans who do." },
   { kind: "ask", id: "what", pose: "full", prompt: "what brings you here?", placeholder: "moving, a crib, camping gear…" },
   { kind: "ask", id: "where", pose: "full", prompt: "where do you live?", placeholder: "san francisco, oakland, near the lake…" },
   { kind: "ask", id: "name", pose: "full", prompt: "and what should we call you?", placeholder: "your name" },
