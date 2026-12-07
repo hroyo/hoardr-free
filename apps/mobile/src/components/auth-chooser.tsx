@@ -3,7 +3,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { SymbolView } from "expo-symbols";
 import { fontFamilyTokens, radiusTokens, typeScaleTokens } from "@hoardr/brand";
 import { useColorTokens } from "@hoardr/ui";
-import { AuthBubbleField } from "@/components/auth-bubble-field";
+import { AuthItemPile } from "@/components/auth-item-pile";
 import type { ReactNode } from "react";
 
 export type AuthChooserProps = {
@@ -72,7 +72,7 @@ export function AuthChooser({ busy, error, onEmail, onGoogle, onPhone, phoneEnab
   return (
     <View style={{ flex: 1, backgroundColor: colorTokens.background, paddingHorizontal: 24, paddingTop: insets.top + 18, paddingBottom: insets.bottom + 18 }}>
       <View style={{ flex: 1 }}>
-        <AuthBubbleField />
+        <AuthItemPile />
       </View>
 
       <View style={{ gap: 12 }}>
