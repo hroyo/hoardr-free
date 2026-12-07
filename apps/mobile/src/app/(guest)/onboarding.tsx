@@ -14,7 +14,7 @@ type Step =
 
 const STEPS: Step[] = [
   { kind: "line", pose: "searchNear", text: "down here", burst: 1 },
-  { kind: "line", pose: "searchSide", text: "looks broken.", burst: 2 },
+  { kind: "line", pose: "searchSide", text: "junk.", burst: 2 },
   { kind: "line", pose: "searchFar", text: "looks fake.", burst: 3 },
   { kind: "line", pose: "hidden", text: "AH-HA!", revealPose: "triumphant" },
   { kind: "line", pose: "triumphant", text: "you wouldn't believe what some people give away for free." },
