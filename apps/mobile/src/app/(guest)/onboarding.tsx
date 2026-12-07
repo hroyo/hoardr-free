@@ -6,16 +6,16 @@ import Animated, { Easing, useAnimatedStyle, useReducedMotion, useSharedValue, w
 import { colorTokens, fontFamilyTokens, radiusTokens, typeScaleTokens } from "@hoardr/brand";
 import { markOnboarded, stashPendingWant } from "@/lib/onboarding";
 
-type Pose = "hidden" | "triumphant" | "cover" | "full";
+type Pose = "searchNear" | "searchSide" | "searchFar" | "hidden" | "triumphant" | "cover" | "full";
 type Step =
   | { kind: "line"; text: string; pose: Pose; burst?: number; revealPose?: Pose }
   | { kind: "ask"; id: "what" | "where" | "name"; prompt: string; placeholder: string; pose: Pose }
   | { kind: "finale"; text: string; pose: Pose };
 
 const STEPS: Step[] = [
-  { kind: "line", pose: "hidden", text: "down here…" },
-  { kind: "line", pose: "hidden", text: "looks broken.", burst: 1 },
-  { kind: "line", pose: "hidden", text: "looks fake.", burst: 2 },
+  { kind: "line", pose: "searchNear", text: "maybe down here…" },
+  { kind: "line", pose: "searchSide", text: "looks broken.", burst: 1 },
+  { kind: "line", pose: "searchFar", text: "looks fake.", burst: 2 },
   { kind: "line", pose: "hidden", text: "AH-HA!", burst: 3, revealPose: "triumphant" },
   { kind: "line", pose: "triumphant", text: "you wouldn't believe what some people give away for free." },
   { kind: "line", pose: "cover", text: "hi. i'm hoardr. i find free stuff humans no longer want and give it to humans who do." },
@@ -29,22 +29,31 @@ const raccoonWidth = 220;
 const raccoonHeight = raccoonWidth * (888 / 520);
 const pawWidth = 176;
 const pawHeight = pawWidth * (421 / 320);
+const upsideDownWidth = 132;
+const upsideDownHeight = upsideDownWidth * (888 / 520);
 
 type PoseFrame = { opacity: number; y: number; scale: number; rotate: number };
+type PawPoseFrame = PoseFrame & { xRatio: number };
 
 const HIDDEN_RACCOON_FRAME: PoseFrame = { opacity: 0, y: 280, scale: 0.62, rotate: -10 };
 const RACCOON_POSES: Record<Pose, PoseFrame> = {
+  searchNear: HIDDEN_RACCOON_FRAME,
+  searchSide: HIDDEN_RACCOON_FRAME,
+  searchFar: HIDDEN_RACCOON_FRAME,
   hidden: HIDDEN_RACCOON_FRAME,
   triumphant: HIDDEN_RACCOON_FRAME,
   cover: { opacity: 1, y: 0, scale: 1, rotate: 0 },
   full: { opacity: 1, y: 52, scale: 0.86, rotate: 0 }
 };
 
-const PAW_POSES: Record<Pose, PoseFrame> = {
-  hidden: { opacity: 0, y: 270, scale: 0.62, rotate: -14 },
-  triumphant: { opacity: 1, y: 10, scale: 1.08, rotate: -7 },
-  cover: { opacity: 0, y: 170, scale: 0.72, rotate: 5 },
-  full: { opacity: 0, y: 170, scale: 0.72, rotate: 5 }
+const PAW_POSES: Record<Pose, PawPoseFrame> = {
+  searchNear: { opacity: 1, y: 80, scale: 0.48, rotate: -18, xRatio: -0.28 },
+  searchSide: { opacity: 1, y: 20, scale: 0.36, rotate: -45, xRatio: -0.42 },
+  searchFar: { opacity: 0, y: -160, scale: 0.22, rotate: -85, xRatio: -0.52 },
+  hidden: { opacity: 0, y: 270, scale: 0.62, rotate: -14, xRatio: 0 },
+  triumphant: { opacity: 1, y: 10, scale: 1.08, rotate: -7, xRatio: 0 },
+  cover: { opacity: 0, y: 170, scale: 0.72, rotate: 5, xRatio: 0 },
+  full: { opacity: 0, y: 170, scale: 0.72, rotate: 5, xRatio: 0 }
 };
 
 const raccoonImage = require("../../../assets/images/raccoon-pawsup-520.webp");
@@ -316,9 +325,12 @@ function FullRaccoon({ pose }: { pose: Pose }) {
 }
 
 function RevealPaw({ pose }: { pose: Pose }) {
+  const { width: screenWidth } = useWindowDimensions();
   const target = PAW_POSES[pose];
+  const targetX = target.xRatio * screenWidth;
   const reduced = useReducedMotion();
   const opacity = useSharedValue(target.opacity);
+  const translateX = useSharedValue(targetX);
   const translateY = useSharedValue(target.y);
   const scale = useSharedValue(target.scale);
   const rotate = useSharedValue(target.rotate);
@@ -329,6 +341,7 @@ function RevealPaw({ pose }: { pose: Pose }) {
     if (pose === "triumphant") {
       const delay = reduced ? 0 : 170;
       opacity.set(withDelay(delay, withTiming(target.opacity, { duration: reduced ? 80 : 90, easing })));
+      translateX.set(withDelay(delay, withTiming(targetX, { duration: reduced ? 100 : 190, easing })));
       translateY.set(withDelay(delay, withSequence(
         withTiming(reduced ? target.y : target.y - 24, { duration: reduced ? 100 : 190, easing }),
         withSpring(target.y, { duration: reduced ? 100 : 260, dampingRatio: 0.58 })
@@ -346,14 +359,16 @@ function RevealPaw({ pose }: { pose: Pose }) {
 
     const duration = reduced ? 90 : pose === "cover" || pose === "full" ? 150 : 220;
     opacity.set(withTiming(target.opacity, { duration, easing }));
+    translateX.set(withTiming(targetX, { duration, easing }));
     translateY.set(withTiming(target.y, { duration, easing }));
     scale.set(withTiming(target.scale, { duration, easing }));
     rotate.set(withTiming(target.rotate, { duration, easing }));
-  }, [pose, target, reduced, opacity, translateY, scale, rotate]);
+  }, [pose, target, targetX, reduced, opacity, translateX, translateY, scale, rotate]);
 
   const animatedStyle = useAnimatedStyle(() => ({
     opacity: opacity.get(),
     transform: [
+      { translateX: translateX.get() },
       { translateY: translateY.get() },
       { rotate: `${rotate.get()}deg` },
       { scale: scale.get() }
@@ -370,11 +385,56 @@ function RevealPaw({ pose }: { pose: Pose }) {
   );
 }
 
+function SearchFeet({ pose }: { pose: Pose }) {
+  const visible = pose === "searchFar";
+  const { width: screenWidth } = useWindowDimensions();
+  const targetX = screenWidth * -0.26;
+  const reduced = useReducedMotion();
+  const opacity = useSharedValue(0);
+  const translateX = useSharedValue(targetX);
+  const translateY = useSharedValue(-64);
+  const rotate = useSharedValue(142);
+
+  useEffect(() => {
+    const duration = reduced ? 90 : visible ? 260 : 150;
+    const easing = Easing.bezier(0.23, 1, 0.32, 1);
+    opacity.set(withTiming(visible ? 1 : 0, { duration, easing }));
+    translateX.set(withTiming(targetX, { duration, easing }));
+    translateY.set(visible
+      ? withSpring(0, { duration: reduced ? 100 : 320, dampingRatio: 0.68 })
+      : withTiming(-64, { duration, easing }));
+    rotate.set(withTiming(visible ? 172 : 142, { duration, easing }));
+  }, [visible, targetX, reduced, opacity, translateX, translateY, rotate]);
+
+  const animatedStyle = useAnimatedStyle(() => ({
+    opacity: opacity.get(),
+    transform: [
+      { translateX: translateX.get() },
+      { translateY: translateY.get() },
+      { rotate: `${rotate.get()}deg` }
+    ]
+  }));
+
+  return (
+    <View
+      pointerEvents="none"
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+      style={{ position: "absolute", top: 0, left: 0, right: 0, height: 42, overflow: "hidden" }}
+    >
+      <Animated.View style={[{ position: "absolute", top: 0, left: "50%", marginLeft: -upsideDownWidth / 2 }, animatedStyle]}>
+        <Image source={raccoonImage} style={{ width: upsideDownWidth, height: upsideDownHeight }} resizeMode="contain" accessibilityIgnoresInvertColors />
+      </Animated.View>
+    </View>
+  );
+}
+
 function Mascot({ pose }: { pose: Pose }) {
   return (
     <View style={{ position: "absolute", top: 0, bottom: 0, left: 0, right: 0 }} pointerEvents="none">
       <FullRaccoon pose={pose} />
       <RevealPaw pose={pose} />
+      <SearchFeet pose={pose} />
     </View>
   );
 }
