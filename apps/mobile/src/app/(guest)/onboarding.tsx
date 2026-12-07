@@ -63,7 +63,7 @@ type FlyingCardSpec = {
   width: number;
   height: number;
   startX: number;
-  bottom: number;
+  startOffset: number;
   endX: number;
   endY: number;
   rotate: number;
@@ -78,35 +78,48 @@ type FlyingCardSpec = {
 };
 
 const FIRST_CARD_BURST: FlyingCardSpec[] = [
-  { width: 46, height: 60, startX: -18, bottom: 42, endX: -122, endY: -255, rotate: -74, delay: 0, endScale: 1.32, depth: "near", tiltX: 24, tiltY: -28, skewX: -8, skewY: 4, tone: "light" },
-  { width: 54, height: 42, startX: 16, bottom: 52, endX: 112, endY: -218, rotate: 66, delay: 30, endScale: 0.48, depth: "far", tiltX: -18, tiltY: 22, skewX: 7, skewY: -5, tone: "mid" },
-  { width: 40, height: 54, startX: 2, bottom: 30, endX: -48, endY: -314, rotate: -102, delay: 58, endScale: 1.18, depth: "near", tiltX: -28, tiltY: -20, skewX: 10, skewY: 3, tone: "dark" },
-  { width: 56, height: 44, startX: 26, bottom: 46, endX: 64, endY: -282, rotate: 92, delay: 84, endScale: 0.56, depth: "far", tiltX: 16, tiltY: 30, skewX: -6, skewY: -7, tone: "light" }
+  { width: 46, height: 60, startX: -18, startOffset: 42, endX: -122, endY: -255, rotate: -74, delay: 0, endScale: 1.32, depth: "near", tiltX: 24, tiltY: -28, skewX: -8, skewY: 4, tone: "light" },
+  { width: 54, height: 42, startX: 16, startOffset: 52, endX: 112, endY: -218, rotate: 66, delay: 30, endScale: 0.48, depth: "far", tiltX: -18, tiltY: 22, skewX: 7, skewY: -5, tone: "mid" },
+  { width: 40, height: 54, startX: 2, startOffset: 30, endX: -48, endY: -314, rotate: -102, delay: 58, endScale: 1.18, depth: "near", tiltX: -28, tiltY: -20, skewX: 10, skewY: 3, tone: "dark" },
+  { width: 56, height: 44, startX: 26, startOffset: 46, endX: 64, endY: -282, rotate: 92, delay: 84, endScale: 0.56, depth: "far", tiltX: 16, tiltY: 30, skewX: -6, skewY: -7, tone: "light" }
 ];
 
 const SECOND_CARD_BURST: FlyingCardSpec[] = [
-  { width: 48, height: 62, startX: -20, bottom: 38, endX: -154, endY: -296, rotate: -108, delay: 0, endScale: 0.52, depth: "far", tiltX: -20, tiltY: 26, skewX: 8, skewY: -4, tone: "mid" },
-  { width: 58, height: 44, startX: 18, bottom: 54, endX: 148, endY: -258, rotate: 88, delay: 18, endScale: 1.42, depth: "near", tiltX: 28, tiltY: -30, skewX: -10, skewY: 6, tone: "light" },
-  { width: 42, height: 56, startX: 0, bottom: 28, endX: -82, endY: -352, rotate: -132, delay: 38, endScale: 1.24, depth: "near", tiltX: -30, tiltY: -24, skewX: 12, skewY: -3, tone: "light" },
-  { width: 54, height: 46, startX: 28, bottom: 44, endX: 86, endY: -334, rotate: 116, delay: 58, endScale: 0.44, depth: "far", tiltX: 18, tiltY: 34, skewX: -7, skewY: 8, tone: "dark" },
-  { width: 38, height: 50, startX: -8, bottom: 50, endX: 22, endY: -390, rotate: 148, delay: 76, endScale: 1.54, depth: "near", tiltX: 34, tiltY: 18, skewX: -12, skewY: -6, tone: "mid" },
-  { width: 52, height: 42, startX: 12, bottom: 34, endX: -126, endY: -226, rotate: -76, delay: 92, endScale: 0.38, depth: "far", tiltX: -16, tiltY: -30, skewX: 6, skewY: 5, tone: "dark" },
-  { width: 44, height: 58, startX: -24, bottom: 48, endX: 108, endY: -284, rotate: 128, delay: 104, endScale: 1.34, depth: "near", tiltX: -26, tiltY: 24, skewX: 9, skewY: -8, tone: "light" },
-  { width: 60, height: 42, startX: 20, bottom: 36, endX: -96, endY: -244, rotate: -118, delay: 116, endScale: 0.5, depth: "far", tiltX: 22, tiltY: -18, skewX: -8, skewY: 4, tone: "mid" }
+  { width: 48, height: 62, startX: -20, startOffset: 38, endX: -154, endY: -296, rotate: -108, delay: 0, endScale: 0.52, depth: "far", tiltX: -20, tiltY: 26, skewX: 8, skewY: -4, tone: "mid" },
+  { width: 58, height: 44, startX: 18, startOffset: 54, endX: 148, endY: -258, rotate: 88, delay: 18, endScale: 1.42, depth: "near", tiltX: 28, tiltY: -30, skewX: -10, skewY: 6, tone: "light" },
+  { width: 42, height: 56, startX: 0, startOffset: 28, endX: -82, endY: -352, rotate: -132, delay: 38, endScale: 1.24, depth: "near", tiltX: -30, tiltY: -24, skewX: 12, skewY: -3, tone: "light" },
+  { width: 54, height: 46, startX: 28, startOffset: 44, endX: 86, endY: -334, rotate: 116, delay: 58, endScale: 0.44, depth: "far", tiltX: 18, tiltY: 34, skewX: -7, skewY: 8, tone: "dark" },
+  { width: 38, height: 50, startX: -8, startOffset: 50, endX: 22, endY: -390, rotate: 148, delay: 76, endScale: 1.54, depth: "near", tiltX: 34, tiltY: 18, skewX: -12, skewY: -6, tone: "mid" },
+  { width: 52, height: 42, startX: 12, startOffset: 34, endX: -126, endY: -226, rotate: -76, delay: 92, endScale: 0.38, depth: "far", tiltX: -16, tiltY: -30, skewX: 6, skewY: 5, tone: "dark" },
+  { width: 44, height: 58, startX: -24, startOffset: 48, endX: 108, endY: -284, rotate: 128, delay: 104, endScale: 1.34, depth: "near", tiltX: -26, tiltY: 24, skewX: 9, skewY: -8, tone: "light" },
+  { width: 60, height: 42, startX: 20, startOffset: 36, endX: -96, endY: -244, rotate: -118, delay: 116, endScale: 0.5, depth: "far", tiltX: 22, tiltY: -18, skewX: -8, skewY: 4, tone: "mid" }
 ];
 
 const THIRD_CARD_BURST: FlyingCardSpec[] = [
-  { width: 50, height: 64, startX: -22, bottom: 34, endX: -180, endY: -330, rotate: -138, delay: 0, endScale: 0.48, depth: "far", tiltX: -22, tiltY: 30, skewX: 9, skewY: -5, tone: "mid" },
-  { width: 60, height: 46, startX: 18, bottom: 50, endX: 164, endY: -290, rotate: 104, delay: 12, endScale: 1.48, depth: "near", tiltX: 30, tiltY: -32, skewX: -11, skewY: 6, tone: "light" },
-  { width: 42, height: 58, startX: 0, bottom: 24, endX: -92, endY: -390, rotate: -152, delay: 28, endScale: 1.3, depth: "near", tiltX: -32, tiltY: -24, skewX: 13, skewY: -3, tone: "light" },
-  { width: 56, height: 46, startX: 30, bottom: 42, endX: 96, endY: -370, rotate: 136, delay: 44, endScale: 0.42, depth: "far", tiltX: 18, tiltY: 36, skewX: -7, skewY: 8, tone: "dark" },
-  { width: 38, height: 52, startX: -10, bottom: 52, endX: 34, endY: -430, rotate: 168, delay: 56, endScale: 1.62, depth: "near", tiltX: 36, tiltY: 18, skewX: -13, skewY: -6, tone: "mid" },
-  { width: 52, height: 42, startX: 14, bottom: 32, endX: -142, endY: -250, rotate: -92, delay: 70, endScale: 0.36, depth: "far", tiltX: -17, tiltY: -32, skewX: 7, skewY: 5, tone: "dark" },
-  { width: 44, height: 58, startX: -26, bottom: 48, endX: 118, endY: -315, rotate: 142, delay: 82, endScale: 1.38, depth: "near", tiltX: -27, tiltY: 25, skewX: 10, skewY: -8, tone: "light" },
-  { width: 62, height: 42, startX: 22, bottom: 36, endX: -110, endY: -270, rotate: -128, delay: 94, endScale: 0.48, depth: "far", tiltX: 24, tiltY: -18, skewX: -8, skewY: 4, tone: "mid" },
-  { width: 72, height: 52, startX: -4, bottom: 20, endX: 44, endY: -190, rotate: 210, delay: 116, endScale: 2.15, depth: "near", tiltX: 42, tiltY: -36, skewX: -14, skewY: 8, tone: "light" },
-  { width: 48, height: 64, startX: 8, bottom: 28, endX: -32, endY: -410, rotate: -176, delay: 132, endScale: 1.5, depth: "near", tiltX: -36, tiltY: 28, skewX: 12, skewY: -7, tone: "light" }
+  { width: 50, height: 64, startX: -22, startOffset: 34, endX: -180, endY: -330, rotate: -138, delay: 0, endScale: 0.48, depth: "far", tiltX: -22, tiltY: 30, skewX: 9, skewY: -5, tone: "mid" },
+  { width: 60, height: 46, startX: 18, startOffset: 50, endX: 164, endY: -290, rotate: 104, delay: 12, endScale: 1.48, depth: "near", tiltX: 30, tiltY: -32, skewX: -11, skewY: 6, tone: "light" },
+  { width: 42, height: 58, startX: 0, startOffset: 24, endX: -92, endY: -390, rotate: -152, delay: 28, endScale: 1.3, depth: "near", tiltX: -32, tiltY: -24, skewX: 13, skewY: -3, tone: "light" },
+  { width: 56, height: 46, startX: 30, startOffset: 42, endX: 96, endY: -370, rotate: 136, delay: 44, endScale: 0.42, depth: "far", tiltX: 18, tiltY: 36, skewX: -7, skewY: 8, tone: "dark" },
+  { width: 38, height: 52, startX: -10, startOffset: 52, endX: 34, endY: -430, rotate: 168, delay: 56, endScale: 1.62, depth: "near", tiltX: 36, tiltY: 18, skewX: -13, skewY: -6, tone: "mid" },
+  { width: 52, height: 42, startX: 14, startOffset: 32, endX: -142, endY: -250, rotate: -92, delay: 70, endScale: 0.36, depth: "far", tiltX: -17, tiltY: -32, skewX: 7, skewY: 5, tone: "dark" },
+  { width: 44, height: 58, startX: -26, startOffset: 48, endX: 118, endY: -315, rotate: 142, delay: 82, endScale: 1.38, depth: "near", tiltX: -27, tiltY: 25, skewX: 10, skewY: -8, tone: "light" },
+  { width: 62, height: 42, startX: 22, startOffset: 36, endX: -110, endY: -270, rotate: -128, delay: 94, endScale: 0.48, depth: "far", tiltX: 24, tiltY: -18, skewX: -8, skewY: 4, tone: "mid" },
+  { width: 72, height: 52, startX: -4, startOffset: 20, endX: 44, endY: -190, rotate: 210, delay: 116, endScale: 2.15, depth: "near", tiltX: 42, tiltY: -36, skewX: -14, skewY: 8, tone: "light" },
+  { width: 48, height: 64, startX: 8, startOffset: 28, endX: -32, endY: -410, rotate: -176, delay: 132, endScale: 1.5, depth: "near", tiltX: -36, tiltY: 28, skewX: 12, skewY: -7, tone: "light" }
 ];
+
+type CardBurstOrigin = {
+  xRatio: number;
+  yRatio: number;
+  horizontalDirection?: -1 | 1;
+  vertical: "up" | "down";
+};
+
+const CARD_BURST_ORIGINS: Record<number, CardBurstOrigin> = {
+  1: { xRatio: 0.9, yRatio: 0.6, horizontalDirection: -1, vertical: "up" },
+  2: { xRatio: 0.61, yRatio: 0.07, vertical: "down" },
+  3: { xRatio: 0.5, yRatio: 0.96, vertical: "up" }
+};
 
 const tossEase = Easing.bezier(0.23, 1, 0.32, 1);
 
@@ -147,8 +160,8 @@ function TypewriterLine({ text, onDone }: { text: string; onDone: () => void }) 
   );
 }
 
-function FlyingCard({ spec }: { spec: FlyingCardSpec }) {
-  const { width: screenWidth } = useWindowDimensions();
+function FlyingCard({ spec, origin }: { spec: FlyingCardSpec; origin: CardBurstOrigin }) {
+  const { width: screenWidth, height: screenHeight } = useWindowDimensions();
   const reduced = useReducedMotion();
   const opacity = useSharedValue(0);
   const translateX = useSharedValue(0);
@@ -160,12 +173,18 @@ function FlyingCard({ spec }: { spec: FlyingCardSpec }) {
 
   useEffect(() => {
     const duration = reduced ? 260 : 420;
-    const direction = spec.endX === 0 ? (spec.startX < 0 ? -1 : 1) : Math.sign(spec.endX);
+    const specDirection = spec.endX === 0 ? (spec.startX < 0 ? -1 : 1) : Math.sign(spec.endX);
+    const direction = origin.horizontalDirection ?? specDirection;
     const targetX = reduced
       ? direction * screenWidth * 0.12
       : direction * screenWidth * (0.68 + Math.min(0.28, Math.abs(spec.endX) / 500));
-    const targetY = reduced ? -36 : spec.endY * 0.55;
-    const dropY = reduced ? -12 : 120 + (spec.height % 34);
+    const upwardY = spec.endY * 0.55;
+    const targetY = reduced
+      ? (origin.vertical === "down" ? 36 : -36)
+      : origin.vertical === "down" ? -upwardY : upwardY;
+    const dropY = reduced
+      ? (origin.vertical === "down" ? 72 : -12)
+      : origin.vertical === "down" ? targetY + 90 + (spec.height % 34) : 120 + (spec.height % 34);
     const riseDuration = Math.round(duration * 0.38);
     const targetRotate = reduced ? spec.rotate * 0.08 : spec.rotate * 3;
     const targetScale = reduced ? Math.min(0.9, spec.endScale) : spec.endScale;
@@ -183,7 +202,7 @@ function FlyingCard({ spec }: { spec: FlyingCardSpec }) {
     tiltX.set(withDelay(spec.delay, withTiming(reduced ? spec.tiltX * 0.1 : spec.tiltX, { duration, easing: Easing.linear })));
     tiltY.set(withDelay(spec.delay, withTiming(reduced ? spec.tiltY * 0.1 : spec.tiltY, { duration, easing: Easing.linear })));
     scale.set(withDelay(spec.delay, withTiming(targetScale, { duration, easing: tossEase })));
-  }, [opacity, reduced, rotate, scale, screenWidth, spec, tiltX, tiltY, translateX, translateY]);
+  }, [opacity, origin, reduced, rotate, scale, screenWidth, spec, tiltX, tiltY, translateX, translateY]);
 
   const animatedStyle = useAnimatedStyle(() => ({
     opacity: opacity.get() * (spec.depth === "near" ? 1 : 0.72),
@@ -200,16 +219,18 @@ function FlyingCard({ spec }: { spec: FlyingCardSpec }) {
     ]
   }));
 
+  const startLeft = screenWidth * origin.xRatio + spec.startX - spec.width / 2;
+  const startTop = screenHeight * origin.yRatio + spec.startOffset - 44 - spec.height / 2;
+
   return (
     <Animated.View
       style={[
         {
           position: "absolute",
-          left: "50%",
-          bottom: spec.bottom,
+          left: startLeft,
+          top: startTop,
           width: spec.width,
           height: spec.height,
-          marginLeft: spec.startX - spec.width / 2,
           zIndex: spec.depth === "near" ? 30 : 8,
           backgroundColor: spec.tone === "light" ? colorTokens.ink : spec.tone === "mid" ? colorTokens.raccoonGray : colorTokens.surfaceInputEnd
         },
@@ -221,9 +242,10 @@ function FlyingCard({ spec }: { spec: FlyingCardSpec }) {
 
 function FlyingCards({ burst }: { burst: number }) {
   const specs = burst === 1 ? FIRST_CARD_BURST : burst === 2 ? SECOND_CARD_BURST : THIRD_CARD_BURST;
+  const origin = CARD_BURST_ORIGINS[burst] ?? CARD_BURST_ORIGINS[3];
   return (
     <View pointerEvents="none" style={{ position: "absolute", top: 0, bottom: 0, left: 0, right: 0 }}>
-      {specs.map((spec, index) => <FlyingCard key={`${burst}-${index}`} spec={spec} />)}
+      {specs.map((spec, index) => <FlyingCard key={`${burst}-${index}`} spec={spec} origin={origin} />)}
     </View>
   );
 }
