@@ -129,11 +129,11 @@ const CARD_BURST_ORIGINS: Record<number, CardBurstOrigin> = {
 };
 
 const TYPING_DELAY_BY_POSE: Partial<Record<Pose, number>> = {
-  searchSide: 380,
-  searchFar: 380,
-  proof: 430,
-  cover: 500,
-  full: 340
+  searchSide: 620,
+  searchFar: 620,
+  proof: 650,
+  cover: 720,
+  full: 560
 };
 
 const tossEase = Easing.bezier(0.23, 1, 0.32, 1);
