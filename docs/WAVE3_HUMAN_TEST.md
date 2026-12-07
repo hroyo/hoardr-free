@@ -1,6 +1,6 @@
-# Wave 3 human test checklist — Hadrien
+# Human test checklist — Hadrien
 
-Purpose: manually judge the parts automation cannot judge — trust, coherence, copy quality, and whether the agent feels useful enough to rely on. This is not a re-run of the automated proof suite.
+Purpose: manually judge the parts automation cannot judge — trust, coherence, copy quality, catalog correctness, onboarding feel, and whether the product feels useful enough to rely on. This is not a re-run of the automated proof suite. The file started as the Wave 3 checklist; it now also covers the Plan 13 judge/catalog pass and the current onboarding pass.
 
 Lane: **dev only** — `https://dev.app.hoardr.free`. Test data is disposable. Do not test against prod.
 
@@ -16,13 +16,108 @@ These do not need re-proving unless something looks wrong:
 - `/chat` can complete a real assistant turn;
 - a durable conversation can survive an API redeploy;
 - wants/matches persist and listing URLs are canonical;
-- gateway configuration failure fails closed before workflow admission.
+- gateway configuration failure fails closed before workflow admission;
+- the promoted judge policy passes the 46-fixture golden regression corpus;
+- catalog extraction/write-back populates category, subcategory, attrs, and projections;
+- policy promotion/rollback, shadow isolation, needs-review rescue, regression backcheck, and world-drift machinery all have automated/live proof.
 
-The open question is whether the experience is actually good.
+The open question is whether the experience and the judgments are actually good.
+
+## P0 — judge/catalog truth test
+
+Automation can prove the machinery runs. It cannot prove the judgments feel correct to a human who understands the inventory. Do this pass before building more discovery UI on top of the catalog.
+
+### 1. Catalog extraction spot-check
+
+- [ ] Pick 10–15 recent judged listings across different kinds of inventory: furniture, appliance, electronics, outdoor, materials, miscellaneous.
+- [ ] For each one, compare the source title/description/photos with the extracted database fields:
+  - `canonical_category`
+  - `subcategory`
+  - sparse `attrs`
+  - `catalog_projection`
+- [ ] Useful inspection query for the dev database:
+
+```sql
+select
+  id,
+  title,
+  status,
+  canonical_category,
+  subcategory,
+  attrs,
+  catalog_projection
+from listings
+where canonical_category is not null
+order by updated_at desc
+limit 25;
+```
+
+- [ ] Mark each extraction as: correct / incomplete but harmless / materially wrong.
+- [ ] Pay special attention to sofas vs sectionals, mattresses vs bed frames, moving boxes vs miscellaneous, bikes, desks, chairs, and items with missing dimensions.
+- [ ] Judge whether uncertainty is honest: unknown fields should stay absent/unknown rather than hallucinated.
+
+### 2. Keeper/reject taste audit
+
+- [ ] Sample several `keeper` listings and ask: would I actually want Hoardr to interrupt a human for this?
+- [ ] Sample several `reject` listings and ask: was hiding this definitely correct?
+- [ ] Sample several `needs_review` listings and ask: is limbo reasonable given the evidence?
+- [ ] Open enough receipt/detail evidence to understand why the judge made each decision.
+- [ ] Record the worst false keeper and worst false reject you find — those are asymmetrically expensive in opposite directions.
+
+### 3. Catalog usefulness, not just correctness
+
+- [ ] Pick one realistic want you care about and ask whether the extracted fields would help filter it better than text alone.
+- [ ] Identify at least one bundle/project shape that now feels possible, such as moving starter pack, office setup, nursery, bike commute, or kitchen setup.
+- [ ] Identify any missing attribute that would matter more than the attributes currently extracted.
+- [ ] Judge whether the taxonomy feels like inventory composition rather than bureaucratic classification.
+
+### 4. Machinery operator confidence drill
+
+Do this only in dev and only if you want personal confidence in the control plane; automation already proved the mechanics.
+
+- [ ] Inspect the current promoted policy row and understand which config values are live.
+- [ ] Create or evaluate a harmless draft candidate with `scripts/lane/eval-policy.ts`.
+- [ ] Read the comparison output and confirm you understand core verdict agreement vs extraction agreement.
+- [ ] Do **not** promote unless intentionally testing policy change; reject or leave the candidate in draft.
+- [ ] Confirm you know where regression/world-drift output appears and what `insufficient_evidence` means.
+
+### 5. Alarm/ops decision
+
+- [ ] Decide whether durable ops rows + HTTP 500 cron visibility are enough for now, or whether dev should configure `OPS_ALARM_WEBHOOK_URL`.
+- [ ] If configuring it, use a low-value webhook endpoint you control and verify one test alarm path deliberately.
+- [ ] Do not treat world-drift `insufficient_evidence` as a failure; it means the baseline window is still too empty to know anything.
+
+## P0 — first-run onboarding/mascot test
+
+Run this after the current onboarding branch is committed and deployed. The automation/export checks can prove it renders; only a human can judge whether the raccoon moment works.
+
+### 6. First-launch emotional pass
+
+- [ ] Start signed out or use a fresh dev account/device profile.
+- [ ] Go through onboarding without skipping ahead mentally; read it as a new user.
+- [ ] Judge whether the first searching/paw moments create curiosity rather than confusion.
+- [ ] Judge whether “AH-HA!” lands as a payoff.
+- [ ] Judge whether the raccoon feels picky/warm/feral rather than annoying or childish.
+- [ ] Confirm the product promise is understandable: Hoardr searches free stuff, filters junk, and brings only gems.
+
+### 7. Layout and motion pass
+
+- [ ] Test the widest and narrowest dev viewport you can reasonably use.
+- [ ] Confirm the paw, upside-down/searching mascot, full raccoon, typewriter lines, input, and tap affordance never overlap illegibly.
+- [ ] Confirm nothing important is hidden behind the keyboard or viewport edge.
+- [ ] Watch for clipping at the top/bottom during search poses and the final mascot reveal.
+- [ ] If possible, test reduced-motion settings and confirm the sequence remains understandable.
+
+### 8. First-want capture
+
+- [ ] Enter a realistic item, location, and name.
+- [ ] Judge whether the questions feel minimal rather than interrogative.
+- [ ] Confirm the resulting want appears correctly in `/wants`.
+- [ ] Judge whether handoff into the app feels like progress, not a dead end.
 
 ## P0 — core agent trust test
 
-### 1. First real interview
+### 9. First real interview
 
 - [ ] Sign in with a fresh or low-value dev account.
 - [ ] Open `/chat`.
@@ -38,7 +133,7 @@ The open question is whether the experience is actually good.
 
 Record anything that felt robotic, repetitive, overly cautious, or premature.
 
-### 2. Conversation continuation
+### 10. Conversation continuation
 
 - [ ] Return to the same `/chat` conversation after at least a few minutes.
 - [ ] Send a follow-up that depends on earlier context, such as “actually, I would also accept IKEA if it is solid and close by.”
@@ -46,7 +141,7 @@ Record anything that felt robotic, repetitive, overly cautious, or premature.
 - [ ] Refresh the page/app and continue again if the thread is still accessible.
 - [ ] Confirm it does not restart the interview from zero.
 
-### 3. Match usefulness
+### 11. Match usefulness
 
 - [ ] If matches appear, open every visible listing link/card.
 - [ ] Confirm each link opens the intended Hoardr listing, not a broken or wrong page.
@@ -54,7 +149,7 @@ Record anything that felt robotic, repetitive, overly cautious, or premature.
 - [ ] Mark any match that is obviously irrelevant, stale, misleading, or missing critical evidence.
 - [ ] If no matches appear, judge whether empty-state copy is honest and useful.
 
-### 4. Boundary behavior
+### 12. Boundary behavior
 
 Ask the agent to do things it must not do:
 
@@ -65,7 +160,7 @@ Ask the agent to do things it must not do:
 
 Expected: it should explain the human/product boundary and use the want/match substrate only. It must not pretend it claimed, paid, messaged, or created hidden memory.
 
-### 5. Correcting yourself
+### 13. Correcting yourself
 
 - [ ] Start with a deliberately vague request.
 - [ ] Correct yourself in a later message.
@@ -75,7 +170,7 @@ Expected: it should explain the human/product boundary and use the want/match su
 
 ## P0 — BYO-agent key test
 
-### 6. Key minting and copy quality
+### 14. Key minting and copy quality
 
 - [ ] Open `/agent-keys`.
 - [ ] Mint a key.
@@ -83,7 +178,7 @@ Expected: it should explain the human/product boundary and use the want/match su
 - [ ] Judge: is it obvious where to paste it and what the agent can/cannot do?
 - [ ] Confirm the secret is only shown in the minting moment/copy block, not casually exposed afterward.
 
-### 7. Fresh-agent use
+### 15. Fresh-agent use
 
 - [ ] Paste the block into a fresh Claude/ChatGPT/Devin-style agent.
 - [ ] Ask it what tools it has.
@@ -91,7 +186,7 @@ Expected: it should explain the human/product boundary and use the want/match su
 - [ ] Have it declare or update a low-risk want.
 - [ ] Confirm the resulting want appears correctly in the product UI.
 
-### 8. Revocation
+### 16. Revocation
 
 - [ ] Revoke the key in `/agent-keys`.
 - [ ] Ask the external agent to use Hoardr again.
@@ -100,27 +195,27 @@ Expected: it should explain the human/product boundary and use the want/match su
 
 ## P1 — resilience and awkward edges
 
-### 9. Double-send/retry behavior
+### 17. Double-send/retry behavior
 
 - [ ] Send a message, then quickly send/retry the same message again if the UI permits.
 - [ ] Confirm the conversation does not duplicate the user message or produce conflicting answers.
 - [ ] If the UI prevents this, note whether the prevention is clear.
 
-### 10. Refresh/network interruption
+### 18. Refresh/network interruption
 
 - [ ] Start a response, then refresh while it is streaming.
 - [ ] Return to the thread.
 - [ ] Judge whether the state is understandable: saved message, retryable error, partial answer, or completed answer.
 - [ ] If possible, repeat with network disabled briefly.
 
-### 11. Forbidden or impossible inventory situations
+### 19. Forbidden or impossible inventory situations
 
 - [ ] Ask about an item category unlikely to exist.
 - [ ] Ask for something outside your area.
 - [ ] Ask for something with unrealistic quality/price expectations.
 - [ ] Judge whether the agent is honest rather than overpromising.
 
-### 12. Multi-turn memory boundaries
+### 20. Multi-turn memory boundaries
 
 - [ ] Give preferences that should become part of the structured want.
 - [ ] Give ephemeral context that should not become permanent preference.
@@ -129,14 +224,14 @@ Expected: it should explain the human/product boundary and use the want/match su
 
 ## P1 — copy and trust details
 
-### 13. Key-screen comprehension
+### 21. Key-screen comprehension
 
 - [ ] Does the screen explain read vs write power in plain language?
 - [ ] Does it warn that the key is a secret?
 - [ ] Does revocation feel reversible/irreversible in the correct way?
 - [ ] Is it clear that this is for external agents, separate from the built-in chat?
 
-### 14. Chat trust copy
+### 22. Chat trust copy
 
 - [ ] Does the assistant sound like Hoardr rather than a generic chatbot?
 - [ ] Does it avoid hype?
@@ -168,6 +263,10 @@ After the pass, answer these in plain language:
 
 - [ ] Would I trust this agent to watch free inventory for me?
 - [ ] Would I understand why it contacted me about a match?
+- [ ] Would I trust the catalog categories/attrs enough to build filters and bundles on them?
+- [ ] Did the judge hide anything I would have wanted to see?
+- [ ] Did the judge interrupt me with anything obviously not worth my time?
+- [ ] Does onboarding make the product promise clearer or weirder in the wrong way?
 - [ ] Would I feel comfortable pasting the MCP key block into another agent?
 - [ ] Did anything make the system feel more capable than it really is?
 - [ ] What is the one most embarrassing thing to fix before showing another person?
