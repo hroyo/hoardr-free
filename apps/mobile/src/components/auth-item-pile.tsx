@@ -35,24 +35,28 @@ type PileSlot = {
   y: number;
   size: number;
   depth: "back" | "mid" | "front";
+  rot: number;
 };
 
 const PILE_SLOTS: PileSlot[] = [
-  { x: 0.1, y: 0.58, size: 34, depth: "back" },
-  { x: 0.23, y: 0.54, size: 40, depth: "back" },
-  { x: 0.36, y: 0.58, size: 34, depth: "back" },
-  { x: 0.5, y: 0.53, size: 42, depth: "back" },
-  { x: 0.63, y: 0.57, size: 36, depth: "back" },
-  { x: 0.76, y: 0.55, size: 40, depth: "back" },
-  { x: 0.89, y: 0.59, size: 32, depth: "back" },
-  { x: 0.11, y: 0.73, size: 56, depth: "mid" },
-  { x: 0.3, y: 0.68, size: 64, depth: "mid" },
-  { x: 0.5, y: 0.74, size: 58, depth: "mid" },
-  { x: 0.68, y: 0.69, size: 62, depth: "mid" },
-  { x: 0.87, y: 0.75, size: 54, depth: "mid" },
-  { x: 0.22, y: 0.9, size: 88, depth: "front" },
-  { x: 0.48, y: 0.95, size: 100, depth: "front" },
-  { x: 0.74, y: 0.91, size: 86, depth: "front" }
+  { x: 0.14, y: 0.16, size: 30, depth: "back", rot: -6 },
+  { x: 0.33, y: 0.1, size: 26, depth: "back", rot: 8 },
+  { x: 0.5, y: 0.14, size: 32, depth: "back", rot: -4 },
+  { x: 0.68, y: 0.09, size: 26, depth: "back", rot: 7 },
+  { x: 0.86, y: 0.15, size: 30, depth: "back", rot: -8 },
+  { x: 0.22, y: 0.32, size: 38, depth: "back", rot: 5 },
+  { x: 0.42, y: 0.3, size: 36, depth: "back", rot: -7 },
+  { x: 0.6, y: 0.33, size: 40, depth: "back", rot: 4 },
+  { x: 0.79, y: 0.31, size: 34, depth: "back", rot: -5 },
+  { x: 0.09, y: 0.5, size: 52, depth: "mid", rot: -9 },
+  { x: 0.28, y: 0.52, size: 60, depth: "mid", rot: 6 },
+  { x: 0.5, y: 0.48, size: 56, depth: "mid", rot: -4 },
+  { x: 0.7, y: 0.51, size: 62, depth: "mid", rot: 8 },
+  { x: 0.9, y: 0.49, size: 54, depth: "mid", rot: -6 },
+  { x: 0.17, y: 0.72, size: 82, depth: "front", rot: 5 },
+  { x: 0.44, y: 0.77, size: 98, depth: "front", rot: -4 },
+  { x: 0.72, y: 0.73, size: 88, depth: "front", rot: 7 },
+  { x: 0.93, y: 0.78, size: 74, depth: "front", rot: -8 }
 ];
 
 const DEPTH_OPACITY = { back: 0.5, mid: 0.8, front: 1 } as const;
@@ -69,7 +73,7 @@ function PileItem({ slot, fieldWidth, fieldHeight }: { slot: PileSlot; fieldWidt
 
   const translateX = useSharedValue(0);
   const translateY = useSharedValue(0);
-  const rotate = useSharedValue(0);
+  const rotate = useSharedValue(slot.rot);
   const scale = useSharedValue(1);
   const opacity = useSharedValue<number>(DEPTH_OPACITY[slot.depth]);
 
@@ -79,7 +83,7 @@ function PileItem({ slot, fieldWidth, fieldHeight }: { slot: PileSlot; fieldWidt
   const respawn = useCallback(() => {
     setItem(drawPileContent(photoUrls));
     translateX.set(0);
-    rotate.set(0);
+    rotate.set(slot.rot);
     translateY.set(slot.size * 0.5);
     scale.set(0.6);
     opacity.set(0);
@@ -87,7 +91,7 @@ function PileItem({ slot, fieldWidth, fieldHeight }: { slot: PileSlot; fieldWidt
     scale.set(withTiming(1, { duration: 340, easing: tossEase }));
     opacity.set(withTiming(DEPTH_OPACITY[slot.depth], { duration: 220 }));
     busyRef.current = false;
-  }, [opacity, photoUrls, rotate, scale, slot.depth, slot.size, translateX, translateY]);
+  }, [opacity, photoUrls, rotate, scale, slot.depth, slot.rot, slot.size, translateX, translateY]);
 
   const handlePress = useCallback(() => {
     if (busyRef.current) return;
@@ -110,13 +114,13 @@ function PileItem({ slot, fieldWidth, fieldHeight }: { slot: PileSlot; fieldWidt
       withTiming(-fieldHeight * 0.28, { duration: Math.round(duration * 0.4), easing: tossEase }),
       withTiming(fieldHeight * 0.12, { duration: duration - Math.round(duration * 0.4), easing: Easing.bezier(0.55, 0, 0.85, 0.36) })
     ));
-    rotate.set(withTiming(direction * 420, { duration, easing: Easing.linear }));
+    rotate.set(withTiming(direction * 420 + slot.rot, { duration, easing: Easing.linear }));
     opacity.set(withSequence(
       withTiming(DEPTH_OPACITY[slot.depth], { duration: Math.round(duration * 0.5) }),
       withTiming(0, { duration: duration - Math.round(duration * 0.5) })
     ));
     setTimeout(respawn, respawnMs);
-  }, [duration, item, fieldHeight, fieldWidth, opacity, respawn, respawnMs, rotate, scale, slot.depth, slot.x, translateX, translateY]);
+  }, [duration, item, fieldHeight, fieldWidth, opacity, respawn, respawnMs, rotate, scale, slot.depth, slot.rot, slot.x, translateX, translateY]);
 
   // When photo URLs arrive after mount, emoji placeholders upgrade to real
   // listing photos — staggered so the pile fills in rather than snapping.
@@ -132,13 +136,13 @@ function PileItem({ slot, fieldWidth, fieldHeight }: { slot: PileSlot; fieldWidt
     const interval = setInterval(() => {
       if (busyRef.current || reduced) return;
       rotate.set(withSequence(
-        withTiming(-5, { duration: 90, easing: Easing.inOut(Easing.sin) }),
-        withTiming(5, { duration: 140, easing: Easing.inOut(Easing.sin) }),
-        withTiming(0, { duration: 110, easing: Easing.inOut(Easing.sin) })
+        withTiming(slot.rot - 5, { duration: 90, easing: Easing.inOut(Easing.sin) }),
+        withTiming(slot.rot + 5, { duration: 140, easing: Easing.inOut(Easing.sin) }),
+        withTiming(slot.rot, { duration: 110, easing: Easing.inOut(Easing.sin) })
       ));
     }, 3400 + Math.random() * 2200);
     return () => clearInterval(interval);
-  }, [reduced, rotate]);
+  }, [reduced, rotate, slot.rot]);
 
   const animatedStyle = useAnimatedStyle(() => ({
     opacity: opacity.get(),
@@ -169,33 +173,23 @@ function PileItem({ slot, fieldWidth, fieldHeight }: { slot: PileSlot; fieldWidt
         <View
           style={{
             flex: 1,
-            borderRadius: slot.size / 2,
+            borderRadius: radiusTokens.card,
             backgroundColor: colorTokens.surfaceRaised,
             borderWidth: 1,
             borderColor: colorTokens.borderSubtle,
             alignItems: "center",
             justifyContent: "center",
-            overflow: "hidden"
+            overflow: "hidden",
+            padding: item.kind === "photo" ? 3 : 0
           }}
         >
           {item.kind === "photo" ? (
-            <PilePhoto uri={item.uri} />
+            <View style={{ flex: 1, alignSelf: "stretch", borderRadius: Math.max(radiusTokens.card - 3, 2), overflow: "hidden" }}>
+              <PilePhoto uri={item.uri} />
+            </View>
           ) : (
             <Text style={{ fontSize: slot.size * 0.5, lineHeight: slot.size * 0.62 }}>{item.kind === "gem" ? GEM_EMOJI : item.emoji}</Text>
           )}
-          <View
-            style={{
-              position: "absolute",
-              top: slot.size * 0.08,
-              left: slot.size * 0.14,
-              width: slot.size * 0.5,
-              height: slot.size * 0.24,
-              borderRadius: slot.size * 0.12,
-              backgroundColor: colorTokens.ink,
-              opacity: 0.1,
-              transform: [{ rotate: "-24deg" }]
-            }}
-          />
         </View>
         {showKeeper ? (
           <View
@@ -222,7 +216,6 @@ function PileItem({ slot, fieldWidth, fieldHeight }: { slot: PileSlot; fieldWidt
 }
 
 export function AuthItemPile() {
-  const colorTokens = useColorTokens();
   const [area, setArea] = useState<{ width: number; height: number }>();
   const ready = area !== undefined && area.height > 0;
 
@@ -235,20 +228,6 @@ export function AuthItemPile() {
         setArea((previous) => (previous?.width === width && previous.height === height ? previous : { width, height }));
       }}
     >
-      <Text
-        pointerEvents="none"
-        style={{
-          position: "absolute",
-          top: "18%",
-          alignSelf: "center",
-          color: colorTokens.inkMuted,
-          fontFamily: fontFamilyTokens.functionalMono,
-          fontSize: typeScaleTokens.caption.size,
-          letterSpacing: 0.4
-        }}
-      >
-        dig in
-      </Text>
       {ready
         ? PILE_SLOTS.map((slot, index) => (
           <PileItem key={index} slot={slot} fieldWidth={area.width} fieldHeight={area.height} />
