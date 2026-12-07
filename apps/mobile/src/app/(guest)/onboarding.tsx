@@ -15,7 +15,7 @@ const STEPS: Step[] = [
   { kind: "line", pose: "searchFar", text: "seriously", burst: 3 },
   { kind: "line", pose: "hidden", text: "AH-HA!", revealPose: "triumphant" },
   { kind: "line", pose: "proof", text: "can you believe a human is giving this away?" },
-  { kind: "line", pose: "cover", text: "i'm hoardr by the way. i find the best free stuff." }
+  { kind: "line", pose: "cover", text: "i'm hoardr btw. i find the best free stuff for you." }
 ];
 
 const raccoonWidth = 220;
