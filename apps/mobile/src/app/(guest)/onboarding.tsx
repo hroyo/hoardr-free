@@ -1,15 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Image, KeyboardAvoidingView, Pressable, ScrollView, Text, TextInput, useWindowDimensions, View } from "react-native";
+import { Image, Pressable, Text, useWindowDimensions, View } from "react-native";
 import { useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Animated, { Easing, useAnimatedStyle, useReducedMotion, useSharedValue, withDelay, withSequence, withSpring, withTiming } from "react-native-reanimated";
 import { colorTokens, fontFamilyTokens, radiusTokens, typeScaleTokens } from "@hoardr/brand";
-import { markOnboarded, resetOnboardingState, stashPendingWant } from "@/lib/onboarding";
+import { markOnboarded, resetOnboardingState } from "@/lib/onboarding";
 
 type Pose = "searchNear" | "searchSide" | "searchFar" | "hidden" | "triumphant" | "proof" | "cover" | "full";
 type Step =
   | { kind: "line"; text: string; pose: Pose; burst?: number; revealPose?: Pose }
-  | { kind: "ask"; id: "what" | "where" | "name"; prompt: string; placeholder: string; pose: Pose }
   | { kind: "finale"; text: string; pose: Pose };
 
 const STEPS: Step[] = [
@@ -19,10 +18,7 @@ const STEPS: Step[] = [
   { kind: "line", pose: "hidden", text: "AH-HA!", revealPose: "triumphant" },
   { kind: "line", pose: "proof", text: "you wouldn't believe what some people give away for free." },
   { kind: "line", pose: "cover", text: "hi. i'm hoardr. i find free stuff humans no longer want and give it to humans who do." },
-  { kind: "ask", id: "what", pose: "full", prompt: "what brings you here?", placeholder: "moving, a crib, camping gear…" },
-  { kind: "ask", id: "where", pose: "full", prompt: "where do you live?", placeholder: "san francisco, oakland, near the lake…" },
-  { kind: "ask", id: "name", pose: "full", prompt: "and what should we call you?", placeholder: "your name" },
-  { kind: "finale", pose: "full", text: "perfect, {{name}}. when i find something for your {{what}}, i need somewhere to send the proof. no account, no loot — those are the rules of the curb." }
+  { kind: "finale", pose: "full", text: "when i find something worth your time, i need somewhere to send the proof. no account, no loot — those are the rules of the curb." }
 ];
 
 const raccoonWidth = 220;
@@ -569,8 +565,6 @@ export default function OnboardingScreen() {
   const [tapPromptVisible, setTapPromptVisible] = useState(false);
   const [revealTriggered, setRevealTriggered] = useState(false);
   const [activeBurst, setActiveBurst] = useState<number>();
-  const [answers, setAnswers] = useState<{ what?: string; where?: string; name?: string }>({});
-  const [input, setInput] = useState("");
   const advanceTimeoutRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const burstTimeoutRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const insets = useSafeAreaInsets();
@@ -583,11 +577,6 @@ export default function OnboardingScreen() {
   }, [activeBurst]);
 
   const step = STEPS[stepIndex];
-  const interpolate = (text: string) =>
-    text
-      .replace("{{what}}", answers.what?.trim() || "treasure")
-      .replace("{{where}}", answers.where?.trim() || "the neighborhood")
-      .replace("{{name}}", answers.name?.trim() || "friend");
 
   useEffect(() => () => {
     if (advanceTimeoutRef.current !== undefined) clearTimeout(advanceTimeoutRef.current);
@@ -623,7 +612,6 @@ export default function OnboardingScreen() {
   const advance = () => {
     setLineReady(false);
     setRevealTriggered(false);
-    setInput("");
     setStepIndex((current) => current + 1);
   };
 
@@ -644,17 +632,8 @@ export default function OnboardingScreen() {
     advance();
   };
 
-  const submitAnswer = () => {
-    if (!input.trim() || step?.kind !== "ask") return;
-    setAnswers((current) => ({ ...current, [step.id]: input.trim() }));
-    advance();
-  };
-
   const finish = () => {
     markOnboarded();
-    if (answers.what?.trim()) {
-      stashPendingWant({ what: answers.what.trim(), where: answers.where?.trim() ?? "", ...(answers.name?.trim() ? { name: answers.name.trim() } : {}) });
-    }
     router.replace({ pathname: "/sign-in", params: { mode: "sign-up" } });
   };
 
@@ -673,12 +652,9 @@ export default function OnboardingScreen() {
     setTapPromptVisible(false);
     setRevealTriggered(false);
     setActiveBurst(undefined);
-    setAnswers({});
-    setInput("");
   };
 
   if (!step) return null;
-  const canSubmit = Boolean(input.trim());
   const farBurstSpecs = burstSpecs.filter((spec) => spec.depth !== "near") as Array<FlyingCardSpec & { emoji: string }>;
   const nearBurstSpecs = burstSpecs.filter((spec) => spec.depth === "near") as Array<FlyingCardSpec & { emoji: string }>;
   const tapPrompt = "tap";
@@ -693,79 +669,31 @@ export default function OnboardingScreen() {
         <Mascot pose={mascotPose} />
       </View>
       {activeBurst !== undefined ? <FlyingCards key={`burst-${activeBurst}-near`} burst={activeBurst} specs={nearBurstSpecs} /> : null}
-      <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
-        <ScrollView
-          contentContainerStyle={{ flexGrow: 1, paddingHorizontal: 24, paddingTop: insets.top + 18, paddingBottom: insets.bottom + 12 }}
-          keyboardShouldPersistTaps="handled"
-        >
-          <View style={{ flex: 1, justifyContent: "center", paddingBottom: 24 }}>
-            <View style={{ minHeight: 132, justifyContent: "flex-start", marginBottom: 18 }}>
-              <TypewriterLine key={stepIndex} text={step.kind === "ask" ? step.prompt : interpolate(step.text)} delay={typingDelay} onDone={handleLineDone} />
-            </View>
-            <View style={{ minHeight: 58, justifyContent: "flex-start" }}>
-              {step.kind === "finale" && lineReady ? (
-                <Pressable
-                  onPress={finish}
-                  style={({ pressed }) => ({
-                    backgroundColor: colorTokens.freeGreen,
-                    borderRadius: radiusTokens.cardCompact,
-                    paddingVertical: 15,
-                    alignItems: "center",
-                    opacity: pressed ? 0.85 : 1
-                  })}
-                >
-                  <Text style={{ color: colorTokens.background, fontFamily: fontFamilyTokens.brandSans, fontWeight: "800", fontSize: 16 }}>
-                    set up my drop point
-                  </Text>
-                </Pressable>
-              ) : null}
-            </View>
+      <View style={{ flex: 1, paddingHorizontal: 24, paddingTop: insets.top + 18, paddingBottom: insets.bottom + 12 }}>
+        <View style={{ flex: 1, justifyContent: "center", paddingBottom: 24 }}>
+          <View style={{ minHeight: 132, justifyContent: "flex-start", marginBottom: 18 }}>
+            <TypewriterLine key={stepIndex} text={step.text} delay={typingDelay} onDone={handleLineDone} />
           </View>
-
-          {step.kind === "ask" && lineReady ? (
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
-              <TextInput
-                value={input}
-                onChangeText={setInput}
-                placeholder={step.placeholder}
-                placeholderTextColor={colorTokens.inkMuted}
-                autoFocus
-                returnKeyType="send"
-                onSubmitEditing={submitAnswer}
-                style={{
-                  flex: 1,
-                  backgroundColor: colorTokens.surfaceRaised,
-                  borderWidth: 1,
-                  borderColor: colorTokens.borderSubtle,
-                  borderRadius: radiusTokens.chip,
-                  paddingHorizontal: 16,
-                  paddingVertical: 13,
-                  color: colorTokens.ink,
-                  fontFamily: fontFamilyTokens.brandSans,
-                  fontSize: 17
-                }}
-              />
+          <View style={{ minHeight: 58, justifyContent: "flex-start" }}>
+            {step.kind === "finale" && lineReady ? (
               <Pressable
-                onPress={submitAnswer}
-                disabled={!canSubmit}
-                accessibilityRole="button"
-                accessibilityLabel="Send answer"
+                onPress={finish}
                 style={({ pressed }) => ({
-                  width: 44,
-                  height: 44,
-                  borderRadius: radiusTokens.chip,
+                  backgroundColor: colorTokens.freeGreen,
+                  borderRadius: radiusTokens.cardCompact,
+                  paddingVertical: 15,
                   alignItems: "center",
-                  justifyContent: "center",
-                  backgroundColor: canSubmit ? colorTokens.freeGreen : colorTokens.surfaceRaised,
-                  opacity: pressed ? 0.75 : 1
+                  opacity: pressed ? 0.85 : 1
                 })}
               >
-                <Text style={{ color: canSubmit ? colorTokens.background : colorTokens.inkMuted, fontSize: 22, fontWeight: "900", marginTop: -2 }}>↑</Text>
+                <Text style={{ color: colorTokens.background, fontFamily: fontFamilyTokens.brandSans, fontWeight: "800", fontSize: 16 }}>
+                  set up my drop point
+                </Text>
               </Pressable>
-            </View>
-          ) : null}
-        </ScrollView>
-      </KeyboardAvoidingView>
+            ) : null}
+          </View>
+        </View>
+      </View>
       {step.kind === "line" && lineReady ? (
         <Pressable
           onPress={handleLineAdvance}

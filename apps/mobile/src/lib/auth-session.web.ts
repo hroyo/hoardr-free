@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from "react";
 import { getStoredValue, removeStoredValue, setStoredValue } from "./session-storage";
 import { resetPreloadForSignOut } from "./preload";
+import { resetPostOnboardingState } from "./onboarding";
 
 export type AuthSessionUser = {
   id: string;
@@ -109,8 +110,8 @@ export async function signInEmail(input: { email: string; password: string }): P
   storeSession(token, extractUser(data));
 }
 
-export async function signUpEmail(input: { email: string; password: string; name: string }): Promise<void> {
-  const first = await authRequest("/v1/identity/auth/sign-up/email", input);
+export async function signUpEmail(input: { email: string; password: string; name?: string }): Promise<void> {
+  const first = await authRequest("/v1/identity/auth/sign-up/email", { ...input, name: input.name?.trim() || "new hoarder" });
   let token = extractToken(first);
   let user = extractUser(first);
   if (!token) {
@@ -142,6 +143,11 @@ export async function verifyPhoneOtp(input: { phoneNumber: string; code: string 
 
 export async function updateCurrentUserName(input: { name: string }): Promise<void> {
   await authRequest("/v1/identity/auth/update-user", { name: input.name });
+  const user = readUser();
+  if (user) {
+    setStoredValue(userKey, JSON.stringify({ ...user, name: input.name }));
+    notify();
+  }
 }
 
 export async function signOut(): Promise<void> {
@@ -153,6 +159,7 @@ export async function signOut(): Promise<void> {
   removeStoredValue(sessionKey);
   removeStoredValue(userKey);
   notify();
+  resetPostOnboardingState();
   resetPreloadForSignOut();
 }
 

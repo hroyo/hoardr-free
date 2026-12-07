@@ -3,9 +3,8 @@ import { Pressable, Text, View } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { colorTokens, fontFamilyTokens, radiusTokens, typeScaleTokens } from "@hoardr/brand";
-import { adoptReturningSession, sendPhoneOtp, signInEmail, signInGoogle, signUpEmail, verifyPhoneOtp, updateCurrentUserName } from "@/lib/auth-session";
-import { createWant } from "@/lib/api";
-import { clearPendingWant, readPendingWant, resetOnboardingState } from "@/lib/onboarding";
+import { adoptReturningSession, sendPhoneOtp, signInEmail, signInGoogle, signUpEmail, verifyPhoneOtp } from "@/lib/auth-session";
+import { resetOnboardingState } from "@/lib/onboarding";
 import { SignInForm } from "@/components/sign-in-form";
 import { AuthChooser } from "@/components/auth-chooser";
 import { PhoneAuthForm } from "@/components/phone-auth-form";
@@ -24,7 +23,6 @@ export default function SignInScreen() {
   const [mode, setMode] = useState<"sign-in" | "sign-up">(prefillMode);
   const [email, setEmail] = useState(prefillEmail);
   const [password, setPassword] = useState("");
-  const [name, setName] = useState(() => readPendingWant()?.name ?? "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const [surface, setSurface] = useState<"chooser" | "email" | "phone">("chooser");
@@ -46,38 +44,12 @@ export default function SignInScreen() {
 
   useEffect(() => {
     void adoptReturningSession().then((adopted) => {
-      if (!adopted) return;
-      if (router.canDismiss()) {
-        router.dismiss();
-      } else {
-        router.replace("/");
-      }
+      if (adopted) router.replace("/post-onboarding");
     });
   }, [router]);
 
   const finishAuthenticatedEntry = async () => {
-    // The funnel's artifact converts here: a want is account-owned state,
-    // so it can only exist now that the session does. The raccoon's first
-    // hunt begins the moment the account does — and the user lands on the
-    // wants tab to see it.
-    const pending = readPendingWant();
-    if (pending) {
-      const query = pending.where ? `${pending.what} near ${pending.where}` : pending.what;
-      try {
-        await createWant({ query });
-      } catch {
-        // A failed conversion must not strand the user after a successful
-        // sign-in — the want can be redeclared from the wants tab.
-      }
-      clearPendingWant();
-      router.replace("/wants");
-      return;
-    }
-    if (router.canDismiss()) {
-      router.dismiss();
-    } else {
-      router.replace("/");
-    }
+    router.replace("/post-onboarding");
   };
 
   const submit = async () => {
@@ -85,7 +57,7 @@ export default function SignInScreen() {
     setError(undefined);
     try {
       if (mode === "sign-up") {
-        await signUpEmail({ email: email.trim(), password, name: name.trim() });
+        await signUpEmail({ email: email.trim(), password });
       } else {
         await signInEmail({ email: email.trim(), password });
       }
@@ -122,14 +94,6 @@ export default function SignInScreen() {
       if (!isValidE164PhoneNumber(normalized)) throw new Error("Enter a mobile number with its country code.");
       if (!/^\d{4,10}$/.test(otpCode.trim())) throw new Error("Enter the verification code from the text message.");
       await verifyPhoneOtp({ phoneNumber: normalized, code: otpCode.trim() });
-      if (name.trim()) {
-        try {
-          await updateCurrentUserName({ name: name.trim() });
-        } catch {
-          // Phone verification already succeeded; a cosmetic name-write failure
-          // must not strand the user at the auth boundary.
-        }
-      }
       await finishAuthenticatedEntry();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not verify the phone number.");
@@ -161,7 +125,6 @@ export default function SignInScreen() {
             mode={mode}
             email={email}
             password={password}
-            name={name}
             busy={busy}
             {...(error !== undefined ? { error } : {})}
             onModeChange={(next) => {
@@ -170,7 +133,6 @@ export default function SignInScreen() {
             }}
             onEmailChange={setEmail}
             onPasswordChange={setPassword}
-            onNameChange={setName}
             onSubmit={() => void submit()}
             onGoogle={google}
           />

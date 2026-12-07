@@ -22,33 +22,22 @@ export function SignInForm({
   mode,
   email,
   password,
-  name,
   busy,
   error,
   onModeChange,
   onEmailChange,
   onPasswordChange,
-  onNameChange,
   onSubmit,
   onGoogle
 }: SignInFormProps) {
   const emailState = useNativeState(email);
   const passwordState = useNativeState(password);
-  const nameState = useNativeState(name);
   const invalid = busy || !email.includes("@") || password.length < 8;
 
   return (
     <Host style={{ flex: 1 }} useViewportSizeMeasurement colorScheme="dark" seedColor={colorTokens.freeGreen}>
       <Form modifiers={[scrollContentBackground("hidden"), background(colorTokens.background)]}>
         <Section title="Account">
-          {mode === "sign-up" ? (
-            <TextField
-              text={nameState}
-              placeholder="Name"
-              onTextChange={onNameChange}
-              modifiers={[textContentType("name"), textInputAutocapitalization("words"), submitLabel("next")]}
-            />
-          ) : null}
           <TextField
             text={emailState}
             placeholder="Email"

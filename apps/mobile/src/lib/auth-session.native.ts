@@ -1,5 +1,6 @@
 import { authClient } from "./auth-client";
 import { resetPreloadForSignOut } from "./preload";
+import { resetPostOnboardingState } from "./onboarding";
 
 export type AuthSessionUser = {
   id: string;
@@ -33,8 +34,8 @@ export async function signInEmail(input: { email: string; password: string }): P
   throwIfAuthError(result, "Sign in failed.");
 }
 
-export async function signUpEmail(input: { email: string; password: string; name: string }): Promise<void> {
-  const result = await authClient.signUp.email({ email: input.email, password: input.password, name: input.name });
+export async function signUpEmail(input: { email: string; password: string; name?: string }): Promise<void> {
+  const result = await authClient.signUp.email({ email: input.email, password: input.password, name: input.name?.trim() || "new hoarder" });
   throwIfAuthError(result, "Could not create account.");
 }
 
@@ -62,6 +63,7 @@ export async function signOut(): Promise<void> {
   try {
     await authClient.signOut();
   } finally {
+    resetPostOnboardingState();
     resetPreloadForSignOut();
   }
 }

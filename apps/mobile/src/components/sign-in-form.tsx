@@ -6,13 +6,11 @@ export type SignInFormProps = {
   mode: "sign-in" | "sign-up";
   email: string;
   password: string;
-  name: string;
   busy: boolean;
   error?: string;
   onModeChange: (mode: "sign-in" | "sign-up") => void;
   onEmailChange: (value: string) => void;
   onPasswordChange: (value: string) => void;
-  onNameChange: (value: string) => void;
   onSubmit: () => void;
   onGoogle: () => void;
 };
@@ -21,13 +19,11 @@ export function SignInForm({
   mode,
   email,
   password,
-  name,
   busy,
   error,
   onModeChange,
   onEmailChange,
   onPasswordChange,
-  onNameChange,
   onSubmit,
   onGoogle
 }: SignInFormProps) {
@@ -42,9 +38,6 @@ export function SignInForm({
               {mode === "sign-in" ? "Your finds, wants, and pickups stay in sync." : "One account for posting, claiming, and agent alerts."}
             </Text>
           </View>
-          {mode === "sign-up" ? (
-            <FormField label="Name" value={name} onChangeText={onNameChange} placeholder="Name" autoCapitalize="words" textContentType="name" />
-          ) : null}
           <FormField label="Email" value={email} onChangeText={onEmailChange} placeholder="you@example.com" autoCapitalize="none" keyboardType="email-address" textContentType="emailAddress" />
           <FormField
             label="Password"

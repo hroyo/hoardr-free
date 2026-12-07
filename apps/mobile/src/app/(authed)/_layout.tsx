@@ -1,10 +1,11 @@
 import { Redirect, Stack } from "expo-router";
 import { colorTokens, fontFamilyTokens } from "@hoardr/brand";
 import { useAuthSession } from "@/lib/auth-session";
-import { hasOnboarded } from "@/lib/onboarding";
+import { hasOnboarded, postOnboardingUserId$ } from "@/lib/onboarding";
 import { preloadGate } from "@/lib/preload";
 import { hydrateOfflineCache } from "@/lib/app-cache";
 import { replayExchangeOutbox } from "@/lib/exchange-outbox";
+import { useValue } from "@legendapp/state/react";
 import { useEffect, useState } from "react";
 
 /** Authed group boundary. Every product surface lives beneath this layout;
@@ -13,6 +14,7 @@ import { useEffect, useState } from "react";
 export default function AuthedLayout() {
   const { status, user } = useAuthSession();
   const signedIn = status === "signed-in";
+  const postOnboardingUserId = useValue(postOnboardingUserId$);
   const [hydratedUserId, setHydratedUserId] = useState<string>();
 
   useEffect(() => {
@@ -30,6 +32,7 @@ export default function AuthedLayout() {
   if (status === "pending") return null;
   if (!signedIn) return <Redirect href={hasOnboarded() ? "/sign-in" : "/onboarding"} />;
   if (user?.id && hydratedUserId !== user.id) return null;
+  const setupComplete = Boolean(user?.id && postOnboardingUserId === user.id);
 
   return (
     <Stack
@@ -42,7 +45,10 @@ export default function AuthedLayout() {
         contentStyle: { backgroundColor: colorTokens.background }
       }}
     >
-      <Stack.Protected guard={signedIn} redirectTo={hasOnboarded() ? "/sign-in" : "/onboarding"}>
+      <Stack.Protected guard={!setupComplete} redirectTo="/wants">
+        <Stack.Screen name="post-onboarding" options={{ headerShown: false, gestureEnabled: false }} />
+      </Stack.Protected>
+      <Stack.Protected guard={setupComplete} redirectTo="/post-onboarding">
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
         <Stack.Screen name="chat" options={{ title: "Scout", headerLargeTitleEnabled: false }} />
         <Stack.Screen name="agent-keys" options={{ title: "Agent keys", headerLargeTitleEnabled: false }} />
