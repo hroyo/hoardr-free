@@ -1,6 +1,8 @@
-import { Image, Pressable, Text, View, type ImageSourcePropType } from "react-native";
+import { Image, Linking, Pressable, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { SymbolView } from "expo-symbols";
 import { colorTokens, fontFamilyTokens, radiusTokens, typeScaleTokens } from "@hoardr/brand";
+import type { ReactNode } from "react";
 
 export type AuthChooserProps = {
   mode: "sign-in" | "sign-up";
@@ -13,6 +15,16 @@ export type AuthChooserProps = {
   onModeChange: (mode: "sign-in" | "sign-up") => void;
 };
 
+function webBaseUrl(): string | undefined {
+  const match = (process.env.EXPO_PUBLIC_API_BASE_URL ?? "").match(/^(https?:\/\/)api\.(.+?)\/?$/);
+  return match ? `${match[1]}${match[2]}` : undefined;
+}
+
+function openLegalPage(path: string) {
+  const base = webBaseUrl();
+  if (base) void Linking.openURL(`${base}${path}`);
+}
+
 function AuthButton({
   label,
   onPress,
@@ -24,7 +36,7 @@ function AuthButton({
   onPress: () => void;
   disabled?: boolean;
   primary?: boolean;
-  icon?: ImageSourcePropType;
+  icon?: ReactNode;
 }) {
   return (
     <Pressable
@@ -44,7 +56,7 @@ function AuthButton({
       })}
     >
       <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
-        {icon ? <Image source={icon} style={{ width: 20, height: 20 }} resizeMode="contain" /> : null}
+        {icon}
         <Text style={{ color: primary ? colorTokens.background : colorTokens.ink, fontFamily: fontFamilyTokens.brandSans, fontSize: 17, fontWeight: "700" }}>
           {label}
         </Text>
@@ -72,8 +84,21 @@ export function AuthChooser({ mode, busy, error, onEmail, onGoogle, onPhone, pho
             {error}
           </Text>
         ) : null}
-        <AuthButton label={busy ? "Working…" : "Continue with Google"} onPress={onGoogle} disabled={busy} primary icon={require("../../assets/images/google-icon.png")} />
-        {phoneEnabled ? <AuthButton label="Continue with phone" onPress={onPhone} disabled={busy} /> : null}
+        <AuthButton
+          label={busy ? "Working…" : "Continue with Google"}
+          onPress={onGoogle}
+          disabled={busy}
+          primary
+          icon={<Image source={require("../../assets/images/google-icon.png")} style={{ width: 20, height: 20 }} resizeMode="contain" />}
+        />
+        <AuthButton
+          label="Continue with Apple"
+          onPress={() => { }}
+          disabled
+          primary
+          icon={<SymbolView name={{ ios: "applelogo" }} size={18} tintColor={colorTokens.background} fallback={<View style={{ width: 18, height: 18 }} />} />}
+        />
+        <AuthButton label="Continue with phone number" onPress={onPhone} disabled={busy || !phoneEnabled} />
         <AuthButton label={mode === "sign-up" ? "Continue with email" : "Sign in with email"} onPress={onEmail} disabled={busy} />
         <Pressable
           onPress={() => onModeChange(mode === "sign-in" ? "sign-up" : "sign-in")}
@@ -85,6 +110,26 @@ export function AuthChooser({ mode, busy, error, onEmail, onGoogle, onPhone, pho
             {mode === "sign-in" ? "new here? create an account" : "already have a drop point? sign in"}
           </Text>
         </Pressable>
+        <Text
+          style={{
+            marginTop: 4,
+            textAlign: "center",
+            color: colorTokens.inkMuted,
+            fontFamily: fontFamilyTokens.brandSans,
+            fontSize: typeScaleTokens.caption.size,
+            lineHeight: typeScaleTokens.caption.size * 1.5
+          }}
+        >
+          By continuing, you agree to our{" "}
+          <Text style={{ color: colorTokens.ink, textDecorationLine: "underline" }} onPress={() => openLegalPage("/terms")}>
+            Terms of Service
+          </Text>
+          {" "}and acknowledge our{" "}
+          <Text style={{ color: colorTokens.ink, textDecorationLine: "underline" }} onPress={() => openLegalPage("/privacy")}>
+            Privacy Policy
+          </Text>
+          .
+        </Text>
       </View>
     </View>
   );
