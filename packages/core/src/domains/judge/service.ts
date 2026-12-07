@@ -27,10 +27,12 @@ export { FixtureJudgeModelPort, GatewayJudgeModelPort, Tier1BatteryAnswersSchema
 
 export type JudgePolicyConfig = {
   minKeeperConfidence: number;
-  minEvidenceScore: number;
+  /** @deprecated Legacy scoring-era knob. The deterministic tier is boolean gates now; parsed for backward compatibility with stored policy rows, never consulted by gate logic. */
+  minEvidenceScore?: number;
   maxModelCostMicrosPerDay: number;
   missingPhotoAction: "reject" | "needs_review" | "ignore";
-  fairValueFloorCents: number;
+  /** @deprecated Legacy scoring-era knob. Nothing gates on fair-value floors; parsed for backward compatibility, never consulted. */
+  fairValueFloorCents?: number;
   /** When true (default), a KEEPER verdict requires a completed Tier-1 model call — deterministic-only judging can at most produce needs_review. */
   requireTier1ForKeeper?: boolean;
   catalogExtractionEnabled?: boolean;
@@ -60,10 +62,12 @@ export const JUDGE_POLICY_CONFIG_VERSION = 1;
 export const JudgePolicyConfigJsonSchema = z.strictObject({
   configVersion: z.literal(JUDGE_POLICY_CONFIG_VERSION),
   minKeeperConfidence: z.number().min(0).max(1),
-  minEvidenceScore: z.number().nonnegative(),
+  // Legacy scoring knobs remain parseable so stored v1 policy rows stay
+  // readable; gate logic ignores them.
+  minEvidenceScore: z.number().nonnegative().optional(),
   maxModelCostMicrosPerDay: z.number().int().nonnegative(),
   missingPhotoAction: z.enum(["reject", "needs_review", "ignore"]),
-  fairValueFloorCents: z.number().int().nonnegative(),
+  fairValueFloorCents: z.number().int().nonnegative().optional(),
   requireTier1ForKeeper: z.boolean(),
   catalogExtractionEnabled: z.boolean().optional()
 });
@@ -71,10 +75,10 @@ export const JudgePolicyConfigJsonSchema = z.strictObject({
 function decisionConfigJson(config: JudgePolicyConfig): Record<string, unknown> {
   return {
     minKeeperConfidence: config.minKeeperConfidence,
-    minEvidenceScore: config.minEvidenceScore,
+    ...(config.minEvidenceScore !== undefined ? { minEvidenceScore: config.minEvidenceScore } : {}),
     maxModelCostMicrosPerDay: config.maxModelCostMicrosPerDay,
     missingPhotoAction: config.missingPhotoAction,
-    fairValueFloorCents: config.fairValueFloorCents,
+    ...(config.fairValueFloorCents !== undefined ? { fairValueFloorCents: config.fairValueFloorCents } : {}),
     requireTier1ForKeeper: config.requireTier1ForKeeper ?? true,
     ...(config.catalogExtractionEnabled ? { catalogExtractionEnabled: true } : {})
   };
@@ -114,10 +118,10 @@ export function parseJudgePolicyConfigJson(configJson: Record<string, unknown>):
   return {
     config: {
       minKeeperConfidence: parsed.data.minKeeperConfidence,
-      minEvidenceScore: parsed.data.minEvidenceScore,
+      ...(parsed.data.minEvidenceScore !== undefined ? { minEvidenceScore: parsed.data.minEvidenceScore } : {}),
       maxModelCostMicrosPerDay: parsed.data.maxModelCostMicrosPerDay,
       missingPhotoAction: parsed.data.missingPhotoAction,
-      fairValueFloorCents: parsed.data.fairValueFloorCents,
+      ...(parsed.data.fairValueFloorCents !== undefined ? { fairValueFloorCents: parsed.data.fairValueFloorCents } : {}),
       requireTier1ForKeeper: parsed.data.requireTier1ForKeeper,
       catalogExtractionEnabled: parsed.data.catalogExtractionEnabled ?? false
     }
@@ -182,13 +186,25 @@ export type JudgeRepository = {
 
 export type DeterministicCheck = { key: string; passed: boolean; detail: string };
 
+/**
+ * One row of the deterministic pre-filter — the code IS the table the review
+ * UI renders. `consequence` is what failing this gate does to the listing.
+ */
+export type DeterministicGate = {
+  key: string;
+  passed: boolean;
+  consequence: "reject" | "hold";
+  detail: string;
+};
+
 export type TypedJudgeAnswers = {
   normalizedCategory: string;
   conditionGrade: ConditionGrade;
   estimatedFairValueLowCents: number;
   estimatedFairValueHighCents: number;
-  evidenceScore: number;
-  evidenceComponents?: { substantive_title: boolean; description: "full" | "thin" | "none"; location: boolean; photos: boolean };
+  substantiveTitle: boolean;
+  substantiveDescription: boolean;
+  hasLocation: boolean;
   hasPhotoEvidence: boolean;
   injectionAttempt: boolean;
   /** Structural fact: the post is someone ASKING for an item, not giving one away — never supply. */
@@ -418,20 +434,9 @@ export function deterministicTypedAnswers(listing: Listing): TypedJudgeAnswers &
   const junkSignals = matchesAny(text, JUNK_PATTERNS);
   const externalImageUrls = listing.attributesJson.externalImageUrls;
   const hasPhotoEvidence = listing.imageKeys.length > 0 || Array.isArray(listing.attributesJson.photos) && listing.attributesJson.photos.length > 0 || Array.isArray(externalImageUrls) && externalImageUrls.length > 0;
-  const titleScore = listing.title.trim().length >= 8 ? 1 : 0;
-  const descriptionScore = listing.description.trim().length >= 40 ? 1 : listing.description.trim().length >= 12 ? 0.5 : 0;
-  const placeScore = listing.neighborhood || (listing.latitude !== undefined && listing.longitude !== undefined) ? 0.5 : 0;
-  const photoScore = hasPhotoEvidence ? 1 : 0;
-  const evidenceScore = titleScore + descriptionScore + placeScore + photoScore;
-  // Named boolean-ish components for audit display: gates, not a weighted sum
-  // masquerading as measurement. The numeric score stays only as the internal
-  // threshold input; humans read components.
-  const evidenceComponents = {
-    substantive_title: titleScore === 1,
-    description: descriptionScore === 1 ? "full" : descriptionScore === 0.5 ? "thin" : "none",
-    location: placeScore === 0.5,
-    photos: hasPhotoEvidence
-  } as const;
+  const substantiveTitle = listing.title.trim().length >= 8;
+  const substantiveDescription = listing.description.trim().length >= 12;
+  const hasLocation = Boolean(listing.neighborhood) || (listing.latitude !== undefined && listing.longitude !== undefined);
   const injectionAttempt = INJECTION_PATTERN.test(text);
   // Structural fact, zero-false-positive by construction: a WANTED post is not
   // supply at all — someone asking for an item, not giving one away.
@@ -442,8 +447,9 @@ export function deterministicTypedAnswers(listing: Listing): TypedJudgeAnswers &
     conditionGrade: inferCondition(text),
     estimatedFairValueLowCents: value.low,
     estimatedFairValueHighCents: value.high,
-    evidenceScore,
-    evidenceComponents,
+    substantiveTitle,
+    substantiveDescription,
+    hasLocation,
     hasPhotoEvidence,
     injectionAttempt,
     scamSignals,
@@ -454,6 +460,35 @@ export function deterministicTypedAnswers(listing: Listing): TypedJudgeAnswers &
   };
 }
 
+/**
+ * The deterministic pre-filter, in full, as one ordered list of boolean gates.
+ * A gate either fired or it did not; a failed gate's `consequence` is what
+ * happens to the listing. There is no arithmetic anywhere in this tier — no
+ * scores, no thresholds, no weights. The review UI renders this array
+ * verbatim, in this order.
+ */
+export function evaluatePreFilterGates(answers: TypedJudgeAnswers, config: JudgePolicyConfig): {
+  gates: DeterministicGate[];
+  outcome: "reject" | "hold" | "pass";
+  fired: DeterministicGate[];
+} {
+  const photoConsequence = config.missingPhotoAction === "reject" ? "reject" : "hold";
+  const gates: DeterministicGate[] = [
+    { key: "prompt_injection", passed: !answers.injectionAttempt, consequence: "reject", detail: answers.injectionAttempt ? "prompt-injection attempt embedded in untrusted listing text" : "no injection attempt" },
+    { key: "scam_signals", passed: answers.scamSignals.length === 0, consequence: "reject", detail: answers.scamSignals.length ? `scam signal: ${answers.scamSignals.join("; ")}` : "none" },
+    { key: "junk_signals", passed: answers.junkSignals.length === 0, consequence: "reject", detail: answers.junkSignals.length ? `junk signal: ${answers.junkSignals.join("; ")}` : "none" },
+    { key: "hazard_signals", passed: answers.hazardSignals.length === 0, consequence: "reject", detail: answers.hazardSignals.length ? `hazard signal: ${answers.hazardSignals.join("; ")}` : "none" },
+    { key: "is_supply", passed: answers.notSupply !== true, consequence: "reject", detail: answers.notSupply === true ? "not a supply listing (wanted post)" : "supply listing" },
+    { key: "photo_evidence", passed: answers.hasPhotoEvidence || config.missingPhotoAction === "ignore", consequence: photoConsequence, detail: answers.hasPhotoEvidence ? "photos present" : `no photos → ${config.missingPhotoAction}` },
+    { key: "substantive_title", passed: answers.substantiveTitle, consequence: "hold", detail: answers.substantiveTitle ? "title present" : "title missing or too short" },
+    { key: "substantive_description", passed: answers.substantiveDescription, consequence: "hold", detail: answers.substantiveDescription ? "description present" : "description missing or too thin" },
+    { key: "location_known", passed: answers.hasLocation, consequence: "hold", detail: answers.hasLocation ? "location known" : "no neighborhood or coordinates" }
+  ];
+  const fired = gates.filter((gate) => !gate.passed);
+  const outcome = fired.some((gate) => gate.consequence === "reject") ? "reject" : fired.length > 0 ? "hold" : "pass";
+  return { gates, outcome, fired };
+}
+
 export function decideJudgeVerdict(answers: TypedJudgeAnswers, config: JudgePolicyConfig): {
   verdict: JudgeVerdict["verdict"];
   confidence: number;
@@ -461,59 +496,40 @@ export function decideJudgeVerdict(answers: TypedJudgeAnswers, config: JudgePoli
   checks: DeterministicCheck[];
   explanation: string;
 } {
-  // The deterministic tier is a list of pure boolean gates: a gate either
-  // fired or it did not, and every reject names the exact gate that fired.
-  // There is deliberately no confidence arithmetic in this tier — a weighted
-  // evidence sum is not a probability, and a hardcoded constant is not a
-  // measurement. Confidence semantics by verdict:
-  //   reject       → 1.0, certain by construction because a named boolean rule fired
-  //   keeper       → the Tier-1 model's own self-assessed confidence, the only
-  //                  honest confidence in the system
-  //   needs_review → the model's confidence when it ran, otherwise 0 (no opinion exists)
-  const vetoReasons = [
-    ...answers.scamSignals.map((signal) => `scam signal: ${signal}`),
-    ...answers.hazardSignals.map((signal) => `hazard signal: ${signal}`),
-    ...answers.junkSignals.map((signal) => `junk signal: ${signal}`),
-    ...(answers.injectionAttempt ? ["prompt-injection attempt embedded in untrusted listing text"] : [])
+  // Verdict = the mechanical outcome of the gate list: any failed reject-gate
+  // kills, any failed hold-gate parks for review, everything passed → keeper.
+  // Confidence semantics stay honest: 1 = a named rule fired; keeper = the
+  // model's own self-assessed confidence; needs_review = the model's
+  // confidence when it ran, else 0 (no opinion exists).
+  const pre = evaluatePreFilterGates(answers, config);
+  const modelConfidence = answers.modelConfidence === undefined ? undefined : clamp(answers.modelConfidence, 0, 1);
+  const modelGates: DeterministicGate[] = [
+    { key: "model_confirmation", passed: modelConfidence !== undefined, consequence: "hold", detail: modelConfidence === undefined ? "no completed Tier-1 model confirmation" : "model call completed" },
+    { key: "model_finds_evidence_sufficient", passed: answers.evidenceSufficient !== false, consequence: "hold", detail: answers.evidenceSufficient === false ? "model judged the evidence insufficient" : "no model insufficiency claim" },
+    { key: "model_strictness", passed: modelConfidence === undefined || modelConfidence >= config.minKeeperConfidence, consequence: "hold", detail: modelConfidence !== undefined && modelConfidence < config.minKeeperConfidence ? `model confidence ${modelConfidence.toFixed(2)} below threshold ${config.minKeeperConfidence.toFixed(2)}` : "within strictness threshold" }
   ];
-  const missingPhotoRejects = !answers.hasPhotoEvidence && config.missingPhotoAction === "reject";
-  const notSupplyRejects = answers.notSupply === true;
-  const checks: DeterministicCheck[] = [
-    { key: "no_scam_or_injection_veto", passed: vetoReasons.length === 0, detail: vetoReasons.length ? vetoReasons.join("; ") : "No deterministic scam, hazard, junk, or injection veto fired." },
-    { key: "sufficient_evidence", passed: answers.evidenceScore >= config.minEvidenceScore, detail: answers.evidenceComponents ? `title ${answers.evidenceComponents.substantive_title ? "yes" : "no"} · description ${answers.evidenceComponents.description} · location ${answers.evidenceComponents.location ? "yes" : "no"} · photos ${answers.evidenceComponents.photos ? "yes" : "no"}` : `Evidence ${answers.evidenceScore >= config.minEvidenceScore ? "sufficient" : "insufficient"}.` },
-    { key: "photo_policy", passed: answers.hasPhotoEvidence || config.missingPhotoAction === "ignore", detail: answers.hasPhotoEvidence ? "Photo evidence is present." : `Missing photos resolve to ${config.missingPhotoAction}.` },
-    { key: "intrinsic_value_floor", passed: answers.estimatedFairValueHighCents >= config.fairValueFloorCents, detail: `Estimated fair value high bound is ${answers.estimatedFairValueHighCents} cents.` }
-  ];
+  const gates: DeterministicGate[] = [...pre.gates, ...modelGates];
+  const fired = gates.filter((gate) => !gate.passed);
+  const vetoReasons = pre.fired.filter((gate) => gate.consequence === "reject").map((gate) => gate.detail);
+  const checks: DeterministicCheck[] = gates.map((gate) => ({ key: gate.key, passed: gate.passed, detail: gate.detail }));
 
-  if (vetoReasons.length > 0 || missingPhotoRejects || notSupplyRejects) {
-    const gates = [...vetoReasons, ...(notSupplyRejects ? ["not a supply listing (wanted post)"] : []), ...(missingPhotoRejects ? ["no photo evidence"] : [])];
+  if (vetoReasons.length > 0) {
     return {
       verdict: "reject",
       confidence: 1,
       vetoReasons,
       checks,
-      explanation: `Rejected by boolean gate: ${gates.join(", ")}.`
+      explanation: `Rejected by gate: ${vetoReasons.join(", ")}.`
     };
   }
 
-  const modelConfidence = answers.modelConfidence === undefined ? undefined : clamp(answers.modelConfidence, 0, 1);
-  const missingPhotoNeedsReview = !answers.hasPhotoEvidence && config.missingPhotoAction === "needs_review";
-  const thinEvidence = answers.evidenceScore < config.minEvidenceScore;
-  const modelSaysInsufficient = answers.evidenceSufficient === false;
-  const reviewReasons = [
-    ...(missingPhotoNeedsReview ? ["there are no photos yet"] : []),
-    ...(thinEvidence ? ["the listing does not yet contain enough evidence"] : []),
-    ...(modelSaysInsufficient ? ["the model judged the evidence insufficient"] : []),
-    ...(modelConfidence === undefined ? ["there is no completed model confirmation"] : []),
-    ...(modelConfidence !== undefined && modelConfidence < config.minKeeperConfidence ? [`model confidence ${modelConfidence.toFixed(2)} is below the strictness threshold ${config.minKeeperConfidence.toFixed(2)}`] : [])
-  ];
-  if (reviewReasons.length > 0) {
+  if (fired.length > 0) {
     return {
       verdict: "needs_review",
       confidence: modelConfidence ?? 0,
       vetoReasons,
       checks,
-      explanation: `Needs review because ${reviewReasons.join(" and ")}; insufficient evidence never confirms a keeper.`
+      explanation: `Needs review — gates failed: ${fired.map((gate) => `${gate.key} (${gate.detail})`).join(", ")}.`
     };
   }
 
@@ -522,14 +538,14 @@ export function decideJudgeVerdict(answers: TypedJudgeAnswers, config: JudgePoli
     confidence: modelConfidence ?? 0,
     vetoReasons,
     checks,
-    explanation: `Keeper: every boolean gate passed, model confidence ${(modelConfidence ?? 0).toFixed(2)} met the strictness threshold, estimated intrinsic value $${(answers.estimatedFairValueLowCents / 100).toFixed(0)}–$${(answers.estimatedFairValueHighCents / 100).toFixed(0)}.`
+    explanation: `Keeper: every gate passed, model confidence ${(modelConfidence ?? 0).toFixed(2)} met the strictness threshold, estimated intrinsic value $${(answers.estimatedFairValueLowCents / 100).toFixed(0)}–$${(answers.estimatedFairValueHighCents / 100).toFixed(0)}.`
   };
 }
 
 /**
  * Merge Tier-1 model answers over the deterministic Tier-0 baseline.
  * Safety invariants:
- *  - Deterministic evidence metadata (evidenceScore, photo presence) is ground truth — the model can never raise it.
+ *  - Deterministic evidence facts (title/description/location/photo booleans) are ground truth — the model can never raise them.
  *  - Risk signals are UNIONED — the model can never clear a deterministic scam/hazard/junk/injection flag.
  *  - The model only refines category, condition, intrinsic value bounds, and confidence.
  */
@@ -599,8 +615,9 @@ export function mergeTier1Answers(deterministic: TypedJudgeAnswers, model: Tier1
     conditionGrade: model.conditionGrade,
     estimatedFairValueLowCents: low,
     estimatedFairValueHighCents: high,
-    evidenceScore: deterministic.evidenceScore,
-    ...(deterministic.evidenceComponents ? { evidenceComponents: deterministic.evidenceComponents } : {}),
+    substantiveTitle: deterministic.substantiveTitle,
+    substantiveDescription: deterministic.substantiveDescription,
+    hasLocation: deterministic.hasLocation,
     hasPhotoEvidence: deterministic.hasPhotoEvidence,
     ...risk,
     modelConfidence: model.confidence,
@@ -660,12 +677,12 @@ export class JudgeService {
    * the model for them is pure waste.
    */
   private tier1WorthCalling(answers: TypedJudgeAnswers, config: JudgePolicyConfig): JudgePipelineTier1 | undefined {
-    const hasVeto = answers.scamSignals.length > 0 || answers.hazardSignals.length > 0 || answers.junkSignals.length > 0 || answers.injectionAttempt || answers.notSupply === true;
-    if (hasVeto) return { status: "skipped_veto" };
-    const missingPhotoBlocks = !answers.hasPhotoEvidence && config.missingPhotoAction !== "ignore";
-    if (answers.evidenceScore < config.minEvidenceScore || missingPhotoBlocks) {
-      return { status: "skipped_insufficient_evidence" };
-    }
+    // Same gate list, same outcomes: anything the gates reject or hold is not
+    // worth a model call — vetoes can't be overturned and held listings can't
+    // confirm. Only a clean pass reaches the model.
+    const { outcome } = evaluatePreFilterGates(answers, config);
+    if (outcome === "reject") return { status: "skipped_veto" };
+    if (outcome === "hold") return { status: "skipped_insufficient_evidence" };
     return undefined;
   }
 
@@ -811,7 +828,9 @@ export class JudgeService {
       structuredAttributesJson: {
         normalizedCategory: answers.normalizedCategory,
         ...(answers.catalogExtraction ? { catalogExtraction: answers.catalogExtraction } : {}),
-        evidenceScore: answers.evidenceScore,
+        substantiveTitle: answers.substantiveTitle,
+        substantiveDescription: answers.substantiveDescription,
+        hasLocation: answers.hasLocation,
         hasPhotoEvidence: answers.hasPhotoEvidence,
         tier1Status: tier1?.status ?? "not_attempted",
         ...(tier1?.status === "completed" ? { modelConfidence: answers.modelConfidence, modelInputTokens: tier1.usage.inputTokens, modelOutputTokens: tier1.usage.outputTokens, modelLatencyMs: tier1.usage.latencyMs } : {})

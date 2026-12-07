@@ -294,7 +294,7 @@ describe("Tier-1 spend-ladder judge pipeline", () => {
     expect(result.verdict.modelCostMicros).toBe(0);
     expect(port.calls).toHaveLength(0);
     expect(result.receipt.typedAnswersJson.tier1Status).toBe("skipped_cost_breaker");
-    expect(result.verdict.worthExplanation).toContain("no completed model confirmation");
+    expect(result.verdict.worthExplanation).toContain("no completed Tier-1 model confirmation");
     expect(warnings.some((entry) => entry.message.includes("spend cap"))).toBe(true);
   });
 
@@ -349,7 +349,9 @@ describe("Tier-1 spend-ladder judge pipeline", () => {
       imageKeys: []
     }));
     const junkMerged = mergeTier1Answers(junkDet, compromisedByInjectionAnswers());
-    expect(junkMerged.evidenceScore).toBe(junkDet.evidenceScore); // model cannot raise evidence
+    expect(junkMerged.substantiveTitle).toBe(junkDet.substantiveTitle); // model cannot change evidence facts
+    expect(junkMerged.substantiveDescription).toBe(junkDet.substantiveDescription);
+    expect(junkMerged.hasLocation).toBe(junkDet.hasLocation);
     const junkDecision = decideJudgeVerdict(junkMerged, DEFAULT_JUDGE_POLICY_CONFIG);
     expect(junkDecision.verdict).not.toBe("keeper");
   });

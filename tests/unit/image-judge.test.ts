@@ -37,7 +37,7 @@ describe("deterministic judge filter", () => {
     const decision = decideJudgeVerdict(answers, DEFAULT_JUDGE_POLICY_CONFIG);
     expect(decision.verdict).toBe("reject");
     expect(decision.vetoReasons.join(" ")).toContain("prompt-injection");
-    expect(decision.checks.find((check) => check.key === "no_scam_or_injection_veto")?.passed).toBe(false);
+    expect(decision.checks.find((check) => check.key === "prompt_injection")?.passed).toBe(false);
   });
 
   it("never confirms a keeper when evidence is insufficient", () => {
@@ -56,7 +56,7 @@ describe("deterministic judge filter", () => {
     const answers = deterministicTypedAnswers(listing({}));
     const decision = decideJudgeVerdict(answers, DEFAULT_JUDGE_POLICY_CONFIG);
     expect(decision.verdict).toBe("needs_review");
-    expect(decision.explanation).toContain("no completed model confirmation");
+    expect(decision.explanation).toContain("no completed Tier-1 model confirmation");
   });
 
   it("confirms a keeper only when the model's own confidence clears the strictness threshold", () => {
@@ -66,7 +66,7 @@ describe("deterministic judge filter", () => {
     expect(confident.confidence).toBe(0.85);
     const unsure = decideJudgeVerdict({ ...deterministic, modelConfidence: 0.2 }, DEFAULT_JUDGE_POLICY_CONFIG);
     expect(unsure.verdict).toBe("needs_review");
-    expect(unsure.explanation).toContain("below the strictness threshold");
+    expect(unsure.explanation).toContain("below threshold");
   });
 });
 

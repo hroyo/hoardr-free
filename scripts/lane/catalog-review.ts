@@ -2,7 +2,7 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import postgres from "postgres";
-import { decideJudgeVerdict, deterministicTypedAnswers, JudgePolicyConfigJsonSchema, type JudgePolicyConfig } from "../../packages/core/src/domains/judge/service.js";
+import { evaluatePreFilterGates, deterministicTypedAnswers, JudgePolicyConfigJsonSchema, type JudgePolicyConfig, type DeterministicGate } from "../../packages/core/src/domains/judge/service.js";
 import { redactPii } from "../../packages/core/src/domains/supply/pii.js";
 import { R2StoragePort } from "../../packages/core/src/ports/storage/r2.js";
 import { resolveAdminScriptLane } from "./script-lane.js";
@@ -148,14 +148,9 @@ function compact(value: unknown): string {
 }
 
 type DeterministicReplay = {
-  verdict: string;
-  outcome: "veto_reject" | "pass_to_model" | "needs_review";
-  confidence: number;
-  vetoReasons: string[];
-  evidenceScore: number;
-  evidenceComponents: { substantive_title: boolean; description: "full" | "thin" | "none"; location: boolean; photos: boolean } | undefined;
-  explanation: string;
-  checks: Array<{ key: string; passed: boolean; detail: string }>;
+  outcome: "reject" | "hold" | "pass";
+  gates: DeterministicGate[];
+  fired: DeterministicGate[];
 };
 
 function replayDeterministicOnly(row: ReviewRow, config: JudgePolicyConfig): DeterministicReplay {
@@ -182,25 +177,9 @@ function replayDeterministicOnly(row: ReviewRow, config: JudgePolicyConfig): Det
     updatedAt: iso(row.updated_at)
   };
   const answers = deterministicTypedAnswers(listing as never);
-  const decision = decideJudgeVerdict(answers, config);
-  // Outcome classification reflects what the deterministic GATES decide, not
-  // the final verdict: with no model in the replay, a gate-passing listing
-  // always reads needs_review ("no completed model confirmation") even though
-  // the pre-filter's actual answer is "no objection — pay for the model call".
-  const missingPhotoBlocks = !answers.hasPhotoEvidence && config.missingPhotoAction !== "ignore";
-  const outcome = decision.vetoReasons.length > 0 || (!answers.hasPhotoEvidence && config.missingPhotoAction === "reject")
-    ? "veto_reject"
-    : (answers.evidenceScore < config.minEvidenceScore || missingPhotoBlocks) ? "needs_review" : "pass_to_model";
-  return {
-    verdict: decision.verdict,
-    outcome,
-    confidence: decision.confidence,
-    vetoReasons: decision.vetoReasons,
-    evidenceScore: answers.evidenceScore,
-    evidenceComponents: answers.evidenceComponents,
-    explanation: decision.explanation,
-    checks: decision.checks
-  };
+  // The gate evaluator IS the pre-filter: its outcome and gate rows are
+  // rendered verbatim — no verdict mapping, no interpretation layer.
+  return evaluatePreFilterGates(answers, config);
 }
 
 function chooseDeterministicRows(rows: ReviewRow[], replay: Map<string, DeterministicReplay>): ReviewRow[] {
@@ -209,7 +188,7 @@ function chooseDeterministicRows(rows: ReviewRow[], replay: Map<string, Determin
   // sample goes to stopped listings, the rest to passed ones.
   const rank = (row: ReviewRow) => {
     const outcome = replay.get(row.id)?.outcome;
-    return outcome === "veto_reject" ? 0 : outcome === "needs_review" ? 1 : 2;
+    return outcome === "reject" ? 0 : outcome === "hold" ? 1 : 2;
   };
   const sorted = [...rows].sort((a, b) => rank(a) - rank(b));
   const stopped = sorted.filter((row) => rank(row) < 2);
@@ -327,12 +306,9 @@ function rowHtml(row: ReviewRow, photos: PhotoView[], webBaseUrl: string | undef
     </header>
     <div class="photos">${photoHtml}</div>
     ${replay ? `<section class="detpanel ${replay.outcome}">
-      <h3>Deterministic pre-filter replay <span class="muted small">zero model cost — no Tier-1 involved</span></h3>
-      <div class="kv"><span>outcome</span><strong>${replay.outcome === "veto_reject" ? "REJECTED by a gate" : replay.outcome === "needs_review" ? "HELD — evidence too thin" : "passed"}</strong></div>
-      <div class="kv"><span>evidence gates</span><strong>${replay.evidenceComponents ? `title ${replay.evidenceComponents.substantive_title ? "yes" : "NO"} · description ${replay.evidenceComponents.description} · location ${replay.evidenceComponents.location ? "yes" : "NO"} · photos ${replay.evidenceComponents.photos ? "yes" : "NO"}` : "—"}</strong></div>
-      ${replay.vetoReasons.length > 0 ? `<div class="kv"><span>veto patterns hit</span><strong>${escapeHtml(replay.vetoReasons.join("; "))}</strong></div>` : '<div class="kv"><span>veto patterns hit</span><strong>none</strong></div>'}
-      <p class="explain">${escapeHtml(replay.explanation)}</p>
-      <details><summary>gate checks</summary>${replay.checks.map((check) => `<div class="kv"><span>${escapeHtml(check.key)}</span><strong>${check.passed ? "pass" : "FAIL"} — ${escapeHtml(check.detail)}</strong></div>`).join("")}</details>
+      <h3>Deterministic pre-filter <span class="muted small">the gates below are the code, verbatim — zero model cost</span></h3>
+      <div class="kv"><span>outcome</span><strong>${replay.outcome === "reject" ? `REJECT — ${replay.fired.map((g) => g.key).join(", ")}` : replay.outcome === "hold" ? `HOLD — ${replay.fired.map((g) => g.key).join(", ")}` : "PASS — every gate passed"}</strong></div>
+      ${replay.gates.map((gate) => `<div class="kv gate${gate.passed ? "" : " failed"}"><span>${escapeHtml(gate.key)}</span><strong>${gate.passed ? "pass" : `FAIL → ${gate.consequence}`} — ${escapeHtml(gate.detail)}</strong></div>`).join("")}
     </section>` : ""}
     <div class="grid">
       <section>
@@ -448,8 +424,10 @@ select,textarea { width:100%; border:1px solid var(--line); border-radius:8px; b
 textarea { resize:vertical; min-height:44px; }
 button { border:1px solid #42633f; background:#1f351f; color:var(--green); padding:9px 12px; border-radius:9px; font-weight:750; cursor:pointer; }
 .detpanel { margin:0 0 14px; border-color:#3a5a6a; }
-.detpanel.veto_reject { border-color:#6a3a3a; }
-.detpanel.pass_to_model { border-color:#36543a; }
+.detpanel.reject { border-color:#6a3a3a; }
+.detpanel.hold { border-color:#6a5a3a; }
+.detpanel.pass { border-color:#36543a; }
+.gate.failed span { color:var(--red); }
 .divergence { margin-top:10px; border:1px solid #705333; background:#2a2116; color:#ffd39a; border-radius:9px; padding:9px 11px; }
 .livekill { margin-top:10px; border:1px solid #6a3a3a; background:#2a1616; color:#ffb3ae; border-radius:9px; padding:9px 11px; }
 .eyebrow-dim { color:var(--muted); font-weight:500; }
@@ -461,7 +439,7 @@ button { border:1px solid #42633f; background:#1f351f; color:var(--green); paddi
 <body><main>
 <h1>${deterministicMode ? "Deterministic pre-filter audit" : "Hoardr catalog truth review"}</h1>
 <div class="muted">lane <strong>${escapeHtml(lane)}</strong> · generated ${escapeHtml(generatedAt)} · ${rows.length} listings</div>
-${deterministicMode ? `<div class="filterbar"><label for="cardFilter" class="muted small">show</label><select id="cardFilter"><option value="stopped" selected>stopped by gates</option><option value="veto">gate veto only</option><option value="thin">thin evidence only</option><option value="all">all</option></select> <button id="exportReview" type="button">copy review JSON</button> <span id="exportStatus" class="muted"></span></div>` : `<div class="notice"><strong>How to review:</strong> compare the source evidence and photos with the judge decision and extracted catalog fields. For each card choose an extraction assessment, a judge-decision assessment, and write the shortest useful note. Entries save in this browser's local storage. Use “copy review JSON” when finished and paste the result back to the agent.</div>
+${deterministicMode ? `<div class="filterbar"><label for="cardFilter" class="muted small">show</label><select id="cardFilter"><option value="stopped" selected>stopped by gates</option><option value="veto">rejected by a gate</option><option value="thin">held by a gate</option><option value="all">all</option></select> <button id="exportReview" type="button">copy review JSON</button> <span id="exportStatus" class="muted"></span></div>` : `<div class="notice"><strong>How to review:</strong> compare the source evidence and photos with the judge decision and extracted catalog fields. For each card choose an extraction assessment, a judge-decision assessment, and write the shortest useful note. Entries save in this browser's local storage. Use “copy review JSON” when finished and paste the result back to the agent.</div>
 <div class="warning"><strong>Internal artifact:</strong> contains temporary signed photo URLs and operational detail. It is generated under gitignored <code>artifacts/</code>; do not commit or share it broadly.</div>
 ${warnings.length > 0 ? `<div class="warning"><strong>Generation warnings</strong><ul>${warnings.map((warning) => `<li>${escapeHtml(warning)}</li>`).join("")}</ul></div>` : ""}
 <div class="summary">
@@ -484,9 +462,9 @@ ${cards}
       const mode = filter.value;
       for (const card of document.querySelectorAll("[data-listing-card]")) {
         let show = true;
-        if (mode === "stopped") show = card.dataset.replay === "veto_reject" || card.dataset.replay === "needs_review";
-        else if (mode === "veto") show = card.dataset.replay === "veto_reject";
-        else if (mode === "thin") show = card.dataset.replay === "needs_review";
+        if (mode === "stopped") show = card.dataset.replay === "reject" || card.dataset.replay === "hold";
+        else if (mode === "veto") show = card.dataset.replay === "reject";
+        else if (mode === "thin") show = card.dataset.replay === "hold";
         card.style.display = show ? "" : "none";
       }
     };
