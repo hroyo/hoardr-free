@@ -27,6 +27,7 @@ export default function SignInScreen() {
   const [error, setError] = useState<string>();
   const [surface, setSurface] = useState<"chooser" | "email" | "phone">("chooser");
   const [capabilities, setCapabilities] = useState<AuthCapabilities>();
+  const [phoneCountryCode, setPhoneCountryCode] = useState("+1");
   const [phoneNumber, setPhoneNumber] = useState("");
   const [otpCode, setOtpCode] = useState("");
   const [phoneCodeSent, setPhoneCodeSent] = useState(false);
@@ -70,13 +71,12 @@ export default function SignInScreen() {
   };
 
   const sendPhoneCode = async () => {
-    const normalized = normalizePhoneNumberInput(phoneNumber);
+    const normalized = normalizePhoneNumberInput(`${phoneCountryCode}${phoneNumber}`);
     setBusy(true);
     setError(undefined);
     try {
       if (!isValidE164PhoneNumber(normalized)) throw new Error("Enter a mobile number with its country code.");
       await sendPhoneOtp({ phoneNumber: normalized });
-      setPhoneNumber(normalized);
       setOtpCode("");
       setPhoneCodeSent(true);
     } catch (cause) {
@@ -87,7 +87,7 @@ export default function SignInScreen() {
   };
 
   const verifyPhoneCode = async () => {
-    const normalized = normalizePhoneNumberInput(phoneNumber);
+    const normalized = normalizePhoneNumberInput(`${phoneCountryCode}${phoneNumber}`);
     setBusy(true);
     setError(undefined);
     try {
@@ -138,35 +138,34 @@ export default function SignInScreen() {
           />
         </>
       ) : surface === "phone" ? (
-        <>
-          <View style={{ paddingHorizontal: 16, paddingTop: insets.top + 4, paddingBottom: 2 }}>
-            <Pressable onPress={() => setSurface("chooser")} accessibilityRole="button" style={({ pressed }) => ({ alignSelf: "flex-start", padding: 8, opacity: pressed ? 0.6 : 1 })}>
-              <Text style={{ color: colorTokens.scanCyan, fontFamily: fontFamilyTokens.functionalMono, fontSize: typeScaleTokens.caption.size }}>← back</Text>
-            </Pressable>
-          </View>
-          <PhoneAuthForm
-            phoneNumber={phoneNumber}
-            code={otpCode}
-            codeSent={phoneCodeSent}
-            busy={busy}
-            {...(error !== undefined ? { error } : {})}
-            onPhoneNumberChange={(value) => {
-              setError(undefined);
-              setPhoneNumber(value);
-            }}
-            onCodeChange={(value) => {
-              setError(undefined);
-              setOtpCode(value);
-            }}
-            onSendCode={() => void sendPhoneCode()}
-            onVerify={() => void verifyPhoneCode()}
-            onEditPhoneNumber={() => {
-              setError(undefined);
-              setPhoneCodeSent(false);
-              setOtpCode("");
-            }}
-          />
-        </>
+        <PhoneAuthForm
+          phoneNumber={phoneNumber}
+          countryCode={phoneCountryCode}
+          code={otpCode}
+          codeSent={phoneCodeSent}
+          busy={busy}
+          {...(error !== undefined ? { error } : {})}
+          onBack={() => setSurface("chooser")}
+          onCountryCodeChange={(value) => {
+            setError(undefined);
+            setPhoneCountryCode(value);
+          }}
+          onPhoneNumberChange={(value) => {
+            setError(undefined);
+            setPhoneNumber(value);
+          }}
+          onCodeChange={(value) => {
+            setError(undefined);
+            setOtpCode(value);
+          }}
+          onSendCode={() => void sendPhoneCode()}
+          onVerify={() => void verifyPhoneCode()}
+          onEditPhoneNumber={() => {
+            setError(undefined);
+            setPhoneCodeSent(false);
+            setOtpCode("");
+          }}
+        />
       ) : (
         <AuthChooser
           mode={mode}
