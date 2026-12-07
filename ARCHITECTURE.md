@@ -236,8 +236,8 @@ One domain owns writes to each table. Cross-domain reads live in `packages/core/
 | Domain | Owned write tables | Primary state machine |
 |---|---|---|
 | `identity` | `users`, `agents`, `delegations`, `oauth_clients`, `api_keys`, `trust_tiers` | `ACTIVE → REVOKED \| EXPIRED` |
-| `supply` | `sources`, `raw_captures`, `listing_clusters`, `listings` *(includes `pricing_mode`, `ask_price_cents`, `quantity_total`, `quantity_remaining`, `owner_user_id`)* | `INGESTED → PREFILTERED_OUT \| JUDGING → ACTIVE \| REJECTED → STALE \| GONE \| CLAIMED \| EXPIRED` |
-| `judge` | `policy_versions`, `verdicts` *(intrinsic `fair_value_low/high_cents`, `condition_grade`, `structured_attributes_json`)*, `judge_receipts` | Policy: `DRAFT → EVALUATING → PROMOTED \| REJECTED \| ROLLED_BACK` |
+| `supply` | `sources`, `raw_captures`, `listing_clusters`, `listings` *(includes `pricing_mode`, `ask_price_cents`, `quantity_total`, `quantity_remaining`, `owner_user_id`, plus the judge-owned catalog write-back columns `canonical_category`, `subcategory`, `attrs`, and `catalog_projection`)* | `INGESTED → PREFILTERED_OUT \| JUDGING → ACTIVE \| REJECTED → STALE \| GONE \| CLAIMED \| EXPIRED` |
+| `judge` | `policy_versions` *(config plus immutable golden/shadow evidence in `metrics_json`)*, `verdicts` *(intrinsic `fair_value_low/high_cents`, `condition_grade`, `structured_attributes_json` including catalog extraction)*, `judge_receipts` | Policy: `DRAFT → EVALUATING → PROMOTED \| REJECTED \| ROLLED_BACK` |
 | `demand` | `wants` *(includes `max_price_cents`, `mandate_json`, `bundle_id`)*, `taste_profiles`, `matches` | Want: `ACTIVE → PAUSED \| FILLED \| WITHDRAWN` · Match: `CANDIDATE → REVALIDATING → ALERTED \| DROPPED_STALE → CLAIM_PENDING \| PASSED \| EXPIRED` |
 | `conversation` | `agent_threads`, `agent_messages` | User-owned durable chat history; append-only messages with idempotent client-message identity and server attempt ids |
 | `transactions` | `settlements`, `claims` *(includes `settlement_id`, `lease_expires_at`)*, `redemptions`, `contact_threads`, `contact_messages` *(typed turns)*, `campaigns`, `budget_pools`, `charges` *(metering kept separate from future commerce escrow)* | Claim: `PROPOSED → AWAITING_APPROVAL → RESERVED → CONTACTING → FULFILLED \| RELEASED \| FAILED \| DISPUTED` |
@@ -259,6 +259,26 @@ stateDiagram-v2
     ACTIVE --> CLAIMED: qty_remaining hits 0 (CAS)
     ACTIVE --> EXPIRED: max age reached
 ```
+
+### Judge/catalog control loop (as-built)
+
+The judge has one **production line** and one **safety spiral** around it. They are deliberately separate so evidence gathering cannot silently change user-visible inventory.
+
+**Production line:**
+
+1. Ingestion judges each listing against the single `PROMOTED` policy row loaded from Postgres. The original version-1 policy is an immutable frozen anchor, not a mutable code constant.
+2. Tier-0 deterministic checks run first and cost nothing. If those pass and budget remains, Tier-1 asks one typed model battery through Vercel AI Gateway. The model supplies evidence and extraction; deterministic code remains the decision authority.
+3. Every judgment writes a verdict plus receipt. `keeper` inventory can enter the strict match read model; `reject` inventory is hidden but retained as evidence; `needs_review` remains non-keeper inventory until rescued.
+4. When catalog extraction is enabled, typed extraction is projected back onto the listing as `canonical_category`, `subcategory`, sparse `attrs`, and a versioned `catalog_projection` (logistics effort, value density, scarcity, freshness heat, and bundle affinity). This makes inventory queryable without letting extraction bypass the verdict decision.
+5. The hourly rescue pass recomputes bounded batches of `needs_review` listings when evidence changes, gateway degradation clears, or limbo ages out. It uses the normal auditable command/outbox path.
+
+**Safety spiral:**
+
+- The immutable golden corpus is replayed offline with fixture-backed model responses, so regression evaluation costs no live model spend.
+- A candidate policy is created as `DRAFT`, evaluated against the golden corpus, optionally activated as the single `EVALUATING` shadow candidate, and compared with the incumbent. Shadow judging samples real listings asynchronously, writes only candidate-policy verdict/receipt rows, has no user-visible effects, and yields to production spend.
+- Promotion recomputes golden evidence instead of trusting stored summaries, requires the safety gates to pass, and atomically demotes/promotes in one transaction. Rollback is repromotion of stored policy data, never history rewriting.
+- The hourly internal regression backcheck replays the promoted policy against the golden corpus, runs rescue before shadow work, and computes world-drift distributions with windowed SQL. Detection writes durable ops evidence and returns failure visibly; it never auto-rolls back. Humans decide.
+- Hard cases may be mined into corpus drafts, but drafts require human labeling before ingestion. The system must not label its own homework.
 
 ---
 

@@ -136,3 +136,16 @@ Running log of judgment calls made without a human available. Canonical docs win
 ## 2026-12-06 — OTA update policy: JS-only OTA to dev lane, native always rebuilds
 
 **Decision (founder):** JS-only changes may ship over-the-air (EAS Update) to the dev lane; anything touching native modules always requires a full rebuild; prod OTA policy is decided with the prod lane. The plumbing is already live (`expo-updates` installed, `updates.url` configured). Discipline: OTA is a device-freshness convenience for the founder's own devices, never a substitute for the verification gate — typecheck/export pass before any publish, and the native/JS boundary is self-enforcing via runtime-version mismatch.
+## 2026-12-07 — Judge/catalog machinery: evidence-gated, never self-driving
+
+**Decision:** judge policy evolution is operational machinery, not an autonomous self-modifying system. Versioned policy rows are the source of truth; candidate promotion requires recomputed golden evidence plus explicit operator action; regression/world-drift machinery alarms but never auto-rolls back. Catalog extraction is evidence/projection infrastructure, not a second decision authority — deterministic judge code remains the sole authority for keeper/reject/needs_review.
+
+**Why:** the cost asymmetry is severe. A bad keeper wastes user attention and trust; a bad reject silently destroys supply; an unsafe automatic rollback can compound an incident. The useful automation boundary is therefore evidence production, isolation, and loud detection — not unsupervised authority.
+
+**Consequences:**
+- The original v1 policy is a frozen immutable literal/anchor; future code edits must never redefine what "rollback to v1" means.
+- Policy rows are operator-owned state. Empty storage may fail closed through a non-promoted emergency anchor, but corrupt or ambiguous state requires human repair rather than rewriting history.
+- Shadow evaluation is asynchronous, sampled, candidate-only, user-invisible, and production-first under cost pressure.
+- Promotion compares core verdict agreement separately from catalog extraction agreement so new extraction capability cannot inflate decision-quality evidence.
+- Hourly regression/world-drift checks return visible failure and write durable ops evidence; `OPS_ALARM_WEBHOOK_URL` is the external notification path when a lane chooses to configure it.
+- Mined corpus cases remain drafts until a human labels them. The system must never label its own homework.

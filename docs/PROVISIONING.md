@@ -2,9 +2,9 @@
 
 This runbook records the lane state and the account-level steps that still require a human owner. It is operational documentation, not a second architecture source; `AGENTS.md`, `ARCHITECTURE.md`, and `BUILD_PLAN.md` remain canonical, while archived plan files are historical context.
 
-## Current implementation snapshot (2026-12-05 — post Wave 3 agent harness)
+## Current implementation snapshot (2026-12-07 — post Wave 3 + Plan 13)
 
-Wave 3 is complete in the dev lane; its implementation was pushed to `main` at `b35da72`. It added the agent access and conversational harness on top of the real-loop baseline below.
+Wave 3 is complete in the dev lane; its implementation was pushed to `main` at `b35da72`. Plan 13 judge/catalog machinery is also complete, merged, pushed, and dev-deployed at `main` revision `f11ae676fafd95167453472d7c889ade935dec67` (`f11ae67`). The dev API, Next.js marketing surface, and Expo product web surface were all redeployed from that revision; immutable deployment URLs were verified before aliases per lane discipline.
 
 ### Agent access — live
 
@@ -29,6 +29,30 @@ Wave 3 is complete in the dev lane; its implementation was pushed to `main` at `
 - Browser proof: sign-up → key instruction block → revoke → dead key 401; chat prompt → real assistant response in the deployed Expo web lane.
 - Repeatable lane proofs live in `scripts/lane/prove-mcp-loop.mjs`, `scripts/lane/prove-agent-chat.mjs`, and `scripts/lane/prove-wave3-browser.mjs`.
 
+### Judge/catalog machinery — live (2026-12-07)
+
+Plan 13 turned the judge from a hardcoded one-policy filter into versioned, evidence-gated machinery and shipped the catalog substrate through that machinery:
+
+- **Production policy resolution:** ingestion loads the single `PROMOTED` judge policy from Postgres. The frozen v1 anchor is immutable; empty policy storage fails closed through a non-promoted emergency anchor and deterministic-only `needs_review`, while corrupt/ambiguous state requires operator repair rather than rewriting history.
+- **Catalog extraction/write-back:** promoted policy `pol_1450ae171fec699d` enables typed catalog extraction. Each judgment can write canonical category, subcategory, sparse attrs, and a versioned projection onto the listing: physical/logistics/provenance evidence, logistics effort, value density, scarcity class, freshness heat, and bundle affinity. Rejected inventory keeps extraction as evidence; only keeper verdicts enter the strict production match read model.
+- **Lifecycle tooling:** `scripts/lane/eval-policy.ts` supports create/evaluate/compare/promote/rollback plus shadow activation/rejection. Promotion recomputes fixture-backed golden evidence at promotion time, measures core verdict agreement separately from extraction agreement, refuses unsafe candidates, and atomically demotes/promotes. Rollback/repromotion was proven live.
+- **Shadow evaluation:** one `EVALUATING` candidate per judge domain, deterministic 15% listing sampling, async post-commit sweeps, candidate-only verdict/receipt rows, zero status/match/notification/user-visible writes, and production-first cost yielding.
+- **Continuous detection:** `/v1/judge/internal/regression-backcheck` runs hourly (schedule `23 * * * *`) and now coordinates three things in order: golden regression replay for the promoted policy, bounded needs-review rescue, and world-drift/windowed distribution checks; the shadow sweep rides the same internal invocation after rescue. Regression/world-drift detections write durable ops evidence and return HTTP 500 rather than false success. `OPS_ALARM_WEBHOOK_URL` is the optional external notification path; it is not currently configured in dev, so dev alarms are durable/visible to cron monitoring but not pushed to an external operator channel.
+- **Rescue:** `needs_review` listings are recomputed in small bounded batches when photo evidence changes, gateway/cost-breaker degradation clears, or limbo ages past the retry interval. Rescue uses the normal command receipt/outbox path and preserves exactly one current verdict per listing+policy.
+- **Corpus growth:** real divergences can be mined as draft cases, but drafts remain uningested until a human labels them. The machinery deliberately cannot label its own homework.
+
+Final Plan 13 deployment proof:
+
+- API alias `https://api.dev.hoardr.free/health` and web alias `https://dev.hoardr.free/health` report revision `f11ae676fafd95167453472d7c889ade935dec67`; Expo alias `https://hoardr-free--dev.expo.app/` returns 200.
+- Internal regression backcheck returned HTTP 200/`passed`: policy `pol_1450ae171fec699d`, corpus `e6b40a5150018f4d`, 46 fixtures, zero mismatches. The same invocation reported rescue completed, world drift `insufficient_evidence` because the seven-day baseline is still empty, and shadow `no_evaluating_candidate` with `userVisibleWrites: false`.
+- Better Auth JWKS smoke `https://api.dev.hoardr.free/v1/identity/auth/jwks` returns 200 after the missing dev phone columns/index were applied.
+- Root verification before merge/deploy: `pnpm check:types` 11/11, `pnpm test:unit` 229 passed / 1 skipped, `pnpm eval:regression` 28 passed, `pnpm check:boundaries` exit 0, `pnpm build:dev` successful with artifact lane audit passing.
+
+Operational caveats currently recorded:
+
+- World drift is intentionally honest but not yet informative: the current window has rows while the preceding seven-day baseline is still empty, so it reports `insufficient_evidence` rather than manufacturing confidence.
+- `pnpm db:push:dev` still prints a default-only diff for `oauth_client.client_credentials_scopes` (`SET DEFAULT '{}'`) even though the database already effectively has that default. Treat this as a suspected Drizzle array-default normalization artifact unless an interactive TTY investigation proves otherwise; do not blindly force-push schema.
+
 ## Real-loop implementation snapshot (2026-12-05 — domains+auth updated)
 
 The "Real Loop" wave (merged to `main` at `80a5718`, deployed and live-proven) completed the four remaining Wave 1 tracks plus mobile UX. State of the system now:
@@ -36,10 +60,10 @@ The "Real Loop" wave (merged to `main` at `80a5718`, deployed and live-proven) c
 ### Judge — real LLM tier live
 - Real spend-ladder judge: Tier-0 deterministic vetoes → cost breaker → Tier-1 typed battery through Vercel AI Gateway (`generateObject`, zero tools, untrusted-data delimiters, default `google/gemini-2.5-flash-lite`) → deterministic decision layer as sole authority. `requireTier1ForKeeper` caps unjudged-evidence listings at `needs_review`; gateway failure degrades gracefully rather than erroring or waving inventory through.
 - **Live proof**: dev-lane verdicts show real completed Tier-1 calls via Vercel deployment OIDC (no API key needed) — e.g. 659+131 tokens, ~1.1s latency, 119 micros (~$0.0001) per judgment, full typed receipt with category/condition/fair-value/injection-flag. AI Gateway auth resolution: `AI_GATEWAY_API_KEY` env first, Vercel OIDC fallback.
-- Offline eval harness: 35 golden fixtures (scam/hazard/junk/keeper/insufficient-evidence/prompt-injection), `pnpm eval:regression` passes at 100% agreement with differential injection proof — a fully compromised model cannot improve an injection payload's outcome. Policy promotion remains deliberately manual; no Tier-2 escalation, promotion CLI, or drift backcheck yet.
+- Offline eval harness: the original 35 golden fixtures proved scam/hazard/junk/keeper/insufficient-evidence/prompt-injection behavior; Plan 13 expanded the corpus to 46 fixtures and made regression replay part of the hourly promoted-policy backcheck. Policy lifecycle/promotion is now operational as described above. Tier-2 vision/stronger-judge escalation remains deferred.
 
 ### Supply — automation live on cron
-- Six Vercel cron entries wired in `apps/api/vercel.json`, all verified live with the exact platform invocation (GET + `Authorization: Bearer CRON_SECRET`): outbox sweep (5min), **ingest poll** (10min), **stale sweep** (15min), **revalidation sweep** (hourly), **expired-claims sweep** (10min), **stale-match sweep** (20min). Unauthenticated calls fail closed 401/403.
+- Seven Vercel cron entries are now wired in `apps/api/vercel.json`: outbox sweep (5min), **ingest poll** (10min), **stale sweep** (15min), **revalidation sweep** (hourly), **expired-claims sweep** (10min), **stale-match sweep** (20min), and **judge regression-backcheck** (hourly at minute 23). Unauthenticated calls fail closed 401/403.
 - Live ingest proof: poll searched 30 Craigslist SF free listings, diff logic avoided all detail refetches for unchanged summaries, 28 updated. Behind it: per-source freshness TTLs, takedown endpoint (immediate hide + audit), read-time phone/email PII redaction, external photo fetching through the sharp pipeline (bounded, CDN-allowlisted, failure-tolerant), Tier-2 near-duplicate cluster attachment (transactional, `FOR UPDATE` cluster lock), per-source hourly ingest circuit breaker.
 
 ### Demand — geo + semantic matching live
@@ -80,7 +104,7 @@ All dev-lane surfaces run on first-party subdomains of `hoardr.free`, so browser
 ### Gaps recorded in that snapshot
 1. Push/email notification delivery — notifications were durable in-app rows only.
 2. Session transport hardening — `x-hoardr-session-token` localStorage model remained interim; open founder decisions in DECISIONS.md covered the session model, link host, callback schemes, and API domain.
-3. Strictness auto-retune was unwired; judge policy promotion was manual; no Tier-2 escalation existed.
+3. Strictness auto-retune remained unwired and Tier-2 vision/stronger-judge escalation remained future work; Plan 13 has since closed the manual-policy-promotion and drift-backcheck gaps.
 4. Device location capture was missing; only one scrape source existed.
 5. Waitlist persistence/analytics were unresolved on the marketing surface; payments/buyers remained out of scope.
 

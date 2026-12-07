@@ -75,7 +75,7 @@ The original Wave 0–2 decomposition is archived in [`plans/archive/`](./plans/
 - Workflow SDK execution inside the API lane project with `WORKFLOW_VM=quickjs`;
 - exact MCP/in-app substrate parity, fail-closed gateway behavior, cost observability, live MCP/client proofs, browser proofs, and a conversation surviving an API redeploy.
 
-The only remaining forward plan file is [`plans/09-scan-sift-scene.md`](./plans/09-scan-sift-scene.md), a deferred visual track gated on a real scan/judge event stream. Current implementation status and remaining gaps are maintained in [`plans/README.md`](./plans/README.md); operational provisioning truth is maintained in [`docs/PROVISIONING.md`](./docs/PROVISIONING.md).
+**Plan 13 — judge/eval/catalog machinery — is complete** and deployed in the dev lane at `main` revision `f11ae676fafd`. It shipped data-driven judge policy resolution, golden-evaluated promotion/rollback tooling, async shadow evaluation, hourly regression/world-drift backchecks, needs-review rescue, corpus mining, and queryable catalog extraction/write-back. The remaining forward plan files are [`plans/11-mobile-native-app.md`](./plans/11-mobile-native-app.md), [`plans/12-scan-event-stream.md`](./plans/12-scan-event-stream.md) (the backend event stream), and [`plans/09-scan-sift-scene.md`](./plans/09-scan-sift-scene.md), the deferred visual track gated on plan 12. Current implementation status and remaining gaps are maintained in [`plans/README.md`](./plans/README.md); operational provisioning truth is maintained in [`docs/PROVISIONING.md`](./docs/PROVISIONING.md).
 
 ---
 

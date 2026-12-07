@@ -5,7 +5,7 @@ Completed plans are historical specs, not current marching orders. For as-built 
 
 ---
 
-## Execution Status (2026-12-05)
+## Execution Status (2026-12-07)
 
 ```text
 Waves 0–2: ARCHIVED — merged reality or formally closed. See archive/README.md
@@ -27,20 +27,30 @@ Forward:   11-mobile-native-app.md — ACTIVE forward plan: auth hardening colla
           journal written in-transaction at every pipeline stage, cursor feed
           endpoint, replay fixture instrument. Backend only, zero mobile overlap.
 
-           13-judge-catalog-machinery.md — DRAFT, SINGLE SOURCE OF TRUTH for the judge
-          workstream: policy lifecycle machinery (data-driven resolution, promotion
-          CLI, async shadow evaluation, drift backcheck, corpus growth) plus the
-          catalog substrate (taxonomy, five-dimension extraction, queryable
-          projections) shipped as the machinery's first policy evolution.
+           13-judge-catalog-machinery.md — COMPLETE, merged to main, and deployed
+          in dev at f11ae67: policy lifecycle machinery (data-driven resolution,
+          promotion CLI, async shadow evaluation, drift backcheck, corpus growth)
+          plus the catalog substrate (taxonomy, five-dimension extraction,
+          queryable projections) shipped as the machinery's first policy evolution.
 ```
 
 Historical wave ordering (0→1→2) is preserved in `archive/`. Do not reopen archived Wave 2 master-saga/migration items unless a human explicitly starts a new wave.
 
 ---
 
-## Current Implementation Baseline — post Wave 3 agent harness
+## Current Implementation Baseline — post Wave 3 + Plan 13
 
 `main` contains working thin-to-real slices for the whole free-MVP loop. Do not re-scaffold or replace them without an explicit human decision; extend them inside the ownership and lane rules in `AGENTS.md`.
+
+### Plan 13 judge/catalog machinery now live in dev
+
+- **Policy is data, not compiled constants:** production judging resolves the single `PROMOTED` row from `policy_versions`; the original v1 config is a frozen immutable anchor, and missing/ambiguous/corrupt policy state fails closed instead of silently inventing or rewriting policy.
+- **Catalog extraction is live:** the promoted policy `pol_1450ae171fec699d` extracts typed item type, physical, logistics, and provenance evidence; write-back populates `canonical_category`, `subcategory`, sparse `attrs`, and versioned `catalog_projection` on listings while deterministic code remains the verdict authority.
+- **Promotion machinery is real:** `scripts/lane/eval-policy.ts` supports create/evaluate/compare/promote/rollback plus shadow activation/rejection. Promotion recomputes golden evidence, enforces core-verdict and extraction gates separately, and atomically demotes/promotes; rollback is repromotion of versioned policy data.
+- **Shadow evaluation is isolated:** one `EVALUATING` candidate at a time, deterministic 15% real-listing sampling, candidate-only verdict/receipt writes, zero user-visible effects, and production-first cost yielding.
+- **Continuous backchecks exist:** the hourly `/v1/judge/internal/regression-backcheck` cron replays the immutable 46-fixture golden corpus, runs bounded needs-review rescue before candidate spend, and computes world-drift distributions with windowed SQL. Detections write durable ops evidence, return visible failure, and optionally POST to `OPS_ALARM_WEBHOOK_URL`; they never auto-roll back.
+- **Corpus growth is human-gated:** divergence mining writes draft cases only; a human must label them before corpus ingestion so the system never labels its own homework.
+- **Final merged-revision proof:** `main`/`f11ae67` dev health passes on API and web; the live regression backcheck returned `passed` for 46/46 fixtures with zero mismatches. Verification before merge: `pnpm check:types` 11/11, `pnpm test:unit` 229 passed / 1 skipped, `pnpm eval:regression` 28 passed, `pnpm check:boundaries` exit 0, and `pnpm build:dev` with artifact lane audit passing.
 
 ### Wave 3 additions now live in dev
 
@@ -66,11 +76,11 @@ Historical wave ordering (0→1→2) is preserved in `archive/`. Do not reopen a
 
 - Identity/auth/ledger foundation: Better Auth email sessions, OAuth/client machinery, principals, idempotent command receipts, transactional outbox rows, queue-consumer shape, durable in-app notification rows, hosted API proof.
 - Supply: first-party listings with real photo pipeline; Craigslist SF free ingestion with raw R2 capture, dedupe, freshness TTLs, cron-driven ingest/stale/revalidation sweeps, takedown, read-time PII redaction, and ingest circuit breaker.
-- Judge: deterministic vetoes plus Tier-1 typed battery through Vercel AI Gateway, deterministic decision authority, cost breaker, graceful degradation, and a 35-fixture offline eval harness with prompt-injection proof.
+- Judge: deterministic vetoes plus Tier-1 typed battery through Vercel AI Gateway, deterministic decision authority, cost breaker, graceful degradation, and an offline golden harness with prompt-injection proof. Plan 13 later expanded the corpus to 46 fixtures and made policy lifecycle/catalog extraction operational as described above.
 - Demand: geo/semantic wants, strict SQL match read model, pgvector HNSW embeddings with keyword fallback, structured worth explanations, and match lifecycle sweep.
 - Transactions: claims/cancellation, lease-expiry sweep, participant-only exchange threads, typed turns, progressive pickup disclosure, report/no-show flow, and two-sided handoff completion.
 - Product clients: Expo web sign-in/sign-up, feed, posting, detail, wants, matches, pickups, exchange room, notification center, and the Wave 3 chat/key surfaces; Next.js remains marketing-only.
-- Automation: six Vercel cron entries for outbox, ingest, stale, revalidation, expired-claim, and stale-match sweeps, authenticated by platform-injected `CRON_SECRET`.
+- Automation: seven Vercel cron entries for outbox, ingest, stale, revalidation, expired-claim, stale-match, and judge regression-backcheck sweeps, authenticated by platform-injected `CRON_SECRET`. Rescue, world-drift, and shadow work ride the judge cron invocation.
 
 ---
 
@@ -78,8 +88,8 @@ Historical wave ordering (0→1→2) is preserved in `archive/`. Do not reopen a
 
 | Area | Gap |
 |---|---|
-| Production lane | Dev is live and verified; prod API/workflow/runtime resources are still pending the explicit prod-lane decision. |
-| Eval/policy machinery | Judge policy promotion is manual; no promotion CLI, drift backcheck cron, Tier-2 escalation, or thick capability corpus. |
+| Production lane | Dev is live and verified; prod remains deliberately deferred until real-user readiness reopens the explicit prod-lane decision. |
+| Eval/policy depth | Lifecycle/promotion/shadow/backcheck machinery is live, but Tier-2 vision/stronger-judge escalation, strictness auto-retune, and a thicker human-labeled capability corpus remain future work. Mined corpus drafts still require human labels. |
 | Push/email delivery | Notifications are durable in-app rows only; no Expo push tokens or email channel yet. |
 | Session/auth hardening | `x-hoardr-session-token` localStorage transport remains interim and XSS-exposed; secure-store/native hardening is future work. |
 | Supply depth | One scrape source only; no browser-runner sources; freshness/revalidation behavior unproven at scale; strictness auto-retune unwired. |
