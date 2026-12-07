@@ -292,7 +292,7 @@ function rowHtml(row: ReviewRow, photos: PhotoView[], webBaseUrl: string | undef
     ? '<div class="no-photo">no photo evidence</div>'
     : photos.map((photo) => `<a href="${escapeHtml(photo.url)}" target="_blank" rel="noreferrer"><img src="${escapeHtml(photo.url)}" alt="photo evidence for ${escapeHtml(row.title)}" loading="lazy" /></a>`).join("");
 
-  return `<article class="card" data-listing-card="${id}" data-replay="${replay ? replay.outcome : ""}">
+  return `<article class="card" data-listing-card="${id}" data-replay="${replay ? replay.outcome : ""}"${replay ? ` data-gates-failed="${replay.gates.filter((gate) => !gate.passed).map((gate) => gate.key).join(" ")}"` : ""}>
     <header>
       <div>
         ${replay ? '<div class="eyebrow">deterministic pre-filter audit</div>' : `<div class="eyebrow">live verdict: ${escapeHtml(verdict)} <span class="eyebrow-dim">· listing status ${escapeHtml(row.status)}</span></div>`}
@@ -369,8 +369,21 @@ function rowHtml(row: ReviewRow, photos: PhotoView[], webBaseUrl: string | undef
   </article>`;
 }
 
-function htmlDocument(rows: ReviewRow[], photoMap: Map<string, PhotoView[]>, warnings: string[], webBaseUrl: string | undefined, replayMap: Map<string, DeterministicReplay> | undefined, replaySummary: Record<string, number> | undefined): string {
+function htmlDocument(rows: ReviewRow[], photoMap: Map<string, PhotoView[]>, warnings: string[], webBaseUrl: string | undefined, replayMap: Map<string, DeterministicReplay> | undefined, replaySummary: Record<string, number> | undefined, gateStats: Array<{ key: string; consequence: string; fired: number }> | undefined): string {
   const cards = rows.map((row) => rowHtml(row, photoMap.get(row.id) ?? [], webBaseUrl, replayMap?.get(row.id))).join("\n");
+  // Per-gate select options, counted over the cards actually rendered.
+  const gateFilterOptions = replayMap
+    ? (() => {
+        const keys = [...new Set([...replayMap.values()].flatMap((replay) => replay.gates.map((gate) => gate.key)))];
+        const counts = new Map<string, number>();
+        for (const row of rows) {
+          for (const gate of replayMap.get(row.id)?.gates ?? []) {
+            if (!gate.passed) counts.set(gate.key, (counts.get(gate.key) ?? 0) + 1);
+          }
+        }
+        return keys.map((key) => ({ key, fired: counts.get(key) ?? 0 }));
+      })()
+    : [];
   const generatedAt = new Date().toISOString();
   const categories = [...new Set(rows.map((row) => row.canonical_category ?? "uncategorized"))].sort();
   const verdictCounts = rows.reduce<Record<string, number>>((acc, row) => {
@@ -433,13 +446,14 @@ button { border:1px solid #42633f; background:#1f351f; color:var(--green); paddi
 .eyebrow-dim { color:var(--muted); font-weight:500; }
 .filterbar { display:flex; align-items:center; gap:10px; margin:14px 0 20px; }
 .filterbar select { width:auto; }
+.pill.dead-gate { border-style:dashed; opacity:.6; }
 @media (max-width:850px) { .grid,.review { grid-template-columns:1fr; } .card header { display:block; } .links { text-align:left; flex-direction:row; flex-wrap:wrap; margin-top:8px; } }
 </style>
 </head>
 <body><main>
 <h1>${deterministicMode ? "Deterministic pre-filter audit" : "Hoardr catalog truth review"}</h1>
 <div class="muted">lane <strong>${escapeHtml(lane)}</strong> · generated ${escapeHtml(generatedAt)} · ${rows.length} listings</div>
-${deterministicMode ? `<div class="filterbar"><label for="cardFilter" class="muted small">show</label><select id="cardFilter"><option value="stopped" selected>stopped by gates</option><option value="veto">rejected by a gate</option><option value="thin">held by a gate</option><option value="all">all</option></select> <button id="exportReview" type="button">copy review JSON</button> <span id="exportStatus" class="muted"></span></div>` : `<div class="notice"><strong>How to review:</strong> compare the source evidence and photos with the judge decision and extracted catalog fields. For each card choose an extraction assessment, a judge-decision assessment, and write the shortest useful note. Entries save in this browser's local storage. Use “copy review JSON” when finished and paste the result back to the agent.</div>
+${deterministicMode ? `<div class="filterbar"><label for="cardFilter" class="muted small">show</label><select id="cardFilter"><option value="stopped" selected>stopped by gates</option><option value="veto">rejected by a gate</option><option value="thin">held by a gate</option><option value="all">all</option></select> <label for="gateFilter" class="muted small">gate</label><select id="gateFilter"><option value="any" selected>any</option>${gateFilterOptions.map(({ key, fired }) => `<option value="fired:${escapeHtml(key)}">${escapeHtml(key)} — fired (${fired})</option><option value="clear:${escapeHtml(key)}">${escapeHtml(key)} — clear</option>`).join("")}</select> <button id="exportReview" type="button">copy review JSON</button> <span id="exportStatus" class="muted"></span></div>${gateStats ? `<div class="summary">${gateStats.map((stat) => `<span class="pill${stat.fired === 0 ? " dead-gate" : ""}">${escapeHtml(stat.key)} → ${escapeHtml(stat.consequence)}: ${stat.fired}</span>`).join("")}</div>` : ""}` : `<div class="notice"><strong>How to review:</strong> compare the source evidence and photos with the judge decision and extracted catalog fields. For each card choose an extraction assessment, a judge-decision assessment, and write the shortest useful note. Entries save in this browser's local storage. Use “copy review JSON” when finished and paste the result back to the agent.</div>
 <div class="warning"><strong>Internal artifact:</strong> contains temporary signed photo URLs and operational detail. It is generated under gitignored <code>artifacts/</code>; do not commit or share it broadly.</div>
 ${warnings.length > 0 ? `<div class="warning"><strong>Generation warnings</strong><ul>${warnings.map((warning) => `<li>${escapeHtml(warning)}</li>`).join("")}</ul></div>` : ""}
 <div class="summary">
@@ -458,17 +472,23 @@ ${cards}
   const state = read();
   const filter = document.getElementById("cardFilter");
   if (filter) {
+    const gateSelect = document.getElementById("gateFilter");
     const applyFilter = () => {
       const mode = filter.value;
+      const gateMode = gateSelect ? gateSelect.value : "any";
+      const [gateWhich, gateKey] = gateMode.split(":");
       for (const card of document.querySelectorAll("[data-listing-card]")) {
         let show = true;
         if (mode === "stopped") show = card.dataset.replay === "reject" || card.dataset.replay === "hold";
         else if (mode === "veto") show = card.dataset.replay === "reject";
         else if (mode === "thin") show = card.dataset.replay === "hold";
+        if (gateWhich === "fired") show = show && (card.dataset.gatesFailed || "").split(" ").includes(gateKey);
+        else if (gateWhich === "clear") show = show && !(card.dataset.gatesFailed || "").split(" ").includes(gateKey);
         card.style.display = show ? "" : "none";
       }
     };
     filter.addEventListener("change", applyFilter);
+    if (gateSelect) gateSelect.addEventListener("change", applyFilter);
     applyFilter();
   }
   for (const section of document.querySelectorAll("[data-review-for]")) {
@@ -566,10 +586,20 @@ try {
 
   let replayMap: Map<string, DeterministicReplay> | undefined;
   let replaySummary: Record<string, number> | undefined;
+  let gateStatsAll: Array<{ key: string; consequence: string; fired: number }> | undefined;
   if (deterministicMode) {
     replayMap = new Map(rows.map((row) => [row.id, replayDeterministicOnly(row, promotedConfig)]));
     replaySummary = {};
-    for (const replay of replayMap.values()) replaySummary[replay.outcome] = (replaySummary[replay.outcome] ?? 0) + 1;
+    const stats = new Map<string, { consequence: string; fired: number }>();
+    for (const replay of replayMap.values()) {
+      replaySummary[replay.outcome] = (replaySummary[replay.outcome] ?? 0) + 1;
+      for (const gate of replay.gates) {
+        const stat = stats.get(gate.key) ?? { consequence: gate.consequence, fired: 0 };
+        if (!gate.passed) stat.fired += 1;
+        stats.set(gate.key, stat);
+      }
+    }
+    gateStatsAll = [...stats.entries()].map(([key, stat]) => ({ key, ...stat }));
   }
   const selected = deterministicMode && replayMap ? chooseDeterministicRows(rows, replayMap) : chooseBalancedRows(rows);
   const warnings: string[] = [];
@@ -613,7 +643,7 @@ try {
     }
   }
 
-  const output = htmlDocument(selected, photoMap, warnings, configuredWebBaseUrl(), replayMap, replaySummary);
+  const output = htmlDocument(selected, photoMap, warnings, configuredWebBaseUrl(), replayMap, replaySummary, gateStatsAll);
   const absoluteOut = join(root, outFile);
   await mkdir(dirname(absoluteOut), { recursive: true });
   await writeFile(absoluteOut, output, "utf8");
