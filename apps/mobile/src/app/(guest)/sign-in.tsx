@@ -226,7 +226,7 @@ export default function SignInScreen() {
         accessibilityLabel="Reset onboarding"
         style={({ pressed }) => ({
           position: "absolute",
-          bottom: insets.bottom + 16,
+          top: insets.top + 8,
           right: 14,
           zIndex: 100,
           paddingHorizontal: 10,

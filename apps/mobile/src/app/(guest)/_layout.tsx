@@ -29,7 +29,7 @@ export default function GuestLayout() {
         <Stack.Screen
           name="sign-in"
           options={{
-            title: "Account",
+            headerShown: false,
             presentation: "formSheet",
             sheetGrabberVisible: true,
             sheetAllowedDetents: [0.72, 1],

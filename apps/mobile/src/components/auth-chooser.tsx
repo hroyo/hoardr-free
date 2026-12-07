@@ -64,14 +64,6 @@ export function AuthChooser({ mode, busy, error, onEmail, onGoogle, onPhone, pho
           resizeMode="contain"
           accessibilityIgnoresInvertColors
         />
-        <View style={{ alignItems: "center", gap: 10 }}>
-          <Text style={{ color: colorTokens.ink, fontFamily: fontFamilyTokens.brandSans, fontSize: 34, lineHeight: 38, fontWeight: "900", letterSpacing: -1.2, textAlign: "center" }}>
-            free stuff,{"\n"}filtered first.
-          </Text>
-          <Text style={{ color: colorTokens.inkMuted, fontFamily: fontFamilyTokens.brandSans, fontSize: 16, lineHeight: 22, textAlign: "center", maxWidth: 300 }}>
-            one account for the things you want, the proof you receive, and the pickups you promise.
-          </Text>
-        </View>
       </View>
 
       <View style={{ gap: 12 }}>
@@ -93,9 +85,6 @@ export function AuthChooser({ mode, busy, error, onEmail, onGoogle, onPhone, pho
             {mode === "sign-in" ? "new here? create an account" : "already have a drop point? sign in"}
           </Text>
         </Pressable>
-        <Text style={{ color: colorTokens.inkMuted, fontFamily: fontFamilyTokens.brandSans, fontSize: 12, lineHeight: 17, textAlign: "center" }}>
-          your session stays inside this hoardr lane. no exact porch required.
-        </Text>
       </View>
     </View>
   );
