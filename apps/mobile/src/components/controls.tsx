@@ -122,7 +122,7 @@ export function FormField({
     <View style={{ gap: 7 }}>
       {label ? (
         <Text style={{ color: colorTokens.inkMuted, fontFamily: fontFamilyTokens.functionalMono, fontSize: typeScaleTokens.caption.size, letterSpacing: 0.4 }}>
-          {`// ${label.toLowerCase()}`}
+          {label.toLowerCase()}
         </Text>
       ) : null}
       {children ?? (
