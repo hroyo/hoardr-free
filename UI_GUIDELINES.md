@@ -243,6 +243,8 @@ Rules:
 
 ## 8. Motion and feedback
 
+Motion is part of the product's evidence system, not decoration. Product motion is quiet, fast, and spatially meaningful; brand motion may be tactile and scrappy, but never makes the interface feel like a casino or blocks the task.
+
 Motion tokens (exact values):
 
 | Token | Value | Use |
@@ -250,20 +252,64 @@ Motion tokens (exact values):
 | `motion-fast` | 150 ms | Micro-interactions, hover/press |
 | `motion-base` | 200 ms | Product UI transitions |
 | `motion-slow` | 250 ms | Sheets, larger product state changes |
-| `motion-marketing` | 450–700 ms | Marketing reveals only, low-amplitude fade/rise |
+| `motion-marketing` | 450–700 ms | Marketing and first-run brand-theater reveals only, low-amplitude fade/rise |
 
-Easing roles (paired with the duration tokens — easing values live in `easingTokens`):
+### Choosing the motion pattern
 
-- **Ease-out for entrances** — elements arriving on screen start fast and settle.
-- **Ease-in for exits** — elements leaving accelerate away; never ease-out an exit.
-- **Spring only for physical gestures** — sheets, drags, direct manipulation. Never spring a programmatic transition.
-- **Linear is for tickers and spins only** — a linear move anywhere else reads as robotic.
+Use the pattern that matches the relationship being communicated. Do not apply one blanket transition everywhere.
 
-- Modal/sheet entrances may use a gentle spring; no bounce in trust-critical flows.
-- `prefers-reduced-motion` / platform reduced-motion: remove transforms and nonessential animation entirely. Marketing pages must render complete and legible with zero animation.
-- Haptics on mobile reserved for meaningful state changes: claim approved, want saved, verification complete.
+| Situation | Canonical pattern | Rule |
+|---|---|---|
+| Push/back navigation | Platform-native slide/parallax | Preserve hierarchy; reverse direction on exit |
+| Peer navigation or ordered steps | Shared-axis slide | Movement direction must match forward/backward order |
+| Sheet, modal, drawer | Vertical slide plus scrim | The surface has a physical offscreen origin |
+| Persistent container changing state | Container transform or in-place transition | Keep the object stable while its contents/state change |
+| Unrelated destinations or content replacement | Fade-through | No meaningful spatial relationship exists |
+| Image or state swap inside a stable frame | Fade/crossfade | The container persists; sliding implies false motion |
+| Inserted list item or inline notice | Small rise + fade, or layout transition | Show where content appeared without theatrical travel |
+| Frequent controls and dense product surfaces | Usually no enter animation | Press/selection feedback is enough |
+| Direct manipulation | Spring/finger-following motion | Motion must track the gesture and preserve velocity |
+
+Fades are not forbidden. A fade is correct when elements merely replace one another or when translation would communicate a location change that did not happen. Slides are correct when position itself carries meaning. Component-level movement should normally combine only a small translation (about 2–8 px) with opacity; never send small controls on screen-scale journeys.
+
+### Canonical rules
+
+- **No motion without a job.** Every animation must communicate continuity, causality, hierarchy, status, or feedback. If removing it loses no information, remove or minimize it.
+- **Movement means location.** Do not translate an element unless its position, origin, or navigation relationship is meaningful.
+- **Entrances ease out; exits ease in.** Elements arriving on screen start fast and settle; elements leaving accelerate away. Never ease-out an exit.
+- **Spring only for physical gestures or intentionally physical brand objects** — sheets, drags, direct manipulation, mascot/collage objects. Never spring ordinary programmatic product transitions.
+- **Linear is for tickers, counters, and spins only** — a linear move anywhere else reads as robotic.
+- **Motion must reverse coherently.** Whatever direction a surface enters from, it exits back toward. Do not reveal from the top and dismiss sideways.
+- **Do not block interaction.** Users can tap through, interrupt, or cancel nonessential animation; critical state remains visible even if animation is skipped.
+- **Frequent interactions stay nearly instant.** Feed browsing, filtering, typing, tabs, and repeated rows do not perform entrance choreography.
+- **Small components use small motion.** Cards, chips, badges, inputs, and buttons do not slide across the screen; use opacity, tiny translation, scale limited to a few percent, or color/state feedback.
+- **Modal/sheet entrances may use a gentle spring**; no bounce in trust-critical flows.
+- **Brand theater is scoped.** Mascot, collage, and scanning motion may be expressive in marketing, first-run onboarding, empty states, and rare celebration moments. It must not leak into high-frequency product workflows.
+- **Bespoke authored set-pieces are exceptions, not a third system.** A deliberately choreographed mascot/onboarding sequence may use an authored timeline outside the reusable duration tokens, but it must be documented in `docs/MOTION.md`, remain nonblocking, respect reduced motion, and not establish a new general-purpose duration.
+
+### Hoardr motion personality
+
+- **Scanning is precise and mechanical.** Counters, scan states, and verification progress feel like a machine processing evidence.
+- **Found objects are physical.** Cards, collage scraps, and mascot interactions may rotate, fall, or settle with weight.
+- **Receipts and verdicts are deliberate.** A keeper verdict, approval, or pickup confirmation should feel recorded, not flashy.
+- **The raccoon may be playful; the evidence must stay sober.** Never decorate listing photos, receipts, verification states, prices, or trust-critical copy with distracting motion.
+
+### Reduced motion and feedback
+
+- Respect `prefers-reduced-motion` and the platform reduced-motion setting everywhere.
+- Reduced motion does not mean missing feedback. Replace movement with instant state changes or simple opacity transitions while preserving labels, state, ordering, and completion feedback.
+- Remove nonessential transforms, large travel, rotation, parallax, oscillation, and repeated motion. Marketing pages and onboarding must render complete and legible with zero animation.
+- Haptics on mobile are reserved for meaningful state changes: claim approved, want saved, verification complete. They supplement visual feedback; they do not replace accessible visual state.
 - Loading states name the work being done: `Checking availability…`, `Judging photos…`, `Scanning new listings…`
 - **Confirmation beats on critical actions.** Claim approvals, pickup confirmations, and other infrequent high-stakes actions show a labeled intermediate state (≥ `motion-base`) before resolving — never an instant silent flip. Perceived reliability beats raw speed here; an approval that resolves in 0 ms reads as if nothing happened. High-frequency flows (feed, filters, browsing) are exempt — speed still wins there.
+
+### Implementation boundary
+
+- Reusable durations and easing values come only from `motionTokens` and `easingTokens` in `@hoardr/brand`; do not hardcode one-off durations or cubic-bezier values in screens or shared primitives.
+- Animate compositor-friendly properties — opacity and transform — rather than layout properties such as width, height, top, or left.
+- React state owns product truth; animation libraries own transient motion. Do not mirror animation frames back into product state.
+- Reduced-motion behavior is part of the component contract, not an afterthought.
+- Detailed rationale, examples, and the review checklist live in [`docs/MOTION.md`](./docs/MOTION.md); this section remains the binding rule on conflict.
 
 ---
 
@@ -395,7 +441,7 @@ Consolidated off-limits — the per-section rules above remain canonical, this l
 - No all-caps for long explanatory text; tiny metadata labels only. (§6)
 - No meaning encoded by color alone — pair with icon or label. (§5)
 - No instant silent resolution of critical actions — confirmation beats required. (§8)
-- No decorative motion in product UI; no bounce in trust-critical flows. (§8)
+- No decorative motion in high-frequency product UI; brand theater stays scoped, and trust-critical flows never bounce. (§8)
 - No film grain outside marketing collage zones. (§9)
 - No hardcoded colors/radii/durations in app code — values come from `@hoardr/brand` tokens. New mobile code uses `useColorTokens()`; new static `colorTokens` imports are ratcheted by `check:tokens`. (enforced by `check:tokens`)
 - No `Platform.OS` branching in shared mobile components — platform file variants only. (§11, AGENTS.md)
