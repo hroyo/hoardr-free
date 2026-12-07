@@ -281,9 +281,9 @@ describe("Tier-1 spend-ladder judge pipeline", () => {
       neighborhood: undefined,
       imageKeys: []
     }));
-    expect(result.verdict.verdict).toBe("needs_review");
+    expect(result.verdict.verdict).toBe("reject");
     expect(port.calls).toHaveLength(0);
-    expect(result.receipt.typedAnswersJson.tier1Status).toBe("skipped_insufficient_evidence");
+    expect(result.receipt.typedAnswersJson.tier1Status).toBe("skipped_veto");
   });
 
   it("cost breaker halts Tier-1 cleanly and never crashes or keeps spending", async () => {

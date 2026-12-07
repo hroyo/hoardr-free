@@ -456,7 +456,7 @@ export function evaluatePreFilterGates(answers: TypedJudgeAnswers, config: Judge
     { key: "prompt_injection", passed: !answers.injectionAttempt, consequence: "reject", detail: answers.injectionAttempt ? "prompt-injection attempt embedded in untrusted listing text" : "no injection attempt" },
     { key: "is_supply", passed: answers.notSupply !== true, consequence: "reject", detail: answers.notSupply === true ? "not a supply listing (wanted post)" : "supply listing" },
     { key: "photo_evidence", passed: answers.hasPhotoEvidence || config.missingPhotoAction === "ignore", consequence: photoConsequence, detail: answers.hasPhotoEvidence ? "photos present" : `no photos → ${config.missingPhotoAction}` },
-    { key: "location_known", passed: answers.hasLocation, consequence: "hold", detail: answers.hasLocation ? "location known" : "no neighborhood or coordinates" }
+    { key: "location_known", passed: answers.hasLocation, consequence: "reject", detail: answers.hasLocation ? "location known" : "no neighborhood or coordinates" }
   ];
   const fired = gates.filter((gate) => !gate.passed);
   const outcome = fired.some((gate) => gate.consequence === "reject") ? "reject" : fired.length > 0 ? "hold" : "pass";

@@ -94,7 +94,9 @@ describe("golden fixture corpus", () => {
     // positive machine (held "Sony TV", "Couch"); artifacts lose the field.
     // Re-pinned: substantive_description removed for the same reason — photo'd
     // listings with real titles were being held over <12-char descriptions.
-    expect(createHash("sha256").update(serialized).digest("hex")).toBe("3bd75ce2367259f2eac4e596df1b173d9cc7aa1f2540c8e7cb7d21f5a7f98850");
+    // Re-pinned: location_known consequence flipped hold→reject — location is a
+    // hard boundary (first-party intake requires it); zero verdict flips.
+    expect(createHash("sha256").update(serialized).digest("hex")).toBe("85eb3ef57360b24dc536b50dffabf58e0934948666adda07d0c577f9cbd3536a");
   }, 30_000);
 
   it("every canned Tier-1 response passes the strict output schema", () => {
