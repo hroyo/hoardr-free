@@ -112,6 +112,7 @@ These apply to every task in every wave, independent of lane rules:
 - *Turborepo does not automatically forward lane env into child tasks.* If a lane key is missing from `globalPassThroughEnv`, package scripts see a different environment than the lane wrapper validated. Keep the lane env key list in `turbo.json` complete when adding infrastructure config.
 - *Next 16 Cache Components reject legacy `dynamic = "force-dynamic"` route config.* Request-time health/lane proof must come from actual request-time input (for example the `Request` object or `connection()`), not removed pre-Cache-Components segment config.
 - *`.vercel` env files are generated CLI inputs, not lane config.* The deploy pipeline refreshes them through explicit-project `vercel pull` immediately before `vercel build`. Never hand-edit them, never copy them into `env/`, and never treat them as input to any command outside that same deploy pipeline.
+- *A policy promotion is a runtime no-op until the API that reads it is redeployed.* The judge fails closed on an unparseable promoted config (unknown keys under the strict schema) to the seed-config emergency anchor — promotions v7–v9 sat inert for a day while the deployed API kept judging under the v5 anchor (receipt `checks` showed the old `photo_policy`/`intrinsic_value_floor` gate names). Whenever a change adds a policy config key, deploy `apps/api` in the same change window — or check the `policyVersionId` on fresh verdicts before trusting a promotion took effect.
 
 ## Verification Discipline
 

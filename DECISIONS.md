@@ -162,3 +162,17 @@ Running log of judgment calls made without a human available. Canonical docs win
 - Cluster-aware freshness: a Tier-2 dedupe attach is a giver re-assertion — ACTIVE siblings inherit the new observation's freshness window. STALE members are NOT revived by association; their own post's liveness is re-fetched by the revalidation sweep.
 - Image-hash dedupe matches are exempt from the time bucket: identical photos are identity evidence that does not decay. Title-only matches keep the time guard — same words describing a different physical item is a real coincidence class.
 - Deferred pins: `has_reach_path` (contact-channel presence booleans at ingest, never contact harvesting — Craigslist's ToU explicitly tariffs contact capture at $500/use), first-party location enforcement at intake, daily scrape cadence wiring for the existing sweep endpoints.
+
+## 2026-12-07 — Tombstone detection at ingest; live_animal as a policy-consequence gate
+
+**Decision:** two new death paths for dead/unwanted listings, plus one live-animal policy class.
+
+- **Tombstone at scrape:** the poll's detail fetch now runs the shared `detectSourceGoneReason` gone-pattern check on the HTML it already downloads. A post deleted or flagged-for-removal *at first scrape* is never ingested; a post that died since its last scrape gets its existing row marked `GONE` inside the poll command (`supply.markSourceTombstoned`) — at 10-minute poll speed instead of the 12-hour revalidation interval.
+- **Revalidation eligibility fix:** `dueRevalidationListingIds` keys on `coalesce(verified_at, created_at)`, no longer `last_seen_at`. Search-index presence bumps `last_seen_at` but a deleted post lingers in CL search results — the old coalesce could defer revalidation indefinitely (livelock). Only a real re-fetch (`verified_at`) or ingest (`created_at`) counts as proof of life. First drain after the fix: ~130 corpus corpses marked `GONE`.
+- **`live_animal` gate:** the Tier-1 battery extracts `offersLiveAnimal` (semantic — a regex provably false-fires on "cat tree"/"dog crate"). The post-model gate's consequence is the new `liveAnimalAction` knob (absent → hold). Rolled as policy v9 = v8 + `liveAnimalAction: reject`, promoted in dev.
+
+**Why:** model-emitted facts can carry policy consequences without becoming "the model decides" — extraction is the model's job, execution stays in code + config. Same shape as `missingPhotoAction`.
+
+**Consequences:**
+- `vetoReasons` now counts reject-consequence failures from *model* gates too — previously only pre-filter gates could veto, so a reject knob on a model gate would have parked instead of killed.
+- Operational scar recorded in AGENTS.md: promoting a config the deployed API can't parse fails closed to the v1-shaped anchor — policy promotions require an API deploy in the same window to take runtime effect.
