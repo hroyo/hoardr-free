@@ -90,7 +90,9 @@ describe("golden fixture corpus", () => {
     // Re-pinned again: the deterministic scam regexes were removed too — the six
     // scam fixtures flip reject→needs_review; prompt_injection, is_supply, and
     // photo_policy are the only remaining vetoes.
-    expect(createHash("sha256").update(serialized).digest("hex")).toBe("56a8067fe40448f34aeadaf8f7aab69bc58ac1667f412ef8df4bd2f04a26bd98");
+    // Re-pinned: substantive_title gate removed — its length floor was a false-
+    // positive machine (held "Sony TV", "Couch"); artifacts lose the field.
+    expect(createHash("sha256").update(serialized).digest("hex")).toBe("51a746e3f89d45a55b3b0feea3924ab223e51cc9cc33de142655f0f8772d0dd7");
   }, 30_000);
 
   it("every canned Tier-1 response passes the strict output schema", () => {
