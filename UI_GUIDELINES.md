@@ -145,6 +145,77 @@ Fixed accent fills remain bright in both schemes. Text-sized accent usage must u
 | `raccoon-gray` | scheme-aware | Neutral illustration/secondary accent; see adaptive table above. |
 | `danger-red` | `#FF6568` | Errors, veto failures, destructive warnings |
 
+### Brand color roles (locked grammar)
+
+The three brand colors are **roles, not decorations**. The memory model:
+
+> **Blue is the world. Paper is the evidence. Orange is the action.**
+
+| Color | Role | Meaning | Use | Never |
+|---|---|---|---|---|
+| `brand-blue` | **Identity / frame** | "This is Hoardr." | Marketing canvas, splash, OG cards, logo moments, large brand stages | Ordinary product buttons, form accents, navigation tint, status meaning |
+| `brand-paper` | **Evidence / material** | "This is physical, printed, documented." | Collage paper, editorial zones, receipts, proof documents, cutout objects | Generic app background, cards that are not evidence, large product surfaces |
+| `brand-orange` | **Action / found value** | "Act here" or "this is worth attention." | Primary CTA, active selection, claim actions, found-value highlights, rare motion hotspots | Errors, passive decoration, multiple competing orange elements, ordinary links |
+
+Rules:
+
+1. **Orange is the only primary action color.** If a control is not actionable or value-signaling, it must not be orange. This applies equally to marketing CTAs (`connect your agent`, waitlist submit) and product CTAs (claim, approve, post).
+2. **Blue is not the product action color.** Blue is identity/world/frame — never "press me." A filled `tone="brand"` control mapping to blue is drift; the action tone is orange.
+3. **Paper is a material, not a neutral.** Use it when the object metaphor is paper, receipt, evidence, print, or collage — never as a generic background. In light mode, where neutrals are already paper-adjacent, paper surfaces must carry material cues (edges, rotation, shadow, texture, print layout) or the metaphor is lost.
+4. **One brand color leads per composition.** Do not give blue, paper, and orange equal weight in the same viewport.
+5. **Orange needs scarcity.** One dominant orange action or hotspot per view; small supporting accents only when they point to the same action/value. Scarcity is even stricter on light canvases, where orange reads louder.
+6. **Status colors are not brand decoration.** Pink, green, cyan, and red communicate state; they are never used merely to make a surface colorful.
+7. **Brand colors stay fixed across light/dark.** Neutrals adapt; identity colors do not. In light mode, preserve the roles through hierarchy and material treatment rather than recoloring.
+8. **Color never carries meaning alone.** Action and status still need labels or icons.
+
+### Foreground on brand fills (locked pairings)
+
+Text and icons on brand fills use these fixed pairings — never improvise:
+
+| On fill | Foreground | Ratio | Notes |
+|---|---|---:|---|
+| `brand-blue` | white `#FFFFFF` | ~7.5:1 | AA at all sizes. Never black on blue. Secondary copy should not be low-opacity gray — use full-strength white or move it to a neutral surface. |
+| `brand-paper` | warm black `#171510` | ~12.4:1 | Preserves the print/editorial feel. Never white on paper. Muted paper text must still pass AA. |
+| `brand-orange` | black `#000000` | ~6.6:1 | The decisive action pairing. White on orange is only ~3.2:1 — **fails** for text. Action labels on orange are always full-strength black. |
+
+The generalized rule:
+
+> **Bright warm accents use black ink. Brand blue uses white ink. Paper uses warm black ink.**
+
+Bright warm accents means all saturated fills except blue: `brand-orange`, `free-green`, `scan-cyan`, `keeper-pink`, `danger-red` — all take black (`ink-inverse`) foregrounds, matching what `@hoardr/ui` already does for filled tones.
+
+### Green restraint (locked)
+
+`free-green` means exactly one thing:
+
+> **The system has verified something good, true, or available.**
+
+Allowed uses:
+
+- verified availability, freshness, or positive freshness state
+- successful claim/redemption **confirmation** — after the action resolves, not the action itself
+- completion/confirmed state, live/healthy operational indicators
+- positive scan outcomes and verified proof markers (`proof attached`, `verified 40s ago`, checkmarks on confirmed items)
+
+Forbidden uses:
+
+- primary CTAs, sign-in/create-account buttons, ordinary submit buttons — that is orange's job
+- loading spinners, pull-to-refresh tint, progress indicators — that is cyan's job (system working)
+- decorative accents, empty-state branding, large fills, generic emphasis text
+- generic "free stuff" labeling — free-ness is the product premise, not a status
+
+The action/result distinction is the core discipline:
+
+| Color | Meaning |
+|---|---|
+| `brand-orange` | **Act** — the thing the user can do |
+| `free-green` | **Confirmed** — the positive result the system verified |
+| `scan-cyan` | **Scanning** — the system is working |
+| `keeper-pink` | **Keeper** — gems, desirability, celebration |
+| `danger-red` | **Problem** — errors, veto, destructive |
+
+Corollary: in marketing copy or product UI, **gems and keeper emphasis are pink, not green**. "You keep the gems" is a keeper statement — green would be decorative emphasis, which is forbidden.
+
 ### Approved contrast pairings (pre-verified — use these, don't improvise)
 
 | Foreground | On | Ratio | Approved use |
@@ -276,13 +347,13 @@ Fades are not forbidden. A fade is correct when elements merely replace one anot
 
 - **No motion without a job.** Every animation must communicate continuity, causality, hierarchy, status, or feedback. If removing it loses no information, remove or minimize it.
 - **Movement means location.** Do not translate an element unless its position, origin, or navigation relationship is meaningful.
-- **Entrances ease out; exits ease in.** Elements arriving on screen start fast and settle; elements leaving accelerate away. Never ease-out an exit.
+- **Ease motion in and out by default.** Ordinary UI should accelerate and settle naturally rather than moving at a constant robotic speed or stopping abruptly. Constant velocity is reserved for continuous mechanical/physical systems — conveyors, tickers, spins, and authored object physics.
 - **Spring only for physical gestures or intentionally physical brand objects** — sheets, drags, direct manipulation, mascot/collage objects. Never spring ordinary programmatic product transitions.
-- **Linear is for tickers, counters, and spins only** — a linear move anywhere else reads as robotic.
 - **Motion must reverse coherently.** Whatever direction a surface enters from, it exits back toward. Do not reveal from the top and dismiss sideways.
 - **Do not block interaction.** Users can tap through, interrupt, or cancel nonessential animation; critical state remains visible even if animation is skipped.
 - **Frequent interactions stay nearly instant.** Feed browsing, filtering, typing, tabs, and repeated rows do not perform entrance choreography.
 - **Small components use small motion.** Cards, chips, badges, inputs, and buttons do not slide across the screen; use opacity, tiny translation, scale limited to a few percent, or color/state feedback.
+- **Depth must be coherent.** Near objects are larger, faster, more opaque, and visually in front; far objects are smaller, slower or lower-amplitude, less opaque, and visually behind. Do not run the same motion unchanged at every depth.
 - **Modal/sheet entrances may use a gentle spring**; no bounce in trust-critical flows.
 - **Brand theater is scoped.** Mascot, collage, and scanning motion may be expressive in marketing, first-run onboarding, empty states, and rare celebration moments. It must not leak into high-frequency product workflows.
 - **Bespoke authored set-pieces are exceptions, not a third system.** A deliberately choreographed mascot/onboarding sequence may use an authored timeline outside the reusable duration tokens, but it must be documented in `docs/MOTION.md`, remain nonblocking, respect reduced motion, and not establish a new general-purpose duration.
@@ -308,6 +379,12 @@ Fades are not forbidden. A fade is correct when elements merely replace one anot
 - Reusable durations and easing values come only from `motionTokens` and `easingTokens` in `@hoardr/brand`; do not hardcode one-off durations or cubic-bezier values in screens or shared primitives.
 - Animate compositor-friendly properties — opacity and transform — rather than layout properties such as width, height, top, or left.
 - React state owns product truth; animation libraries own transient motion. Do not mirror animation frames back into product state.
+- Web brand theater must render a useful static first or final frame before JavaScript. Hydration either continues the existing timeline or skips forward; it never visibly restarts the same cinematic.
+- Large set-pieces need a complete reduced-motion, no-JS, and constrained-viewport representation. Do not shrink chaotic theater until it becomes illegible.
+- Exactly one representation of a motion scene is active and accessible at a time. Decorative duplicates and animated mascot layers are non-interactive and hidden from assistive technology.
+- Text reveals are accessibility content, not visual tricks: assistive technology receives the complete text, and reduced motion shows the complete text immediately.
+- Set-piece lifetimes derive from the authored timeline — maximum delay plus duration plus intentional trailing tail — never from an unrelated hardcoded timeout. Re-triggering is guarded so taps cannot stack duplicate instances.
+- Motion systems sleep when offscreen, clamp large frame-time deltas, cache measurements outside per-frame layout reads, use passive listeners where possible, and clean up animation frames, observers, listeners, timers, and generated DOM on teardown.
 - Reduced-motion behavior is part of the component contract, not an afterthought.
 - Detailed rationale, examples, and the review checklist live in [`docs/MOTION.md`](./docs/MOTION.md); this section remains the binding rule on conflict.
 
@@ -435,7 +512,9 @@ Consolidated off-limits — the per-section rules above remain canonical, this l
 - No VT323 below 18px, and never for facts — facts are Geist Mono. (§6)
 - No duotone, filters, or heavy treatment on listing photography. (§9)
 - No raccoon cutouts over listing photography. (§9)
-- No `brand-blue` inside product UI except small brand marks; `brand-orange` is the primary product CTA. (§5)
+- No `brand-blue` inside product UI except small brand marks; `brand-orange` is the only primary action color, product and marketing alike. (§5)
+- No green CTAs, green loading/refresh indicators, or decorative green emphasis — `free-green` is verified-positive system truth only; actions are orange, scanning is cyan, gems/keepers are pink. (§5)
+- No white text on `brand-orange` or `brand-paper` — bright warm fills take black ink, blue takes white, paper takes warm black. (§5)
 - No unapproved foreground/background pairings — use the pre-verified contrast table. (§5)
 - No more than one dominant accent per screen; never combine pink+green+cyan at full strength in one cluster. (§5)
 - No all-caps for long explanatory text; tiny metadata labels only. (§6)

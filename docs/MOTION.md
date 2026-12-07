@@ -128,6 +128,12 @@ Examples:
 
 Keep component translation small — usually about 2–8 px. The purpose is orientation, not travel.
 
+### Keep easing simple
+
+The working rule is: ease motion in and out. Ordinary UI should accelerate and settle naturally rather than moving at one constant robotic speed or stopping abruptly. Do not make implementers choose among a large taxonomy of curves for normal product work.
+
+Constant velocity is the narrow exception for continuous mechanical or physical systems: conveyor belts, tickers, spins, and authored object physics such as horizontal projectile travel or rotation. Even there, the object entering or leaving the scene as a whole should still feel physically motivated rather than mechanically linear.
+
 ### Direct manipulation
 
 Use spring-like or finger-following motion only when the user is physically manipulating something.
@@ -283,7 +289,7 @@ A set-piece is not a license to animate everything else on the screen. The inter
 ### Currently recognized set-pieces
 
 - **First-run onboarding giveaway-object burst.** Physically tossed giveaway objects may rotate and travel around the mascot because the sequence is the brand story, not interface chrome. It remains scoped to onboarding, nonblocking, and reduced motion must replace the flight with a stable complete composition.
-- **Marketing collage/machine reveals.** Paper, blueprint, scanner, and mechanical elements may use longer low-amplitude reveals within the marketing token range. Product utility pages do not inherit this treatment.
+- **Marketing collage/machine reveals.** Ordinary paper, blueprint, scanner, and mechanical reveals stay within the marketing token range. The machine boot may use an authored set-piece timeline, but one timeline source must drive the CSS fallback, hydration handoff, and live machine rather than independent copies. Product utility pages do not inherit this treatment.
 - **Rare scan/verdict culmination.** A scan counter or verdict receipt may use a short deliberate settlement when it marks a meaningful completion. It must not become confetti or a reward-loop animation.
 
 Any new bespoke set-piece should be added here before it becomes a reusable pattern.
@@ -336,7 +342,87 @@ The most useful final test:
 - No: remove it or reduce it to subtle feedback.
 - Important state disappears in reduced motion: the reduced-motion design is wrong.
 
-## 12. References
+## 12. Patterns proven in the current implementation
+
+These patterns are already present in the onboarding and marketing machine work and are worth preserving as the system evolves.
+
+### Server-rendered first frame and hydration handoff
+
+The marketing machine treats the server-rendered poster as the zero-latency first frame. Copy and structure remain in the DOM; animation is a visual reveal, never a preload gate. Reduced-motion, no-JS, and narrow-viewport users receive a complete composed scene instead of a blank stage.
+
+The live machine then continues from the poster animation's document timeline. If hydration is slow, the boot skips forward rather than restarting with a visible jump. The CSS poster, hydration logic, and live machine must agree on one timeline source; copied duration literals and stale comments are design-system drift. This is the correct web rule:
+
+> A hydrated animation may continue or skip a cinematic; it must never restart it.
+
+Only one representation should own the scene after handoff. Static posters, live machines, and decorative duplicates must not compete visually or in the accessibility tree.
+
+### Spatial causality
+
+The machine boot works because objects enter from meaningful physical origins:
+
+- crane and raccoon descend from above
+- conveyor machinery slides in from stage directions
+- the belts start empty
+- listing cards stream in only after the conveyor exists
+- the first keeper is produced by the system rather than materializing in the phone
+
+This is stronger than a generic “slide everything” rule. The important principle is causality: the audience can tell what produced each object. Do not let items pop into existence when their source can be shown or implied.
+
+### Composited entrance motion
+
+The marketing CSS animates the independent CSS `translate` property for entrances so entrance motion composes with each element's placement transform. The equivalent native pattern is a wrapper node: one layer owns static placement, another owns animated translation/rotation/scale. Do not overwrite a positioning transform with an animation transform and then reconstruct every placement offset inside the animation.
+
+### Coherent depth
+
+The onboarding object burst uses depth as a system rather than as randomness:
+
+- near objects are larger, more opaque, higher in z-order, and travel more strongly
+- mid-depth objects sit between those extremes
+- far objects are smaller, dimmer, lower in z-order, and travel with reduced amplitude
+
+That is the correct model. Depth changes should be coherent across scale, opacity, speed/amplitude, and layering. Randomizing each property independently breaks the physical illusion.
+
+### Projectile decomposition
+
+The tossed-object animation does not apply one easing curve to every property. Horizontal travel and rotation use constant velocity while vertical motion separates rise and fall. That is physically legible: gravity affects the vertical axis, not the horizontal axis.
+
+This is the narrow exception to the ease-in-and-out rule. Constant velocity is acceptable inside continuous mechanical or authored physical motion — horizontal projectile travel, rotation, conveyors, tickers, counters, and spins. It remains wrong for ordinary UI movement.
+
+### Interaction hints without interaction gates
+
+The onboarding tap prompt appears after a delay, but the tap action becomes available as soon as the line is ready. That is correct: the hint is progressive disclosure, not a gate. A user who already understands the interface never waits for the hint animation.
+
+### Re-trigger guards and deterministic lifetime
+
+The onboarding burst guards against repeated taps while a burst is active. That prevents duplicate object instances and stacked timelines. The lifetime rule should be equally explicit:
+
+> A set-piece remains mounted for the computed end of its authored timeline: maximum delay + duration + intentional trailing tail.
+
+Do not maintain an unrelated timeout that can cut off late objects or leave finished objects mounted. If the next step begins while the burst settles, the overlap must be intentional and must not swallow user input.
+
+### Constrained randomness
+
+Both implementations avoid mechanical repetition in different ways: marketing uses a no-repeat window for drawn listing cards; onboarding samples distinct giveaway items for a burst. Randomness is acceptable in brand theater when it remains inside the designed grammar. Avoid immediate repetition when the user can perceive the sequence as a generated loop.
+
+### Viewport-dependent simplification
+
+The marketing machine treats narrow viewports as a constrained-motion case rather than shrinking the full theater into illegibility. That is a useful general rule: complexity is part of the motion budget. Small viewports may need a simpler composition, fewer simultaneous objects, or a static frame even when the user has not requested reduced motion.
+
+### Performance discipline already proven
+
+The marketing machine uses several implementation practices that should be copied into future motion systems:
+
+- cache document geometry instead of forcing layout in every animation frame
+- remeasure through `ResizeObserver` and font readiness rather than continuous layout reads
+- use passive scroll listeners
+- treat scroll-driven response as direct manipulation with linear coupling
+- clamp large frame-time deltas so tab visibility changes do not cause physics jumps
+- use `IntersectionObserver` to skip physics, spawning, and style writes while offscreen
+- cancel animation frames, disconnect observers, remove listeners, clear timers, and remove generated DOM during teardown
+
+These are not optional optimizations for a large set-piece. They are part of the motion design because they keep the sequence smooth, interruptible, and non-leaking.
+
+## 13. References
 
 - Apple Human Interface Guidelines — Motion: <https://developer.apple.com/design/human-interface-guidelines/motion>
 - Material Design motion patterns: <https://m2.material.io/design/motion/the-motion-system.html>
