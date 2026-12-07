@@ -29,8 +29,9 @@ const raccoonWidth = 220;
 const raccoonHeight = raccoonWidth * (888 / 520);
 const pawWidth = 176;
 const pawHeight = pawWidth * (421 / 320);
-const upsideDownWidth = 560;
-const upsideDownHeight = upsideDownWidth * (258 / 520);
+const upsideDownWidth = 280;
+const upsideDownHeight = upsideDownWidth * (888 / 520);
+const upsideDownVisibleHeight = 150;
 const sideFeetWidth = 280;
 const sideFeetHeight = sideFeetWidth * (888 / 520);
 
@@ -60,7 +61,6 @@ const PAW_POSES: Record<Pose, PawPoseFrame> = {
 
 const raccoonImage = require("../../../assets/images/raccoon-pawsup-520.webp");
 const pawImage = require("../../../assets/images/raccoon-paw-raised-320.webp");
-const upsideDownFaceImage = require("../../../assets/images/raccoon-upside-down-face-520.webp");
 
 type FlyingCardSpec = {
   width: number;
@@ -459,7 +459,7 @@ function SearchFeet({ pose }: { pose: Pose }) {
   const opacity = useSharedValue(0);
   const translateX = useSharedValue(targetX);
   const translateY = useSharedValue(-80);
-  const rotate = useSharedValue(-8);
+  const rotate = useSharedValue(0);
 
   useEffect(() => {
     const duration = reduced ? 90 : visible ? 260 : 150;
@@ -469,7 +469,7 @@ function SearchFeet({ pose }: { pose: Pose }) {
     translateY.set(visible
       ? withSpring(0, { duration: reduced ? 100 : 320, dampingRatio: 0.68 })
       : withTiming(-80, { duration, easing }));
-    rotate.set(withTiming(visible ? 0 : -8, { duration, easing }));
+    rotate.set(withTiming(0, { duration, easing }));
   }, [visible, targetX, reduced, opacity, translateX, translateY, rotate]);
 
   const animatedStyle = useAnimatedStyle(() => ({
@@ -486,10 +486,10 @@ function SearchFeet({ pose }: { pose: Pose }) {
       pointerEvents="none"
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants"
-      style={{ position: "absolute", top: 0, left: 0, right: 0, height: 280, overflow: "hidden" }}
+      style={{ position: "absolute", top: 0, left: 0, right: 0, height: upsideDownVisibleHeight, overflow: "hidden" }}
     >
-      <Animated.View style={[{ position: "absolute", top: 0, left: "50%", marginLeft: -upsideDownWidth / 2 }, animatedStyle]}>
-        <Image source={upsideDownFaceImage} style={{ width: upsideDownWidth, height: upsideDownHeight }} resizeMode="contain" accessibilityIgnoresInvertColors />
+      <Animated.View style={[{ position: "absolute", top: upsideDownVisibleHeight - upsideDownHeight, left: "50%", marginLeft: -upsideDownWidth / 2 }, animatedStyle]}>
+        <Image source={raccoonImage} style={{ width: upsideDownWidth, height: upsideDownHeight }} resizeMode="contain" accessibilityIgnoresInvertColors />
       </Animated.View>
     </View>
   );
