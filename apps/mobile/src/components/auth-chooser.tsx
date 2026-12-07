@@ -1,18 +1,18 @@
 import { Image, Linking, Pressable, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { SymbolView } from "expo-symbols";
-import { colorTokens, fontFamilyTokens, radiusTokens, typeScaleTokens } from "@hoardr/brand";
+import { fontFamilyTokens, radiusTokens, typeScaleTokens } from "@hoardr/brand";
+import { useColorTokens } from "@hoardr/ui";
+import { AuthBubbleField } from "@/components/auth-bubble-field";
 import type { ReactNode } from "react";
 
 export type AuthChooserProps = {
-  mode: "sign-in" | "sign-up";
   busy: boolean;
   error?: string;
   onEmail: () => void;
   onGoogle: () => void;
   onPhone: () => void;
   phoneEnabled: boolean;
-  onModeChange: (mode: "sign-in" | "sign-up") => void;
 };
 
 function webBaseUrl(): string | undefined {
@@ -38,6 +38,7 @@ function AuthButton({
   primary?: boolean;
   icon?: ReactNode;
 }) {
+  const colorTokens = useColorTokens();
   return (
     <Pressable
       onPress={onPress}
@@ -45,7 +46,7 @@ function AuthButton({
       accessibilityRole="button"
       style={({ pressed }) => ({
         minHeight: 54,
-        borderRadius: radiusTokens.chip,
+        borderRadius: radiusTokens.control,
         alignItems: "center",
         justifyContent: "center",
         paddingHorizontal: 22,
@@ -65,17 +66,13 @@ function AuthButton({
   );
 }
 
-export function AuthChooser({ mode, busy, error, onEmail, onGoogle, onPhone, phoneEnabled, onModeChange }: AuthChooserProps) {
+export function AuthChooser({ busy, error, onEmail, onGoogle, onPhone, phoneEnabled }: AuthChooserProps) {
   const insets = useSafeAreaInsets();
+  const colorTokens = useColorTokens();
   return (
     <View style={{ flex: 1, backgroundColor: colorTokens.background, paddingHorizontal: 24, paddingTop: insets.top + 18, paddingBottom: insets.bottom + 18 }}>
-      <View style={{ flex: 1, alignItems: "center", justifyContent: "center", gap: 18 }}>
-        <Image
-          source={require("../../assets/images/raccoon-pawsup-520.webp")}
-          style={{ width: 178, height: 286, marginBottom: -10 }}
-          resizeMode="contain"
-          accessibilityIgnoresInvertColors
-        />
+      <View style={{ flex: 1 }}>
+        <AuthBubbleField />
       </View>
 
       <View style={{ gap: 12 }}>
@@ -99,15 +96,14 @@ export function AuthChooser({ mode, busy, error, onEmail, onGoogle, onPhone, pho
           icon={<SymbolView name={{ ios: "applelogo" }} size={18} tintColor={colorTokens.background} fallback={<View style={{ width: 18, height: 18 }} />} />}
         />
         <AuthButton label="Continue with phone number" onPress={onPhone} disabled={busy || !phoneEnabled} />
-        <AuthButton label={mode === "sign-up" ? "Continue with email" : "Sign in with email"} onPress={onEmail} disabled={busy} />
         <Pressable
-          onPress={() => onModeChange(mode === "sign-in" ? "sign-up" : "sign-in")}
+          onPress={onEmail}
           disabled={busy}
           accessibilityRole="button"
           style={({ pressed }) => ({ paddingVertical: 8, alignItems: "center", opacity: pressed || busy ? 0.55 : 1 })}
         >
           <Text style={{ color: colorTokens.scanCyan, fontFamily: fontFamilyTokens.functionalMono, fontSize: typeScaleTokens.caption.size }}>
-            {mode === "sign-in" ? "new here? create an account" : "already have a drop point? sign in"}
+            use email instead
           </Text>
         </Pressable>
         <Text
