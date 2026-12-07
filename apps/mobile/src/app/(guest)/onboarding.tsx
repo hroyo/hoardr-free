@@ -332,10 +332,11 @@ function FullRaccoon({ pose }: { pose: Pose }) {
   const coverScale = (screenHeight * 1.08 * 0.7) / raccoonHeight;
   const targetScale = pose === "cover" ? coverScale : frame.scale;
   const bottomCrop = 30;
+  const coverLowerOffset = screenHeight * 0.16;
   const target = {
     ...frame,
     scale: targetScale,
-    y: pose === "cover" ? bottomCrop - (raccoonHeight * (targetScale - 1)) / 2 : frame.y
+    y: pose === "cover" ? bottomCrop + coverLowerOffset - (raccoonHeight * (targetScale - 1)) / 2 : frame.y
   };
   const reduced = useReducedMotion();
   const translateY = useSharedValue(target.y);
