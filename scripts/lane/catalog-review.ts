@@ -374,15 +374,15 @@ function htmlDocument(rows: ReviewRow[], photoMap: Map<string, PhotoView[]>, war
   // Per-gate select options, counted over the cards actually rendered.
   const gateFilterOptions = replayMap
     ? (() => {
-        const keys = [...new Set([...replayMap.values()].flatMap((replay) => replay.gates.map((gate) => gate.key)))];
-        const counts = new Map<string, number>();
-        for (const row of rows) {
-          for (const gate of replayMap.get(row.id)?.gates ?? []) {
-            if (!gate.passed) counts.set(gate.key, (counts.get(gate.key) ?? 0) + 1);
-          }
+      const keys = [...new Set([...replayMap.values()].flatMap((replay) => replay.gates.map((gate) => gate.key)))];
+      const counts = new Map<string, number>();
+      for (const row of rows) {
+        for (const gate of replayMap.get(row.id)?.gates ?? []) {
+          if (!gate.passed) counts.set(gate.key, (counts.get(gate.key) ?? 0) + 1);
         }
-        return keys.map((key) => ({ key, fired: counts.get(key) ?? 0 }));
-      })()
+      }
+      return keys.map((key) => ({ key, fired: counts.get(key) ?? 0 }));
+    })()
     : [];
   const generatedAt = new Date().toISOString();
   const categories = [...new Set(rows.map((row) => row.canonical_category ?? "uncategorized"))].sort();
@@ -447,13 +447,15 @@ button { border:1px solid #42633f; background:#1f351f; color:var(--green); paddi
 .filterbar { display:flex; align-items:center; gap:10px; margin:14px 0 20px; }
 .filterbar select { width:auto; }
 .pill.dead-gate { border-style:dashed; opacity:.6; }
+button.pill { cursor:pointer; font:inherit; color:inherit; padding:2px 8px; }
+button.pill:hover, button.pill.active { border-color:var(--cyan); }
 @media (max-width:850px) { .grid,.review { grid-template-columns:1fr; } .card header { display:block; } .links { text-align:left; flex-direction:row; flex-wrap:wrap; margin-top:8px; } }
 </style>
 </head>
 <body><main>
 <h1>${deterministicMode ? "Deterministic pre-filter audit" : "Hoardr catalog truth review"}</h1>
 <div class="muted">lane <strong>${escapeHtml(lane)}</strong> · generated ${escapeHtml(generatedAt)} · ${rows.length} listings</div>
-${deterministicMode ? `<div class="filterbar"><label for="cardFilter" class="muted small">show</label><select id="cardFilter"><option value="stopped" selected>stopped by gates</option><option value="veto">rejected by a gate</option><option value="thin">held by a gate</option><option value="all">all</option></select> <label for="gateFilter" class="muted small">gate</label><select id="gateFilter"><option value="any" selected>any</option>${gateFilterOptions.map(({ key, fired }) => `<option value="fired:${escapeHtml(key)}">${escapeHtml(key)} — fired (${fired})</option><option value="clear:${escapeHtml(key)}">${escapeHtml(key)} — clear</option>`).join("")}</select> <button id="exportReview" type="button">copy review JSON</button> <span id="exportStatus" class="muted"></span></div>${gateStats ? `<div class="summary">${gateStats.map((stat) => `<span class="pill${stat.fired === 0 ? " dead-gate" : ""}">${escapeHtml(stat.key)} → ${escapeHtml(stat.consequence)}: ${stat.fired}</span>`).join("")}</div>` : ""}` : `<div class="notice"><strong>How to review:</strong> compare the source evidence and photos with the judge decision and extracted catalog fields. For each card choose an extraction assessment, a judge-decision assessment, and write the shortest useful note. Entries save in this browser's local storage. Use “copy review JSON” when finished and paste the result back to the agent.</div>
+${deterministicMode ? `<div class="filterbar"><label for="cardFilter" class="muted small">show</label><select id="cardFilter"><option value="stopped" selected>stopped by gates</option><option value="veto">rejected by a gate</option><option value="thin">held by a gate</option><option value="all">all</option></select> <label for="gateFilter" class="muted small">gate</label><select id="gateFilter"><option value="any" selected>any</option>${gateFilterOptions.map(({ key, fired }) => `<option value="fired:${escapeHtml(key)}">${escapeHtml(key)} — fired (${fired})</option><option value="clear:${escapeHtml(key)}">${escapeHtml(key)} — clear</option>`).join("")}</select> <button id="exportReview" type="button">copy review JSON</button> <span id="exportStatus" class="muted"></span></div>${gateStats ? `<div class="summary">${gateStats.map((stat) => `<button type="button" class="pill gate-pill${stat.fired === 0 ? " dead-gate" : ""}" data-gate="${escapeHtml(stat.key)}" title="filter to cards where ${escapeHtml(stat.key)} fired">${escapeHtml(stat.key)} → ${escapeHtml(stat.consequence)}: ${stat.fired}</button>`).join("")}</div>` : ""}` : `<div class="notice"><strong>How to review:</strong> compare the source evidence and photos with the judge decision and extracted catalog fields. For each card choose an extraction assessment, a judge-decision assessment, and write the shortest useful note. Entries save in this browser's local storage. Use “copy review JSON” when finished and paste the result back to the agent.</div>
 <div class="warning"><strong>Internal artifact:</strong> contains temporary signed photo URLs and operational detail. It is generated under gitignored <code>artifacts/</code>; do not commit or share it broadly.</div>
 ${warnings.length > 0 ? `<div class="warning"><strong>Generation warnings</strong><ul>${warnings.map((warning) => `<li>${escapeHtml(warning)}</li>`).join("")}</ul></div>` : ""}
 <div class="summary">
@@ -489,6 +491,15 @@ ${cards}
     };
     filter.addEventListener("change", applyFilter);
     if (gateSelect) gateSelect.addEventListener("change", applyFilter);
+    for (const pill of document.querySelectorAll(".gate-pill")) {
+      pill.addEventListener("click", () => {
+        if (!gateSelect) return;
+        const target = "fired:" + pill.dataset.gate;
+        gateSelect.value = gateSelect.value === target ? "any" : target;
+        for (const other of document.querySelectorAll(".gate-pill")) other.classList.toggle("active", other === pill && gateSelect.value !== "any");
+        applyFilter();
+      });
+    }
     applyFilter();
   }
   for (const section of document.querySelectorAll("[data-review-for]")) {
