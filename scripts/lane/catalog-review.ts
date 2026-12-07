@@ -482,7 +482,7 @@ try {
     }
     for (const [listingId, listingPhotos] of byListing) {
       const views: PhotoView[] = [];
-      for (const photo of listingPhotos.slice(0, 2)) {
+      for (const photo of listingPhotos.slice(0, 6)) {
         const variant = photoVariant(jsonObject(photo.variants_json));
         if (!variant) continue;
         try {
