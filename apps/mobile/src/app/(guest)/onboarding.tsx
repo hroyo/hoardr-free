@@ -36,10 +36,10 @@ const bottomFaceAspectRatio = 258 / 520;
 const sideFeetWidth = 280;
 const sideFeetHeight = sideFeetWidth * (888 / 520);
 
-type PoseFrame = { opacity: number; y: number; scale: number; rotate: number };
+type PoseFrame = { y: number; scale: number; rotate: number };
 type PawPoseFrame = PoseFrame & { xRatio: number };
 
-const HIDDEN_RACCOON_FRAME: PoseFrame = { opacity: 0, y: 280, scale: 0.62, rotate: -10 };
+const HIDDEN_RACCOON_FRAME: PoseFrame = { y: 420, scale: 0.62, rotate: -10 };
 const RACCOON_POSES: Record<Pose, PoseFrame> = {
   searchNear: HIDDEN_RACCOON_FRAME,
   searchSide: HIDDEN_RACCOON_FRAME,
@@ -47,19 +47,19 @@ const RACCOON_POSES: Record<Pose, PoseFrame> = {
   hidden: HIDDEN_RACCOON_FRAME,
   triumphant: HIDDEN_RACCOON_FRAME,
   proof: HIDDEN_RACCOON_FRAME,
-  cover: { opacity: 1, y: 0, scale: 1, rotate: 0 },
-  full: { opacity: 1, y: 52, scale: 0.86, rotate: 0 }
+  cover: { y: 0, scale: 1, rotate: 0 },
+  full: { y: 52, scale: 0.86, rotate: 0 }
 };
 
 const PAW_POSES: Record<Pose, PawPoseFrame> = {
-  searchNear: { opacity: 1, y: 68, scale: 0.95, rotate: -14, xRatio: -0.02 },
-  searchSide: { opacity: 0, y: -230, scale: 0.36, rotate: -45, xRatio: 0.42 },
-  searchFar: { opacity: 0, y: -160, scale: 0.22, rotate: 85, xRatio: 0.52 },
-  hidden: { opacity: 0, y: 270, scale: 0.62, rotate: -14, xRatio: 0 },
-  triumphant: { opacity: 1, y: 10, scale: 1.08, rotate: -7, xRatio: 0 },
-  proof: { opacity: 0, y: 170, scale: 0.72, rotate: 5, xRatio: 0 },
-  cover: { opacity: 0, y: 170, scale: 0.72, rotate: 5, xRatio: 0 },
-  full: { opacity: 0, y: 170, scale: 0.72, rotate: 5, xRatio: 0 }
+  searchNear: { y: 68, scale: 0.95, rotate: -14, xRatio: -0.02 },
+  searchSide: { y: -230, scale: 0.36, rotate: -45, xRatio: 1.2 },
+  searchFar: { y: -160, scale: 0.22, rotate: 85, xRatio: 1.2 },
+  hidden: { y: 270, scale: 0.62, rotate: -14, xRatio: 0 },
+  triumphant: { y: 10, scale: 1.08, rotate: -7, xRatio: 0 },
+  proof: { y: 270, scale: 0.72, rotate: 5, xRatio: 0 },
+  cover: { y: 270, scale: 0.72, rotate: 5, xRatio: 0 },
+  full: { y: 270, scale: 0.72, rotate: 5, xRatio: 0 }
 };
 
 const raccoonImage = require("../../../assets/images/raccoon-pawsup-520.webp");
@@ -338,7 +338,6 @@ function FullRaccoon({ pose }: { pose: Pose }) {
     y: pose === "cover" ? bottomCrop - (raccoonHeight * (targetScale - 1)) / 2 : frame.y
   };
   const reduced = useReducedMotion();
-  const opacity = useSharedValue(target.opacity);
   const translateY = useSharedValue(target.y);
   const scale = useSharedValue(target.scale);
   const rotate = useSharedValue(target.rotate);
@@ -346,14 +345,12 @@ function FullRaccoon({ pose }: { pose: Pose }) {
   useEffect(() => {
     const easing = Easing.bezier(0.23, 1, 0.32, 1);
     const duration = reduced ? 90 : pose === "cover" ? 420 : pose === "full" ? 320 : 180;
-    opacity.set(withTiming(target.opacity, { duration, easing }));
     translateY.set(withTiming(target.y, { duration, easing }));
     scale.set(withTiming(target.scale, { duration, easing }));
     rotate.set(withTiming(target.rotate, { duration, easing }));
-  }, [pose, target, reduced, opacity, translateY, scale, rotate]);
+  }, [pose, target, reduced, translateY, scale, rotate]);
 
   const animatedStyle = useAnimatedStyle(() => ({
-    opacity: opacity.get(),
     transform: [
       { translateY: translateY.get() },
       { rotate: `${rotate.get()}deg` },
@@ -375,7 +372,6 @@ function RevealPaw({ pose }: { pose: Pose }) {
   const target = PAW_POSES[pose];
   const targetX = target.xRatio * screenWidth;
   const reduced = useReducedMotion();
-  const opacity = useSharedValue(target.opacity);
   const translateX = useSharedValue(targetX);
   const translateY = useSharedValue(target.y);
   const scale = useSharedValue(target.scale);
@@ -386,7 +382,6 @@ function RevealPaw({ pose }: { pose: Pose }) {
 
     if (pose === "triumphant") {
       const delay = reduced ? 0 : 170;
-      opacity.set(withDelay(delay, withTiming(target.opacity, { duration: reduced ? 80 : 90, easing })));
       translateX.set(withDelay(delay, withTiming(targetX, { duration: reduced ? 100 : 190, easing })));
       translateY.set(withDelay(delay, withSequence(
         withTiming(reduced ? target.y : target.y - 24, { duration: reduced ? 100 : 190, easing }),
@@ -404,15 +399,13 @@ function RevealPaw({ pose }: { pose: Pose }) {
     }
 
     const duration = reduced ? 90 : pose === "cover" || pose === "full" ? 150 : 220;
-    opacity.set(withTiming(target.opacity, { duration, easing }));
     translateX.set(withTiming(targetX, { duration, easing }));
     translateY.set(withTiming(target.y, { duration, easing }));
     scale.set(withTiming(target.scale, { duration, easing }));
     rotate.set(withTiming(target.rotate, { duration, easing }));
-  }, [pose, target, targetX, reduced, opacity, translateX, translateY, scale, rotate]);
+  }, [pose, target, targetX, reduced, translateX, translateY, scale, rotate]);
 
   const animatedStyle = useAnimatedStyle(() => ({
-    opacity: opacity.get(),
     transform: [
       { translateX: translateX.get() },
       { translateY: translateY.get() },
@@ -435,22 +428,19 @@ function SearchSideFeet({ pose }: { pose: Pose }) {
   const visible = pose === "searchSide";
   const { height: screenHeight } = useWindowDimensions();
   const reduced = useReducedMotion();
-  const opacity = useSharedValue(0);
-  const translateX = useSharedValue(90);
+  const translateX = useSharedValue(250);
   const translateY = useSharedValue(24);
 
   useEffect(() => {
     const duration = reduced ? 90 : visible ? 260 : 150;
     const easing = Easing.bezier(0.23, 1, 0.32, 1);
-    opacity.set(withTiming(visible ? 1 : 0, { duration, easing }));
     translateX.set(visible
       ? withSpring(0, { duration: reduced ? 100 : 320, dampingRatio: 0.68 })
-      : withTiming(90, { duration, easing }));
+      : withTiming(250, { duration, easing }));
     translateY.set(withTiming(visible ? 0 : 24, { duration, easing }));
-  }, [visible, reduced, opacity, translateX, translateY]);
+  }, [visible, reduced, translateX, translateY]);
 
   const animatedStyle = useAnimatedStyle(() => ({
-    opacity: opacity.get(),
     transform: [
       { translateX: translateX.get() },
       { translateY: translateY.get() },
@@ -477,24 +467,21 @@ function SearchFeet({ pose }: { pose: Pose }) {
   const { width: screenWidth } = useWindowDimensions();
   const targetX = screenWidth * 0.1;
   const reduced = useReducedMotion();
-  const opacity = useSharedValue(0);
   const translateX = useSharedValue(targetX);
-  const translateY = useSharedValue(-80);
+  const translateY = useSharedValue(-upsideDownVisibleHeight);
   const rotate = useSharedValue(0);
 
   useEffect(() => {
     const duration = reduced ? 90 : visible ? 260 : 150;
     const easing = Easing.bezier(0.23, 1, 0.32, 1);
-    opacity.set(withTiming(visible ? 1 : 0, { duration, easing }));
     translateX.set(withTiming(targetX, { duration, easing }));
     translateY.set(visible
       ? withSpring(0, { duration: reduced ? 100 : 320, dampingRatio: 0.68 })
-      : withTiming(-80, { duration, easing }));
+      : withTiming(-upsideDownVisibleHeight, { duration, easing }));
     rotate.set(withTiming(0, { duration, easing }));
-  }, [visible, targetX, reduced, opacity, translateX, translateY, rotate]);
+  }, [visible, targetX, reduced, translateX, translateY, rotate]);
 
   const animatedStyle = useAnimatedStyle(() => ({
-    opacity: opacity.get(),
     transform: [
       { translateX: translateX.get() },
       { translateY: translateY.get() },
@@ -522,20 +509,17 @@ function BottomUpsideDownFace({ pose }: { pose: Pose }) {
   const width = screenWidth * 2.16;
   const height = width * bottomFaceAspectRatio;
   const reduced = useReducedMotion();
-  const opacity = useSharedValue(0);
   const translateY = useSharedValue(height);
 
   useEffect(() => {
     const duration = reduced ? 90 : visible ? 300 : 170;
     const easing = Easing.bezier(0.23, 1, 0.32, 1);
-    opacity.set(withTiming(visible ? 1 : 0, { duration, easing }));
     translateY.set(visible
       ? withSpring(18, { duration: reduced ? 100 : 360, dampingRatio: 0.68 })
       : withTiming(height, { duration, easing }));
-  }, [visible, height, reduced, opacity, translateY]);
+  }, [visible, height, reduced, translateY]);
 
   const animatedStyle = useAnimatedStyle(() => ({
-    opacity: opacity.get(),
     transform: [{ translateY: translateY.get() }, { rotate: "180deg" }]
   }));
 
