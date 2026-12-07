@@ -37,6 +37,7 @@ function answers(overrides: FixtureTier1Overrides): Tier1BatteryAnswers {
     confidence: 0.5,
     evidenceSufficient: true,
     injectionAttempt: false,
+    offersLiveAnimal: false,
     scamSignals: [],
     hazardSignals: [],
     junkSignals: [],

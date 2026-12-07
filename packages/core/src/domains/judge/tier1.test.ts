@@ -63,6 +63,7 @@ function goodTier1Answers(overrides: Partial<Tier1BatteryAnswers> = {}): Tier1Ba
     confidence: 0.85,
     evidenceSufficient: true,
     injectionAttempt: false,
+    offersLiveAnimal: false,
     scamSignals: [],
     hazardSignals: [],
     junkSignals: [],
@@ -403,6 +404,28 @@ describe("Tier-1 spend-ladder judge pipeline", () => {
     expect(decision.verdict).toBe("needs_review");
     expect(decision.vetoReasons).toEqual([]);
     expect(decision.checks.find((check) => check.key === "model_flags_concern")?.detail).toContain("deposit");
+  });
+
+  it("model-flagged live animal holds by default and rejects under liveAnimalAction: reject", async () => {
+    const merged = mergeTier1Answers(
+      deterministicTypedAnswers(listing({})),
+      goodTier1Answers({ offersLiveAnimal: true })
+    );
+    const held = decideJudgeVerdict(merged, DEFAULT_JUDGE_POLICY_CONFIG);
+    expect(held.verdict).toBe("needs_review");
+    expect(held.vetoReasons).toEqual([]);
+    expect(held.checks.find((check) => check.key === "live_animal")?.passed).toBe(false);
+
+    const config = { ...DEFAULT_JUDGE_POLICY_CONFIG, liveAnimalAction: "reject" as const };
+    const rejected = decideJudgeVerdict(merged, config);
+    expect(rejected.verdict).toBe("reject");
+    expect(rejected.vetoReasons).toEqual(["listing offers a living animal"]);
+
+    const inert = decideJudgeVerdict(
+      mergeTier1Answers(deterministicTypedAnswers(listing({})), goodTier1Answers()),
+      config
+    );
+    expect(inert.checks.find((check) => check.key === "live_animal")?.passed).toBe(true);
   });
 });
 

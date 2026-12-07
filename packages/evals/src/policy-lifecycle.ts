@@ -86,14 +86,16 @@ const PATCHABLE_KEYS = new Set([
   "fairValueFloorCents",
   "requireTier1ForKeeper",
   "catalogExtractionEnabled",
-  "maxPostAgeHours"
+  "maxPostAgeHours",
+  "liveAnimalAction"
 ]);
 // Deprecated keys may be removed from a candidate outright: patch them with an
 // empty value (`minEvidenceScore=`) and the key is dropped from the new config.
-const REMOVABLE_KEYS = new Set(["minEvidenceScore", "fairValueFloorCents", "maxPostAgeHours"]);
+const REMOVABLE_KEYS = new Set(["minEvidenceScore", "fairValueFloorCents", "maxPostAgeHours", "liveAnimalAction"]);
 const BOOLEAN_KEYS = new Set(["requireTier1ForKeeper", "catalogExtractionEnabled"]);
 const ENUM_VALUES: Record<string, readonly string[]> = {
-  missingPhotoAction: ["reject", "needs_review", "ignore"]
+  missingPhotoAction: ["reject", "needs_review", "ignore"],
+  liveAnimalAction: ["hold", "reject"]
 };
 
 export function stableJson(value: unknown): string {

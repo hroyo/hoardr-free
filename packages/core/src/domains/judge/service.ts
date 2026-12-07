@@ -38,6 +38,8 @@ export type JudgePolicyConfig = {
   catalogExtractionEnabled?: boolean;
   /** When set, posts older than this many hours at ingest are rejected — spend-shaping, not a judgment of the item. */
   maxPostAgeHours?: number;
+  /** Consequence when the model reports the listing offers a living animal. Absent → hold (park for review); "reject" escalates to kill. */
+  liveAnimalAction?: "hold" | "reject";
 };
 
 /**
@@ -72,7 +74,8 @@ export const JudgePolicyConfigJsonSchema = z.strictObject({
   fairValueFloorCents: z.number().int().nonnegative().optional(),
   requireTier1ForKeeper: z.boolean(),
   catalogExtractionEnabled: z.boolean().optional(),
-  maxPostAgeHours: z.number().positive().optional()
+  maxPostAgeHours: z.number().positive().optional(),
+  liveAnimalAction: z.enum(["hold", "reject"]).optional()
 });
 
 function decisionConfigJson(config: JudgePolicyConfig): Record<string, unknown> {
@@ -84,7 +87,8 @@ function decisionConfigJson(config: JudgePolicyConfig): Record<string, unknown> 
     ...(config.fairValueFloorCents !== undefined ? { fairValueFloorCents: config.fairValueFloorCents } : {}),
     requireTier1ForKeeper: config.requireTier1ForKeeper ?? true,
     ...(config.catalogExtractionEnabled ? { catalogExtractionEnabled: true } : {}),
-    ...(config.maxPostAgeHours !== undefined ? { maxPostAgeHours: config.maxPostAgeHours } : {})
+    ...(config.maxPostAgeHours !== undefined ? { maxPostAgeHours: config.maxPostAgeHours } : {}),
+    ...(config.liveAnimalAction !== undefined ? { liveAnimalAction: config.liveAnimalAction } : {})
   };
 }
 
@@ -128,7 +132,8 @@ export function parseJudgePolicyConfigJson(configJson: Record<string, unknown>):
       ...(parsed.data.fairValueFloorCents !== undefined ? { fairValueFloorCents: parsed.data.fairValueFloorCents } : {}),
       requireTier1ForKeeper: parsed.data.requireTier1ForKeeper,
       catalogExtractionEnabled: parsed.data.catalogExtractionEnabled ?? false,
-      ...(parsed.data.maxPostAgeHours !== undefined ? { maxPostAgeHours: parsed.data.maxPostAgeHours } : {})
+      ...(parsed.data.maxPostAgeHours !== undefined ? { maxPostAgeHours: parsed.data.maxPostAgeHours } : {}),
+      ...(parsed.data.liveAnimalAction !== undefined ? { liveAnimalAction: parsed.data.liveAnimalAction } : {})
     }
   };
 }
@@ -214,6 +219,8 @@ export type TypedJudgeAnswers = {
   notSupply?: boolean;
   /** Age of the source post at ingest time (hours). Undefined when the post date is unknown. */
   postAgeHours?: number;
+  /** Model-extracted fact: the listing offers a living animal. Undefined when no model call ran; the deterministic tier never guesses this. */
+  offersLiveAnimal?: boolean;
   /** Model-emitted concerns — evidence for review, never an execution order. */
   modelScamSignals?: string[];
   modelHazardSignals?: string[];
@@ -500,12 +507,13 @@ export function decideJudgeVerdict(answers: TypedJudgeAnswers, config: JudgePoli
   const modelGates: DeterministicGate[] = [
     { key: "model_confirmation", passed: modelConfidence !== undefined, consequence: "hold", detail: modelConfidence === undefined ? "no completed Tier-1 model confirmation" : "model call completed" },
     { key: "model_flags_concern", passed: modelConcerns.length === 0, consequence: "hold", detail: modelConcerns.length ? `model flags: ${modelConcerns.join("; ")}` : "no model-flagged concerns" },
+    { key: "live_animal", passed: answers.offersLiveAnimal !== true, consequence: config.liveAnimalAction ?? "hold", detail: answers.offersLiveAnimal === true ? "listing offers a living animal" : "no live animal offered" },
     { key: "model_finds_evidence_sufficient", passed: answers.evidenceSufficient !== false, consequence: "hold", detail: answers.evidenceSufficient === false ? "model judged the evidence insufficient" : "no model insufficiency claim" },
     { key: "model_strictness", passed: modelConfidence === undefined || modelConfidence >= config.minKeeperConfidence, consequence: "hold", detail: modelConfidence !== undefined && modelConfidence < config.minKeeperConfidence ? `model confidence ${modelConfidence.toFixed(2)} below threshold ${config.minKeeperConfidence.toFixed(2)}` : "within strictness threshold" }
   ];
   const gates: DeterministicGate[] = [...pre.gates, ...modelGates];
   const fired = gates.filter((gate) => !gate.passed);
-  const vetoReasons = pre.fired.filter((gate) => gate.consequence === "reject").map((gate) => gate.detail);
+  const vetoReasons = fired.filter((gate) => gate.consequence === "reject").map((gate) => gate.detail);
   const checks: DeterministicCheck[] = gates.map((gate) => ({ key: gate.key, passed: gate.passed, detail: gate.detail }));
 
   if (vetoReasons.length > 0) {
@@ -614,6 +622,7 @@ export function mergeTier1Answers(deterministic: TypedJudgeAnswers, model: Tier1
     hasPhotoEvidence: deterministic.hasPhotoEvidence,
     ...(deterministic.postAgeHours !== undefined ? { postAgeHours: deterministic.postAgeHours } : {}),
     injectionAttempt: risk.injectionAttempt,
+    offersLiveAnimal: model.offersLiveAnimal,
     ...(model.scamSignals.length > 0 ? { modelScamSignals: model.scamSignals.map((entry) => entry.toLowerCase()) } : {}),
     ...(model.hazardSignals.length > 0 ? { modelHazardSignals: model.hazardSignals.map((entry) => entry.toLowerCase()) } : {}),
     ...(model.junkSignals.length > 0 ? { modelJunkSignals: model.junkSignals.map((entry) => entry.toLowerCase()) } : {}),

@@ -18,6 +18,13 @@ const gonePatterns = [
   /posting expired/i
 ];
 
+/** Tombstone check over fetched source HTML — reused by the ingest poll so a
+ *  post already deleted/flagged at scrape time is never ingested or refreshed. */
+export function detectSourceGoneReason(html: string): string | undefined {
+  const matched = gonePatterns.find((pattern) => pattern.test(html));
+  return matched ? `source page matched ${matched}` : undefined;
+}
+
 function sourceUrlFor(listing: Listing): string | undefined {
   const sourceUrl = listing.attributesJson.sourceUrl;
   if (typeof sourceUrl === "string" && sourceUrl.startsWith("https://")) return sourceUrl;
@@ -64,8 +71,8 @@ export function createHttpListingRevalidator(input: { fetchImpl?: FetchLike; tim
       }
       if (!response.ok) return { outcome: "unknown", checkedAt, reason: `source returned ${response.status}` };
       const body = (await response.text()).slice(0, 300_000);
-      const gonePattern = gonePatterns.find((pattern) => pattern.test(body));
-      if (gonePattern) return { outcome: "gone", checkedAt, httpStatus: response.status, reason: `source page matched ${gonePattern}` };
+      const goneReason = detectSourceGoneReason(body);
+      if (goneReason) return { outcome: "gone", checkedAt, httpStatus: response.status, reason: goneReason };
       return { outcome: "live", checkedAt, httpStatus: response.status };
     } catch (error) {
       return { outcome: "unknown", checkedAt, reason: error instanceof Error ? error.message : String(error) };

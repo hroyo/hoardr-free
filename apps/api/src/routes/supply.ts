@@ -6,6 +6,7 @@ import {
   CRAIGSLIST_SFBAY_FREE_SOURCE_ID,
   CRAIGSLIST_SFBAY_FREE_URL,
   catalogProjectionFromVerdict,
+  detectSourceGoneReason,
   evaluateIngestCircuit,
   fetchAndStoreExternalImages,
   inferCraigslistCategory,
@@ -317,8 +318,8 @@ async function dueRevalidationListingIds(limit: number, intervalHours: number): 
       and l.owner_user_id is null
       and s.kind <> 'first_party'
       and l.takedown_requested_at is null
-      and coalesce(l.verified_at, l.last_seen_at) <= ${cutoff}
-    order by coalesce(l.verified_at, l.last_seen_at) asc
+      and coalesce(l.verified_at, l.created_at) <= ${cutoff}
+    order by coalesce(l.verified_at, l.created_at) asc
     limit ${limit}
   `;
   return rows.map((row) => row.id);
@@ -365,6 +366,7 @@ async function staleSweepHandler(c: ApiContext): Promise<Response> {
 }
 
 type CraigslistExistingRow = {
+  id: string;
   external_key: string;
   title: string;
   description: string;
@@ -408,7 +410,7 @@ async function existingCraigslistRows(keys: string[]): Promise<Map<string, Craig
   const indexed = new Map<string, CraigslistExistingRow & { attributes: Record<string, unknown> }>();
   if (keys.length === 0) return indexed;
   const rows = await getApiServices().client.sql<CraigslistExistingRow[]>`
-    select external_key, title, description, category, neighborhood, latitude, longitude, attributes_json
+    select id, external_key, title, description, category, neighborhood, latitude, longitude, attributes_json
     from listings
     where source_id = ${CRAIGSLIST_SFBAY_FREE_SOURCE_ID}
       and (
@@ -460,6 +462,7 @@ async function craigslistIngestPollHandler(c: ApiContext): Promise<Response> {
   const diff = selectCraigslistDetailFetches(summaries, entries);
   const fetchKeys = new Set(diff.fetchDetails.map((summary) => summary.externalKey));
   const candidates: CraigslistPollCandidate[] = [];
+  const tombstoned: Array<{ listingId: string; reason: string }> = [];
   let detailFetchFailureCount = 0;
 
   for (const [index, summary] of summaries.entries()) {
@@ -480,6 +483,12 @@ async function craigslistIngestPollHandler(c: ApiContext): Promise<Response> {
           contentType: "text/html; charset=utf-8",
           metadata: { source: "craigslist", surface: "sfbay-free", kind: "detail", externalkey: summary.externalKey }
         });
+        const goneReason = detectSourceGoneReason(detailHtml);
+        if (goneReason) {
+          console.warn(JSON.stringify({ level: "warn", message: "Craigslist detail page is a tombstone; skipping ingest", url: summary.url, externalKey: summary.externalKey, reason: goneReason }));
+          if (existingRow) tombstoned.push({ listingId: existingRow.id, reason: goneReason });
+          continue;
+        }
         detail = parseCraigslistDetailHtml(detailHtml);
       } catch (error) {
         detailFetchFailureCount += 1;
@@ -539,6 +548,28 @@ async function craigslistIngestPollHandler(c: ApiContext): Promise<Response> {
   if (circuitResponse) return circuitResponse;
   const idempotencyKey = c.req.header("idempotency-key") ?? `craigslist-poll-${searchHash}-${nowIso.slice(0, 16)}`;
   const result = await runExternalIngestionCommand(c, input, idempotencyKey);
+  let tombstonedCount = 0;
+  if (tombstoned.length > 0) {
+    const tombstoneResult = await getApiServices().runDomainCommand({
+      callerScope: c.get("principal").actorId,
+      commandName: "supply.markSourceTombstoned",
+      idempotencyKey: `${idempotencyKey}-tombstoned-${tombstoned.length}`,
+      commandInput: { tombstoned },
+      eventType: "supply.source_tombstoned",
+      eventPayload: (response) => ({ ...response, occurredAt: new Date().toISOString() }),
+      execute: async (tx) => {
+        const markedGoneIds: string[] = [];
+        for (const entry of tombstoned) {
+          const listing = await tx.supply.getListing(entry.listingId);
+          if (!listing || !["INGESTED", "JUDGING", "ACTIVE", "STALE"].includes(listing.status)) continue;
+          await tx.supply.setListingStatus(entry.listingId, "GONE", { verifiedAt: nowIso });
+          markedGoneIds.push(entry.listingId);
+        }
+        return { markedGoneIds };
+      }
+    });
+    tombstonedCount = ((tombstoneResult.response as { markedGoneIds?: string[] }).markedGoneIds ?? []).length;
+  }
   return c.json({
     status: "completed",
     poll: {
@@ -546,6 +577,7 @@ async function craigslistIngestPollHandler(c: ApiContext): Promise<Response> {
       detailFetchCount: diff.fetchDetails.length,
       unchangedSummaryCount: diff.unchanged.length,
       detailFetchFailureCount,
+      tombstonedCount,
       searchCaptureObjectKey: searchObjectKey,
       searchCapturePayloadHash: searchHash
     },
@@ -609,11 +641,11 @@ export const supplyRoutes = new Hono<{ Variables: Variables }>()
     const sourceKind = typeof attributes.sourceKind === "string" ? attributes.sourceKind : undefined;
     const external = sourceKind && sourceKind !== "first_party"
       ? {
-          sourceKind,
-          sourceName: typeof attributes.sourceName === "string" ? attributes.sourceName : sourceKind,
-          ...(typeof attributes.sourceUrl === "string" ? { sourceUrl: attributes.sourceUrl } : {}),
-          verification: typeof attributes.verification === "string" ? attributes.verification : "unverified_external"
-        }
+        sourceKind,
+        sourceName: typeof attributes.sourceName === "string" ? attributes.sourceName : sourceKind,
+        ...(typeof attributes.sourceUrl === "string" ? { sourceUrl: attributes.sourceUrl } : {}),
+        verification: typeof attributes.verification === "string" ? attributes.verification : "unverified_external"
+      }
       : undefined;
     return c.json({
       listing: {

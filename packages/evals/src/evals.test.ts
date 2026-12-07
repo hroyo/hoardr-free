@@ -98,7 +98,10 @@ describe("golden fixture corpus", () => {
     // hard boundary (first-party intake requires it); zero verdict flips.
     // Re-pinned: posted_recently gate added — inert until a policy sets
     // maxPostAgeHours; zero verdict flips, gate array gains a fifth member.
-    expect(createHash("sha256").update(serialized).digest("hex")).toBe("b7f27983286a4ffeb73fbd88d7a7d9259689d1471c7ba27c472fd8931ecdf39b");
+    // Re-pinned: live_animal gate added — model extracts offersLiveAnimal,
+    // consequence from liveAnimalAction knob (default hold); zero verdict
+    // flips, all fixtures emit offersLiveAnimal: false.
+    expect(createHash("sha256").update(serialized).digest("hex")).toBe("bd5ea7b0d2630e4124dffa48cc3453a3ade7922bac956d0465ef5e46c2a87824");
   }, 30_000);
 
   it("every canned Tier-1 response passes the strict output schema", () => {
