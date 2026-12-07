@@ -220,28 +220,26 @@ export default function SignInScreen() {
           }}
         />
       )}
-      {process.env.NODE_ENV !== "production" ? (
-        <Pressable
-          onPress={resetOnboarding}
-          accessibilityRole="button"
-          accessibilityLabel="Reset onboarding"
-          style={({ pressed }) => ({
-            position: "absolute",
-            top: insets.top + 8,
-            right: 14,
-            zIndex: 100,
-            paddingHorizontal: 10,
-            paddingVertical: 6,
-            borderRadius: radiusTokens.chip,
-            backgroundColor: colorTokens.surfaceRaised,
-            opacity: pressed ? 0.65 : 0.5
-          })}
-        >
-          <Text style={{ color: colorTokens.inkMuted, fontFamily: fontFamilyTokens.functionalMono, fontSize: typeScaleTokens.caption.size }}>
-            reset
-          </Text>
-        </Pressable>
-      ) : null}
+      <Pressable
+        onPress={resetOnboarding}
+        accessibilityRole="button"
+        accessibilityLabel="Reset onboarding"
+        style={({ pressed }) => ({
+          position: "absolute",
+          bottom: insets.bottom + 16,
+          right: 14,
+          zIndex: 100,
+          paddingHorizontal: 10,
+          paddingVertical: 6,
+          borderRadius: radiusTokens.chip,
+          backgroundColor: colorTokens.surfaceRaised,
+          opacity: pressed ? 0.65 : 0.9
+        })}
+      >
+        <Text style={{ color: colorTokens.inkMuted, fontFamily: fontFamilyTokens.functionalMono, fontSize: typeScaleTokens.caption.size }}>
+          reset onboarding
+        </Text>
+      </Pressable>
     </View>
   );
 }
