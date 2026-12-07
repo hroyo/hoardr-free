@@ -67,6 +67,15 @@ class MemorySupplyRepository implements SupplyRepository {
   async insertListingInExistingCluster(input: { listing: Listing; clusterId: string; version: number }): Promise<void> {
     this.existingClusterInserts.push(input.clusterId);
     this.rows.set(input.listing.id, { ...input.listing, clusterId: input.clusterId as Listing["clusterId"], version: input.version });
+    // Repost attach re-asserts the item exists: ACTIVE siblings inherit the new
+    // observation's freshness window. STALE/terminal members stay untouched —
+    // post-level liveness is the revalidation sweep's job, not association's.
+    for (const row of this.rows.values()) {
+      if (row.clusterId === input.clusterId && row.id !== input.listing.id && row.status === "ACTIVE") {
+        if (row.lastSeenAt < input.listing.lastSeenAt) row.lastSeenAt = input.listing.lastSeenAt;
+        if (row.freshUntil < input.listing.freshUntil) row.freshUntil = input.listing.freshUntil;
+      }
+    }
   }
   async findListing(id: string): Promise<(Listing & { version: number }) | undefined> { return this.rows.get(id); }
   async findListingBySourceExternalKey(sourceId: string, externalKey: string): Promise<(Listing & { version: number }) | undefined> {
@@ -208,6 +217,28 @@ describe("tier-2 deterministic dedupe", () => {
     expect(second.newListings[0]?.clusterId).toBe(first.newListings[0]?.clusterId);
     expect(repository.existingClusterInserts).toEqual([first.newListings[0]?.clusterId]);
     expect(second.newListings[0]?.attributesJson.dedupe).toMatchObject({ tier: 2, duplicateOfListingId: first.newListings[0]?.id });
+  });
+
+  it("a repost attaching to a cluster re-asserts the item: ACTIVE siblings inherit the fresh window, STALE members are left to the revalidation sweep", async () => {
+    const repository = new MemorySupplyRepository();
+    // An ACTIVE member whose window lapsed, and a STALE sibling — both in clu_test.
+    const lapsedActive = listing({ id: "lst_lapsed" as Listing["id"], freshUntil: iso(-2), lastSeenAt: iso(-50) });
+    const staleMember = listing({ id: "lst_stale_member" as Listing["id"], status: "STALE", freshUntil: iso(-30), lastSeenAt: iso(-80) });
+    repository.rows.set(lapsedActive.id, lapsedActive);
+    repository.rows.set(staleMember.id, staleMember);
+    const service = new SupplyService(repository, { config });
+
+    const result = await service.ingestExternalListings(ingestInput([candidate("repost-1")]));
+    expect(result.newListings[0]?.clusterId).toBe("clu_test");
+
+    const refreshed = repository.rows.get(lapsedActive.id)!;
+    expect(refreshed.freshUntil).toBe(result.newListings[0]!.freshUntil);
+    expect(new Date(refreshed.freshUntil).getTime()).toBeGreaterThan(Date.now());
+    expect(refreshed.lastSeenAt).toBe(result.newListings[0]!.lastSeenAt);
+
+    const untouched = repository.rows.get(staleMember.id)!;
+    expect(untouched.status).toBe("STALE");
+    expect(untouched.freshUntil).toBe(staleMember.freshUntil);
   });
 
   it("does not collapse distant listings with weak title similarity", () => {

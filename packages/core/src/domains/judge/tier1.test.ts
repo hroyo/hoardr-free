@@ -272,6 +272,35 @@ describe("Tier-1 spend-ladder judge pipeline", () => {
     expect(result.receipt.typedAnswersJson.tier1Status).toBe("skipped_veto");
   });
 
+  it("rejects ancient posts under maxPostAgeHours without spending on the model", async () => {
+    const port = new FixtureJudgeModelPort({ fixtures: { lst_test: goodTier1Answers() } });
+    const { service } = serviceWith(port, 0, [testPolicy({ configJson: { ...seedJudgePolicyConfigJson(), maxPostAgeHours: 336 } })]);
+    const result = await service.judgeListing(listing({
+      attributesJson: { sourcePostedAt: "2026-10-01T00:00:00.000Z" }
+    }));
+    expect(result.verdict.verdict).toBe("reject");
+    expect(port.calls).toHaveLength(0);
+    expect(result.verdict.modelCostMicros).toBe(0);
+    expect(result.receipt.typedAnswersJson.tier1Status).toBe("skipped_veto");
+  });
+
+  it("post-age gate is inert without the knob and honest for fresh posts", async () => {
+    const port = new FixtureJudgeModelPort({ fixtures: { lst_test: goodTier1Answers() } });
+    // No maxPostAgeHours in config: an ancient post is still worth judging.
+    const { service: unknobbed } = serviceWith(port);
+    const aged = await unknobbed.judgeListing(listing({
+      attributesJson: { sourcePostedAt: "2026-10-01T00:00:00.000Z" }
+    }));
+    expect(aged.verdict.verdict).toBe("keeper");
+
+    // With the knob, a fresh post passes the gate and is judged normally.
+    const { service: knobbed } = serviceWith(port, 0, [testPolicy({ configJson: { ...seedJudgePolicyConfigJson(), maxPostAgeHours: 336 } })]);
+    const fresh = await knobbed.judgeListing(listing({
+      attributesJson: { sourcePostedAt: "2026-12-03T00:00:00.000Z" }
+    }));
+    expect(fresh.verdict.verdict).toBe("keeper");
+  });
+
   it("skips Tier-1 when deterministic evidence is hopelessly insufficient", async () => {
     const port = new FixtureJudgeModelPort();
     const { service } = serviceWith(port);

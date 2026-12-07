@@ -96,7 +96,9 @@ describe("golden fixture corpus", () => {
     // listings with real titles were being held over <12-char descriptions.
     // Re-pinned: location_known consequence flipped hold→reject — location is a
     // hard boundary (first-party intake requires it); zero verdict flips.
-    expect(createHash("sha256").update(serialized).digest("hex")).toBe("85eb3ef57360b24dc536b50dffabf58e0934948666adda07d0c577f9cbd3536a");
+    // Re-pinned: posted_recently gate added — inert until a policy sets
+    // maxPostAgeHours; zero verdict flips, gate array gains a fifth member.
+    expect(createHash("sha256").update(serialized).digest("hex")).toBe("b7f27983286a4ffeb73fbd88d7a7d9259689d1471c7ba27c472fd8931ecdf39b");
   }, 30_000);
 
   it("every canned Tier-1 response passes the strict output schema", () => {

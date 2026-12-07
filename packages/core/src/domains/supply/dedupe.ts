@@ -115,7 +115,12 @@ export function evaluateTier2Duplicate(candidate: DedupeFacts, existing: DedupeF
 
   const imageBackedDuplicate = imageClose && titleSimilarity >= config.titleSimilarityWithImage && geoAllowsMatch;
   const strongTitleDuplicate = titleSimilarity >= config.strongTitleSimilarity && geoClose === true;
-  const duplicate = timeClose && categoryCompatible && (imageBackedDuplicate || strongTitleDuplicate);
+  // Identical photos are identity evidence that does not decay: a repost weeks
+  // later reusing the same images is the same item, and rescuing the cluster's
+  // freshness is exactly why the match must not be time-bounded. Title-only
+  // matches stay time-bounded — the same words describing a different physical
+  // item is a real coincidence class.
+  const duplicate = categoryCompatible && (imageBackedDuplicate || (timeClose && strongTitleDuplicate));
   const imageScore = imageClose ? 0.45 : 0;
   const geoScore = geoClose === true ? 0.15 : geoClose === undefined ? 0.05 : 0;
   const score = Math.min(1, titleSimilarity * 0.4 + imageScore + geoScore + (timeClose ? 0.05 : 0));

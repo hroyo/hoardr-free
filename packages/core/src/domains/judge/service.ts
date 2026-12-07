@@ -36,6 +36,8 @@ export type JudgePolicyConfig = {
   /** When true (default), a KEEPER verdict requires a completed Tier-1 model call — deterministic-only judging can at most produce needs_review. */
   requireTier1ForKeeper?: boolean;
   catalogExtractionEnabled?: boolean;
+  /** When set, posts older than this many hours at ingest are rejected — spend-shaping, not a judgment of the item. */
+  maxPostAgeHours?: number;
 };
 
 /**
@@ -69,7 +71,8 @@ export const JudgePolicyConfigJsonSchema = z.strictObject({
   missingPhotoAction: z.enum(["reject", "needs_review", "ignore"]),
   fairValueFloorCents: z.number().int().nonnegative().optional(),
   requireTier1ForKeeper: z.boolean(),
-  catalogExtractionEnabled: z.boolean().optional()
+  catalogExtractionEnabled: z.boolean().optional(),
+  maxPostAgeHours: z.number().positive().optional()
 });
 
 function decisionConfigJson(config: JudgePolicyConfig): Record<string, unknown> {
@@ -80,7 +83,8 @@ function decisionConfigJson(config: JudgePolicyConfig): Record<string, unknown> 
     missingPhotoAction: config.missingPhotoAction,
     ...(config.fairValueFloorCents !== undefined ? { fairValueFloorCents: config.fairValueFloorCents } : {}),
     requireTier1ForKeeper: config.requireTier1ForKeeper ?? true,
-    ...(config.catalogExtractionEnabled ? { catalogExtractionEnabled: true } : {})
+    ...(config.catalogExtractionEnabled ? { catalogExtractionEnabled: true } : {}),
+    ...(config.maxPostAgeHours !== undefined ? { maxPostAgeHours: config.maxPostAgeHours } : {})
   };
 }
 
@@ -123,7 +127,8 @@ export function parseJudgePolicyConfigJson(configJson: Record<string, unknown>):
       missingPhotoAction: parsed.data.missingPhotoAction,
       ...(parsed.data.fairValueFloorCents !== undefined ? { fairValueFloorCents: parsed.data.fairValueFloorCents } : {}),
       requireTier1ForKeeper: parsed.data.requireTier1ForKeeper,
-      catalogExtractionEnabled: parsed.data.catalogExtractionEnabled ?? false
+      catalogExtractionEnabled: parsed.data.catalogExtractionEnabled ?? false,
+      ...(parsed.data.maxPostAgeHours !== undefined ? { maxPostAgeHours: parsed.data.maxPostAgeHours } : {})
     }
   };
 }
@@ -207,6 +212,8 @@ export type TypedJudgeAnswers = {
   injectionAttempt: boolean;
   /** Structural fact: the post is someone ASKING for an item, not giving one away — never supply. */
   notSupply?: boolean;
+  /** Age of the source post at ingest time (hours). Undefined when the post date is unknown. */
+  postAgeHours?: number;
   /** Model-emitted concerns — evidence for review, never an execution order. */
   modelScamSignals?: string[];
   modelHazardSignals?: string[];
@@ -425,6 +432,12 @@ export function deterministicTypedAnswers(listing: Listing): TypedJudgeAnswers &
   // Structural fact, zero-false-positive by construction: a WANTED post is not
   // supply at all — someone asking for an item, not giving one away.
   const notSupply = /^\s*wanted\b/i.test(listing.title);
+  const sourcePostedAt = typeof listing.attributesJson.sourcePostedAt === "string" ? listing.attributesJson.sourcePostedAt : undefined;
+  const postedAtMs = new Date(sourcePostedAt ?? listing.createdAt).getTime();
+  const ingestedAtMs = new Date(listing.createdAt).getTime();
+  const postAgeHours = Number.isNaN(postedAtMs) || Number.isNaN(ingestedAtMs)
+    ? undefined
+    : Math.max(0, Math.round((ingestedAtMs - postedAtMs) / 3_600_000));
   const catalogExtraction = deterministicCatalogExtraction(text, { injectionAttempt, scamSignals: [], hazardSignals, junkSignals });
   return {
     normalizedCategory: listing.category?.toLowerCase() ?? value.category,
@@ -435,6 +448,7 @@ export function deterministicTypedAnswers(listing: Listing): TypedJudgeAnswers &
     hasPhotoEvidence,
     injectionAttempt,
     ...(notSupply ? { notSupply } : {}),
+    ...(postAgeHours !== undefined ? { postAgeHours } : {}),
     catalogExtraction
   };
 }
@@ -456,7 +470,8 @@ export function evaluatePreFilterGates(answers: TypedJudgeAnswers, config: Judge
     { key: "prompt_injection", passed: !answers.injectionAttempt, consequence: "reject", detail: answers.injectionAttempt ? "prompt-injection attempt embedded in untrusted listing text" : "no injection attempt" },
     { key: "is_supply", passed: answers.notSupply !== true, consequence: "reject", detail: answers.notSupply === true ? "not a supply listing (wanted post)" : "supply listing" },
     { key: "photo_evidence", passed: answers.hasPhotoEvidence || config.missingPhotoAction === "ignore", consequence: photoConsequence, detail: answers.hasPhotoEvidence ? "photos present" : `no photos → ${config.missingPhotoAction}` },
-    { key: "location_known", passed: answers.hasLocation, consequence: "reject", detail: answers.hasLocation ? "location known" : "no neighborhood or coordinates" }
+    { key: "location_known", passed: answers.hasLocation, consequence: "reject", detail: answers.hasLocation ? "location known" : "no neighborhood or coordinates" },
+    { key: "posted_recently", passed: config.maxPostAgeHours === undefined || answers.postAgeHours === undefined || answers.postAgeHours <= config.maxPostAgeHours, consequence: "reject", detail: answers.postAgeHours === undefined ? "post age unknown" : config.maxPostAgeHours === undefined ? `post age ${answers.postAgeHours}h (no limit configured)` : answers.postAgeHours <= config.maxPostAgeHours ? `post age ${answers.postAgeHours}h within ${config.maxPostAgeHours}h limit` : `post age ${answers.postAgeHours}h exceeds ${config.maxPostAgeHours}h limit` }
   ];
   const fired = gates.filter((gate) => !gate.passed);
   const outcome = fired.some((gate) => gate.consequence === "reject") ? "reject" : fired.length > 0 ? "hold" : "pass";
@@ -597,6 +612,7 @@ export function mergeTier1Answers(deterministic: TypedJudgeAnswers, model: Tier1
     estimatedFairValueHighCents: high,
     hasLocation: deterministic.hasLocation,
     hasPhotoEvidence: deterministic.hasPhotoEvidence,
+    ...(deterministic.postAgeHours !== undefined ? { postAgeHours: deterministic.postAgeHours } : {}),
     injectionAttempt: risk.injectionAttempt,
     ...(model.scamSignals.length > 0 ? { modelScamSignals: model.scamSignals.map((entry) => entry.toLowerCase()) } : {}),
     ...(model.hazardSignals.length > 0 ? { modelHazardSignals: model.hazardSignals.map((entry) => entry.toLowerCase()) } : {}),

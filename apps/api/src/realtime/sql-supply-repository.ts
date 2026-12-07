@@ -304,6 +304,21 @@ export class SqlSupplyRepository implements SupplyRepository {
           ${input.version}, ${listing.lastSeenAt}, ${listing.freshUntil}, ${listing.verifiedAt ?? null}, ${listing.createdAt}, ${listing.updatedAt}
         )
       `;
+      // A fresh post attaching to an existing cluster is the giver re-asserting
+      // that the item is still available, so ACTIVE siblings inherit the new
+      // observation's freshness window. STALE and terminal members are left
+      // alone: a repost proves the item lives, not that an older post's URL is
+      // still up — post-level liveness is the revalidation sweep's job.
+      await sql`
+        update listings
+        set last_seen_at = greatest(last_seen_at, ${listing.lastSeenAt}::timestamptz),
+            fresh_until = greatest(fresh_until, ${listing.freshUntil}::timestamptz),
+            version = version + 1,
+            updated_at = now()
+        where cluster_id = ${input.clusterId}
+          and id <> ${listing.id}
+          and status = 'ACTIVE'
+      `;
       await sql`
         update listing_clusters
         set updated_at = now()
