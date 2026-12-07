@@ -204,27 +204,28 @@ function FlyingCard({ spec, origin }: { spec: FlyingCardSpec; origin: CardBurstO
   const rotate = useSharedValue(spec.rotate * 0.14);
   const tiltX = useSharedValue(spec.tiltX * 0.18);
   const tiltY = useSharedValue(spec.tiltY * 0.18);
-  const scale = useSharedValue(0.74);
+  const scale = useSharedValue(spec.depth === "far" ? 0.56 : 0.82);
 
   useEffect(() => {
-    const duration = reduced ? 300 : spec.emoji ? 680 : 420;
+    const depthMotion = spec.depth === "far" ? 0.68 : 1.12;
+    const duration = reduced ? 300 : spec.emoji ? 680 : spec.depth === "far" ? 560 : 420;
     const specDirection = spec.endX === 0 ? (spec.startX < 0 ? -1 : 1) : Math.sign(spec.endX);
     const direction = origin.horizontalDirection ?? specDirection;
     const targetX = reduced
       ? direction * screenWidth * 0.12
       : spec.emoji
-        ? direction * Math.abs(spec.endX)
-        : direction * screenWidth * (0.68 + Math.min(0.28, Math.abs(spec.endX) / 500));
-    const upwardY = spec.endY * 0.55;
+        ? direction * Math.abs(spec.endX) * depthMotion
+        : direction * screenWidth * (0.68 + Math.min(0.28, Math.abs(spec.endX) / 500)) * depthMotion;
+    const upwardY = spec.endY * 0.55 * depthMotion;
     const targetY = reduced
       ? (origin.vertical === "down" ? 36 : -36)
       : origin.vertical === "down" ? -upwardY : upwardY;
     const dropY = reduced
       ? (origin.vertical === "down" ? 72 : -12)
-      : origin.vertical === "down" ? targetY + 90 + (spec.height % 34) : 120 + (spec.height % 34);
+      : origin.vertical === "down" ? targetY + (spec.depth === "far" ? 58 : 104) + (spec.height % 34) : (spec.depth === "far" ? 72 : 126) + (spec.height % 34);
     const riseDuration = Math.round(duration * 0.38);
-    const targetRotate = reduced ? spec.rotate * 0.08 : spec.rotate * 3;
-    const targetScale = reduced ? Math.min(0.9, spec.endScale) : spec.endScale;
+    const targetRotate = reduced ? spec.rotate * 0.08 : spec.rotate * (spec.depth === "far" ? 2.2 : 3.4);
+    const targetScale = reduced ? Math.min(0.9, spec.endScale) : spec.endScale * (spec.depth === "far" ? 0.62 : 1.12);
 
     opacity.set(withDelay(spec.delay, withSequence(
       withTiming(1, { duration: 35, easing: tossEase }),
@@ -242,7 +243,7 @@ function FlyingCard({ spec, origin }: { spec: FlyingCardSpec; origin: CardBurstO
   }, [opacity, origin, reduced, rotate, scale, screenWidth, spec, tiltX, tiltY, translateX, translateY]);
 
   const animatedStyle = useAnimatedStyle(() => ({
-    opacity: opacity.get() * (spec.depth === "near" ? 1 : 0.72),
+    opacity: opacity.get() * (spec.depth === "near" ? 1 : 0.38),
     transform: [
       { perspective: 520 },
       { translateX: translateX.get() },
@@ -256,7 +257,7 @@ function FlyingCard({ spec, origin }: { spec: FlyingCardSpec; origin: CardBurstO
     ]
   }));
   const emojiStyle = useAnimatedStyle(() => ({
-    opacity: opacity.get() * (spec.depth === "near" ? 1 : 0.85),
+    opacity: opacity.get() * (spec.depth === "near" ? 1 : 0.55),
     transform: [
       { translateX: translateX.get() },
       { translateY: translateY.get() },
@@ -290,12 +291,12 @@ function FlyingCard({ spec, origin }: { spec: FlyingCardSpec; origin: CardBurstO
   );
 }
 
-function FlyingCards({ burst }: { burst: number }) {
-  const specs = burst === 1 ? FIRST_CARD_BURST : burst === 2 ? SECOND_CARD_BURST : THIRD_CARD_BURST;
+function FlyingCards({ burst, depth }: { burst: number; depth: FlyingCardSpec["depth"] }) {
+  const specs = (burst === 1 ? FIRST_CARD_BURST : burst === 2 ? SECOND_CARD_BURST : THIRD_CARD_BURST).filter((spec) => spec.depth === depth);
   const origin = CARD_BURST_ORIGINS[burst] ?? CARD_BURST_ORIGINS[3];
   return (
     <View pointerEvents="none" style={{ position: "absolute", top: 0, bottom: 0, left: 0, right: 0 }}>
-      {specs.map((spec, index) => <FlyingCard key={`${burst}-${index}`} spec={spec} origin={origin} />)}
+      {specs.map((spec, index) => <FlyingCard key={`${burst}-${depth}-${index}`} spec={spec} origin={origin} />)}
     </View>
   );
 }
@@ -687,9 +688,10 @@ export default function OnboardingScreen() {
   return (
     <View style={{ flex: 1, backgroundColor: colorTokens.background }}>
       <View pointerEvents="none" style={{ position: "absolute", top: 0, bottom: 0, left: 0, right: 0, overflow: "hidden", alignItems: "center", justifyContent: "flex-end" }}>
+        {activeBurst !== undefined ? <FlyingCards key={`${stepIndex}-${activeBurst}-far`} burst={activeBurst} depth="far" /> : null}
         <Mascot pose={mascotPose} />
       </View>
-      {activeBurst !== undefined ? <FlyingCards key={`${stepIndex}-${activeBurst}`} burst={activeBurst} /> : null}
+      {activeBurst !== undefined ? <FlyingCards key={`${stepIndex}-${activeBurst}-near`} burst={activeBurst} depth="near" /> : null}
       <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
         <ScrollView
           contentContainerStyle={{ flexGrow: 1, paddingHorizontal: 24, paddingTop: insets.top + 18, paddingBottom: insets.bottom + 12 }}
