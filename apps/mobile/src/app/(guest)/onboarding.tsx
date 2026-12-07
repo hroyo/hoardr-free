@@ -13,7 +13,7 @@ type Step =
   | { kind: "finale"; text: string; pose: Pose };
 
 const STEPS: Step[] = [
-  { kind: "line", pose: "searchNear", text: "maybe down here…" },
+  { kind: "line", pose: "searchNear", text: "down here" },
   { kind: "line", pose: "searchSide", text: "looks broken.", burst: 1 },
   { kind: "line", pose: "searchFar", text: "looks fake.", burst: 2 },
   { kind: "line", pose: "hidden", text: "AH-HA!", burst: 3, revealPose: "triumphant" },
@@ -49,7 +49,7 @@ const RACCOON_POSES: Record<Pose, PoseFrame> = {
 };
 
 const PAW_POSES: Record<Pose, PawPoseFrame> = {
-  searchNear: { opacity: 1, y: 68, scale: 0.68, rotate: -14, xRatio: -0.02 },
+  searchNear: { opacity: 1, y: 68, scale: 0.95, rotate: -14, xRatio: -0.02 },
   searchSide: { opacity: 0, y: -230, scale: 0.36, rotate: -45, xRatio: 0.42 },
   searchFar: { opacity: 0, y: -160, scale: 0.22, rotate: 85, xRatio: 0.52 },
   hidden: { opacity: 0, y: 270, scale: 0.62, rotate: -14, xRatio: 0 },
