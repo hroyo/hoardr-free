@@ -222,15 +222,12 @@ function FlyingCard({ spec, origin }: { spec: FlyingCardSpec; origin: CardBurstO
       : origin.vertical === "down" ? -upwardY : upwardY;
     const dropY = reduced
       ? (origin.vertical === "down" ? 72 : -12)
-      : origin.vertical === "down" ? targetY + (spec.depth === "far" ? 58 : 104) + (spec.height % 34) : (spec.depth === "far" ? 72 : 126) + (spec.height % 34);
+      : screenHeight * (origin.vertical === "down" ? (spec.depth === "far" ? 0.86 : 0.96) : (spec.depth === "far" ? 0.74 : 0.86));
     const riseDuration = Math.round(duration * 0.38);
     const targetRotate = reduced ? spec.rotate * 0.08 : spec.rotate * (spec.depth === "far" ? 2.2 : 3.4);
     const targetScale = reduced ? Math.min(0.9, spec.endScale) : spec.endScale * (spec.depth === "far" ? 0.62 : 1.12);
 
-    opacity.set(withDelay(spec.delay, withSequence(
-      withTiming(1, { duration: 35, easing: tossEase }),
-      withDelay(duration - 105, withTiming(0, { duration: 70, easing: tossEase }))
-    )));
+    opacity.set(withDelay(spec.delay, withTiming(1, { duration: 1 })));
     translateX.set(withDelay(spec.delay, withTiming(targetX, { duration, easing: Easing.linear })));
     translateY.set(withDelay(spec.delay, withSequence(
       withTiming(targetY, { duration: riseDuration, easing: tossEase }),
@@ -587,6 +584,7 @@ export default function OnboardingScreen() {
   const [answers, setAnswers] = useState<{ what?: string; where?: string; name?: string }>({});
   const [input, setInput] = useState("");
   const advanceTimeoutRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const burstTimeoutRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const insets = useSafeAreaInsets();
   const { height: screenHeight } = useWindowDimensions();
   const reducedMotion = useReducedMotion();
@@ -600,6 +598,7 @@ export default function OnboardingScreen() {
 
   useEffect(() => () => {
     if (advanceTimeoutRef.current !== undefined) clearTimeout(advanceTimeoutRef.current);
+    if (burstTimeoutRef.current !== undefined) clearTimeout(burstTimeoutRef.current);
   }, []);
 
   useEffect(() => {
@@ -639,9 +638,12 @@ export default function OnboardingScreen() {
     if (activeBurst !== undefined) return;
     if (step.kind === "line" && step.burst) {
       setActiveBurst(step.burst);
+      burstTimeoutRef.current = setTimeout(() => {
+        burstTimeoutRef.current = undefined;
+        setActiveBurst(undefined);
+      }, reducedMotion ? 650 : 920);
       advanceTimeoutRef.current = setTimeout(() => {
         advanceTimeoutRef.current = undefined;
-        setActiveBurst(undefined);
         advance();
       }, reducedMotion ? 420 : 620);
       return;
@@ -668,6 +670,10 @@ export default function OnboardingScreen() {
       clearTimeout(advanceTimeoutRef.current);
       advanceTimeoutRef.current = undefined;
     }
+    if (burstTimeoutRef.current !== undefined) {
+      clearTimeout(burstTimeoutRef.current);
+      burstTimeoutRef.current = undefined;
+    }
     resetOnboardingState();
     setStepIndex(0);
     setLineReady(false);
@@ -688,10 +694,10 @@ export default function OnboardingScreen() {
   return (
     <View style={{ flex: 1, backgroundColor: colorTokens.background }}>
       <View pointerEvents="none" style={{ position: "absolute", top: 0, bottom: 0, left: 0, right: 0, overflow: "hidden", alignItems: "center", justifyContent: "flex-end" }}>
-        {activeBurst !== undefined ? <FlyingCards key={`${stepIndex}-${activeBurst}-far`} burst={activeBurst} depth="far" /> : null}
+        {activeBurst !== undefined ? <FlyingCards key={`burst-${activeBurst}-far`} burst={activeBurst} depth="far" /> : null}
         <Mascot pose={mascotPose} />
       </View>
-      {activeBurst !== undefined ? <FlyingCards key={`${stepIndex}-${activeBurst}-near`} burst={activeBurst} depth="near" /> : null}
+      {activeBurst !== undefined ? <FlyingCards key={`burst-${activeBurst}-near`} burst={activeBurst} depth="near" /> : null}
       <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
         <ScrollView
           contentContainerStyle={{ flexGrow: 1, paddingHorizontal: 24, paddingTop: insets.top + 18, paddingBottom: insets.bottom + 12 }}
