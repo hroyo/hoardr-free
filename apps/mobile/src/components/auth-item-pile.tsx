@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Pressable, Text, View, type LayoutChangeEvent } from "react-native";
-import { Image } from "expo-image";
+import { PilePhoto } from "@/components/auth-pile-photo";
 import Animated, {
   Easing,
   interpolate,
@@ -179,7 +179,7 @@ function PileItem({ slot, fieldWidth, fieldHeight }: { slot: PileSlot; fieldWidt
           }}
         >
           {item.kind === "photo" ? (
-            <Image source={item.uri} style={{ width: "100%", height: "100%" }} contentFit="cover" recyclingKey={item.uri} />
+            <PilePhoto uri={item.uri} />
           ) : (
             <Text style={{ fontSize: slot.size * 0.5, lineHeight: slot.size * 0.62 }}>{item.kind === "gem" ? GEM_EMOJI : item.emoji}</Text>
           )}
