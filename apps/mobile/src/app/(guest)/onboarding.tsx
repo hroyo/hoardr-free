@@ -190,11 +190,26 @@ function TypewriterLine({ text, delay = 0, onDone }: { text: string; delay?: num
     };
   }, [text, delay]);
 
+  const textStyle = {
+    color: colorTokens.ink,
+    fontFamily: fontFamilyTokens.brandSans,
+    fontSize: 22,
+    lineHeight: 30,
+    fontWeight: "700" as const,
+    letterSpacing: -0.4,
+    textShadowColor: colorTokens.background,
+    textShadowOffset: { width: 0, height: 1 },
+    textShadowRadius: 5
+  };
+
   return (
-    <Text style={{ color: colorTokens.ink, fontFamily: fontFamilyTokens.brandSans, fontSize: 22, lineHeight: 30, fontWeight: "700", letterSpacing: -0.4, textShadowColor: colorTokens.background, textShadowOffset: { width: 0, height: 1 }, textShadowRadius: 5 }}>
-      {text.slice(0, shown)}
-      {started && shown < text.length ? <Text style={{ color: colorTokens.scanCyan }}>▍</Text> : null}
-    </Text>
+    <View>
+      <Text accessible={false} style={[textStyle, { opacity: 0 }]}>{text}</Text>
+      <Text style={[textStyle, { position: "absolute", top: 0, left: 0, right: 0 }]}>
+        {text.slice(0, shown)}
+        {started && shown < text.length ? <Text style={{ color: colorTokens.scanCyan }}>▍</Text> : null}
+      </Text>
+    </View>
   );
 }
 
@@ -671,7 +686,7 @@ export default function OnboardingScreen() {
       {activeBurst !== undefined ? <FlyingCards key={`burst-${activeBurst}-near`} burst={activeBurst} specs={nearBurstSpecs} /> : null}
       <View style={{ flex: 1, paddingHorizontal: 24, paddingTop: insets.top + 18, paddingBottom: insets.bottom + 12 }}>
         <View style={{ flex: 1, justifyContent: "center", paddingBottom: 24 }}>
-          <View style={{ minHeight: 132, justifyContent: "flex-start", marginBottom: 18 }}>
+          <View style={{ minHeight: 132, justifyContent: "center", marginBottom: 18 }}>
             <TypewriterLine key={stepIndex} text={step.text} delay={typingDelay} onDone={handleLineDone} />
           </View>
           <View style={{ minHeight: 58, justifyContent: "flex-start" }}>
