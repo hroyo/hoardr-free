@@ -519,7 +519,7 @@ function BottomUpsideDownFace({ pose }: { pose: Pose }) {
 
   const animatedStyle = useAnimatedStyle(() => ({
     opacity: opacity.get(),
-    transform: [{ translateY: translateY.get() }]
+    transform: [{ translateY: translateY.get() }, { rotate: "180deg" }]
   }));
 
   return (
