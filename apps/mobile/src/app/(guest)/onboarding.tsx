@@ -31,7 +31,7 @@ const pawWidth = 176;
 const pawHeight = pawWidth * (421 / 320);
 const upsideDownWidth = 170;
 const upsideDownHeight = upsideDownWidth * (888 / 520);
-const sideFeetWidth = 170;
+const sideFeetWidth = 280;
 const sideFeetHeight = sideFeetWidth * (888 / 520);
 
 type PoseFrame = { opacity: number; y: number; scale: number; rotate: number };
@@ -432,7 +432,7 @@ function SearchSideFeet({ pose }: { pose: Pose }) {
     transform: [
       { translateX: translateX.get() },
       { translateY: translateY.get() },
-      { rotate: "45deg" }
+      { rotate: "90deg" }
     ]
   }));
 
@@ -441,7 +441,7 @@ function SearchSideFeet({ pose }: { pose: Pose }) {
       pointerEvents="none"
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants"
-      style={{ position: "absolute", top: screenHeight * 0.6 - 250, right: -64, width: sideFeetWidth, height: sideFeetHeight }}
+      style={{ position: "absolute", top: screenHeight * 0.6 - 336, right: -240, width: sideFeetWidth, height: sideFeetHeight }}
     >
       <Animated.View style={animatedStyle}>
         <Image source={raccoonImage} style={{ width: sideFeetWidth, height: sideFeetHeight }} resizeMode="contain" accessibilityIgnoresInvertColors />
