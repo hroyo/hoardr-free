@@ -12,7 +12,7 @@ type Step =
   | { kind: "finale"; text: string; pose: Pose };
 
 const STEPS: Step[] = [
-  { kind: "line", pose: "searchNear", text: "down here", burst: 1 },
+  { kind: "line", pose: "searchNear", text: "just crap", burst: 1 },
   { kind: "line", pose: "searchSide", text: "junk.", burst: 2 },
   { kind: "line", pose: "searchFar", text: "looks fake.", burst: 3 },
   { kind: "line", pose: "hidden", text: "AH-HA!", revealPose: "triumphant" },
