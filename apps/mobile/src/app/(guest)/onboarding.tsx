@@ -29,7 +29,7 @@ const raccoonWidth = 220;
 const raccoonHeight = raccoonWidth * (888 / 520);
 const pawWidth = 176;
 const pawHeight = pawWidth * (421 / 320);
-const upsideDownWidth = 280;
+const upsideDownWidth = 560;
 const upsideDownHeight = upsideDownWidth * (258 / 520);
 const sideFeetWidth = 280;
 const sideFeetHeight = sideFeetWidth * (888 / 520);
@@ -486,7 +486,7 @@ function SearchFeet({ pose }: { pose: Pose }) {
       pointerEvents="none"
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants"
-      style={{ position: "absolute", top: 0, left: 0, right: 0, height: 140, overflow: "hidden" }}
+      style={{ position: "absolute", top: 0, left: 0, right: 0, height: 280, overflow: "hidden" }}
     >
       <Animated.View style={[{ position: "absolute", top: 0, left: "50%", marginLeft: -upsideDownWidth / 2 }, animatedStyle]}>
         <Image source={upsideDownFaceImage} style={{ width: upsideDownWidth, height: upsideDownHeight }} resizeMode="contain" accessibilityIgnoresInvertColors />
