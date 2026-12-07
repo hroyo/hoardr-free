@@ -8,6 +8,7 @@ import { resetOnboardingState } from "@/lib/onboarding";
 import { SignInForm } from "@/components/sign-in-form";
 import { AuthChooser } from "@/components/auth-chooser";
 import { PhoneAuthForm } from "@/components/phone-auth-form";
+import { NativeBackButton } from "@/components/native-back-button";
 import { fetchAuthCapabilities, type AuthCapabilities } from "@/lib/auth-capabilities";
 import { isValidE164PhoneNumber, normalizePhoneNumberInput } from "@/lib/phone-number";
 
@@ -117,9 +118,7 @@ export default function SignInScreen() {
       {surface === "email" ? (
         <>
           <View style={{ paddingHorizontal: 16, paddingTop: insets.top + 4, paddingBottom: 2 }}>
-            <Pressable onPress={() => setSurface("chooser")} accessibilityRole="button" style={({ pressed }) => ({ alignSelf: "flex-start", padding: 8, opacity: pressed ? 0.6 : 1 })}>
-              <Text style={{ color: colorTokens.scanCyan, fontFamily: fontFamilyTokens.functionalMono, fontSize: typeScaleTokens.caption.size }}>← back</Text>
-            </Pressable>
+            <NativeBackButton onPress={() => setSurface("chooser")} />
           </View>
           <SignInForm
             mode={mode}

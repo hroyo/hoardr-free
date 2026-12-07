@@ -5,6 +5,7 @@ import { fontFamilyTokens, radiusTokens, typeScaleTokens } from "@hoardr/brand";
 import { useColorTokens } from "@hoardr/ui";
 import { isValidE164PhoneNumber, normalizePhoneNumberInput } from "@/lib/phone-number";
 import { ActionButton, ErrorText } from "./controls";
+import { NativeBackButton } from "./native-back-button";
 
 export type PhoneAuthFormProps = {
   phoneNumber: string;
@@ -71,23 +72,7 @@ export function PhoneAuthForm({
   return (
     <KeyboardAvoidingView style={{ flex: 1, backgroundColor: colorTokens.background }} behavior="padding">
       <View style={{ paddingTop: insets.top + 8, paddingHorizontal: 18 }}>
-        <Pressable
-          onPress={onBack}
-          accessibilityRole="button"
-          accessibilityLabel="Back"
-          hitSlop={10}
-          style={({ pressed }) => ({
-            width: 44,
-            height: 44,
-            borderRadius: 22,
-            alignItems: "center",
-            justifyContent: "center",
-            backgroundColor: colorTokens.surfaceRaised,
-            opacity: pressed ? 0.7 : 1
-          })}
-        >
-          <Text style={{ color: colorTokens.ink, fontSize: 30, lineHeight: 32, marginLeft: -2 }}>‹</Text>
-        </Pressable>
+        <NativeBackButton onPress={onBack} />
       </View>
 
       <ScrollView
