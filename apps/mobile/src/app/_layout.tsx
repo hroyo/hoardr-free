@@ -14,9 +14,9 @@ export default function RootLayout() {
   const { status: authStatus } = useAuthSession();
   const [bootstrapHydrated, setBootstrapHydrated] = useState(false);
   const [fontsLoaded, fontError] = useFonts({
-    Onest: require("../../assets/fonts/Onest-Variable.ttf"),
-    "Geist Mono": require("../../assets/fonts/GeistMono-Variable.ttf"),
-    VT323: require("../../assets/fonts/VT323-Regular.ttf")
+    Onest: require("@hoardr/brand/assets/fonts/Onest-Variable.ttf"),
+    "Geist Mono": require("@hoardr/brand/assets/fonts/GeistMono-Variable.ttf"),
+    VT323: require("@hoardr/brand/assets/fonts/VT323-Regular.ttf")
   });
 
   const hoardrNavigationTheme = useMemo(() => {
