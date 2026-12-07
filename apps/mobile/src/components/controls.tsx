@@ -9,11 +9,11 @@ const toneColors: Record<Exclude<ActionTone, "muted">, string> = {
   scan: colorTokens.scanCyan,
   keeper: colorTokens.keeperPink,
   danger: colorTokens.dangerRed,
-  brand: colorTokens.brandBlue
+  brand: colorTokens.brandOrange
 };
 
-function filledTextColor(tone: Exclude<ActionTone, "muted">): string {
-  return tone === "brand" ? colorTokens.ink : colorTokens.background;
+function filledTextColor(): string {
+  return colorTokens.inkInverse;
 }
 
 export function ActionButton({
@@ -60,11 +60,11 @@ export function ActionButton({
       })}
     >
       {busy ? (
-        <ActivityIndicator color={variant === "filled" && tone !== "muted" ? filledTextColor(tone as Exclude<ActionTone, "muted">) : accent} />
+        <ActivityIndicator color={variant === "filled" && tone !== "muted" ? filledTextColor() : accent} />
       ) : (
         <Text
           style={{
-            color: variant === "filled" && tone !== "muted" ? filledTextColor(tone as Exclude<ActionTone, "muted">) : accent,
+            color: variant === "filled" && tone !== "muted" ? filledTextColor() : accent,
             fontFamily: fontFamilyTokens.brandSans,
             fontSize: typeScaleTokens.label.size,
             lineHeight: typeScaleTokens.label.lineHeight,
