@@ -6,7 +6,7 @@ import Animated, { Easing, useAnimatedStyle, useReducedMotion, useSharedValue, w
 import { colorTokens, fontFamilyTokens, radiusTokens, typeScaleTokens } from "@hoardr/brand";
 import { markOnboarded, resetOnboardingState, stashPendingWant } from "@/lib/onboarding";
 
-type Pose = "searchNear" | "searchSide" | "searchFar" | "hidden" | "triumphant" | "cover" | "full";
+type Pose = "searchNear" | "searchSide" | "searchFar" | "hidden" | "triumphant" | "proof" | "cover" | "full";
 type Step =
   | { kind: "line"; text: string; pose: Pose; burst?: number; revealPose?: Pose }
   | { kind: "ask"; id: "what" | "where" | "name"; prompt: string; placeholder: string; pose: Pose }
@@ -17,7 +17,7 @@ const STEPS: Step[] = [
   { kind: "line", pose: "searchSide", text: "junk.", burst: 2 },
   { kind: "line", pose: "searchFar", text: "looks fake.", burst: 3 },
   { kind: "line", pose: "hidden", text: "AH-HA!", revealPose: "triumphant" },
-  { kind: "line", pose: "triumphant", text: "you wouldn't believe what some people give away for free." },
+  { kind: "line", pose: "proof", text: "you wouldn't believe what some people give away for free." },
   { kind: "line", pose: "cover", text: "hi. i'm hoardr. i find free stuff humans no longer want and give it to humans who do." },
   { kind: "ask", id: "what", pose: "full", prompt: "what brings you here?", placeholder: "moving, a crib, camping gear…" },
   { kind: "ask", id: "where", pose: "full", prompt: "where do you live?", placeholder: "san francisco, oakland, near the lake…" },
@@ -32,6 +32,7 @@ const pawHeight = pawWidth * (421 / 320);
 const upsideDownWidth = 280;
 const upsideDownHeight = upsideDownWidth * (888 / 520);
 const upsideDownVisibleHeight = 150;
+const bottomFaceAspectRatio = 258 / 520;
 const sideFeetWidth = 280;
 const sideFeetHeight = sideFeetWidth * (888 / 520);
 
@@ -45,6 +46,7 @@ const RACCOON_POSES: Record<Pose, PoseFrame> = {
   searchFar: HIDDEN_RACCOON_FRAME,
   hidden: HIDDEN_RACCOON_FRAME,
   triumphant: HIDDEN_RACCOON_FRAME,
+  proof: HIDDEN_RACCOON_FRAME,
   cover: { opacity: 1, y: 0, scale: 1, rotate: 0 },
   full: { opacity: 1, y: 52, scale: 0.86, rotate: 0 }
 };
@@ -55,12 +57,14 @@ const PAW_POSES: Record<Pose, PawPoseFrame> = {
   searchFar: { opacity: 0, y: -160, scale: 0.22, rotate: 85, xRatio: 0.52 },
   hidden: { opacity: 0, y: 270, scale: 0.62, rotate: -14, xRatio: 0 },
   triumphant: { opacity: 1, y: 10, scale: 1.08, rotate: -7, xRatio: 0 },
+  proof: { opacity: 0, y: 170, scale: 0.72, rotate: 5, xRatio: 0 },
   cover: { opacity: 0, y: 170, scale: 0.72, rotate: 5, xRatio: 0 },
   full: { opacity: 0, y: 170, scale: 0.72, rotate: 5, xRatio: 0 }
 };
 
 const raccoonImage = require("../../../assets/images/raccoon-pawsup-520.webp");
 const pawImage = require("../../../assets/images/raccoon-paw-raised-320.webp");
+const upsideDownFaceImage = require("../../../assets/images/raccoon-upside-down-face-520.webp");
 
 type FlyingCardSpec = {
   width: number;
@@ -495,6 +499,43 @@ function SearchFeet({ pose }: { pose: Pose }) {
   );
 }
 
+function BottomUpsideDownFace({ pose }: { pose: Pose }) {
+  const visible = pose === "proof";
+  const { width: screenWidth } = useWindowDimensions();
+  const width = screenWidth * 1.08;
+  const height = width * bottomFaceAspectRatio;
+  const reduced = useReducedMotion();
+  const opacity = useSharedValue(0);
+  const translateY = useSharedValue(height);
+
+  useEffect(() => {
+    const duration = reduced ? 90 : visible ? 300 : 170;
+    const easing = Easing.bezier(0.23, 1, 0.32, 1);
+    opacity.set(withTiming(visible ? 1 : 0, { duration, easing }));
+    translateY.set(visible
+      ? withSpring(18, { duration: reduced ? 100 : 360, dampingRatio: 0.68 })
+      : withTiming(height, { duration, easing }));
+  }, [visible, height, reduced, opacity, translateY]);
+
+  const animatedStyle = useAnimatedStyle(() => ({
+    opacity: opacity.get(),
+    transform: [{ translateY: translateY.get() }]
+  }));
+
+  return (
+    <View
+      pointerEvents="none"
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+      style={{ position: "absolute", bottom: -24, left: 0, right: 0, alignItems: "center" }}
+    >
+      <Animated.View style={animatedStyle}>
+        <Image source={upsideDownFaceImage} style={{ width, height }} resizeMode="contain" accessibilityIgnoresInvertColors />
+      </Animated.View>
+    </View>
+  );
+}
+
 function Mascot({ pose }: { pose: Pose }) {
   return (
     <View style={{ position: "absolute", top: 0, bottom: 0, left: 0, right: 0 }} pointerEvents="none">
@@ -502,6 +543,7 @@ function Mascot({ pose }: { pose: Pose }) {
       <RevealPaw pose={pose} />
       <SearchSideFeet pose={pose} />
       <SearchFeet pose={pose} />
+      <BottomUpsideDownFace pose={pose} />
     </View>
   );
 }
