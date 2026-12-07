@@ -56,6 +56,9 @@ type SemanticColorTokens = {
   brandBlue: string;
   brandPaper: string;
   brandOrange: string;
+  onBrandBlue: string;
+  onBrandPaper: string;
+  onBrandOrange: string;
   keeperPink: string;
   freeGreen: string;
   scanCyan: string;
@@ -71,6 +74,11 @@ const fixedBrandAndStatusTokens = {
   brandBlue: primitiveColorTokens.blue600,
   brandPaper: primitiveColorTokens.paper300,
   brandOrange: primitiveColorTokens.orange500,
+  // Foregrounds locked by the on-fill pairing rules: white on blue,
+  // warm black on paper, black on orange. Fixed because the fills are fixed.
+  onBrandBlue: "#FFFFFF",
+  onBrandPaper: "#171510",
+  onBrandOrange: primitiveColorTokens.black,
   keeperPink: primitiveColorTokens.pink400,
   freeGreen: primitiveColorTokens.green400,
   scanCyan: primitiveColorTokens.cyan400,
@@ -151,9 +159,9 @@ export const spacingTokens = {
 
 export const radiusTokens = {
   chip: 999,
-  control: 12,
-  card: 20,
-  cardCompact: 16,
+  control: 2,
+  card: 8,
+  cardCompact: 6,
   sheet: 30,
   icon: "platform-squircle"
 } as const;

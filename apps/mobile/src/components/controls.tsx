@@ -1,20 +1,23 @@
 import type { ReactNode } from "react";
 import { ActivityIndicator, Pressable, Text, TextInput, View, type TextInputProps, type StyleProp, type ViewStyle } from "react-native";
-import { colorTokens, fontFamilyTokens, radiusTokens, typeScaleTokens } from "@hoardr/brand";
+import { fontFamilyTokens, radiusTokens, typeScaleTokens, type ColorTokens } from "@hoardr/brand";
+import { useColorTokens } from "@hoardr/ui";
 
 export type ActionTone = "free" | "scan" | "keeper" | "danger" | "brand" | "value" | "muted";
 
-const toneColors: Record<Exclude<ActionTone, "muted">, string> = {
-  free: colorTokens.freeGreen,
-  scan: colorTokens.scanCyan,
-  keeper: colorTokens.keeperPink,
-  danger: colorTokens.dangerRed,
-  brand: colorTokens.brandBlue,
-  value: colorTokens.brandOrange
-};
+function toneColors(tokens: ColorTokens): Record<Exclude<ActionTone, "muted">, string> {
+  return {
+    free: tokens.freeGreen,
+    scan: tokens.scanCyan,
+    keeper: tokens.keeperPink,
+    danger: tokens.dangerRed,
+    brand: tokens.brandBlue,
+    value: tokens.brandOrange
+  };
+}
 
-function filledTextColor(tone: ActionTone): string {
-  return tone === "brand" ? "#FFFFFF" : colorTokens.inkInverse;
+function filledTextColor(tokens: ColorTokens, tone: ActionTone): string {
+  return tone === "brand" ? tokens.onBrandBlue : tokens.inkInverse;
 }
 
 export function ActionButton({
@@ -36,8 +39,9 @@ export function ActionButton({
   fullWidth?: boolean;
   accessibilityHint?: string;
 }) {
+  const colorTokens = useColorTokens();
   const inactive = disabled || busy;
-  const accent = tone === "muted" ? colorTokens.inkMuted : toneColors[tone];
+  const accent = tone === "muted" ? colorTokens.inkMuted : toneColors(colorTokens)[tone];
   return (
     <Pressable
       accessibilityRole="button"
@@ -61,14 +65,14 @@ export function ActionButton({
       })}
     >
       {busy ? (
-        <ActivityIndicator color={variant === "filled" && tone !== "muted" ? filledTextColor(tone) : accent} />
+        <ActivityIndicator color={variant === "filled" && tone !== "muted" ? filledTextColor(colorTokens, tone) : accent} />
       ) : (
         <Text
           style={{
             color: inactive
               ? colorTokens.inkMuted
               : variant === "filled" && tone !== "muted"
-                ? filledTextColor(tone)
+                ? filledTextColor(colorTokens, tone)
                 : accent,
             fontFamily: fontFamilyTokens.brandSans,
             fontSize: typeScaleTokens.label.size,
@@ -93,6 +97,7 @@ export function FormField({
   helper?: string;
   children?: ReactNode;
 }) {
+  const colorTokens = useColorTokens();
   return (
     <View style={{ gap: 7 }}>
       {label ? (
@@ -131,6 +136,7 @@ export function FormField({
 }
 
 export function ScreenIntro({ title, body }: { title: string; body?: string }) {
+  const colorTokens = useColorTokens();
   return (
     <View style={{ gap: 6 }}>
       <Text style={{ color: colorTokens.ink, fontFamily: fontFamilyTokens.brandSans, fontSize: typeScaleTokens.headline.size, lineHeight: typeScaleTokens.headline.lineHeight, fontWeight: "700" }}>
@@ -146,6 +152,7 @@ export function ScreenIntro({ title, body }: { title: string; body?: string }) {
 }
 
 export function ErrorText({ children }: { children: ReactNode }) {
+  const colorTokens = useColorTokens();
   return (
     <Text accessibilityLiveRegion="polite" style={{ color: colorTokens.dangerRed, fontFamily: fontFamilyTokens.brandSans, fontSize: typeScaleTokens.caption.size, lineHeight: typeScaleTokens.caption.lineHeight }}>
       {children}

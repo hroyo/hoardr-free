@@ -300,12 +300,14 @@ Rules:
 
 | Token | Radius | Use |
 |---|---:|---|
-| `radius-chip` | 999 px | Pills, status chips, filter chips |
-| `radius-control` | 12 px | Inputs, small buttons |
-| `radius-card` | 20 px | Keeper cards, receipt rows, feature tiles |
-| `radius-card-compact` | 16 px | Dense feed items |
+| `radius-chip` | 999 px | Pills, status chips, filter chips — machine vocabulary |
+| `radius-control` | 2 px | Inputs, buttons — sharp early-internet form surfaces |
+| `radius-card` | 8 px | Keeper cards, receipt rows, feature tiles |
+| `radius-card-compact` | 6 px | Dense feed items |
 | `radius-sheet` | 30 px | Bottom sheets, drawers, modals |
 | `radius-icon` | platform squircle | App icons (use platform masking, no manual radius) |
+
+**Shape semantics (locked): sharp is structure, round is machine.** Evidence/document surfaces — inputs, buttons, cards, paper — use sharp corners: crisp rectangles are the early-internet form era, and cut paper does not have rounded edges. Capsule is reserved for machine vocabulary: hit counters, scan badges, status pills, filter chips. Medium rounding (10–16 px controls) is banned as a shape-agnostic default: it is the generic template signature and belongs to no part of Hoardr's grammar. Tension is deliberate — soft Onest letterforms inside crisp rectangular containers.
 
 ### Depth
 
@@ -526,6 +528,7 @@ Consolidated off-limits — the per-section rules above remain canonical, this l
 - No instant silent resolution of critical actions — confirmation beats required. (§8)
 - No decorative motion in high-frequency product UI; brand theater stays scoped, and trust-critical flows never bounce. (§8)
 - No film grain outside marketing collage zones. (§9)
+- No medium-rounded (10–16 px) controls or inputs — sharp corners are the structural shape; capsule belongs to machine vocabulary only. (§7)
 - No hardcoded colors/radii/durations in app code — values come from `@hoardr/brand` tokens. New mobile code uses `useColorTokens()`; new static `colorTokens` imports are ratcheted by `check:tokens`. (enforced by `check:tokens`)
 - No `Platform.OS` branching in shared mobile components — platform file variants only. (§11, AGENTS.md)
 - No text-link or hand-drawn back controls in product UI — navigation chrome is platform-native: liquid glass chevron on iOS, Material ripple icon on Android. (§11)
