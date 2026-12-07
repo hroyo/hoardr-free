@@ -31,6 +31,8 @@ const pawWidth = 176;
 const pawHeight = pawWidth * (421 / 320);
 const upsideDownWidth = 170;
 const upsideDownHeight = upsideDownWidth * (888 / 520);
+const sideFeetWidth = 170;
+const sideFeetHeight = sideFeetWidth * (888 / 520);
 
 type PoseFrame = { opacity: number; y: number; scale: number; rotate: number };
 type PawPoseFrame = PoseFrame & { xRatio: number };
@@ -48,7 +50,7 @@ const RACCOON_POSES: Record<Pose, PoseFrame> = {
 
 const PAW_POSES: Record<Pose, PawPoseFrame> = {
   searchNear: { opacity: 1, y: 68, scale: 0.68, rotate: -14, xRatio: -0.02 },
-  searchSide: { opacity: 1, y: -230, scale: 0.36, rotate: -45, xRatio: 0.42 },
+  searchSide: { opacity: 0, y: -230, scale: 0.36, rotate: -45, xRatio: 0.42 },
   searchFar: { opacity: 0, y: -160, scale: 0.22, rotate: 85, xRatio: 0.52 },
   hidden: { opacity: 0, y: 270, scale: 0.62, rotate: -14, xRatio: 0 },
   triumphant: { opacity: 1, y: 10, scale: 1.08, rotate: -7, xRatio: 0 },
@@ -407,6 +409,47 @@ function RevealPaw({ pose }: { pose: Pose }) {
   );
 }
 
+function SearchSideFeet({ pose }: { pose: Pose }) {
+  const visible = pose === "searchSide";
+  const { height: screenHeight } = useWindowDimensions();
+  const reduced = useReducedMotion();
+  const opacity = useSharedValue(0);
+  const translateX = useSharedValue(90);
+  const translateY = useSharedValue(24);
+
+  useEffect(() => {
+    const duration = reduced ? 90 : visible ? 260 : 150;
+    const easing = Easing.bezier(0.23, 1, 0.32, 1);
+    opacity.set(withTiming(visible ? 1 : 0, { duration, easing }));
+    translateX.set(visible
+      ? withSpring(0, { duration: reduced ? 100 : 320, dampingRatio: 0.68 })
+      : withTiming(90, { duration, easing }));
+    translateY.set(withTiming(visible ? 0 : 24, { duration, easing }));
+  }, [visible, reduced, opacity, translateX, translateY]);
+
+  const animatedStyle = useAnimatedStyle(() => ({
+    opacity: opacity.get(),
+    transform: [
+      { translateX: translateX.get() },
+      { translateY: translateY.get() },
+      { rotate: "45deg" }
+    ]
+  }));
+
+  return (
+    <View
+      pointerEvents="none"
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+      style={{ position: "absolute", top: screenHeight * 0.6 - 250, right: -64, width: sideFeetWidth, height: sideFeetHeight }}
+    >
+      <Animated.View style={animatedStyle}>
+        <Image source={raccoonImage} style={{ width: sideFeetWidth, height: sideFeetHeight }} resizeMode="contain" accessibilityIgnoresInvertColors />
+      </Animated.View>
+    </View>
+  );
+}
+
 function SearchFeet({ pose }: { pose: Pose }) {
   const visible = pose === "searchFar";
   const { width: screenWidth } = useWindowDimensions();
@@ -456,6 +499,7 @@ function Mascot({ pose }: { pose: Pose }) {
     <View style={{ position: "absolute", top: 0, bottom: 0, left: 0, right: 0 }} pointerEvents="none">
       <FullRaccoon pose={pose} />
       <RevealPaw pose={pose} />
+      <SearchSideFeet pose={pose} />
       <SearchFeet pose={pose} />
     </View>
   );
