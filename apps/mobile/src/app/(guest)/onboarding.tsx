@@ -29,7 +29,7 @@ const raccoonWidth = 220;
 const raccoonHeight = raccoonWidth * (888 / 520);
 const pawWidth = 176;
 const pawHeight = pawWidth * (421 / 320);
-const upsideDownWidth = 132;
+const upsideDownWidth = 170;
 const upsideDownHeight = upsideDownWidth * (888 / 520);
 
 type PoseFrame = { opacity: number; y: number; scale: number; rotate: number };
@@ -48,7 +48,7 @@ const RACCOON_POSES: Record<Pose, PoseFrame> = {
 
 const PAW_POSES: Record<Pose, PawPoseFrame> = {
   searchNear: { opacity: 1, y: 68, scale: 0.68, rotate: -14, xRatio: -0.02 },
-  searchSide: { opacity: 1, y: -60, scale: 0.36, rotate: -15, xRatio: 0.42 },
+  searchSide: { opacity: 1, y: -230, scale: 0.36, rotate: -15, xRatio: 0.42 },
   searchFar: { opacity: 0, y: -160, scale: 0.22, rotate: 85, xRatio: 0.52 },
   hidden: { opacity: 0, y: 270, scale: 0.62, rotate: -14, xRatio: 0 },
   triumphant: { opacity: 1, y: 10, scale: 1.08, rotate: -7, xRatio: 0 },
@@ -388,12 +388,12 @@ function RevealPaw({ pose }: { pose: Pose }) {
 function SearchFeet({ pose }: { pose: Pose }) {
   const visible = pose === "searchFar";
   const { width: screenWidth } = useWindowDimensions();
-  const targetX = screenWidth * 0.26;
+  const targetX = screenWidth * 0.12;
   const reduced = useReducedMotion();
   const opacity = useSharedValue(0);
   const translateX = useSharedValue(targetX);
-  const translateY = useSharedValue(-64);
-  const rotate = useSharedValue(142);
+  const translateY = useSharedValue(-80);
+  const rotate = useSharedValue(150);
 
   useEffect(() => {
     const duration = reduced ? 90 : visible ? 260 : 150;
@@ -402,8 +402,8 @@ function SearchFeet({ pose }: { pose: Pose }) {
     translateX.set(withTiming(targetX, { duration, easing }));
     translateY.set(visible
       ? withSpring(0, { duration: reduced ? 100 : 320, dampingRatio: 0.68 })
-      : withTiming(-64, { duration, easing }));
-    rotate.set(withTiming(visible ? 172 : 142, { duration, easing }));
+      : withTiming(-80, { duration, easing }));
+    rotate.set(withTiming(visible ? 180 : 150, { duration, easing }));
   }, [visible, targetX, reduced, opacity, translateX, translateY, rotate]);
 
   const animatedStyle = useAnimatedStyle(() => ({
@@ -420,7 +420,7 @@ function SearchFeet({ pose }: { pose: Pose }) {
       pointerEvents="none"
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants"
-      style={{ position: "absolute", top: 0, left: 0, right: 0, height: 42, overflow: "hidden" }}
+      style={{ position: "absolute", top: 0, left: 0, right: 0, height: 50, overflow: "hidden" }}
     >
       <Animated.View style={[{ position: "absolute", top: 0, left: "50%", marginLeft: -upsideDownWidth / 2 }, animatedStyle]}>
         <Image source={raccoonImage} style={{ width: upsideDownWidth, height: upsideDownHeight }} resizeMode="contain" accessibilityIgnoresInvertColors />
