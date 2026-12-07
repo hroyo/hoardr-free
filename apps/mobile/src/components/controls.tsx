@@ -29,6 +29,7 @@ export function ActionButton({
   disabled = false,
   busy = false,
   fullWidth = true,
+  shape = "control",
   accessibilityHint
 }: {
   label: string;
@@ -38,6 +39,7 @@ export function ActionButton({
   disabled?: boolean;
   busy?: boolean;
   fullWidth?: boolean;
+  shape?: "control" | "pill";
   accessibilityHint?: string;
 }) {
   const colorTokens = useColorTokens();
@@ -74,7 +76,7 @@ export function ActionButton({
         minHeight: 48,
         alignItems: "center",
         justifyContent: "center",
-        borderRadius: radiusTokens.control,
+        borderRadius: shape === "pill" ? radiusTokens.chip : radiusTokens.control,
         paddingHorizontal: 18,
         paddingVertical: 13,
         backgroundColor: variant === "filled" ? (inactive ? colorTokens.surfaceRaised : accent) : "transparent",

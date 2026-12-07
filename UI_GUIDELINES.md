@@ -310,6 +310,8 @@ Rules:
 
 **Shape semantics (locked): sharp is structure, round is machine.** Evidence/document surfaces — inputs, buttons, cards, paper — use sharp corners: crisp rectangles are the early-internet form era, and cut paper does not have rounded edges. Capsule is reserved for machine vocabulary: hit counters, scan badges, status pills, filter chips. Medium rounding (10–16 px controls) is banned as a shape-agnostic default: it is the generic template signature and belongs to no part of Hoardr's grammar. Tension is deliberate — soft Onest letterforms inside crisp rectangular containers.
 
+**Scoped exception — the auth threshold is hospitality, not workbench.** On the pre-auth surfaces (sign-in, sign-up, phone verification) primary action buttons are fully rounded pills (`shape="pill"`, radius 999). The guest has not entered the machine yet: the doorstep is a consumer invitation, and the pill is the friendliest possible shape for the one decision we are asking them to make. The moment they are inside, sharp evidence-world takes over. This exception covers action buttons on auth surfaces only — inputs stay sharp, in-product actions stay sharp, and the chooser's neutral provider buttons follow the surface they sit on.
+
 ### Depth
 
 - Depth on dark UI comes from tonal elevation + 1 px translucent borders, not shadows — black shadows on `background` are nearly invisible.
