@@ -44,23 +44,30 @@ type FlyingCardSpec = {
   rotate: number;
   delay: number;
   endScale: number;
+  depth: "near" | "far";
+  tiltX: number;
+  tiltY: number;
+  skewX: number;
+  skewY: number;
   tone: "light" | "mid" | "dark";
 };
 
 const FIRST_CARD_BURST: FlyingCardSpec[] = [
-  { width: 46, height: 60, startX: -18, bottom: 42, endX: -122, endY: -255, rotate: -74, delay: 0, endScale: 0.92, tone: "light" },
-  { width: 54, height: 42, startX: 16, bottom: 52, endX: 112, endY: -218, rotate: 66, delay: 30, endScale: 0.86, tone: "mid" },
-  { width: 40, height: 54, startX: 2, bottom: 30, endX: -48, endY: -314, rotate: -102, delay: 58, endScale: 0.96, tone: "dark" },
-  { width: 56, height: 44, startX: 26, bottom: 46, endX: 64, endY: -282, rotate: 92, delay: 84, endScale: 0.82, tone: "light" }
+  { width: 46, height: 60, startX: -18, bottom: 42, endX: -122, endY: -255, rotate: -74, delay: 0, endScale: 1.32, depth: "near", tiltX: 24, tiltY: -28, skewX: -8, skewY: 4, tone: "light" },
+  { width: 54, height: 42, startX: 16, bottom: 52, endX: 112, endY: -218, rotate: 66, delay: 30, endScale: 0.48, depth: "far", tiltX: -18, tiltY: 22, skewX: 7, skewY: -5, tone: "mid" },
+  { width: 40, height: 54, startX: 2, bottom: 30, endX: -48, endY: -314, rotate: -102, delay: 58, endScale: 1.18, depth: "near", tiltX: -28, tiltY: -20, skewX: 10, skewY: 3, tone: "dark" },
+  { width: 56, height: 44, startX: 26, bottom: 46, endX: 64, endY: -282, rotate: 92, delay: 84, endScale: 0.56, depth: "far", tiltX: 16, tiltY: 30, skewX: -6, skewY: -7, tone: "light" }
 ];
 
 const SECOND_CARD_BURST: FlyingCardSpec[] = [
-  { width: 48, height: 62, startX: -20, bottom: 38, endX: -154, endY: -296, rotate: -108, delay: 0, endScale: 0.9, tone: "mid" },
-  { width: 58, height: 44, startX: 18, bottom: 54, endX: 148, endY: -258, rotate: 88, delay: 18, endScale: 0.84, tone: "light" },
-  { width: 42, height: 56, startX: 0, bottom: 28, endX: -82, endY: -352, rotate: -132, delay: 38, endScale: 1.02, tone: "light" },
-  { width: 54, height: 46, startX: 28, bottom: 44, endX: 86, endY: -334, rotate: 116, delay: 58, endScale: 0.88, tone: "dark" },
-  { width: 38, height: 50, startX: -8, bottom: 50, endX: 22, endY: -390, rotate: 148, delay: 76, endScale: 1.06, tone: "mid" },
-  { width: 52, height: 42, startX: 12, bottom: 34, endX: -126, endY: -226, rotate: -76, delay: 92, endScale: 0.78, tone: "dark" }
+  { width: 48, height: 62, startX: -20, bottom: 38, endX: -154, endY: -296, rotate: -108, delay: 0, endScale: 0.52, depth: "far", tiltX: -20, tiltY: 26, skewX: 8, skewY: -4, tone: "mid" },
+  { width: 58, height: 44, startX: 18, bottom: 54, endX: 148, endY: -258, rotate: 88, delay: 18, endScale: 1.42, depth: "near", tiltX: 28, tiltY: -30, skewX: -10, skewY: 6, tone: "light" },
+  { width: 42, height: 56, startX: 0, bottom: 28, endX: -82, endY: -352, rotate: -132, delay: 38, endScale: 1.24, depth: "near", tiltX: -30, tiltY: -24, skewX: 12, skewY: -3, tone: "light" },
+  { width: 54, height: 46, startX: 28, bottom: 44, endX: 86, endY: -334, rotate: 116, delay: 58, endScale: 0.44, depth: "far", tiltX: 18, tiltY: 34, skewX: -7, skewY: 8, tone: "dark" },
+  { width: 38, height: 50, startX: -8, bottom: 50, endX: 22, endY: -390, rotate: 148, delay: 76, endScale: 1.54, depth: "near", tiltX: 34, tiltY: 18, skewX: -12, skewY: -6, tone: "mid" },
+  { width: 52, height: 42, startX: 12, bottom: 34, endX: -126, endY: -226, rotate: -76, delay: 92, endScale: 0.38, depth: "far", tiltX: -16, tiltY: -30, skewX: 6, skewY: 5, tone: "dark" },
+  { width: 44, height: 58, startX: -24, bottom: 48, endX: 108, endY: -284, rotate: 128, delay: 104, endScale: 1.34, depth: "near", tiltX: -26, tiltY: 24, skewX: 9, skewY: -8, tone: "light" },
+  { width: 60, height: 42, startX: 20, bottom: 36, endX: -96, endY: -244, rotate: -118, delay: 116, endScale: 0.5, depth: "far", tiltX: 22, tiltY: -18, skewX: -8, skewY: 4, tone: "mid" }
 ];
 
 const tossEase = Easing.bezier(0.23, 1, 0.32, 1);
@@ -137,6 +144,8 @@ function FlyingCard({ spec }: { spec: FlyingCardSpec }) {
   const translateX = useSharedValue(0);
   const translateY = useSharedValue(0);
   const rotate = useSharedValue(spec.rotate * 0.14);
+  const tiltX = useSharedValue(spec.tiltX * 0.18);
+  const tiltY = useSharedValue(spec.tiltY * 0.18);
   const scale = useSharedValue(0.74);
 
   useEffect(() => {
@@ -161,15 +170,22 @@ function FlyingCard({ spec }: { spec: FlyingCardSpec }) {
       withTiming(dropY, { duration: duration - riseDuration, easing: Easing.bezier(0.55, 0, 0.85, 0.36) })
     )));
     rotate.set(withDelay(spec.delay, withTiming(targetRotate, { duration, easing: Easing.linear })));
+    tiltX.set(withDelay(spec.delay, withTiming(reduced ? spec.tiltX * 0.1 : spec.tiltX, { duration, easing: Easing.linear })));
+    tiltY.set(withDelay(spec.delay, withTiming(reduced ? spec.tiltY * 0.1 : spec.tiltY, { duration, easing: Easing.linear })));
     scale.set(withDelay(spec.delay, withTiming(targetScale, { duration, easing: tossEase })));
-  }, [opacity, reduced, rotate, scale, screenWidth, spec, translateX, translateY]);
+  }, [opacity, reduced, rotate, scale, screenWidth, spec, tiltX, tiltY, translateX, translateY]);
 
   const animatedStyle = useAnimatedStyle(() => ({
-    opacity: opacity.get(),
+    opacity: opacity.get() * (spec.depth === "near" ? 1 : 0.72),
     transform: [
+      { perspective: 520 },
       { translateX: translateX.get() },
       { translateY: translateY.get() },
+      { rotateX: `${tiltX.get()}deg` },
+      { rotateY: `${tiltY.get()}deg` },
       { rotate: `${rotate.get()}deg` },
+      { skewX: `${reduced ? spec.skewX * 0.25 : spec.skewX}deg` },
+      { skewY: `${reduced ? spec.skewY * 0.25 : spec.skewY}deg` },
       { scale: scale.get() }
     ]
   }));
@@ -184,6 +200,7 @@ function FlyingCard({ spec }: { spec: FlyingCardSpec }) {
           width: spec.width,
           height: spec.height,
           marginLeft: spec.startX - spec.width / 2,
+          zIndex: spec.depth === "near" ? 30 : 8,
           backgroundColor: spec.tone === "light" ? colorTokens.ink : spec.tone === "mid" ? colorTokens.raccoonGray : colorTokens.surfaceInputEnd
         },
         animatedStyle
