@@ -17,7 +17,7 @@ const STEPS: Step[] = [
   { kind: "line", pose: "searchFar", text: "seriously", burst: 3 },
   { kind: "line", pose: "hidden", text: "AH-HA!", revealPose: "triumphant" },
   { kind: "line", pose: "proof", text: "can you believe a human is giving this away?" },
-  { kind: "line", pose: "cover", text: "hi. i'm hoardr. i find free stuff humans no longer want and give it to humans who do." },
+  { kind: "line", pose: "cover", text: "hi. i'm hoardr. i find free stuff for you." },
   { kind: "finale", pose: "full", text: "when i find something worth your time, i need somewhere to send the proof. no account, no loot — those are the rules of the curb." }
 ];
 
@@ -340,7 +340,7 @@ function FullRaccoon({ pose }: { pose: Pose }) {
   const coverScale = (screenHeight * 1.08 * 0.7) / raccoonHeight;
   const targetScale = pose === "cover" ? coverScale : frame.scale;
   const bottomCrop = 30;
-  const coverLowerOffset = screenHeight * 0.16;
+  const coverLowerOffset = screenHeight * 0.24;
   const target = {
     ...frame,
     scale: targetScale,
