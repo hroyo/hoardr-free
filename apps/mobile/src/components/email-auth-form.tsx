@@ -42,10 +42,10 @@ export function SignInForm({
         <View style={{ width: "100%", maxWidth: 420, alignSelf: "center", gap: 28 }}>
           <View style={{ gap: 8 }}>
             <Text style={{ color: colorTokens.ink, fontFamily: fontFamilyTokens.brandSans, fontSize: typeScaleTokens.title.size, lineHeight: typeScaleTokens.title.lineHeight, fontWeight: "800", letterSpacing: -0.6 }}>
-              {signingUp ? "your drop point." : "back to the pile."}
+              {signingUp ? "create account." : "sign in."}
             </Text>
             <Text style={{ color: colorTokens.inkMuted, fontFamily: fontFamilyTokens.brandSans, fontSize: typeScaleTokens.body.size, lineHeight: typeScaleTokens.body.lineHeight }}>
-              {signingUp ? "one account for wants, claims, and pickup receipts." : "your wants, claims, and pickup receipts stay tied to this account."}
+              {signingUp ? "email and password. that's it." : "welcome back to the pile."}
             </Text>
           </View>
 
