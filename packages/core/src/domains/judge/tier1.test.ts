@@ -367,14 +367,15 @@ describe("Tier-1 spend-ladder judge pipeline", () => {
     expect(decision2.verdict).toBe("needs_review");
   });
 
-  it("model-flagged scam signals veto even when deterministic regex missed them", async () => {
+  it("model-flagged signals hold for review but can never execute a veto", async () => {
     const merged = mergeTier1Answers(
       deterministicTypedAnswers(listing({})),
       goodTier1Answers({ scamSignals: ["requests deposit before pickup"] })
     );
     const decision = decideJudgeVerdict(merged, DEFAULT_JUDGE_POLICY_CONFIG);
-    expect(decision.verdict).toBe("reject");
-    expect(decision.vetoReasons.join(" ")).toContain("deposit");
+    expect(decision.verdict).toBe("needs_review");
+    expect(decision.vetoReasons).toEqual([]);
+    expect(decision.checks.find((check) => check.key === "model_flags_concern")?.detail).toContain("deposit");
   });
 });
 

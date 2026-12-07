@@ -38,10 +38,10 @@ async function passingRow(): Promise<JudgePolicyRegressionRow> {
 
 describe("judge regression backcheck", () => {
   it("pins the extended C2 corpus hash so accidental fixture mutations are visible", () => {
-    // Re-pinned 2026-12-07 again: the three no-photo insufficient_evidence
-    // fixtures now expect reject + skipped_veto under the promoted
-    // missingPhotoAction=reject policy (first real lifecycle rollout).
-    expect(judgeGoldenCorpusHash()).toBe("0be102eb3eba4d4f");
+    // Re-pinned: model-emitted scam/hazard/junk signals no longer execute —
+    // the nine hazard/junk fixtures now expect needs_review + completed
+    // (model flags park for review; only deterministic gates can veto).
+    expect(judgeGoldenCorpusHash()).toBe("754380b68cebd3f9");
   });
 
   it("passes when offline replay exactly matches the immutable golden artifact", async () => {

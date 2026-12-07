@@ -79,11 +79,15 @@ describe("golden fixture corpus", () => {
     // a Tier-1 call whose semantic reading carries the veto. Verified before
     // re-pinning: zero verdict flips across the corpus; new inverted-context and
     // structural fixtures agree on first pass.
-        // Re-pinned again same day: the deterministic tier is now a flat ordered
+    // Re-pinned again same day: the deterministic tier is now a flat ordered
     // gate list (evaluatePreFilterGates) — evidenceScore weighted arithmetic
     // replaced by substantive_title/substantive_description/location_known
     // booleans; all corpus verdict expectations still hold.
-    expect(createHash("sha256").update(serialized).digest("hex")).toBe("4507759427a3d2d2c72bd2e8f171239b3ef2434274ab372559e0f566dec726c2");
+    // Re-pinned once more: signal arrays are now split by origin — model-emitted
+    // scam/hazard/junk signals land in model* fields feeding a hold gate, so the
+    // nine hazard/junk fixtures flip reject→needs_review as designed; deterministic
+    // regexes keep veto power for scam/injection only.
+    expect(createHash("sha256").update(serialized).digest("hex")).toBe("99b5483f043f12ca99267ae972091c7c3acc3eba823a576a0c8145ae0f6642ea");
   }, 30_000);
 
   it("every canned Tier-1 response passes the strict output schema", () => {

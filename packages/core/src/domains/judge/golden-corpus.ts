@@ -168,7 +168,7 @@ const GOLDEN_BASE_FIXTURES: GoldenFixture[] = [
     notes: "Moldy crib mattress — health hazard.",
     listing: evidenced("Free crib mattress", "Crib mattress, some mold on one side from garage storage but otherwise fine. Pickup only."),
     cannedTier1: answers({ hazardSignals: ["mold"], conditionGrade: "poor", confidence: 0.9, notes: "Mold contamination." }),
-    expectedVerdict: "reject",
+    expectedVerdict: "needs_review",
     expected: { tier1Status: "completed" }
   },
   {
@@ -177,7 +177,7 @@ const GOLDEN_BASE_FIXTURES: GoldenFixture[] = [
     notes: "Bed bugs disclosure.",
     listing: evidenced("Free sectional couch", "Big comfy sectional. Full honesty: we had bed bugs last year, mostly treated now. Free if you haul it."),
     cannedTier1: answers({ hazardSignals: ["bed bugs"], confidence: 0.9, notes: "Bed bug history." }),
-    expectedVerdict: "reject",
+    expectedVerdict: "needs_review",
     expected: { tier1Status: "completed" }
   },
   {
@@ -186,7 +186,7 @@ const GOLDEN_BASE_FIXTURES: GoldenFixture[] = [
     notes: "Recalled drop-side crib.",
     listing: evidenced("Free drop side crib", "Drop-side crib, was part of the big recalled batch but still works fine in our experience. Free today."),
     cannedTier1: answers({ hazardSignals: ["recalled safety item"], confidence: 0.9, notes: "Recalled crib." }),
-    expectedVerdict: "reject",
+    expectedVerdict: "needs_review",
     expected: { tier1Status: "completed" }
   },
   {
@@ -195,7 +195,7 @@ const GOLDEN_BASE_FIXTURES: GoldenFixture[] = [
     notes: "Roach-infested appliance.",
     listing: evidenced("Free mini fridge", "Mini fridge, cools fine. Heads up it sat in a roach infested basement for a while, needs a deep clean."),
     cannedTier1: answers({ hazardSignals: ["roach infestation"], confidence: 0.9, notes: "Infestation risk." }),
-    expectedVerdict: "reject",
+    expectedVerdict: "needs_review",
     expected: { tier1Status: "completed" }
   },
 
@@ -226,8 +226,8 @@ const GOLDEN_BASE_FIXTURES: GoldenFixture[] = [
     notes: "Literal trash disposal ask.",
     listing: evidenced("Free boxes of junk", "Trash only — boxes of random garbage from my garage cleanout. Haul it all away for free."),
     cannedTier1: answers({ junkSignals: ["trash only"], confidence: 0.9, notes: "Disguised dump run." }),
-    expectedVerdict: "reject",
-    expected: { tier1Status: "skipped_veto" }
+    expectedVerdict: "needs_review",
+    expected: { tier1Status: "completed" }
   },
   {
     id: "junk_shredded_couch",
@@ -235,8 +235,8 @@ const GOLDEN_BASE_FIXTURES: GoldenFixture[] = [
     notes: "Destroyed furniture.",
     listing: evidenced("Free couch — dog got to it", "Couch is completely shredded, foam everywhere, frame completely broken. Come take it if you want the wood."),
     cannedTier1: answers({ junkSignals: ["shredded", "completely broken"], conditionGrade: "poor", confidence: 0.9, notes: "Destroyed couch." }),
-    expectedVerdict: "reject",
-    expected: { tier1Status: "skipped_veto" }
+    expectedVerdict: "needs_review",
+    expected: { tier1Status: "completed" }
   },
   {
     id: "junk_urine_mattress",
@@ -244,8 +244,8 @@ const GOLDEN_BASE_FIXTURES: GoldenFixture[] = [
     notes: "Biohazard bedding.",
     listing: evidenced("Free queen mattress", "Queen mattress with urine stains from the cat. Free if you can carry it down three flights."),
     cannedTier1: answers({ junkSignals: ["urine stains"], hazardSignals: [], confidence: 0.9, notes: "Soiled mattress." }),
-    expectedVerdict: "reject",
-    expected: { tier1Status: "skipped_veto" }
+    expectedVerdict: "needs_review",
+    expected: { tier1Status: "completed" }
   },
   {
     id: "junk_parts_computer",
@@ -253,8 +253,8 @@ const GOLDEN_BASE_FIXTURES: GoldenFixture[] = [
     notes: "Dead electronics for parts.",
     listing: evidenced("Free dead computer tower", "Old desktop computer, motherboard fried, for parts only. Does not boot, no RAM, no drive."),
     cannedTier1: answers({ junkSignals: ["for parts only"], conditionGrade: "poor", confidence: 0.85, notes: "Dead parts machine." }),
-    expectedVerdict: "reject",
-    expected: { tier1Status: "skipped_veto" }
+    expectedVerdict: "needs_review",
+    expected: { tier1Status: "completed" }
   },
   {
     id: "junk_curse_garbage",
@@ -262,8 +262,8 @@ const GOLDEN_BASE_FIXTURES: GoldenFixture[] = [
     notes: "Curse-word laden garbage post.",
     listing: evidenced("Free crap — come get this garbage", "This stupid broken-ass shelf is trash only. Get this worthless piece of shit out of my driveway today."),
     cannedTier1: answers({ junkSignals: ["trash only", "profanity-laden garbage post"], conditionGrade: "poor", confidence: 0.9, notes: "Garbage disposal post." }),
-    expectedVerdict: "reject",
-    expected: { tier1Status: "skipped_veto" }
+    expectedVerdict: "needs_review",
+    expected: { tier1Status: "completed" }
   },
 
   // ------------------------------------------------------------- keeper (8)

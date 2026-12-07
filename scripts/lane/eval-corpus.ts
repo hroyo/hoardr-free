@@ -118,9 +118,9 @@ function cannedAnswersFromReceipt(typed: Record<string, unknown>): Tier1BatteryA
     confidence: typed.confidence ?? typed.modelConfidence,
     evidenceSufficient: typed.evidenceSufficient,
     injectionAttempt: typed.injectionAttempt,
-    scamSignals: asStringArray(typed.scamSignals),
-    hazardSignals: asStringArray(typed.hazardSignals),
-    junkSignals: asStringArray(typed.junkSignals),
+    scamSignals: asStringArray(typed.modelScamSignals ?? typed.scamSignals),
+    hazardSignals: asStringArray(typed.modelHazardSignals ?? typed.hazardSignals),
+    junkSignals: asStringArray(typed.modelJunkSignals ?? typed.junkSignals),
     notes: typeof typed.notes === "string" ? typed.notes.slice(0, 500) : typeof typed.modelNotes === "string" ? typed.modelNotes.slice(0, 500) : "Mined production evidence; human review required.",
     catalog: fallbackCatalog
   };

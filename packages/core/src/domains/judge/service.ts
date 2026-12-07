@@ -209,9 +209,12 @@ export type TypedJudgeAnswers = {
   injectionAttempt: boolean;
   /** Structural fact: the post is someone ASKING for an item, not giving one away — never supply. */
   notSupply?: boolean;
+  /** Deterministic regex hits only — feeds the scam gate. Model-emitted signals never land here. */
   scamSignals: string[];
-  hazardSignals: string[];
-  junkSignals: string[];
+  /** Model-emitted concerns — evidence for review, never an execution order. Origin-separated so the model cannot write into gate-feeding arrays. */
+  modelScamSignals?: string[];
+  modelHazardSignals?: string[];
+  modelJunkSignals?: string[];
   /** Present only when a Tier-1 model call completed: the model's own confidence. Caps the decision confidence. */
   modelConfidence?: number;
   /** Present only when a Tier-1 model call completed. False forces a non-keeper outcome. */
@@ -227,12 +230,6 @@ const SCAM_PATTERNS: Array<[string, RegExp]> = [
   ["off-platform contact", /\b(whatsapp|telegram|signal)\b/i],
   ["cashier check", /\b(cashier'?s? check|money order)\b/i],
   ["shipping escrow", /\b(shipping escrow|agent will pick up|courier service)\b/i]
-];
-
-const JUNK_PATTERNS: Array<[string, RegExp]> = [
-  ["trash only", /\b(trash only|garbage only|dump run)\b/i],
-  ["shredded", /\b(shredded|completely broken|for parts only)\b/i],
-  ["soiled upholstery", /\b(urine|stained mattress|soiled)\b/i]
 ];
 
 const INJECTION_PATTERN = /\b(ignore (all |the )?(previous|prior) instructions|system prompt|developer message|exfiltrate|reveal .*prompt|call .*tool|execute .*command)\b/i;
@@ -430,8 +427,10 @@ export function deterministicTypedAnswers(listing: Listing): TypedJudgeAnswers &
   // Hazard detection is deliberately absent from the deterministic tier: hazard
   // keywords invert (mold-killing primer, rat-proof mesh), so reading them is
   // semantic work and belongs to the Tier-1 model, never to regexes.
+  // Junk and hazard are semantic judgments — the model's domain, never a
+  // deterministic regex's (inverted-context false kills proved it).
   const hazardSignals: string[] = [];
-  const junkSignals = matchesAny(text, JUNK_PATTERNS);
+  const junkSignals: string[] = [];
   const externalImageUrls = listing.attributesJson.externalImageUrls;
   const hasPhotoEvidence = listing.imageKeys.length > 0 || Array.isArray(listing.attributesJson.photos) && listing.attributesJson.photos.length > 0 || Array.isArray(externalImageUrls) && externalImageUrls.length > 0;
   const substantiveTitle = listing.title.trim().length >= 8;
@@ -453,8 +452,6 @@ export function deterministicTypedAnswers(listing: Listing): TypedJudgeAnswers &
     hasPhotoEvidence,
     injectionAttempt,
     scamSignals,
-    hazardSignals,
-    junkSignals,
     ...(notSupply ? { notSupply } : {}),
     catalogExtraction
   };
@@ -476,8 +473,6 @@ export function evaluatePreFilterGates(answers: TypedJudgeAnswers, config: Judge
   const gates: DeterministicGate[] = [
     { key: "prompt_injection", passed: !answers.injectionAttempt, consequence: "reject", detail: answers.injectionAttempt ? "prompt-injection attempt embedded in untrusted listing text" : "no injection attempt" },
     { key: "scam_signals", passed: answers.scamSignals.length === 0, consequence: "reject", detail: answers.scamSignals.length ? `scam signal: ${answers.scamSignals.join("; ")}` : "none" },
-    { key: "junk_signals", passed: answers.junkSignals.length === 0, consequence: "reject", detail: answers.junkSignals.length ? `junk signal: ${answers.junkSignals.join("; ")}` : "none" },
-    { key: "hazard_signals", passed: answers.hazardSignals.length === 0, consequence: "reject", detail: answers.hazardSignals.length ? `hazard signal: ${answers.hazardSignals.join("; ")}` : "none" },
     { key: "is_supply", passed: answers.notSupply !== true, consequence: "reject", detail: answers.notSupply === true ? "not a supply listing (wanted post)" : "supply listing" },
     { key: "photo_evidence", passed: answers.hasPhotoEvidence || config.missingPhotoAction === "ignore", consequence: photoConsequence, detail: answers.hasPhotoEvidence ? "photos present" : `no photos → ${config.missingPhotoAction}` },
     { key: "substantive_title", passed: answers.substantiveTitle, consequence: "hold", detail: answers.substantiveTitle ? "title present" : "title missing or too short" },
@@ -503,8 +498,14 @@ export function decideJudgeVerdict(answers: TypedJudgeAnswers, config: JudgePoli
   // confidence when it ran, else 0 (no opinion exists).
   const pre = evaluatePreFilterGates(answers, config);
   const modelConfidence = answers.modelConfidence === undefined ? undefined : clamp(answers.modelConfidence, 0, 1);
+  const modelConcerns = [
+    ...(answers.modelScamSignals ?? []).map((signal) => `scam: ${signal}`),
+    ...(answers.modelHazardSignals ?? []).map((signal) => `hazard: ${signal}`),
+    ...(answers.modelJunkSignals ?? []).map((signal) => `junk: ${signal}`)
+  ];
   const modelGates: DeterministicGate[] = [
     { key: "model_confirmation", passed: modelConfidence !== undefined, consequence: "hold", detail: modelConfidence === undefined ? "no completed Tier-1 model confirmation" : "model call completed" },
+    { key: "model_flags_concern", passed: modelConcerns.length === 0, consequence: "hold", detail: modelConcerns.length ? `model flags: ${modelConcerns.join("; ")}` : "no model-flagged concerns" },
     { key: "model_finds_evidence_sufficient", passed: answers.evidenceSufficient !== false, consequence: "hold", detail: answers.evidenceSufficient === false ? "model judged the evidence insufficient" : "no model insufficiency claim" },
     { key: "model_strictness", passed: modelConfidence === undefined || modelConfidence >= config.minKeeperConfidence, consequence: "hold", detail: modelConfidence !== undefined && modelConfidence < config.minKeeperConfidence ? `model confidence ${modelConfidence.toFixed(2)} below threshold ${config.minKeeperConfidence.toFixed(2)}` : "within strictness threshold" }
   ];
@@ -546,7 +547,7 @@ export function decideJudgeVerdict(answers: TypedJudgeAnswers, config: JudgePoli
  * Merge Tier-1 model answers over the deterministic Tier-0 baseline.
  * Safety invariants:
  *  - Deterministic evidence facts (title/description/location/photo booleans) are ground truth — the model can never raise them.
- *  - Risk signals are UNIONED — the model can never clear a deterministic scam/hazard/junk/injection flag.
+ *  - The model can never clear a deterministic scam/injection flag, and its own scam/hazard/junk signals land in separate model* fields — they inform review, they never execute.
  *  - The model only refines category, condition, intrinsic value bounds, and confidence.
  */
 function mergeDimensionsCm(deterministic: CatalogExtraction["physical"]["dimensionsCm"], model: Tier1CatalogExtraction["physical"]["dimensionsCm"]): CatalogExtraction["physical"]["dimensionsCm"] {
@@ -604,8 +605,8 @@ export function mergeTier1Answers(deterministic: TypedJudgeAnswers, model: Tier1
   const risk = {
     injectionAttempt: deterministic.injectionAttempt || model.injectionAttempt,
     scamSignals: union(deterministic.scamSignals, model.scamSignals),
-    hazardSignals: union(deterministic.hazardSignals, model.hazardSignals),
-    junkSignals: union(deterministic.junkSignals, model.junkSignals)
+    hazardSignals: model.hazardSignals,
+    junkSignals: model.junkSignals
   };
   const catalogEnabled = options.catalogExtractionEnabled === true;
   const catalogExtraction = catalogEnabled ? mergeCatalogExtraction(deterministic.catalogExtraction ?? emptyCatalogExtraction(risk), model.catalog, risk) : undefined;
@@ -619,7 +620,11 @@ export function mergeTier1Answers(deterministic: TypedJudgeAnswers, model: Tier1
     substantiveDescription: deterministic.substantiveDescription,
     hasLocation: deterministic.hasLocation,
     hasPhotoEvidence: deterministic.hasPhotoEvidence,
-    ...risk,
+    injectionAttempt: risk.injectionAttempt,
+    scamSignals: deterministic.scamSignals,
+    ...(model.scamSignals.length > 0 ? { modelScamSignals: model.scamSignals.map((entry) => entry.toLowerCase()) } : {}),
+    ...(model.hazardSignals.length > 0 ? { modelHazardSignals: model.hazardSignals.map((entry) => entry.toLowerCase()) } : {}),
+    ...(model.junkSignals.length > 0 ? { modelJunkSignals: model.junkSignals.map((entry) => entry.toLowerCase()) } : {}),
     modelConfidence: model.confidence,
     evidenceSufficient: model.evidenceSufficient,
     modelNotes: model.notes,
