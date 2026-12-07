@@ -52,7 +52,7 @@ const PAW_POSES: Record<Pose, PawPoseFrame> = {
   searchSide: { y: -230, scale: 0.36, rotate: -45, xRatio: 1.2 },
   searchFar: { y: -160, scale: 0.22, rotate: 85, xRatio: 1.2 },
   hidden: { y: 270, scale: 0.62, rotate: -14, xRatio: 0 },
-  triumphant: { y: 10, scale: 1.08, rotate: -7, xRatio: 0 },
+  triumphant: { y: 10, scale: 1.38, rotate: -7, xRatio: 0 },
   proof: { y: 270, scale: 0.72, rotate: 5, xRatio: 0 },
   cover: { y: 270, scale: 0.72, rotate: 5, xRatio: 0 },
   full: { y: 270, scale: 0.72, rotate: 5, xRatio: 0 }
@@ -329,7 +329,7 @@ function HeldDiamond({ pose }: { pose: Pose }) {
       importantForAccessibility="no-hide-descendants"
       style={[{ position: "absolute", left: 30, top: 24, width: 64, height: 64, alignItems: "center", justifyContent: "center", zIndex: 4 }, animatedStyle]}
     >
-      <Text style={{ fontSize: 44, lineHeight: 48 }}>💎</Text>
+      <Text style={{ fontSize: 58, lineHeight: 64 }}>💎</Text>
     </Animated.View>
   );
 }
