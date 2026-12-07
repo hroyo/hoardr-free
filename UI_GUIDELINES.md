@@ -251,7 +251,7 @@ Rules:
 |---|---|---|
 | Wordmark + display | **Onest** (variable font, Black/ExtraBold instances) | Wordmark always lowercase; marketing display headlines. All surfaces. |
 | Body (all web surfaces) | **Onest 400/500** (same variable file as display) | Web body copy, product web UI, marketing body — single-voice system. Falls back to system stack. |
-| iOS / Expo product UI | `System` / SF Pro Text | Platform-native rule — Geist is the web voice, SF is the iOS voice. Onest display may be bundled for brand moments in-app. |
+| iOS / Android product UI | **Onest** (same variable file) | Onest is the product voice on native too — the single-voice system extends into the app. System/SF/Roboto render only OS-controlled chrome we cannot style (alerts, share sheets, pickers, menus). |
 | Functional mono | **Geist Mono** | Facts: receipt rows, timestamps, spend caps, ledger values, provenance, product scan counts. Quiet, engineering voice — never decorative. |
 | Display pixel | **VT323** (Google Fonts, OFL) | Theater: marketing hit counters, scan tickers, rail labels, `94 scanned · 3 worth it` badges, tier-picker paw counters. Display sizes ≥18px only — never body text, never product UI facts. |
 
@@ -263,7 +263,8 @@ Pairing discipline — single-voice system:
 - Onest is slightly wide at small sizes — if dense product surfaces (tables, receipt rows) feel cramped, give Geist Mono more of the load there rather than reintroducing a second sans.
 - VT323 minimum size 18px — pixel fonts have no small-size hinting and turn to noise below that.
 - Onest + Geist Mono ship via `next/font` self-hosted (Onest as the variable file — one payload covers wordmark, display, and body); VT323 loads on marketing routes only (subset to numerals + needed glyphs where possible — it's decoration, don't pay full font cost for it).
-- Max 3 custom families total (Onest, Geist Mono, VT323), plus system SF on iOS. No additions without a documented role.
+- Max 3 custom families total (Onest, Geist Mono, VT323). No additions without a documented role.
+- **Native font loading (locked, verified against Expo SDK 58):** the variable `Onest-Variable.ttf` is the correct shipping form on iOS and Android — do not split it into static instances. iOS resolves `fontWeight` to the closest named instance and our file declares all nine (Thin 100 → Black 900), so every weight the type scale uses (400/500/600/700/800) renders exactly. Android reads the `wght` axis directly. Use round-hundred `fontWeight` values only; if a non-round weight is ever needed, use `fontVariationSettings` (e.g. `"'wght' 750"`) rather than letting iOS snap implicitly. Geist Mono and VT323 ship as bundled fonts in the app the same way.
 
 ### Type scale
 
