@@ -130,7 +130,8 @@ function toolContextFor(userId: string, turnId: string, clientMessageId: string)
     list_wants: context,
     update_want: context,
     withdraw_want: context,
-    check_matches: context
+    check_matches: context,
+    browse_local_inventory: context
   };
 }
 

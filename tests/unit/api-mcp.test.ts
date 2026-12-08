@@ -63,6 +63,7 @@ describe("MCP Streamable HTTP adapter", () => {
     expect(listed.response.status).toBe(200);
     const tools = (listed.payload?.result as { tools?: Array<{ name: string; annotations?: Record<string, unknown> }> } | undefined)?.tools ?? [];
     expect(tools.map((tool) => tool.name).sort()).toEqual([
+      "browse_local_inventory",
       "check_matches",
       "declare_want",
       "get_scan_stats",

@@ -82,3 +82,47 @@ export function productWebBaseUrl(): string {
   const origins = (process.env.WEB_APP_ORIGINS ?? "").split(",").map((value) => value.trim()).filter(Boolean);
   return (origins.find((origin) => origin.includes(".hoardr.free")) ?? origins[0] ?? "").replace(/\/+$/, "");
 }
+
+/**
+ * Flattened catalog-spine fields for agent-facing inventory cards. These are
+ * the same keys `catalog_projection`/`attrs` persist — enumerable facets the
+ * taste ledger can count against — carried forward verbatim so /chat and MCP
+ * stay identical.
+ */
+export function catalogCardFields(projection: Record<string, unknown> | null | undefined): Record<string, unknown> {
+  if (!projection || typeof projection !== "object") return {};
+  const attrs = (projection.attrs ?? {}) as Record<string, unknown>;
+  const value = (projection.value ?? {}) as Record<string, unknown>;
+  const out: Record<string, unknown> = {};
+  const copy = (key: string, source: Record<string, unknown>, sourceKey = key) => {
+    const field = source[sourceKey];
+    if (field !== undefined && field !== null && field !== "unknown") out[key] = field;
+  };
+  copy("canonicalCategory", projection);
+  copy("subcategory", projection);
+  copy("material", attrs);
+  copy("eraStyle", attrs);
+  copy("brand", attrs);
+  copy("sizeClass", attrs);
+  copy("pickupStyle", attrs);
+  copy("stairs", attrs);
+  copy("carryCrew", attrs);
+  copy("mustGoByAt", attrs);
+  copy("scarcityClass", value);
+  copy("logisticsEffortScore", value);
+  return out;
+}
+
+/** catalog_projection per listing, batched — one query regardless of count. */
+export async function catalogProjectionsForListings(client: HoardrDbClient, listingIds: string[]): Promise<Map<string, Record<string, unknown>>> {
+  const result = new Map<string, Record<string, unknown>>();
+  if (listingIds.length === 0) return result;
+  const rows = await client.sql<Array<{ id: string; catalog_projection: Record<string, unknown> | string | null }>>`
+    select id, catalog_projection from listings where id = any(${listingIds})
+  `;
+  for (const row of rows) {
+    if (!row.catalog_projection) continue;
+    result.set(row.id, typeof row.catalog_projection === "string" ? JSON.parse(row.catalog_projection) : row.catalog_projection);
+  }
+  return result;
+}

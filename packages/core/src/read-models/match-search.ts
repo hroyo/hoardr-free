@@ -198,7 +198,6 @@ export async function searchMatchCandidates(
         and v.verdict = 'keeper'
         and l.ask_price_cents <= w.max_price_cents
         and (l.owner_user_id is null or l.owner_user_id <> w.user_id)
-        and (w.category is null or l.category is null or lower(l.category) = lower(w.category))
         and (
           w.kind = 'any'
           or (w.kind = 'digital' and (
@@ -469,4 +468,154 @@ export async function readMatchMetadata(
     worthComponentsJson: jsonObject(row.worth_components_json),
     alertedAt: row.alerted_at ? iso(row.alerted_at) : null
   };
+}
+
+export type LocalInventoryInput = {
+  sinceHours?: number | undefined;
+  canonicalCategory?: string | undefined;
+  eraStyle?: string | undefined;
+  material?: string | undefined;
+  maxSizeClass?: string | undefined;
+  latitude?: number | undefined;
+  longitude?: number | undefined;
+  maxDistanceKm?: number | undefined;
+};
+
+export type LocalInventoryItem = {
+  listingId: string;
+  title: string;
+  category: string | null;
+  neighborhood: string | null;
+  distanceMeters: number | null;
+  createdAt: string;
+  catalogProjection: Record<string, unknown> | null;
+  conditionGrade: string;
+  fairValueLowCents: number;
+  fairValueHighCents: number;
+  worthExplanation: string;
+};
+
+type LocalInventoryRow = {
+  listing_id: string;
+  title: string;
+  category: string | null;
+  neighborhood: string | null;
+  distance_meters: number | null;
+  created_at: Date | string;
+  catalog_projection: Record<string, unknown> | null;
+  condition_grade: string;
+  fair_value_low_cents: number;
+  fair_value_high_cents: number;
+  worth_explanation: string;
+};
+
+/**
+ * Fresh-keeper browse read model for the agent "what's good today" surface.
+ * Keeper verdicts only, newest first, compact catalog-projection fields —
+ * deliberately a read model rather than a search: no semantic ranking, no
+ * want context. sizeClass filters ordinally (hand_carry < car_fit <
+ * truck_required); 'unknown' rows are never excluded by a size cap.
+ */
+export async function browseLocalInventory(
+  sql: SqlExecutor,
+  input: LocalInventoryInput,
+  limit = 30
+): Promise<LocalInventoryItem[]> {
+  const cappedLimit = Math.max(1, Math.min(60, Math.floor(limit)));
+  const sinceHours = Math.max(1, Math.min(24 * 30, Math.floor(input.sinceHours ?? 72)));
+  const sizeRank = (value: string | null | undefined) => (
+    { hand_carry: 1, car_fit: 2, truck_required: 3 }[value ?? ""] ?? null
+  );
+  const maxSizeRank = sizeRank(input.maxSizeClass ?? null);
+  const distanceMeters = input.maxDistanceKm !== undefined
+    ? Math.max(1, Math.round(input.maxDistanceKm * 1000))
+    : null;
+  const rows = await sql<LocalInventoryRow>`
+    with input as (
+      select
+        ${input.canonicalCategory ?? null}::text as canonical_category,
+        ${input.eraStyle ?? null}::text as era_style,
+        ${input.material ?? null}::text as material,
+        ${maxSizeRank}::integer as max_size_rank,
+        ${input.latitude ?? null}::float8 as latitude,
+        ${input.longitude ?? null}::float8 as longitude,
+        ${distanceMeters}::float8 as distance_meters_cap
+    )
+    select
+      l.id as listing_id,
+      l.title,
+      l.category,
+      l.neighborhood,
+      l.catalog_projection,
+      l.created_at,
+      v.condition_grade,
+      v.fair_value_low_cents,
+      v.fair_value_high_cents,
+      v.worth_explanation,
+      case
+        when w.latitude is not null and w.longitude is not null and l.latitude is not null and l.longitude is not null
+          then ST_Distance(
+            ST_MakePoint(l.longitude, l.latitude)::geography,
+            ST_MakePoint(w.longitude, w.latitude)::geography
+          )::integer
+        else null
+      end as distance_meters
+    from input w
+    cross join listings l
+    inner join lateral (
+      select v.*
+      from verdicts v
+      where v.listing_id = l.id
+      order by v.created_at desc
+      limit 1
+    ) v on true
+    where l.status = 'ACTIVE'
+      and l.quantity_remaining > 0
+      and (l.fresh_until is null or l.fresh_until > now())
+      and l.takedown_requested_at is null
+      and v.verdict = 'keeper'
+      and l.created_at > now() - interval '1 hour' * ${sinceHours}
+      and (w.canonical_category is null or l.catalog_projection->>'canonicalCategory' = w.canonical_category)
+      and (w.era_style is null or l.catalog_projection->'attrs'->>'eraStyle' = w.era_style)
+      and (w.material is null or l.catalog_projection->'attrs'->>'material' = w.material)
+      and (
+        w.max_size_rank is null
+        or coalesce(
+          case l.catalog_projection->'attrs'->>'sizeClass'
+            when 'hand_carry' then 1
+            when 'car_fit' then 2
+            when 'truck_required' then 3
+            else null
+          end, 4
+        ) <= w.max_size_rank
+      )
+      and (
+        w.distance_meters_cap is null
+        or w.latitude is null or w.longitude is null
+        or (
+          l.latitude is not null
+          and l.longitude is not null
+          and ST_DWithin(
+            ST_MakePoint(l.longitude, l.latitude)::geography,
+            ST_MakePoint(w.longitude, w.latitude)::geography,
+            w.distance_meters_cap
+          )
+        )
+      )
+    order by l.created_at desc
+    limit ${cappedLimit}
+  `;
+  return rows.map((row) => ({
+    listingId: row.listing_id,
+    title: row.title,
+    category: row.category,
+    neighborhood: row.neighborhood,
+    distanceMeters: row.distance_meters,
+    createdAt: iso(row.created_at),
+    catalogProjection: row.catalog_projection === null ? null : jsonObject(row.catalog_projection),
+    conditionGrade: row.condition_grade,
+    fairValueLowCents: row.fair_value_low_cents,
+    fairValueHighCents: row.fair_value_high_cents,
+    worthExplanation: row.worth_explanation
+  }));
 }

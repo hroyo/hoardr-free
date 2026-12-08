@@ -57,6 +57,7 @@ describe("agent chat workflow orchestration contract", () => {
     expect(agentChatInstructions).toContain("never claims or reservations");
     expect(agentChatInstructions).toContain("Never geocode");
     expect(agentChatToolNames.sort()).toEqual([
+      "browse_local_inventory",
       "check_matches",
       "declare_want",
       "get_scan_stats",

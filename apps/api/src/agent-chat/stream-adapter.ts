@@ -11,7 +11,8 @@ const toolStatusLabels: Record<string, string> = {
   list_wants: "Reviewing your wants",
   update_want: "Updating your want",
   withdraw_want: "Withdrawing your want",
-  check_matches: "Checking what changed"
+  check_matches: "Checking what changed",
+  browse_local_inventory: "Browsing local inventory"
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {

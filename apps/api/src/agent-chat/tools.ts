@@ -3,7 +3,8 @@ import { getWritable } from "workflow";
 import { z } from "zod";
 import type { Want } from "@hoardr/contracts";
 import type { MatchWithContext } from "@hoardr/core";
-import { latestVerdictsForListings, productWebBaseUrl, scanStats } from "../realtime/agent-reads.js";
+import { browseLocalInventory, sqlExecutorFromRepository } from "@hoardr/core";
+import { catalogCardFields, catalogProjectionsForListings, latestVerdictsForListings, productWebBaseUrl, scanStats } from "../realtime/agent-reads.js";
 import { projectMatchesForAgent, projectWantForAgent } from "../mcp/projections.js";
 import { getApiServices } from "../realtime/composition.js";
 import type { AgentChatControlChunk, AgentChatMatchCard } from "./contract.js";
@@ -45,6 +46,18 @@ const wantIdInputSchema = z.object({
 
 const checkMatchesInputSchema = z.object({
   maxResults: z.number().int().min(1).max(30).optional().describe("Optional cap on matches returned (default 10, max 30).")
+});
+
+const browseInventoryInputSchema = z.object({
+  sinceHours: z.number().int().min(1).max(720).optional().describe("How far back to look, in hours (default 72 = last 3 days, max 720)."),
+  canonicalCategory: z.string().min(1).max(80).optional().describe("Catalog spine category, e.g. furniture, baby_kids, tools_diy, home_goods."),
+  eraStyle: z.string().min(1).max(40).optional().describe("Era/style facet when present, e.g. mid_century, farmhouse, modern."),
+  material: z.string().min(1).max(40).optional().describe("Material facet, e.g. solid_wood, metal, fabric."),
+  maxSizeClass: z.enum(["hand_carry", "car_fit", "truck_required"]).optional().describe("Largest transport size the human can move; items tagged a bigger class are excluded."),
+  latitude: z.number().min(-90).max(90).optional().describe("Optional pickup-area latitude. Must be paired with longitude; never geocode."),
+  longitude: z.number().min(-180).max(180).optional().describe("Optional pickup-area longitude. Must be paired with latitude."),
+  maxDistanceKm: z.number().positive().max(500).optional().describe("Optional pickup radius in kilometers, meaningful only with latitude and longitude."),
+  maxResults: z.number().int().min(1).max(60).optional().describe("How many fresh keepers to return (default 30, max 60).")
 });
 
 function requireContext(options: ToolExecutionOptions | undefined): ToolContext {
@@ -143,6 +156,7 @@ export async function searchFreeStuffStep(args: z.infer<typeof searchInputSchema
   const listings = await services.supply.searchListings({ ...(args.query ? { query: args.query } : {}), limit: limit * 2 });
   const active = listings.filter((listing) => listing.status === "ACTIVE").slice(0, limit);
   const verdicts = await latestVerdictsForListings(services.client, active.map((listing) => listing.id));
+  const projections = await catalogProjectionsForListings(services.client, active.map((listing) => listing.id));
   const base = productWebBaseUrl();
   const items = active.map((listing) => {
     const verdict = verdicts.get(listing.id);
@@ -154,7 +168,8 @@ export async function searchFreeStuffStep(args: z.infer<typeof searchInputSchema
       condition: verdict?.conditionGrade,
       fairValueCents: verdict && verdict.fairValueHighCents > 0 ? { low: verdict.fairValueLowCents, high: verdict.fairValueHighCents } : undefined,
       category: listing.category ?? undefined,
-      neighborhood: listing.neighborhood ?? undefined
+      neighborhood: listing.neighborhood ?? undefined,
+      ...catalogCardFields(projections.get(listing.id))
     };
   });
   items.sort((a, b) => (a.verdict === "keeper" ? 0 : 1) - (b.verdict === "keeper" ? 0 : 1));
@@ -322,6 +337,53 @@ export async function checkMatchesStep(args: z.infer<typeof checkMatchesInputSch
   };
 }
 
+export async function browseLocalInventoryStep(args: z.infer<typeof browseInventoryInputSchema>, options?: ToolExecutionOptions) {
+  "use step";
+
+  const context = requireContext(options);
+  await emitStatus(context.turnId, "Browsing local inventory");
+  if ((args.latitude === undefined) !== (args.longitude === undefined)) {
+    throw new Error("latitude and longitude must be provided together.");
+  }
+  if (args.maxDistanceKm !== undefined && args.latitude === undefined) {
+    throw new Error("maxDistanceKm requires latitude and longitude.");
+  }
+  const services = getApiServices();
+  const limit = Math.min(60, Math.max(1, args.maxResults ?? 30));
+  const sql = sqlExecutorFromRepository(services.client);
+  if (!sql) throw new Error("Inventory browse requires the SQL-backed repository.");
+  const rows = await browseLocalInventory(sql, {
+    ...(args.sinceHours !== undefined ? { sinceHours: args.sinceHours } : {}),
+    ...(args.canonicalCategory ? { canonicalCategory: args.canonicalCategory } : {}),
+    ...(args.eraStyle ? { eraStyle: args.eraStyle } : {}),
+    ...(args.material ? { material: args.material } : {}),
+    ...(args.maxSizeClass ? { maxSizeClass: args.maxSizeClass } : {}),
+    ...(args.latitude !== undefined ? { latitude: args.latitude } : {}),
+    ...(args.longitude !== undefined ? { longitude: args.longitude } : {}),
+    ...(args.maxDistanceKm !== undefined ? { maxDistanceKm: args.maxDistanceKm } : {})
+  }, limit);
+  const base = productWebBaseUrl();
+  const items = rows.map((row) => ({
+    title: row.title,
+    url: `${base}/listing/${row.listingId}`,
+    verdict: "keeper",
+    worth: row.worthExplanation || undefined,
+    condition: row.conditionGrade,
+    fairValueCents: row.fairValueHighCents > 0 ? { low: row.fairValueLowCents, high: row.fairValueHighCents } : undefined,
+    category: row.category ?? undefined,
+    neighborhood: row.neighborhood ?? undefined,
+    distanceKm: row.distanceMeters !== null ? Math.round(row.distanceMeters / 100) / 10 : undefined,
+    ...catalogCardFields(row.catalogProjection)
+  }));
+  const windowHours = args.sinceHours ?? 72;
+  return {
+    items,
+    summary: `${items.length} fresh verified keeper${items.length === 1 ? "" : "s"} in the last ${windowHours}h. Present the best items with their hoardr URLs.`,
+    presentationInstructions: "All items are judge-verified keepers, newest first. For each presented item include title, concise worth note, transport size when relevant, and the canonical hoardr URL; do not say anything is claimed or reserved.",
+    resultCount: items.length
+  };
+}
+
 /**
  * Step-backed tool surface. Names intentionally mirror the MCP tools; the
  * implementations call the same domain services and outbox/idempotency command
@@ -362,6 +424,11 @@ export const agentChatTools = {
     description: "Reads the authenticated human's current matches sorted by worth, including judge verdicts and freshness. Use this when opening a returning-user check-in.",
     inputSchema: checkMatchesInputSchema,
     execute: checkMatchesStep
+  },
+  browse_local_inventory: {
+    description: "Browses Hoardr's freshest verified-keeper inventory — the 'what's good today' surface. Newest first, filterable by catalog facets (category, era/style, material, transport size) and pickup distance. Always hand canonical hoardr URLs back to the human.",
+    inputSchema: browseInventoryInputSchema,
+    execute: browseLocalInventoryStep
   }
 };
 

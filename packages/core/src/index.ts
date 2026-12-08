@@ -6,3 +6,6 @@ export * from "./domains/judge/service.js";
 export * from "./domains/demand/service.js";
 export * from "./domains/transactions/service.js";
 export { createGatewayEmbeddingPort } from "./read-models/demand-embeddings.js";
+export { browseLocalInventory } from "./read-models/match-search.js";
+export type { LocalInventoryInput, LocalInventoryItem } from "./read-models/match-search.js";
+export { sqlExecutorFromRepository } from "./read-models/sql-executor.js";

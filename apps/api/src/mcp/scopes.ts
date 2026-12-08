@@ -6,5 +6,6 @@ export const MCP_TOOL_REQUIRED_SCOPES = {
   list_wants: ["mcp:read"],
   update_want: ["mcp:write"],
   withdraw_want: ["mcp:write"],
-  check_matches: ["mcp:read"]
+  check_matches: ["mcp:read"],
+  browse_local_inventory: ["mcp:read"]
 } as const;
