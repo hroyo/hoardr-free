@@ -32,6 +32,42 @@ Forward:   11-mobile-native-app.md — ACTIVE forward plan: auth hardening colla
           promotion CLI, async shadow evaluation, drift backcheck, corpus growth)
           plus the catalog substrate (taxonomy, five-dimension extraction,
           queryable projections) shipped as the machinery's first policy evolution.
+
+           14-deterministic-write-pass.md — DRAFT: the deterministic tier's
+          additive side — every fact code can honestly write down (links,
+          reach-path components, boilerplate, quantities, photo count,
+          provenance, cluster residue) routed into three sinks: gate input,
+          model-visible prompt facts, receipt-only audit facts. No gates,
+          no interpretation — code writes facts, meaning stays with the
+          model + review channel.
+
+           15-hoardr-listing-document.md — DRAFT: the canonical listing
+          document — one contract produced by external parsers (scraped,
+          hostile) and the future giver declaration form (first-party,
+          cooperative), feeding a source-agnostic question battery.
+          Provenance classes (system_observed / parser_verified /
+          author_declared) are a first-class axis: declared ≠ verified.
+          The schema is the product's data model — the claims vocabulary
+          is simultaneously the parser target, the form's field list, and
+          the model's evidence paths.
+
+           16-judge-confidence-honesty.md — DRAFT: the measurement layer —
+          does the model's self-reported confidence mean anything on our
+          data? Live-model corpus replay, calibration metrics (per-band
+          accuracy, Brier, AUROC), plain-claim adversarial fixture
+          families, ordering/noise-floor probes, and a weekly live-model
+          drift alarm with model+prompt pinning. Also sets the graduation
+          bar for plan 14's Jev port spike. Source: Makarevych's decision-
+          models survey (x.com/sermakarevich/status/2129969313083797951).
+
+           17-jev-renderer.md — DRAFT: Jev as a JudgeModelPort renderer —
+          the battery remap from chat-model schema to decision
+          primitives (written confidence dies, distributions replace
+          scalars, free-text signal arrays become enumerable Noul
+          vocabulary, itemType goes hierarchical). Adoption is a policy
+          `renderer` diff through the plan-13 lifecycle, gated on plan
+          16's calibration evidence. Backed by the live 4-condition
+          ablation in packages/evals/jev-ablation.ts.
 ```
 
 Historical wave ordering (0→1→2) is preserved in `archive/`. Do not reopen archived Wave 2 master-saga/migration items unless a human explicitly starts a new wave.
