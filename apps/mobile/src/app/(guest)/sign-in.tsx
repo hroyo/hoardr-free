@@ -3,7 +3,7 @@ import { Pressable, Text, View } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { colorTokens, fontFamilyTokens, radiusTokens, typeScaleTokens } from "@hoardr/brand";
-import { adoptReturningSession, sendPhoneOtp, signInEmail, signInGoogle, signUpEmail, verifyPhoneOtp } from "@/lib/auth-session";
+import { adoptReturningSession, sendPhoneOtp, signInApple, signInEmail, signInGoogle, signUpEmail, verifyPhoneOtp } from "@/lib/auth-session";
 import { resetOnboardingState } from "@/lib/onboarding";
 import { SignInForm } from "@/components/sign-in-form";
 import { AuthChooser } from "@/components/auth-chooser";
@@ -106,6 +106,11 @@ export default function SignInScreen() {
     signInGoogle().catch((cause) => setError(cause instanceof Error ? cause.message : "Google sign-in failed."));
   };
 
+  const apple = () => {
+    setError(undefined);
+    signInApple().catch((cause) => setError(cause instanceof Error ? cause.message : "Apple sign-in failed."));
+  };
+
   const resetOnboarding = () => {
     resetOnboardingState();
     router.replace("/onboarding");
@@ -171,9 +176,9 @@ export default function SignInScreen() {
           onEmail={() => setSurface("email")}
           onGoogle={google}
           onPhone={() => setSurface("phone")}
-          onApple={() => { /* wired when the Apple provider lands (APPLE_CLIENT_ID) */ }}
+          onApple={apple}
           phoneEnabled={capabilities?.methods.phoneNumber === true}
-          appleEnabled={capabilities?.methods.apple === true}
+          appleEnabled={process.env.EXPO_OS !== "web" && capabilities?.methods.apple === true}
         />
       )}
       <Pressable

@@ -77,7 +77,7 @@ routes.get("/public/auth-capabilities", (c) => {
     methods: {
       email: true,
       google: Boolean(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET),
-      apple: Boolean(process.env.APPLE_CLIENT_ID),
+      apple: Boolean(process.env.APPLE_CLIENT_ID && process.env.APPLE_TEAM_ID && process.env.APPLE_KEY_ID && process.env.APPLE_PRIVATE_KEY && process.env.APPLE_APP_BUNDLE_IDENTIFIER),
       phoneNumber: services.phoneAuthEnabled
     }
   }, 200, { "Cache-Control": "no-store" });

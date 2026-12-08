@@ -4,12 +4,16 @@ import { PilePhoto } from "@/components/auth-pile-photo";
 import Animated, {
   Easing,
   interpolate,
+  runOnJS,
   useAnimatedStyle,
   useReducedMotion,
   useSharedValue,
+  withDecay,
   withSequence,
+  withSpring,
   withTiming
 } from "react-native-reanimated";
+import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import { fontFamilyTokens, radiusTokens, shadowInkToken, typeScaleTokens } from "@hoardr/brand";
 import { useColorTokens } from "@hoardr/ui";
 import type { PilePhotoSample } from "@/lib/api";
@@ -92,6 +96,9 @@ type PileSlot = {
   h: number;
   depth: "back" | "mid" | "front";
   rot: number;
+  /** Always spawns holding a gem half-hidden behind the front row — the pile's
+   * implicit "there's treasure under here" cue, no words needed. */
+  buriedGem?: boolean;
 };
 
 // Marketing-machine shape grammar: landscape / portrait / square variants —
@@ -115,8 +122,15 @@ const PILE_SLOTS: PileSlot[] = [
   { x: 0.17, y: 0.72, w: 74, h: 96, depth: "front", rot: 5 },
   { x: 0.44, y: 0.77, w: 102, h: 78, depth: "front", rot: -4 },
   { x: 0.72, y: 0.73, w: 80, h: 104, depth: "front", rot: 7 },
-  { x: 0.93, y: 0.78, w: 70, h: 54, depth: "front", rot: -8 }
+  { x: 0.93, y: 0.78, w: 70, h: 54, depth: "front", rot: -8 },
+  { x: 0.6, y: 0.62, w: 44, h: 44, depth: "back", rot: -3, buriedGem: true }
 ];
+
+// Slot 15 (big landscape, dead-center front) is the self-demo card: it tosses
+// itself out on a timer until the user touches anything, teaching the gesture
+// by example instead of a label.
+const DEMO_SLOT_INDEX = 15;
+const DEMO_MAX_TOSSES = 3;
 
 const DEPTH_OPACITY = { back: 0.5, mid: 0.8, front: 1 } as const;
 const DEPTH_Z = { back: 1, mid: 2, front: 3 } as const;
@@ -129,7 +143,11 @@ function PileItem({
   fieldHeight,
   draw,
   onSlotListingChange,
-  getShownListingIds
+  getShownListingIds,
+  initialItem,
+  isDemo,
+  onInteract,
+  isInteracted
 }: {
   slotIndex: number;
   slot: PileSlot;
@@ -138,12 +156,18 @@ function PileItem({
   draw: () => PileContent;
   onSlotListingChange: (slotIndex: number, listingId?: string) => void;
   getShownListingIds: () => string[];
+  initialItem?: PileContent;
+  isDemo: boolean;
+  onInteract: () => void;
+  isInteracted: () => boolean;
 }) {
   const colorTokens = useColorTokens();
   const reduced = useReducedMotion();
-  const [item, setItem] = useState<PileContent>(draw);
+  const [item, setItem] = useState<PileContent>(() => initialItem ?? draw());
   const [showKeeper, setShowKeeper] = useState(false);
-  const busyRef = useRef(false);
+  const itemRef = useRef(item);
+  itemRef.current = item;
+  const busy = useSharedValue(false);
 
   const translateX = useSharedValue(0);
   const translateY = useSharedValue(0);
@@ -164,12 +188,41 @@ function PileItem({
     translateY.set(withTiming(0, { duration: 340, easing: tossEase }));
     scale.set(withTiming(1, { duration: 340, easing: tossEase }));
     opacity.set(withTiming(DEPTH_OPACITY[slot.depth], { duration: 220 }));
-    busyRef.current = false;
-  }, [draw, opacity, rotate, scale, slot.depth, slot.h, slot.rot, translateX, translateY]);
+    busy.set(false);
+  }, [busy, draw, opacity, rotate, scale, slot.depth, slot.h, slot.rot, translateX, translateY]);
+
+  // The toss arc — shared by tap, self-demo, and the fling's fallback.
+  const arcToss = useCallback((direction: number) => {
+    translateX.set(withTiming(direction * fieldWidth * 0.8, { duration, easing: Easing.linear }));
+    translateY.set(withSequence(
+      withTiming(-fieldHeight * 0.28, { duration: Math.round(duration * 0.4), easing: tossEase }),
+      withTiming(fieldHeight * 0.12, { duration: duration - Math.round(duration * 0.4), easing: Easing.bezier(0.55, 0, 0.85, 0.36) })
+    ));
+    rotate.set(withTiming(direction * 420 + slot.rot, { duration, easing: Easing.linear }));
+    opacity.set(withSequence(
+      withTiming(DEPTH_OPACITY[slot.depth], { duration: Math.round(duration * 0.5) }),
+      withTiming(0, { duration: duration - Math.round(duration * 0.5) })
+    ));
+    setTimeout(respawn, respawnMs);
+  }, [duration, fieldHeight, fieldWidth, opacity, respawn, respawnMs, rotate, slot.depth, slot.rot, translateX, translateY]);
+
+  // JS-side landing for a drag fling: record the signal, respawn on schedule.
+  const finishFling = useCallback(() => {
+    const current = itemRef.current;
+    if (current.kind === "gem") {
+      recordPileGem();
+    } else {
+      recordPileTap(current.category, current.kind === "photo"
+        ? { ...(current.listingId ? { listingId: current.listingId } : {}), shownListingIds: getShownListingIds() }
+        : undefined);
+    }
+    setTimeout(respawn, respawnMs);
+  }, [getShownListingIds, respawn, respawnMs]);
 
   const handlePress = useCallback(() => {
-    if (busyRef.current) return;
-    busyRef.current = true;
+    if (busy.get()) return;
+    busy.set(true);
+    onInteract();
     if (item.kind === "gem") {
       recordPileGem();
       setShowKeeper(true);
@@ -187,18 +240,8 @@ function PileItem({
       ? { ...(item.listingId ? { listingId: item.listingId } : {}), shownListingIds: getShownListingIds() }
       : undefined);
     const direction = slot.x < 0.45 ? -1 : slot.x > 0.55 ? 1 : Math.random() < 0.5 ? -1 : 1;
-    translateX.set(withTiming(direction * fieldWidth * 0.8, { duration, easing: Easing.linear }));
-    translateY.set(withSequence(
-      withTiming(-fieldHeight * 0.28, { duration: Math.round(duration * 0.4), easing: tossEase }),
-      withTiming(fieldHeight * 0.12, { duration: duration - Math.round(duration * 0.4), easing: Easing.bezier(0.55, 0, 0.85, 0.36) })
-    ));
-    rotate.set(withTiming(direction * 420 + slot.rot, { duration, easing: Easing.linear }));
-    opacity.set(withSequence(
-      withTiming(DEPTH_OPACITY[slot.depth], { duration: Math.round(duration * 0.5) }),
-      withTiming(0, { duration: duration - Math.round(duration * 0.5) })
-    ));
-    setTimeout(respawn, respawnMs);
-  }, [duration, fieldHeight, fieldWidth, getShownListingIds, item, opacity, respawn, respawnMs, rotate, scale, slot.depth, slot.rot, slot.x, translateX, translateY]);
+    arcToss(direction);
+  }, [arcToss, busy, getShownListingIds, item, onInteract, scale, slot.depth, slot.x]);
 
   useEffect(() => {
     onSlotListingChange(slotIndex, item.kind === "photo" ? item.listingId : undefined);
@@ -218,7 +261,7 @@ function PileItem({
 
   useEffect(() => {
     const interval = setInterval(() => {
-      if (busyRef.current || reduced) return;
+      if (busy.get() || reduced) return;
       rotate.set(withSequence(
         withTiming(slot.rot - 5, { duration: 90, easing: Easing.inOut(Easing.sin) }),
         withTiming(slot.rot + 5, { duration: 140, easing: Easing.inOut(Easing.sin) }),
@@ -226,7 +269,63 @@ function PileItem({
       ));
     }, 3400 + Math.random() * 2200);
     return () => clearInterval(interval);
-  }, [reduced, rotate, slot.rot]);
+  }, [busy, reduced, rotate, slot.rot]);
+
+  // Self-demo: this card tosses itself out on a timer (up to DEMO_MAX_TOSSES)
+  // until the user interacts with anything — teaching by example, no words.
+  useEffect(() => {
+    if (!isDemo || reduced) return;
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout>;
+    let tosses = 0;
+    const tick = () => {
+      if (cancelled || isInteracted() || tosses >= DEMO_MAX_TOSSES) return;
+      if (!busy.get()) {
+        busy.set(true);
+        tosses += 1;
+        arcToss(slot.x < 0.5 ? -1 : 1);
+      }
+      timer = setTimeout(tick, 3400 + Math.random() * 800);
+    };
+    timer = setTimeout(tick, 1500 + Math.random() * 500);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [arcToss, busy, isDemo, isInteracted, reduced, slot.x]);
+
+  // Drag-to-throw: grab a card, fling it — the physical affordance IS the
+  // instruction. Below threshold it springs home.
+  const pan = useMemo(() => Gesture.Pan()
+    .minDistance(6)
+    .onStart(() => {
+      "worklet";
+      busy.set(true);
+      runOnJS(onInteract)();
+    })
+    .onUpdate((event) => {
+      "worklet";
+      translateX.set(event.translationX);
+      translateY.set(event.translationY);
+      rotate.set(slot.rot + event.translationX * 0.12);
+    })
+    .onEnd((event) => {
+      "worklet";
+      const flung = Math.hypot(event.velocityX, event.velocityY) > 400 || Math.hypot(event.translationX, event.translationY) > 90;
+      if (flung) {
+        const dir = event.velocityX === 0 ? (event.translationX < 0 ? -1 : 1) : Math.sign(event.velocityX);
+        rotate.set(withTiming(dir * 420 + slot.rot, { duration }));
+        opacity.set(withTiming(0, { duration: duration * 0.9 }));
+        translateX.set(withDecay({ velocity: event.velocityX, clamp: [-fieldWidth * 1.6, fieldWidth * 1.6] }));
+        translateY.set(withDecay({ velocity: event.velocityY, clamp: [-fieldHeight * 1.3, fieldHeight * 1.3] }));
+        runOnJS(finishFling)();
+      } else {
+        busy.set(false);
+        translateX.set(withSpring(0, { damping: 16, stiffness: 220 }));
+        translateY.set(withSpring(0, { damping: 16, stiffness: 220 }));
+        rotate.set(withSpring(slot.rot, { damping: 16, stiffness: 220 }));
+      }
+    }), [busy, duration, fieldHeight, fieldWidth, finishFling, onInteract, opacity, rotate, slot.rot, translateX, translateY]);
 
   const animatedStyle = useAnimatedStyle(() => ({
     opacity: opacity.get(),
@@ -248,53 +347,55 @@ function PileItem({
         animatedStyle
       ]}
     >
-      <Pressable
-        onPress={handlePress}
-        accessibilityRole="button"
-        accessibilityLabel={item.kind === "photo" ? "dig out item photo" : item.kind === "gem" ? "dig out gem" : `dig out ${item.emoji}`}
-        style={{ flex: 1 }}
-      >
-        <View
-          style={{
-            flex: 1,
-            borderRadius: radiusTokens.sharp,
-            backgroundColor: colorTokens.surfaceRaised,
-            alignItems: "center",
-            justifyContent: "center",
-            overflow: "hidden",
-            shadowColor: shadowInkToken,
-            shadowOffset: { width: 0, height: 3 },
-            shadowOpacity: 0.45,
-            shadowRadius: 8,
-            elevation: 4
-          }}
+      <GestureDetector gesture={pan}>
+        <Pressable
+          onPress={handlePress}
+          accessibilityRole="button"
+          accessibilityLabel={item.kind === "photo" ? "dig out item photo" : item.kind === "gem" ? "dig out gem" : `dig out ${item.emoji}`}
+          style={{ flex: 1 }}
         >
-          {item.kind === "photo" ? (
-            <PilePhoto uri={item.uri} />
-          ) : (
-            <Text style={{ fontSize: Math.min(slot.w, slot.h) * 0.5, lineHeight: Math.min(slot.w, slot.h) * 0.62 }}>{item.kind === "gem" ? GEM_EMOJI : item.emoji}</Text>
-          )}
-        </View>
-        {showKeeper ? (
           <View
             style={{
-              position: "absolute",
-              top: -slot.h * 0.34,
-              alignSelf: "center",
-              paddingHorizontal: 10,
-              paddingVertical: 3,
-              borderRadius: radiusTokens.chip,
+              flex: 1,
+              borderRadius: radiusTokens.sharp,
               backgroundColor: colorTokens.surfaceRaised,
-              borderWidth: 1,
-              borderColor: colorTokens.scanCyan
+              alignItems: "center",
+              justifyContent: "center",
+              overflow: "hidden",
+              shadowColor: shadowInkToken,
+              shadowOffset: { width: 0, height: 3 },
+              shadowOpacity: 0.45,
+              shadowRadius: 8,
+              elevation: 4
             }}
           >
-            <Text style={{ color: colorTokens.scanCyan, fontFamily: fontFamilyTokens.functionalMono, fontSize: typeScaleTokens.caption.size }}>
-              keeper
-            </Text>
+            {item.kind === "photo" ? (
+              <PilePhoto uri={item.uri} />
+            ) : (
+              <Text style={{ fontSize: Math.min(slot.w, slot.h) * 0.5, lineHeight: Math.min(slot.w, slot.h) * 0.62 }}>{item.kind === "gem" ? GEM_EMOJI : item.emoji}</Text>
+            )}
           </View>
-        ) : null}
-      </Pressable>
+          {showKeeper ? (
+            <View
+              style={{
+                position: "absolute",
+                top: -slot.h * 0.34,
+                alignSelf: "center",
+                paddingHorizontal: 10,
+                paddingVertical: 3,
+                borderRadius: radiusTokens.chip,
+                backgroundColor: colorTokens.surfaceRaised,
+                borderWidth: 1,
+                borderColor: colorTokens.scanCyan
+              }}
+            >
+              <Text style={{ color: colorTokens.scanCyan, fontFamily: fontFamilyTokens.functionalMono, fontSize: typeScaleTokens.caption.size }}>
+                keeper
+              </Text>
+            </View>
+          ) : null}
+        </Pressable>
+      </GestureDetector>
     </Animated.View>
   );
 }
@@ -308,6 +409,12 @@ export function AuthItemPile() {
     else visibleListingsRef.current.delete(slotIndex);
   }, []);
   const getShownListingIds = useCallback(() => [...visibleListingsRef.current.values()], []);
+  // First real touch (tap or drag) ends the self-demo permanently.
+  const interactedRef = useRef(false);
+  const onInteract = useCallback(() => {
+    interactedRef.current = true;
+  }, []);
+  const isInteracted = useCallback(() => interactedRef.current, []);
   const ready = area !== undefined && area.height > 0;
 
   return (
@@ -330,6 +437,10 @@ export function AuthItemPile() {
             draw={draw}
             onSlotListingChange={onSlotListingChange}
             getShownListingIds={getShownListingIds}
+            {...(slot.buriedGem ? { initialItem: { kind: "gem" as const } } : {})}
+            isDemo={index === DEMO_SLOT_INDEX}
+            onInteract={onInteract}
+            isInteracted={isInteracted}
           />
         ))
         : null}

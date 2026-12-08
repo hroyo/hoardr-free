@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { DarkTheme, DefaultTheme, Slot, ThemeProvider } from "expo-router";
 import { useFonts } from "expo-font";
 import * as SplashScreen from "expo-splash-screen";
+import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { useColorSchemeName, useColorTokens } from "@hoardr/ui";
 import { hydrateOnboardingState } from "@/lib/onboarding";
 import { useAuthSession } from "@/lib/auth-session";
@@ -55,8 +56,10 @@ export default function RootLayout() {
 
   if (!appReady) return null;
   return (
-    <ThemeProvider value={hoardrNavigationTheme}>
-      <Slot />
-    </ThemeProvider>
+    <GestureHandlerRootView style={{ flex: 1 }}>
+      <ThemeProvider value={hoardrNavigationTheme}>
+        <Slot />
+      </ThemeProvider>
+    </GestureHandlerRootView>
   );
 }
