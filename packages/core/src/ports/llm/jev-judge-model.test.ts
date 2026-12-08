@@ -36,7 +36,6 @@ const strongKeeperAnswers: JevAnswers = {
   item_kind: { type: "choice", choice: "furniture.storage", probabilities: { "furniture.storage": 0.9 }, confidence: 0.9 },
   size_class: { type: "choice", choice: "car_fit", confidence: 0.9 },
   material: { type: "choice", choice: "solid_wood", confidence: 0.9 },
-  completeness: { type: "choice", choice: "complete" },
   quantity_shape: { type: "choice", choice: "single_item" },
   carry_crew: { type: "choice", choice: "one_person", confidence: 0.9 },
   stairs: { type: "choice", choice: "unknown" },

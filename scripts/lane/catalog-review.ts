@@ -298,7 +298,7 @@ async function runLivePipeline(row: ReviewRow, config: JudgePolicyConfig, port: 
 const QUESTION_GROUPS: Array<[string, string[]]> = [
   ["integrity & judgment", ["scam_or_commercial", "offers_live_animal", "deadline_beyond_claims"]],
   ["signal nouls", ["scam_wire_transfer", "scam_shipping_or_delivery_fee"]],
-  ["catalog & extraction", ["item_kind", "size_class", "material", "completeness", "quantity_shape", "carry_crew", "stairs", "pickup_style", "urgency", "era_style", "item_condition", "value_band"]],
+  ["catalog & extraction", ["item_kind", "size_class", "material", "quantity_shape", "carry_crew", "stairs", "pickup_style", "urgency", "era_style", "item_condition", "value_band"]],
   ["friction & livability", ["cleanability", "renovation_effort", "environment_exposure"]]
 ];
 

@@ -2,7 +2,6 @@ import { experimental_decide as decide, type Experimental_DecisionQuestion } fro
 import {
   CatalogCanonicalCategorySchema,
   CatalogCarryCrewSchema,
-  CatalogCompletenessSchema,
   CatalogEraStyleSchema,
   CatalogMaterialSchema,
   CatalogPickupStyleSchema,
@@ -173,7 +172,10 @@ export const TIER1_JEV_QUESTIONS = {
     unknown: "Cannot be determined from the listing."
   }),
   material: choice(CatalogMaterialSchema.options, "What is the item's primary material?"),
-  completeness: choice(CatalogCompletenessSchema.options, "Is the item complete, disassembled, or missing parts?"),
+  // `completeness` removed (2026-12-10): needs reasoning about what an item
+  // *should* contain vs what the listing shows — Jev answered unknown 0.94
+  // honestly and earned nothing. Missing-parts signal lives in
+  // item_condition + renovation_effort; the contract field keeps "unknown".
   quantity_shape: choice(CatalogQuantityShapeSchema.options, "Is the post offering a single item, a pair/set, or a lot/pile?"),
   carry_crew: choice(CatalogCarryCrewSchema.options, "How many people does carrying the item away require?"),
   stairs: choice(CatalogStairsSchema.options, "What stair or elevator situation applies to the pickup, if stated?"),
@@ -533,7 +535,7 @@ export class JevJudgeModelPort implements JudgeModelPort {
       sizeClass: pickEnumHonest(answers["size_class"], CatalogSizeClassSchema.options, "unknown"),
       dimensionsCm: null, // code-verified facts own dimensions — merge prefers them
       material: pickEnumHonest(answers["material"], CatalogMaterialSchema.options, "unknown"),
-      completeness: pickEnumHonest(answers["completeness"], CatalogCompletenessSchema.options, "unknown"),
+      completeness: "unknown", // question removed — needs a reasoning model; contract field stays honest
       quantityShape: pickEnumHonest(answers["quantity_shape"], CatalogQuantityShapeSchema.options, "unknown")
     };
     catalog.logistics = {
