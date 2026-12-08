@@ -188,7 +188,7 @@ function compactUndefined<T extends Record<string, unknown>>(value: T): T {
 }
 
 /** Map catalog `attrs` to FulfillmentPort listingPhysicals — enum-validated, unknowns dropped. */
-function fulfillmentPhysicalsFromAttrs(attrs: Record<string, unknown>): FulfillmentRequest["listingPhysicals"] {
+export function fulfillmentPhysicalsFromAttrs(attrs: Record<string, unknown>): FulfillmentRequest["listingPhysicals"] {
   const pick = <T extends string>(key: string, allowed: readonly T[]): T | undefined => {
     const value = attrs[key];
     return typeof value === "string" && (allowed as readonly string[]).includes(value) ? value as T : undefined;

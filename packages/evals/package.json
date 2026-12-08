@@ -10,7 +10,8 @@
     "check:types": "tsc --noEmit",
     "eval:golden": "tsx src/cli.ts",
     "eval:match": "tsx src/match-cli.ts",
-    "eval:match:embed": "tsx --env-file=../../env/dev.env src/match-embed-cli.ts"
+    "eval:match:embed": "tsx --env-file=../../env/dev.env src/match-embed-cli.ts",
+    "eval:worksheet": "tsx src/match-worksheet-cli.ts"
   },
   "dependencies": {
     "@hoardr/contracts": "workspace:*",

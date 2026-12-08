@@ -57,12 +57,45 @@ const SF = { latitude: 37.7749, longitude: -122.4194 };
  */
 export type MatchCorpusPersonaPhysics = Partial<Record<MatchPersona, Record<string, unknown>>>;
 
+/** Persona's learned Countable Taste Ledger — what pile taps + outcomes accumulated. */
+export type MatchCorpusPersonaTagWeights = Partial<Record<MatchPersona, Record<string, { pos: number; neg: number; lastSeenAt: string; exemplarListingIds: string[]; sat?: number }>>>;
+
 export const MATCH_CORPUS_PERSONA_PHYSICS: MatchCorpusPersonaPhysics = {
   design_hatchback: { vehicle: "compact_car", carryCrew: "partner" },
   tinkerer_truck: { vehicle: "truck", carryCrew: "partner", stairsTolerance: "any" },
   new_parent: { vehicle: "suv", carryCrew: "partner" },
   college_mover: { vehicle: "compact_car", carryCrew: "partner" },
   plant_person: { vehicle: "compact_car", carryCrew: "partner" }
+};
+
+/**
+ * Plausible learned taste per persona — the state tag_weights_jsonb would
+ * hold after pile taps + match outcomes. Used by the worksheet to show
+ * ledger-affinity ordering (rankScore) doing visible work.
+ */
+export const MATCH_CORPUS_PERSONA_TAG_WEIGHTS: MatchCorpusPersonaTagWeights = {
+  design_hatchback: {
+    "era_style:mid_century": { pos: 8, neg: 0, lastSeenAt: "2026-01-20T00:00:00.000Z", exemplarListingIds: ["lst_eval_credenza"] },
+    "material:teak": { pos: 6, neg: 0, lastSeenAt: "2026-01-20T00:00:00.000Z", exemplarListingIds: [] },
+    "material:solid_wood": { pos: 5, neg: 0, lastSeenAt: "2026-01-20T00:00:00.000Z", exemplarListingIds: [] },
+    "brand:ikea": { pos: 0, neg: 4, lastSeenAt: "2026-01-20T00:00:00.000Z", exemplarListingIds: [] }
+  },
+  tinkerer_truck: {
+    "canonical_category:tools_diy": { pos: 7, neg: 0, lastSeenAt: "2026-01-20T00:00:00.000Z", exemplarListingIds: [] },
+    "brand:craftsman": { pos: 4, neg: 0, lastSeenAt: "2026-01-20T00:00:00.000Z", exemplarListingIds: [] },
+    "renovation:functional_repair": { pos: 5, neg: 0, lastSeenAt: "2026-01-20T00:00:00.000Z", exemplarListingIds: [] }
+  },
+  new_parent: {
+    "canonical_category:baby_kids": { pos: 9, neg: 0, lastSeenAt: "2026-01-20T00:00:00.000Z", exemplarListingIds: [] }
+  },
+  college_mover: {
+    "canonical_category:furniture": { pos: 3, neg: 0, lastSeenAt: "2026-01-20T00:00:00.000Z", exemplarListingIds: [] },
+    "brand:ikea": { pos: 2, neg: 0, lastSeenAt: "2026-01-20T00:00:00.000Z", exemplarListingIds: [] }
+  },
+  plant_person: {
+    "material:terracotta": { pos: 6, neg: 0, lastSeenAt: "2026-01-20T00:00:00.000Z", exemplarListingIds: [] },
+    "material:wrought_iron": { pos: 3, neg: 0, lastSeenAt: "2026-01-20T00:00:00.000Z", exemplarListingIds: [] }
+  }
 };
 
 export const MATCH_CORPUS_WANTS: MatchCorpusWant[] = [

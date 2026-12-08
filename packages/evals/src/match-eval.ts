@@ -1,9 +1,9 @@
 import type { Listing, Match, Want } from "@hoardr/contracts";
-import { DemandService, type DemandRepository, type MatchWithContext } from "@hoardr/core";
+import { DemandService, type DemandRepository, type MatchWithContext, type TasteProfileRow } from "@hoardr/core";
 import { assessWorth, geoEligible, haversineMeters } from "@hoardr/core/worth";
 import { embeddingTextForListing, embeddingTextForWant } from "@hoardr/core/demand-embeddings";
 import type { EmbeddingPort } from "@hoardr/core/embedding";
-import { MATCH_CORPUS_LISTINGS, MATCH_CORPUS_PAIRS, MATCH_CORPUS_PERSONA_PHYSICS, MATCH_CORPUS_WANTS, personaDivergentPairs, type MatchCorpusListing, type MatchCorpusPersonaPhysics, type MatchCorpusWant } from "./match-corpus.js";
+import { MATCH_CORPUS_LISTINGS, MATCH_CORPUS_PAIRS, MATCH_CORPUS_PERSONA_PHYSICS, MATCH_CORPUS_PERSONA_TAG_WEIGHTS, MATCH_CORPUS_WANTS, personaDivergentPairs, type MatchCorpusListing, type MatchCorpusPersonaPhysics, type MatchCorpusPersonaTagWeights, type MatchCorpusWant } from "./match-corpus.js";
 
 /**
  * M-e2 — Match replay harness. Runs the real `DemandService.matchListingAgainstWants`
@@ -40,14 +40,14 @@ export type MatchEvalMetrics = {
   falseNegatives: Array<{ wantKey: string; listingId: string }>;
 };
 
-function memoryRepository(seedListings: Listing[], personaPhysics: MatchCorpusPersonaPhysics = {}): { repository: DemandRepository; wants: Map<string, Want>; matches: Map<string, Match> } {
+function memoryRepository(seedListings: Listing[], personaPhysics: MatchCorpusPersonaPhysics = {}, personaTagWeights: MatchCorpusPersonaTagWeights = {}): { repository: DemandRepository; wants: Map<string, Want>; matches: Map<string, Match> } {
   const wants = new Map<string, Want>();
   const matches = new Map<string, Match>();
   const contexts = new Map<string, MatchWithContext>();
-  const profiles = new Map<string, { userId: string; physicsJson: Record<string, unknown>; tagWeightsJson: Record<string, never>; constitutionJson: Record<string, never>; signalsJson: never[]; updatedSignalCursor: null; updatedAt: string }>();
+  const profiles = new Map<string, TasteProfileRow>();
   for (const [persona, physicsJson] of Object.entries(personaPhysics)) {
     const userId = `usr_eval_${persona}`;
-    profiles.set(userId, { userId, physicsJson, tagWeightsJson: {}, constitutionJson: {}, signalsJson: [], updatedSignalCursor: null, updatedAt: "2026-01-15T00:00:00.000Z" });
+    profiles.set(userId, { userId, physicsJson, tagWeightsJson: (personaTagWeights[persona as keyof MatchCorpusPersonaTagWeights] ?? {}) as TasteProfileRow["tagWeightsJson"], constitutionJson: {}, signalsJson: [], updatedSignalCursor: null, updatedAt: "2026-01-15T00:00:00.000Z" });
   }
   const repository: DemandRepository = {
     async insertWant(value) { wants.set(value.id, value); },
@@ -113,6 +113,8 @@ export type MatchEvalOptions = {
   fulfillment?: boolean;
   /** per-persona physics profiles — seeded as taste_profiles rows when fulfillment is on */
   personaPhysics?: MatchCorpusPersonaPhysics;
+  /** per-persona learned tag weights — seeds the ledger-affinity term */
+  personaTagWeights?: MatchCorpusPersonaTagWeights;
 };
 
 export async function runMatchEval(
@@ -124,7 +126,8 @@ export async function runMatchEval(
   const listingsById = new Map(listings.map((entry) => [entry.listing.id as string, entry]));
   const { repository, matches } = memoryRepository(
     listings.map((entry) => entry.listing),
-    fulfillment ? (options.personaPhysics ?? MATCH_CORPUS_PERSONA_PHYSICS) : {}
+    fulfillment ? (options.personaPhysics ?? MATCH_CORPUS_PERSONA_PHYSICS) : {},
+    options.personaTagWeights ?? {}
   );
   const service = new DemandService(repository, { embeddingPort: null, ...(fulfillment ? {} : { fulfillmentPort: null }) });
 

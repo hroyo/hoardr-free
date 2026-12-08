@@ -52,10 +52,10 @@ describe("embedding-text ablation (M-e4) — deterministic port, math only", () 
         const vector = new Array<number>(dim).fill(0);
         for (const word of text.split(/\s+/)) {
           const hash = [...word].reduce((acc, ch) => (acc * 31 + ch.charCodeAt(0)) | 0, 7);
-          vector[Math.abs(hash) % 4] += 1;
+          vector[Math.abs(hash) % 4] = (vector[Math.abs(hash) % 4] ?? 0) + 1;
           // catalog facets (single-token field names like itemType/eraStyle) push axes 4-7
           if (/^(itemType|subcategory|brand|eraStyle|material|credenza|teak|mid_century|solid_wood|technics|dewalt|ikea|bob|stokke|aquarium|terracotta|wrought_iron|glass|brass|wool|futon|turntable|crib|stroller|welder|lumber|drill|motorcycle|aquarium)/i.test(word)) {
-            vector[4 + (Math.abs(hash) % 4)] += 1;
+            vector[4 + (Math.abs(hash) % 4)] = (vector[4 + (Math.abs(hash) % 4)] ?? 0) + 1;
           }
         }
         return vector;
