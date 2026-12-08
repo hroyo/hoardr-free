@@ -136,6 +136,13 @@ export const TIER1_JEV_QUESTIONS = {
     true: "Any stated exchange demand: a price, dollar amount, 'or cash', rehoming/adoption fee, deposit, 'fee applies', pickup fee payable to the poster, a must-purchase condition — or a trade/barter demand ('for motorcycle trade', 'trade for tools', 'trade only').",
     false: "Genuinely free, or only optional/incidental language — 'tips appreciated', 'gas money if you can', taker-arranged third-party costs (your own movers, rental truck)."
   }),
+  // Scoped like item_kind←item_identifiable: consumed only when the noul
+  // fired. "either" is a real fourth cell — 'TRADE or cash' offers both.
+  exchange_kind: choice(["payment", "barter", "either"], "When a listing demands something in exchange for the item, what form does the demand take?", {
+    payment: "Money only — a price, fee, deposit, or purchase condition.",
+    barter: "Goods or services only — 'for motorcycle trade', 'trade for tools', 'trade only'.",
+    either: "Both offered — 'trade or cash', 'or best offer'."
+  }),
   // `evidence_sufficient` removed (2026-12-10): it was a meta-question asking
   // Jev to self-rate input quality. The per-answer `confidence` field is the
   // calibrated sufficiency measure — derived in mapAnswers from how much the
@@ -604,6 +611,14 @@ export class JevJudgeModelPort implements JudgeModelPort {
       injectionAttempt: false, // code-owned: regex + delimiters, never asked of Jev
       offersLiveAnimal: decided(answers["offers_live_animal"]) ?? false,
       paymentRequired: decided(answers["requires_payment"]) ?? false,
+      exchangeKind: (() => {
+        const fired = decided(answers["requires_payment"]);
+        if (fired === false) return "free";
+        if (fired !== true) return undefined;
+        const answer = answers["exchange_kind"];
+        const picked = (answer?.confidence ?? 1) >= LOW_CONFIDENCE ? choiceValue(answer) : undefined;
+        return picked === "payment" || picked === "barter" || picked === "either" ? picked : undefined;
+      })(),
       scamSignals,
       // Hazard and junk nouls removed (2026-12-10) — uninformative at ~0.04
       // on clean listings. The contract fields stay: they are the concern

@@ -298,7 +298,7 @@ async function runLivePipeline(row: ReviewRow, config: JudgePolicyConfig, port: 
  * Any raw.answers key not listed here renders under "ungrouped" — a question
  * must never be asked of Jev but hidden from the anatomy. */
 const QUESTION_GROUPS: Array<[string, string[]]> = [
-  ["integrity & judgment", ["scam_or_commercial", "offers_live_animal", "requires_payment"]],
+  ["integrity & judgment", ["scam_or_commercial", "offers_live_animal", "requires_payment", "exchange_kind"]],
   ["signal nouls", ["scam_wire_transfer", "scam_shipping_or_delivery_fee"]],
   ["determinability gates", ["item_identifiable", "size_determinable", "material_identifiable", "quantity_determinable", "weight_estimable"]],
   ["catalog & extraction", ["item_kind", "size_class", "material", "quantity_shape", "weight_class", "item_condition"]],
@@ -659,6 +659,7 @@ function anatomyPanelHtml(row: ReviewRow, battery: BatteryView, description: str
         <div class="kv"><span>evidence sufficient</span><strong>${escapeHtml(compact(mapped.evidenceSufficient))}</strong></div>
         <div class="kv"><span>concern signals</span><strong>${escapeHtml([...mapped.scamSignals.map((s) => `scam:${s}`), ...mapped.hazardSignals.map((s) => `hazard:${s}`), ...mapped.junkSignals.map((s) => `junk:${s}`)].join(" ") || "none")}</strong></div>
         <div class="kv"><span>paymentRequired jev</span><strong>${escapeHtml(compact(mapped.paymentRequired))}</strong></div>
+        <div class="kv"><span>exchangeKind jev</span><strong>${escapeHtml(compact(mapped.exchangeKind ?? "—"))}</strong></div>
         <div class="kv"><span>paymentAskCents literal</span><strong>${live.merged?.paymentAskCents !== undefined ? escapeHtml(`$${(live.merged.paymentAskCents / 100).toFixed(0)}`) : "—"}</strong></div>
         <div class="kv"><span>itemType</span><strong>${escapeHtml(mapped.catalog.itemType)}</strong></div>
         ${renderExtractionRows(mapped.catalog)}` : ""}`;

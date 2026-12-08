@@ -449,12 +449,34 @@ describe("Tier-1 spend-ladder judge pipeline", () => {
     const rejected = decideJudgeVerdict(merged, config);
     expect(rejected.verdict).toBe("reject");
 
-    const freeListing = decideJudgeVerdict(
-      mergeTier1Answers(deterministicTypedAnswers(listing({})), goodTier1Answers()),
-      config
-    );
+    const freeMerged = mergeTier1Answers(deterministicTypedAnswers(listing({})), goodTier1Answers());
+    expect(freeMerged.paymentAskCents).toBeUndefined();
+    const freeListing = decideJudgeVerdict(freeMerged, config);
     expect(freeListing.checks.find((check) => check.key === "requires_payment")?.passed).toBe(true);
-    expect(freeListing.paymentAskCents).toBeUndefined();
+  });
+
+  it("exchange kind routes the consequence — barter reads barterAction, payment/either read paymentRequiredAction", async () => {
+    const barterMerged = mergeTier1Answers(
+      deterministicTypedAnswers(listing({ description: "RV for motorcycle trade." })),
+      goodTier1Answers({ paymentRequired: true, exchangeKind: "barter" })
+    );
+    const barterConfig = { ...DEFAULT_JUDGE_POLICY_CONFIG, paymentRequiredAction: "reject" as const, barterAction: "hold" as const };
+    const barterHeld = decideJudgeVerdict(barterMerged, barterConfig);
+    expect(barterHeld.verdict).toBe("needs_review");
+    expect(barterHeld.vetoReasons).toEqual([]);
+    expect(barterHeld.checks.find((check) => check.key === "requires_payment")?.detail).toContain("a trade");
+
+    // A payment or either demand ignores barterAction — same config rejects.
+    const paidMerged = mergeTier1Answers(
+      deterministicTypedAnswers(listing({})),
+      goodTier1Answers({ paymentRequired: true, exchangeKind: "either" })
+    );
+    expect(decideJudgeVerdict(paidMerged, barterConfig).verdict).toBe("reject");
+
+    // Barter under a reject barterAction vetoes too.
+    const barterReject = decideJudgeVerdict(barterMerged, { ...DEFAULT_JUDGE_POLICY_CONFIG, barterAction: "reject" as const });
+    expect(barterReject.verdict).toBe("reject");
+    expect(barterReject.vetoReasons[0]).toContain("a trade");
   });
 });
 

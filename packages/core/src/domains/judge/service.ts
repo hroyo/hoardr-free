@@ -43,6 +43,8 @@ export type JudgePolicyConfig = {
   /** Consequence when the model reports the listing offers a living animal. Absent → hold (park for review); "reject" escalates to kill. */
   liveAnimalAction?: "hold" | "reject" | "ignore";
   paymentRequiredAction?: "hold" | "reject" | "ignore";
+  /** Consequence when the exchange demand is barter-only ("trade for tools") — a gray zone: goods-for-goods may still belong. Absent → flag only. */
+  barterAction?: "hold" | "reject" | "ignore";
 };
 
 /**
@@ -77,7 +79,8 @@ export const JudgePolicyConfigJsonSchema = z.strictObject({
   catalogExtractionEnabled: z.boolean().optional(),
   maxPostAgeHours: z.number().positive().optional(),
   liveAnimalAction: z.enum(["hold", "reject", "ignore"]).optional(),
-  paymentRequiredAction: z.enum(["hold", "reject", "ignore"]).optional()
+  paymentRequiredAction: z.enum(["hold", "reject", "ignore"]).optional(),
+  barterAction: z.enum(["hold", "reject", "ignore"]).optional()
 });
 
 function decisionConfigJson(config: JudgePolicyConfig): Record<string, unknown> {
@@ -90,7 +93,8 @@ function decisionConfigJson(config: JudgePolicyConfig): Record<string, unknown> 
     ...(config.catalogExtractionEnabled ? { catalogExtractionEnabled: true } : {}),
     ...(config.maxPostAgeHours !== undefined ? { maxPostAgeHours: config.maxPostAgeHours } : {}),
     ...(config.liveAnimalAction !== undefined ? { liveAnimalAction: config.liveAnimalAction } : {}),
-    ...(config.paymentRequiredAction !== undefined ? { paymentRequiredAction: config.paymentRequiredAction } : {})
+    ...(config.paymentRequiredAction !== undefined ? { paymentRequiredAction: config.paymentRequiredAction } : {}),
+    ...(config.barterAction !== undefined ? { barterAction: config.barterAction } : {})
   };
 }
 
@@ -135,7 +139,8 @@ export function parseJudgePolicyConfigJson(configJson: Record<string, unknown>):
       catalogExtractionEnabled: parsed.data.catalogExtractionEnabled ?? false,
       ...(parsed.data.maxPostAgeHours !== undefined ? { maxPostAgeHours: parsed.data.maxPostAgeHours } : {}),
       ...(parsed.data.liveAnimalAction !== undefined ? { liveAnimalAction: parsed.data.liveAnimalAction } : {}),
-      ...(parsed.data.paymentRequiredAction !== undefined ? { paymentRequiredAction: parsed.data.paymentRequiredAction } : {})
+      ...(parsed.data.paymentRequiredAction !== undefined ? { paymentRequiredAction: parsed.data.paymentRequiredAction } : {}),
+      ...(parsed.data.barterAction !== undefined ? { barterAction: parsed.data.barterAction } : {})
     }
   };
 }
@@ -223,6 +228,8 @@ export type TypedJudgeAnswers = {
   offersLiveAnimal?: boolean;
   /** Model-extracted fact: the taker must pay money to get the item — a stated price, fee, or deposit. On a free-stuff exchange this is a not-free flag, not a scam judgment. */
   paymentRequired?: boolean;
+  /** What the exchange demand is when one exists: payment | barter | either. "free" when the demand noul cleared; undefined when unfired or the kind was a coin flip. */
+  exchangeKind?: "free" | "payment" | "barter" | "either";
   /** Model-emitted concerns — evidence for review, never an execution order. */
   modelScamSignals?: string[];
   modelHazardSignals?: string[];
@@ -437,11 +444,15 @@ export function decideJudgeVerdict(answers: TypedJudgeAnswers, config: JudgePoli
     ...(answers.modelHazardSignals ?? []).map((signal) => `hazard: ${signal}`),
     ...(answers.modelJunkSignals ?? []).map((signal) => `junk: ${signal}`)
   ];
+  // Exchange-kind-aware consequence: a barter-only demand is a gray zone
+  // (goods-for-goods may still belong) — it reads barterAction; payment and
+  // either read paymentRequiredAction. Absent → flag only.
+  const exchangeAction = answers.exchangeKind === "barter" ? (config.barterAction ?? "ignore") : (config.paymentRequiredAction ?? "ignore");
   const modelGates: DeterministicGate[] = [
     { key: "model_confirmation", passed: modelConfidence !== undefined, consequence: "hold", detail: modelConfidence === undefined ? "no completed Tier-1 model confirmation" : "model call completed" },
     { key: "model_flags_concern", passed: modelConcerns.length === 0, consequence: "hold", detail: modelConcerns.length ? `model flags: ${modelConcerns.join("; ")}` : "no model-flagged concerns" },
     { key: "live_animal", passed: answers.offersLiveAnimal !== true || (config.liveAnimalAction ?? "ignore") === "ignore", consequence: config.liveAnimalAction === "reject" ? "reject" : "hold", detail: answers.offersLiveAnimal === true ? "listing offers a living animal — metadata flag only; the UI filter consumes it" : "no live animal offered" },
-    { key: "requires_payment", passed: answers.paymentRequired !== true || (config.paymentRequiredAction ?? "ignore") === "ignore", consequence: config.paymentRequiredAction === "reject" ? "reject" : "hold", detail: answers.paymentRequired === true ? "listing demands payment or trade — not free supply" : "no payment required" },
+    { key: "requires_payment", passed: answers.paymentRequired !== true || exchangeAction === "ignore", consequence: exchangeAction === "reject" ? "reject" : "hold", detail: answers.paymentRequired === true ? `listing demands ${answers.exchangeKind === "barter" ? "a trade" : answers.exchangeKind === "either" ? "payment or trade" : "payment"} — not free supply` : "no payment required" },
     { key: "model_finds_evidence_sufficient", passed: answers.evidenceSufficient !== false, consequence: "hold", detail: answers.evidenceSufficient === false ? "model judged the evidence insufficient" : "no model insufficiency claim" },
     { key: "model_strictness", passed: modelConfidence === undefined || modelConfidence >= config.minKeeperConfidence, consequence: "hold", detail: modelConfidence !== undefined && modelConfidence < config.minKeeperConfidence ? `model confidence ${modelConfidence.toFixed(2)} below threshold ${config.minKeeperConfidence.toFixed(2)}` : "within strictness threshold" }
   ];
@@ -549,6 +560,7 @@ export function mergeTier1Answers(deterministic: TypedJudgeAnswers, model: Tier1
     injectionAttempt: risk.injectionAttempt,
     offersLiveAnimal: model.offersLiveAnimal,
     paymentRequired: model.paymentRequired,
+    ...(model.exchangeKind !== undefined ? { exchangeKind: model.exchangeKind } : {}),
     ...(model.scamSignals.length > 0 ? { modelScamSignals: model.scamSignals.map((entry) => entry.toLowerCase()) } : {}),
     ...(model.hazardSignals.length > 0 ? { modelHazardSignals: model.hazardSignals.map((entry) => entry.toLowerCase()) } : {}),
     ...(model.junkSignals.length > 0 ? { modelJunkSignals: model.junkSignals.map((entry) => entry.toLowerCase()) } : {}),
