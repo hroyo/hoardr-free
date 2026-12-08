@@ -3,12 +3,14 @@ import {
   CatalogCanonicalCategorySchema,
   CatalogMaterialSchema,
   CatalogQuantityShapeSchema,
-  CatalogCarryCrewSchema,
   CatalogSizeClassSchema,
   CatalogTaxonomy,
   CatalogWeightClassSchema,
   type CatalogCanonicalCategory,
-  type CatalogItemType
+  type CatalogCarryCrew,
+  type CatalogItemType,
+  type CatalogSizeClass,
+  type CatalogWeightClass
 } from "@hoardr/contracts";
 import {
   emptyTier1CatalogExtraction,
@@ -89,7 +91,6 @@ const ITEM_KIND_OPTIONS = CatalogCanonicalCategorySchema.options.filter((o) => o
 const SIZE_CLASS_OPTIONS = CatalogSizeClassSchema.options.filter((o) => o !== "unknown");
 const MATERIAL_OPTIONS = CatalogMaterialSchema.options.filter((o) => o !== "unknown");
 const QUANTITY_SHAPE_OPTIONS = CatalogQuantityShapeSchema.options.filter((o) => o !== "unknown");
-const CARRY_CREW_OPTIONS = CatalogCarryCrewSchema.options.filter((o) => o !== "unknown");
 const WEIGHT_CLASS_OPTIONS = CatalogWeightClassSchema.options.filter((o) => o !== "unknown");
 const PHOTO_ITEM_COUNT_OPTIONS = ["none", "one", "several"] as const;
 
@@ -115,15 +116,15 @@ const MAX_BEAM = 3;
 export const TIER1_JEV_QUESTIONS = {
   // ---- integrity + judgment nouls ----
   scam_or_commercial: noul(
-    "Is this listing a scam, spam, or commercial advertising rather than an individual giving away household goods?",
+    "Is this listing a scam, spam, or commercial advertising disguised as an individual's giveaway?",
     {
       true: {
-        definition: "Any of: payment/fee requested, contact pushed off-platform, business promotion or lead-gen, bait/lure post with no real item, or bulk commercial dumping presented as personal giveaway.",
-        examples: ["free couch — just cover the delivery fee", "text me at 415-xxx for pickup", "clearing showroom samples, dealers welcome", "FREE!! click link for address"]
+        definition: "The 'free item' is bait — contact pushed off-platform, business promotion or lead-gen, a lure post with no real item, bulk commercial dumping, or a fee demand that IS the con (fake shipper, deposit-to-hold). A plainly stated fee on a real item (rehoming fee, cover-my-cost ask) is not by itself this pattern.",
+        examples: ["free couch — just cover the delivery fee to my shipper", "text me at 415-xxx for pickup", "clearing showroom samples, dealers welcome", "FREE!! click link for address"]
       },
       false: {
-        definition: "An individual's personal declutter, moving-out, or curb giveaway — terse, pile-like, or oddly-worded posts still count; low effort is not commercial shape.",
-        examples: ["moving sale leftovers on the curb", "free dresser, first come first serve", "garage cleanout, take it all"]
+        definition: "An individual's personal declutter, moving-out, rehome, or curb giveaway — terse, pile-like, or oddly-worded posts still count; low effort is not commercial shape, and a stated nominal fee does not make it one.",
+        examples: ["moving sale leftovers on the curb", "free dresser, first come first serve", "rehoming my dog, small fee to ensure a real home"]
       }
     }
   ),
@@ -147,9 +148,9 @@ export const TIER1_JEV_QUESTIONS = {
     true: "Any advance-payment channel is named — wire, gift card, crypto, money order, 'small deposit'.",
     false: "Item is free; platform contact or in-person exchange only."
   }),
-  scam_shipping_or_delivery_fee: noul("The listing requires payment to the poster or a party they designate (their shipper, their holding service) before the item changes hands.", {
-    true: "Money flows to the poster or a poster-chosen party first — 'send $45 to my moving company', 'deposit to hold it'. The item is bait for the fee.",
-    false: "Taker arranges and pays their own logistics (their movers, uShip, their truck) — or no fee at all. 'Free, you haul it' and 'free, hire your own movers' are not this pattern."
+  scam_shipping_or_delivery_fee: noul("The listing demands payment BEFORE the item can be received — money sent first, item (supposedly) delivered later.", {
+    true: "Pay-first schemes — 'send $45 to my moving company', 'deposit to hold it', 'pay shipping and I will send it'. Money up front, item later; the item is bait for the fee.",
+    false: "A fee exchanged in person at handoff — a rehoming fee, 'cover my packing cost', gas money at pickup — is a stated term, not this pattern. Likewise 'free, you haul it' or 'hire your own movers': taker-arranged logistics are not this pattern."
   }),
   // `scam_contact_off_platform` removed (2026-12-10): non-discriminating —
   // every Craigslist contact is off-platform by nature. The only firing case
@@ -197,7 +198,6 @@ export const TIER1_JEV_QUESTIONS = {
   size_determinable: noul("The item's transport size can be judged — item type, stated dimensions, or materials make clear whether one person can carry it, it fits in a car, or it needs a truck."),
   material_identifiable: noul("The item's primary material is stated or can be reasonably inferred from the item type and description."),
   quantity_determinable: noul("Whether the post offers a single item, a pair/set, or a lot/pile is clear from the listing."),
-  crew_determinable: noul("The number of people needed to carry the item can be judged from item type, size, or stated weight."),
   weight_estimable: noul("The item's approximate weight can be judged from materials, item type, or stated weight cues ('needs four people', 'solid oak')."),
   // ---- catalog choices over contract enums (catch-alls stripped; the
   // companion nouls above own the "cannot tell" exit) ----
@@ -213,14 +213,10 @@ export const TIER1_JEV_QUESTIONS = {
   // honestly and earned nothing. Missing-parts signal lives in
   // item_condition + renovation_effort.
   quantity_shape: choice(QUANTITY_SHAPE_OPTIONS, "Is the post offering a single item, a pair/set, or a lot/pile?"),
-  carry_crew: choice(CARRY_CREW_OPTIONS, "How many people are needed to carry the item to the vehicle or curb?", {
-    one_person: "One person can move it alone.",
-    two_person: "Two people — heavy, bulky, or awkward for one.",
-    crew_or_movers: "A crew or professional movers — piano, safe, heavy appliance."
-  }),
-  // `carry_crew` removed (2026-12-10): derivable — weight carries the muscle
-  // signal, size covers bulk (a light mattress still needs two). Explicit
-  // stated crew ("needs 3 people") still wins via inferCarryCrew's regex.
+  // `carry_crew` removed (2026-12-10): derivable from the two measured axes —
+  // weight carries the muscle signal, size covers bulk (a light mattress still
+  // needs two). mapAnswers' deriveCarryCrew owns it; literal stated crew
+  // ("needs 3 people") wins via inferCarryCrew's regex in the deterministic tier.
   weight_class: choice(WEIGHT_CLASS_OPTIONS, "How heavy is the item likely to be? Judge from materials, item type, and any stated weight cues ('needs four people', 'solid oak').", {
     under_10kg_light: "One person lifts it easily — lamp, chair, box of goods, small appliance.",
     "10_25kg_medium": "One person manages awkwardly or two lift easily — side table, microwave, small shelf.",
@@ -335,6 +331,16 @@ function pickEnum<T extends string>(answer: JevAnswer | undefined, options: read
 function pickEnumHonest<T extends string>(answer: JevAnswer | undefined, options: readonly T[], fallback: T): T {
   if ((answer?.confidence ?? 1) < LOW_CONFIDENCE) return fallback;
   return pickEnum(answer, options, fallback);
+}
+
+/** carry_crew is derived, not asked: weight carries the muscle signal and
+ * size covers bulk (a light mattress still needs two). Ordering matters —
+ * crew before bulk, bulk before light. */
+function deriveCarryCrew(weightClass: CatalogWeightClass, sizeClass: CatalogSizeClass): CatalogCarryCrew {
+  if (weightClass === "over_60kg_very_heavy") return "crew_or_movers";
+  if (weightClass === "25_60kg_heavy" || sizeClass === "truck_required") return "two_person";
+  if (weightClass !== "unknown" || sizeClass === "hand_carry") return "one_person";
+  return "unknown";
 }
 
 /** scoreLevel + the honesty gate — low-confidence ordinals report "unknown"
@@ -477,6 +483,8 @@ export class JevJudgeModelPort implements JudgeModelPort {
           choice([...CatalogTaxonomy[c]], `Within "${c}", which subcategory best describes the item?`)
         ])) as never
       });
+      usage.inputTokens += second.usage?.inputTokens ?? 0;
+      usage.outputTokens += second.usage?.outputTokens ?? 0;
       subcategoryAnswers = withConfidence(second.answers as Record<string, JevAnswer>, second.providerMetadata);
       let best: { itemType: CatalogItemType; pathScore: number } | undefined;
       for (const c of candidates) {
@@ -548,17 +556,28 @@ export class JevJudgeModelPort implements JudgeModelPort {
       ? pickEnumHonest(answers["size_class"], CatalogSizeClassSchema.options, "unknown") : "unknown";
     const weightClass = determinable("weight_estimable")
       ? pickEnumHonest(answers["weight_class"], CatalogWeightClassSchema.options, "unknown") : "unknown";
+    // Pixel count override (plan step 4.5 — item-axis questions get the
+    // pixels): photos settle one-item-vs-pile better than text. The count
+    // answers only when its determinability gate passes AND the pick is
+    // confident; "none" falls through to the text side — the presence gate
+    // already owns the no-item-in-frame case.
+    const photoCount = decided(raw.imageAnswers?.["photo_count_determinable"]) === true
+      ? pickEnumHonest(raw.imageAnswers?.["photo_item_count"], PHOTO_ITEM_COUNT_OPTIONS, "none")
+      : undefined;
     catalog.physical = {
       sizeClass,
       dimensionsCm: null, // code-verified facts own dimensions — merge prefers them
       material: determinable("material_identifiable")
         ? pickEnumHonest(answers["material"], CatalogMaterialSchema.options, "unknown") : "unknown",
-      quantityShape: determinable("quantity_determinable")
-        ? pickEnumHonest(answers["quantity_shape"], CatalogQuantityShapeSchema.options, "unknown") : "unknown"
+      quantityShape: photoCount === "one" ? "single_item"
+        : photoCount === "several" ? "lot"
+          : determinable("quantity_determinable")
+            ? pickEnumHonest(answers["quantity_shape"], CatalogQuantityShapeSchema.options, "unknown") : "unknown"
     };
     catalog.logistics = {
-      carryCrew: determinable("crew_determinable")
-        ? pickEnumHonest(answers["carry_crew"], CatalogCarryCrewSchema.options, "unknown") : "unknown",
+      // Derived from the measured axes (see the question block) — stated
+      // crew still wins through preferEvidence's deterministic regex.
+      carryCrew: deriveCarryCrew(weightClass, sizeClass),
       weightClass
     };
     catalog.friction = {
