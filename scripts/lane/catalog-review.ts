@@ -5,7 +5,7 @@ import postgres from "postgres";
 import { decideJudgeVerdict, evaluatePreFilterGates, deterministicTypedAnswers, JudgePolicyConfigJsonSchema, mergeTier1Answers, type JudgePolicyConfig, type DeterministicGate } from "../../packages/core/src/domains/judge/service.js";
 import { buildListingState, listingStateForPrompt } from "../../packages/core/src/domains/judge/listing-state.js";
 import { redactPii } from "../../packages/core/src/domains/supply/pii.js";
-import { JevJudgeModelPort, TIER1_JEV_QUESTIONS, type JevAnswer, type JevRawBattery } from "../../packages/core/src/ports/llm/jev-judge-model.js";
+import { JevJudgeModelPort, TIER1_JEV_IMAGE_BOX_QUESTIONS, TIER1_JEV_IMAGE_QUESTIONS, TIER1_JEV_QUESTIONS, type JevAnswer, type JevRawBattery } from "../../packages/core/src/ports/llm/jev-judge-model.js";
 import type { Tier1BatteryAnswers, Tier1BatteryInput } from "../../packages/core/src/ports/llm/judge-model-port.js";
 import { R2StoragePort } from "../../packages/core/src/ports/storage/r2.js";
 import { resolveAdminScriptLane } from "./script-lane.js";
@@ -237,7 +237,17 @@ type LivePipeline = {
   verdict?: { verdict: string; confidence: number; checks: CheckRow[]; explanation: string; vetoReasons: string[] };
 };
 
-async function runLivePipeline(row: ReviewRow, config: JudgePolicyConfig, port: JevJudgeModelPort): Promise<LivePipeline> {
+function modelVariantKey(photoRows: PhotoRow[] | undefined): string | undefined {
+  const first = photoRows?.find((row) => row.position === 0) ?? photoRows?.[0];
+  if (!first) return undefined;
+  const variants = jsonObject(first.variants_json);
+  const model = variants["model"];
+  if (typeof model !== "object" || model === null) return undefined;
+  const key = (model as Record<string, unknown>).key;
+  return typeof key === "string" && key.length > 0 ? key : undefined;
+}
+
+async function runLivePipeline(row: ReviewRow, config: JudgePolicyConfig, port: JevJudgeModelPort, modelImage: { bytes: Uint8Array; mediaType: string } | undefined): Promise<LivePipeline> {
   const listing = rowToListing(row);
   const deterministic = deterministicTypedAnswers(listing as never);
   const { gates, outcome } = evaluatePreFilterGates(deterministic, config);
@@ -260,12 +270,13 @@ async function runLivePipeline(row: ReviewRow, config: JudgePolicyConfig, port: 
     hasPhotoEvidence: deterministic.hasPhotoEvidence,
     photoCount: listing.imageKeys.length,
     catalogExtractionEnabled: true,
-    listingState
+    listingState,
+    ...(modelImage ? { modelImage } : {})
   };
   live.listingState = listingState;
   try {
     const raw = await port.runRawBattery(input);
-    const mapped = port.mapAnswers(input, raw.answers, raw.itemType);
+    const mapped = port.mapAnswers(input, raw);
     const merged = mergeTier1Answers(deterministic, mapped, { catalogExtractionEnabled: true });
     const decision = decideJudgeVerdict(merged, config);
     live.battery = raw;
@@ -295,13 +306,35 @@ function probBar(p: number, threshold: number, warnWhenAbove: boolean): string {
   return `<span class="pbar${hit ? " hit" : ""}"><i style="width:${Math.round(p * 100)}%"></i></span>`;
 }
 
-function questionRows(keys: string[], answers: Record<string, JevAnswer>): string {
+/** Per-question health flag — the "is Jev actually answering this" signal.
+ * Dead-zone nouls and flat distributions carry no information; flagged in the
+ * worksheet so weak questions are visible at a glance. */
+function questionFlag(answer: JevAnswer | undefined): string {
+  if (!answer) return "";
+  if (answer.type === "refusal") return `<span class="qflag">refused</span>`;
+  if (answer.type === "boolean" && Math.abs(answer.probability - 0.5) < 0.15) return `<span class="qflag">dead zone</span>`;
+  if (answer.type === "box" && (answer.confidence ?? 1) < 0.6) return `<span class="qflag">low conf</span>`;
+  if ((answer.type === "choice" || answer.type === "score") && answer.probabilities) {
+    const probs = Object.values(answer.probabilities).sort((a, b) => b - a);
+    if (probs.length > 1 && probs[0]! - probs[1]! < 0.15) return `<span class="qflag">flat</span>`;
+  }
+  if ((answer.type === "choice" || answer.type === "score") && !answer.probabilities) return `<span class="qflag dim">no dist</span>`;
+  return "";
+}
+
+function questionRows(keys: string[], answers: Record<string, JevAnswer>, questions: Record<string, unknown> = TIER1_JEV_QUESTIONS): string {
   return keys.map((key) => {
-    const question = (TIER1_JEV_QUESTIONS as Record<string, { type: string; instructions?: string; criteria?: unknown }>)[key];
+    const question = (questions as Record<string, { type: string; instructions?: string; criteria?: unknown }>)[key];
     const answer = answers[key];
     const instruction = typeof question?.instructions === "string" ? question.instructions : "";
-    const qhead = `<div class="qrow"><div class="qhead"><code>${escapeHtml(key)}</code><span class="qtype">${escapeHtml(question?.type ?? "?")}</span></div><div class="qsub">${escapeHtml(instruction)}</div>`;
+    const flag = questionFlag(answer);
+    const qhead = `<div class="qrow${flag ? " flagged" : ""}"><div class="qhead"><code>${escapeHtml(key)}</code><span class="qtype">${escapeHtml(question?.type ?? "?")}</span>${flag}</div><div class="qsub">${escapeHtml(instruction)}</div>`;
     if (!answer) return `${qhead}<div class="qsub">no answer returned</div></div>`;
+    if (answer.type === "refusal") return `${qhead}<div class="qans"><strong>declined — model refused this question</strong></div></div>`;
+    if (answer.type === "box") {
+      const b = answer.box;
+      return `${qhead}<div class="qans"><strong>box</strong> <span class="qsub">top ${b.top.toFixed(2)} · bottom ${b.bottom.toFixed(2)} · left ${b.left.toFixed(2)} · right ${b.right.toFixed(2)}${answer.confidence !== undefined ? ` · conf ${answer.confidence.toFixed(2)}` : ""}</span></div></div>`;
+    }
     if (answer.type === "boolean") {
       const p = answer.probability;
       const fired = p > 0.5;
@@ -540,7 +573,7 @@ function batteryPanelHtml(row: ReviewRow, battery: BatteryView): string {
   </section>`;
 }
 
-function anatomyPanelHtml(row: ReviewRow, battery: BatteryView, description: string, live: LivePipeline | undefined): string {
+function anatomyPanelHtml(row: ReviewRow, battery: BatteryView, description: string, live: LivePipeline | undefined, photos: PhotoView[]): string {
   const { answers, usage } = battery;
   const storedPreGates = battery.checks.filter((check) => !check.key.startsWith("model_") && check.key !== "live_animal");
   const catalog = jsonObject(answers.catalogExtraction as Record<string, unknown>);
@@ -568,9 +601,17 @@ function anatomyPanelHtml(row: ReviewRow, battery: BatteryView, description: str
     const raw = live.battery;
     const u = raw.usage;
     const mapped = live.mapped;
-    return `<div class="kv"><span>jev call</span><strong>${escapeHtml(u.model)} · ${compact(u.inputTokens)}+${compact(u.outputTokens)} tok · ${compact(u.latencyMs)}ms · ${compact(u.costMicros)}µ · ${Object.keys(raw.answers).length} questions</strong></div>
+    const boxAnswer = raw.imageAnswers?.["photo_primary_item"];
+    const boxOverlay = boxAnswer?.type === "box" && photos.length > 0
+      ? `<div class="photobox-wrap"><img src="${escapeHtml(photos[0]!.url)}" alt="model.jpg with detected item box" /><div class="photobox" style="left:${(boxAnswer.box.left * 100).toFixed(1)}%;top:${(boxAnswer.box.top * 100).toFixed(1)}%;width:${((boxAnswer.box.right - boxAnswer.box.left) * 100).toFixed(1)}%;height:${((boxAnswer.box.bottom - boxAnswer.box.top) * 100).toFixed(1)}%"></div><div class="qsub">cyan box = photo_primary_item answer</div></div>`
+      : "";
+    return `<div class="kv"><span>jev call</span><strong>${escapeHtml(u.model)} · ${compact(u.inputTokens)}+${compact(u.outputTokens)} tok · ${compact(u.latencyMs)}ms · ${compact(u.costMicros)}µ · ${Object.keys(raw.answers).length + Object.keys(raw.imageAnswers ?? {}).length} questions</strong></div>
       ${live.listingState ? `<details><summary>model state — the listingState json Jev read (untrusted text omitted)</summary><pre class="statejson">${escapeHtml(JSON.stringify(live.listingState, null, 1))}</pre></details>` : ""}
       ${QUESTION_GROUPS.map(([label, keys]) => `<h4>${escapeHtml(label)}</h4>${questionRows(keys, raw.answers)}`).join("")}
+      <h4>image slice — model.jpg${raw.imageAnswers ? "" : " (not attached — no jpeg rendition)"}</h4>
+      ${boxOverlay}
+      ${raw.imageError ? `<div class="qsub"><strong>image error:</strong> ${escapeHtml(raw.imageError)}</div>` : ""}
+      ${raw.imageAnswers ? questionRows([...Object.keys(TIER1_JEV_IMAGE_QUESTIONS), ...Object.keys(TIER1_JEV_IMAGE_BOX_QUESTIONS)], raw.imageAnswers, { ...TIER1_JEV_IMAGE_QUESTIONS, ...TIER1_JEV_IMAGE_BOX_QUESTIONS } as unknown as Record<string, unknown>) : `<div class="qsub">image-axis questions skipped — this row has no stored model.jpg rendition (pre-rendition listing or no photo)</div>`}
       ${raw.subcategoryAnswers ? `<h4>hierarchical subtype (second scoped call)</h4>${questionRows(["item_subtype"], raw.subcategoryAnswers)}` : ""}
       ${mapped ? `<h4>mapped answers — what decideJudgeVerdict consumed</h4>
         <div class="kv"><span>composite confidence</span><strong>${escapeHtml(compact(mapped.confidence))}</strong></div>
@@ -637,7 +678,7 @@ function rowHtml(row: ReviewRow, photos: PhotoView[], webBaseUrl: string | undef
       </div>
     </header>
     <div class="photos">${photoHtml}</div>
-    ${battery && anatomyMode ? anatomyPanelHtml(row, battery, description, live) : battery ? batteryPanelHtml(row, battery) : ""}
+    ${battery && anatomyMode ? anatomyPanelHtml(row, battery, description, live, photos) : battery ? batteryPanelHtml(row, battery) : ""}
     ${replay ? `<section class="detpanel ${replay.outcome}">
       <h3>Deterministic pre-filter <span class="muted small">the gates below are the code, verbatim — zero model cost</span></h3>
       <div class="kv"><span>outcome</span><strong>${replay.outcome === "reject" ? `REJECT — ${replay.fired.map((g) => g.key).join(", ")}` : replay.outcome === "hold" ? `HOLD — ${replay.fired.map((g) => g.key).join(", ")}` : "PASS — every gate passed"}</strong></div>
@@ -787,6 +828,12 @@ button { border:1px solid #42633f; background:#1f351f; color:var(--green); paddi
 .pbar.hit > i { background:var(--red); }
 .qverdict { font-size:12px; color:var(--muted); }
 .qpick { color:var(--green); font-weight:650; }
+.photobox-wrap { position:relative; display:inline-block; margin:6px 0; }
+.photobox-wrap img { display:block; max-width:340px; border-radius:10px; border:1px solid var(--line); }
+.photobox { position:absolute; border:2px solid var(--cyan); border-radius:4px; box-shadow:0 0 0 1px rgb(0 0 0 / .5), 0 0 12px rgb(125 215 232 / .35); pointer-events:none; }
+.qflag { font:600 9px/1.6 ui-monospace,SFMono-Regular,monospace; text-transform:uppercase; letter-spacing:.07em; color:var(--warn,#e0a43c); background:rgb(224 164 60 / .14); border:1px solid rgb(224 164 60 / .4); border-radius:4px; padding:1px 5px; }
+.qflag.dim { color:var(--dim); background:rgb(140 140 140 / .1); border-color:var(--line); }
+.qrow.flagged { border-left:2px solid rgb(224 164 60 / .55); padding-left:7px; margin-left:-9px; }
 .statejson { white-space:pre-wrap; color:var(--ink); font-size:12px; max-height:340px; overflow:auto; background:#0e110e; border:1px solid var(--line); border-radius:8px; padding:10px; }
 .stage-num { display:inline-block; min-width:22px; height:22px; line-height:22px; text-align:center; border-radius:50%; background:var(--cyan); color:#0b0d0b; font-size:12px; margin-right:6px; }
 .flow .detpanel { margin:0 0 12px; }
@@ -1000,6 +1047,30 @@ try {
   const selected = deterministicMode && replayMap ? chooseDeterministicRows(rows, replayMap) : anatomyMode ? chooseAnatomyRows(rows) : batteryMode ? chooseBatteryRows(rows) : chooseBalancedRows(rows);
   const warnings: string[] = [];
 
+  // Photo rows first — the live battery needs each row's model.jpg rendition,
+  // and the signed UI variants are signed afterwards from the same fetch.
+  const storage = new R2StoragePort({
+    accountId: values.R2_ACCOUNT_ID!,
+    bucket: values.R2_BUCKET!,
+    accessKeyId: values.R2_ACCESS_KEY_ID!,
+    secretAccessKey: values.R2_SECRET_ACCESS_KEY!
+  });
+  const byListing = new Map<string, PhotoRow[]>();
+  if (selected.length > 0) {
+    const ids = selected.map((row) => row.id);
+    const photoRows = await sql<PhotoRow[]>`
+      select listing_id, id, position, dominant_hex, variants_json
+      from listing_photos
+      where listing_id = any(${ids})
+      order by listing_id, position asc
+    `;
+    for (const photo of photoRows) {
+      const list = byListing.get(photo.listing_id) ?? [];
+      list.push(photo);
+      byListing.set(photo.listing_id, list);
+    }
+  }
+
   // Anatomy mode runs the pipeline live on the selected rows: fresh tier-0
   // gates always, and the real Jev battery wherever the gates pass — the
   // stored receipt (Gemini-era where present) is shown only as comparison.
@@ -1010,17 +1081,26 @@ try {
       process.env.AI_GATEWAY_API_KEY = env.AI_GATEWAY_API_KEY;
       const port = new JevJudgeModelPort();
       const queue = [...selected];
+      let images = 0;
       await Promise.all(Array.from({ length: 4 }, async () => {
         for (; ;) {
           const row = queue.shift();
           if (!row) return;
-          liveMap!.set(row.id, await runLivePipeline(row, promotedConfig, port));
+          const modelKey = modelVariantKey(byListing.get(row.id));
+          let modelImage: { bytes: Uint8Array; mediaType: string } | undefined;
+          if (modelKey) {
+            try {
+              const bytes = await storage.getObject(modelKey);
+              if (bytes) { modelImage = { bytes, mediaType: "image/jpeg" }; images += 1; }
+            } catch { /* image slice is best-effort — the battery still runs text-only */ }
+          }
+          liveMap!.set(row.id, await runLivePipeline(row, promotedConfig, port, modelImage));
         }
       }));
       const called = [...liveMap.values()].filter((live) => live.battery).length;
       const errors = [...liveMap.values()].filter((live) => live.batteryError).length;
       const cost = [...liveMap.values()].reduce((sum, live) => sum + (live.battery?.usage.costMicros ?? 0), 0);
-      console.log(JSON.stringify({ liveBattery: { rows: selected.length, batteryCalled: called, errors, totalCostMicros: cost } }));
+      console.log(JSON.stringify({ liveBattery: { rows: selected.length, batteryCalled: called, withModelImage: images, errors, totalCostMicros: cost } }));
       if (errors > 0) warnings.push(`${errors} live battery calls failed — see card panels for the error text.`);
     } else if (!env.AI_GATEWAY_API_KEY) {
       warnings.push("AI_GATEWAY_API_KEY absent from lane env — anatomy shows stored receipts only, no live Jev battery.");
@@ -1028,25 +1108,6 @@ try {
   }
   const photoMap = new Map<string, PhotoView[]>();
   if (selected.length > 0) {
-    const ids = selected.map((row) => row.id);
-    const photoRows = await sql<PhotoRow[]>`
-      select listing_id, id, position, dominant_hex, variants_json
-      from listing_photos
-      where listing_id = any(${ids})
-      order by listing_id, position asc
-    `;
-    const storage = new R2StoragePort({
-      accountId: values.R2_ACCOUNT_ID!,
-      bucket: values.R2_BUCKET!,
-      accessKeyId: values.R2_ACCESS_KEY_ID!,
-      secretAccessKey: values.R2_SECRET_ACCESS_KEY!
-    });
-    const byListing = new Map<string, PhotoRow[]>();
-    for (const photo of photoRows) {
-      const list = byListing.get(photo.listing_id) ?? [];
-      list.push(photo);
-      byListing.set(photo.listing_id, list);
-    }
     for (const [listingId, listingPhotos] of byListing) {
       const views: PhotoView[] = [];
       for (const photo of listingPhotos.slice(0, 6)) {

@@ -88,6 +88,12 @@ export type Tier1BatteryInput = {
   askPriceCents: number;
   hasPhotoEvidence: boolean;
   photoCount: number;
+  /**
+   * The model-ready jpeg rendition (`variants.model`, max 768px) of the first
+   * photo — decision models read jpeg, not webp. When present, renderers may
+   * attach it as a file state part for image-axis questions.
+   */
+  modelImage?: { bytes: Uint8Array; mediaType: string };
   catalogExtractionEnabled?: boolean;
 };
 
@@ -130,7 +136,6 @@ export function wrapUntrusted(text: string): string {
  * on 2026-12; refresh when changing the renderer model.
  */
 const APPROX_PRICE_PER_TOKEN_USD: Record<string, { input: number; output: number }> = {
-  "google/gemini-2.5-flash-lite": { input: 0.0000001, output: 0.0000004 },
   "typesafe-ai/jev-1.14.0": { input: 0.00000004, output: 0 },
   "openai/gpt-5-nano": { input: 0.00000005, output: 0.0000004 },
   "openai/gpt-5-mini": { input: 0.00000025, output: 0.000002 },

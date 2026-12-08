@@ -42,7 +42,9 @@ const NOUL_TRUE_THRESHOLD = 0.5;
 export type JevAnswer =
   | { type: "boolean"; probability: number }
   | { type: "choice"; choice: string; probabilities?: Record<string, number> }
-  | { type: "score"; score: number; probabilities?: Record<string, number> };
+  | { type: "score"; score: number; probabilities?: Record<string, number> }
+  | { type: "box"; box: { top: number; bottom: number; left: number; right: number }; confidence?: number }
+  | { type: "refusal" };
 
 /** Raw battery output — per-question answers exactly as the decision model
  * returned them, before the mapped-boolean bridge flattens them into
@@ -50,6 +52,10 @@ export type JevAnswer =
  * consume this shape. */
 export type JevRawBattery = {
   answers: Record<string, JevAnswer>;
+  /** Answers from the image-axis battery — present only when modelImage was attached. */
+  imageAnswers?: Record<string, JevAnswer>;
+  /** Image battery failure (adapter or raw box path) — the text battery still landed. */
+  imageError?: string;
   /** Raw answers from the scoped subcategory call, when it ran. */
   subcategoryAnswers?: Record<string, JevAnswer>;
   itemType: CatalogItemType;
@@ -141,6 +147,45 @@ export const TIER1_JEV_QUESTIONS = {
   )
 } satisfies Record<string, Experimental_DecisionQuestion>;
 
+/**
+ * Image-axis battery (TASTE_MATCH_ENGINE §8 step 4.5) — asked only when the
+ * model.jpg file part is attached. Per the box primitive: a Box answer always
+ * returns edges (no "not found"), so photo_item_present is the presence gate
+ * and photo_item_count tells a pile from a single item. One box per target —
+ * the offered item only; multi-item decomposition is deferred.
+ */
+export const TIER1_JEV_IMAGE_QUESTIONS = {
+  photo_item_present: noul("The image `photo` shows a clearly identifiable item being offered — not just a bare room, street, or pile where nothing stands out."),
+  photo_item_count: choice(["none", "one", "several", "unclear"], "How many distinct items in `photo` appear to be the offered goods?", {
+    none: "No identifiable offered item.",
+    one: "A single offered item.",
+    several: "A curb pile / lot / multiple distinct offered items.",
+    unclear: "Cannot tell."
+  }),
+  photo_item_kind: choice(CatalogCanonicalCategorySchema.options, "From `photo` alone, which canonical category best describes the offered item?"),
+  photo_item_condition: {
+    type: "score",
+    instructions: "Rate the offered item's condition from what is VISIBLE in the photo.",
+    criteria: [
+      "trash — damaged, incomplete, or not worth taking",
+      "rough — heavy wear, stains, missing parts; usable with effort",
+      "usable — ordinary used condition, works as-is",
+      "good — light wear, clean, ready to use",
+      "like-new — near mint, boxed, or barely used"
+    ]
+  } satisfies Experimental_DecisionQuestion
+} satisfies Record<string, Experimental_DecisionQuestion>;
+
+/**
+ * Box questions (dreamer-tier, docs.typesafe.ai/primitives/box) — the gateway
+ * adapter blocks `type:"box"` client-side, so these run through a raw POST to
+ * the same gateway /decision-model endpoint. Per docs: no criteria field, one
+ * box per target, and photo_item_present is the presence gate for the edges.
+ */
+export const TIER1_JEV_IMAGE_BOX_QUESTIONS = {
+  photo_primary_item: { type: "box", instructions: "the main item being offered in `photo`" }
+} satisfies Record<string, Experimental_DecisionQuestion>;
+
 const CONDITION_LEVEL_TO_GRADE: Record<number, Tier1BatteryAnswers["conditionGrade"]> = {
   0: "poor",
   1: "poor",
@@ -219,31 +264,69 @@ export class JevJudgeModelPort implements JudgeModelPort {
   }
 
   /** Run the question battery and return the raw per-question answers —
-   * nothing mapped, nothing thresholded. */
+   * nothing mapped, nothing thresholded. When `modelImage` is attached the
+   * image-axis battery runs in parallel over the same state + the file part,
+   * and its item-kind/condition answers take precedence over the text-only
+   * ones (plan step 4.5: item-axis questions get the pixels). */
   async runRawBattery(input: Tier1BatteryInput): Promise<JevRawBattery> {
     const started = this.now();
     const state = [
       ...(input.listingState ? [{ type: "json" as const, value: input.listingState }] : []),
       { type: "text" as const, text: wrapUntrusted(`title: ${input.title}\n\ndescription: ${input.description}`) }
     ];
+    const imageState = input.modelImage
+      ? [...state, {
+        type: "file" as const,
+        filename: "photo",
+        mediaType: input.modelImage.mediaType,
+        data: { type: "data" as const, data: input.modelImage.bytes }
+      }]
+      : state;
 
-    const first = await this.decide({
-      model: this.model as never,
-      state: state as never,
-      questions: TIER1_JEV_QUESTIONS as never
-    });
+    const first = await this.decide({ model: this.model as never, state: state as never, questions: TIER1_JEV_QUESTIONS as never });
     const answers = first.answers as Record<string, JevAnswer>;
+    const usage = {
+      inputTokens: first.usage?.inputTokens ?? 0,
+      outputTokens: first.usage?.outputTokens ?? 0
+    };
+
+    // Image slice: supported types through the adapter, box questions through a
+    // raw gateway POST (the adapter blocks "box" client-side only). Either leg
+    // failing degrades to imageError — the text battery still lands.
+    let imageAnswers: Record<string, JevAnswer> | undefined;
+    let imageError: string | undefined;
+    if (input.modelImage) {
+      const [supported, boxed] = await Promise.all([
+        this.decide({
+          model: this.model as never,
+          state: imageState as never,
+          questions: TIER1_JEV_IMAGE_QUESTIONS as never,
+          headers: { "TypeSafe-Danger-Zone-Images": "true" }
+        } as never).then((result) => ({ answers: result.answers as Record<string, JevAnswer>, usage: result.usage }), (error: unknown) => ({ error: error instanceof Error ? error.message : String(error) })),
+        this.decideBoxQuestions(imageState as never).then((result) => result, (error: unknown) => ({ error: error instanceof Error ? error.message : String(error) }))
+      ]);
+      const merged = { ...("answers" in supported ? supported.answers : {}), ...("answers" in boxed ? boxed.answers : {}) };
+      imageAnswers = Object.keys(merged).length > 0 ? merged : undefined;
+      const errors = [supported, boxed].flatMap((result) => "error" in result ? [result.error] : []);
+      if (errors.length > 0) imageError = errors.join(" | ");
+      usage.inputTokens += ("usage" in supported ? supported.usage?.inputTokens ?? 0 : 0) + ("usage" in boxed ? boxed.usage?.inputTokens ?? 0 : 0);
+      usage.outputTokens += ("usage" in supported ? supported.usage?.outputTokens ?? 0 : 0) + ("usage" in boxed ? boxed.usage?.outputTokens ?? 0 : 0);
+    }
 
     // Hierarchical itemType — the narrow question only makes sense scoped to
-    // the coarse winner (plan §2: flat 47-way Choice diffuses top-prob).
-    const canonical = pickEnum(answers["item_kind"], CatalogCanonicalCategorySchema.options, "miscellaneous");
+    // the coarse winner (plan §2: flat 47-way Choice diffuses top-prob). The
+    // photo's own category vote wins when present.
+    const imageKind = choiceValue(imageAnswers?.["photo_item_kind"]);
+    const canonical = imageKind && (CatalogCanonicalCategorySchema.options as readonly string[]).includes(imageKind)
+      ? imageKind as typeof CatalogCanonicalCategorySchema.options[number]
+      : pickEnum(answers["item_kind"], CatalogCanonicalCategorySchema.options, "miscellaneous");
     let itemType: CatalogItemType = "miscellaneous";
     let subcategoryAnswers: Record<string, JevAnswer> | undefined;
     if (canonical !== "miscellaneous") {
       const subcategories = CatalogTaxonomy[canonical];
       const second = await this.decide({
         model: this.model as never,
-        state: state as never,
+        state: imageState as never,
         questions: {
           item_subtype: choice([...subcategories], `Within "${canonical}", which subcategory best describes the item?`)
         } as never
@@ -255,20 +338,76 @@ export class JevJudgeModelPort implements JudgeModelPort {
       }
     }
 
-    return { answers, ...(subcategoryAnswers ? { subcategoryAnswers } : {}), itemType, usage: this.usage(started, first.usage) };
+    return {
+      answers,
+      ...(imageAnswers ? { imageAnswers } : {}),
+      ...(imageError ? { imageError } : {}),
+      ...(subcategoryAnswers ? { subcategoryAnswers } : {}),
+      itemType,
+      usage: this.usage(started, usage)
+    };
+  }
+
+  /**
+   * Raw POST to the gateway `/decision-model` endpoint for box questions —
+   * same request shape GatewayDecisionModel.doDecide sends, bypassing the
+   * adapter's client-side supportedQuestionTypes + response-schema walls.
+   * Worksheet/dreamer scope per the box primitive's status.
+   */
+  private async decideBoxQuestions(state: readonly unknown[]): Promise<{ answers: Record<string, JevAnswer>; usage?: { inputTokens?: number; outputTokens?: number } }> {
+    const apiKey = process.env.AI_GATEWAY_API_KEY;
+    if (!apiKey) throw new Error("AI_GATEWAY_API_KEY required for the box path");
+    const stateParts = state.map((part) => {
+      const file = part as { type: string; data?: { type: string; data: unknown } };
+      if (file.type !== "file" || !file.data || file.data.type !== "data") return part;
+      const bytes = file.data.data;
+      return {
+        ...(part as object),
+        data: { type: "data", data: typeof bytes === "string" ? bytes : Buffer.from(bytes as Uint8Array).toString("base64") }
+      };
+    });
+    const response = await fetch("https://ai-gateway.vercel.sh/v4/ai/decision-model", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        authorization: `Bearer ${apiKey}`,
+        "ai-gateway-protocol-version": "0.0.1",
+        "ai-gateway-auth-method": "api-key",
+        "ai-decision-model-specification-version": "4",
+        "ai-model-id": this.model,
+        "TypeSafe-Danger-Zone-Images": "true"
+      },
+      body: JSON.stringify({ stateParts, questions: TIER1_JEV_IMAGE_BOX_QUESTIONS })
+    });
+    const body = await response.json() as {
+      answers?: Record<string, JevAnswer>;
+      usage?: { inputTokens?: number; outputTokens?: number };
+      providerMetadata?: { typesafe?: { confidence?: Record<string, number> } };
+      error?: unknown;
+    };
+    if (!response.ok) throw new Error(`gateway /decision-model ${response.status}: ${JSON.stringify(body).slice(0, 300)}`);
+    // Per docs: confidence travels on the box answer — the gateway returns it
+    // under providerMetadata.typesafe.confidence keyed by question id.
+    const confidence = body.providerMetadata?.typesafe?.confidence ?? {};
+    const answers = Object.fromEntries(Object.entries(body.answers ?? {}).map(([key, answer]) => [
+      key,
+      answer.type === "box" && confidence[key] !== undefined ? { ...answer, confidence: confidence[key] } : answer
+    ]));
+    return { answers, ...(body.usage ? { usage: body.usage } : {}) };
   }
 
   async runTier1Battery(input: Tier1BatteryInput): Promise<Tier1BatteryResult> {
     const raw = await this.runRawBattery(input);
     return {
-      answers: this.mapAnswers(input, raw.answers, raw.itemType),
+      answers: this.mapAnswers(input, raw),
       usage: raw.usage
     };
   }
 
   /** Raw answers → the mapped Tier1BatteryAnswers contract. Exposed for the
    * review worksheet so it can show raw→mapped without running the model twice. */
-  mapAnswers(input: Tier1BatteryInput, answers: Record<string, JevAnswer>, itemType: CatalogItemType): Tier1BatteryAnswers {
+  mapAnswers(input: Tier1BatteryInput, raw: JevRawBattery): Tier1BatteryAnswers {
+    const { answers, itemType } = raw;
     const scamP = bool(answers["scam_or_commercial"]) ?? 0;
     const evidenceP = bool(answers["evidence_sufficient"]) ?? 0;
     const actionableP = bool(answers["actionable"]) ?? 0;
@@ -297,7 +436,9 @@ export class JevJudgeModelPort implements JudgeModelPort {
     ];
     const junkSignals = junkNouls.filter(([key]) => decided(answers[key]) === true).map(([, label]) => label);
 
-    const conditionLevel = scoreLevel(answers["item_condition"], 5);
+    // Pixel-backed condition wins over the text-only score when the image
+    // slice ran — the ablation showed condition is the known text weakness.
+    const conditionLevel = scoreLevel(raw.imageAnswers?.["photo_item_condition"], 5) ?? scoreLevel(answers["item_condition"], 5);
     const [valueLow, valueHigh] = VALUE_BAND_CENTS[choiceValue(answers["value_band"]) ?? ""] ?? [0, 5_000];
     const deadlineText = listingStateClaimsDeadlineText(input.listingState)
       ?? (decided(answers["deadline_beyond_claims"]) === true ? "deadline stated (unresolved text)" : null);
