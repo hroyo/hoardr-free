@@ -119,13 +119,10 @@ export const TIER1_JEV_QUESTIONS = {
       }
     }
   ),
-  actionable: noul(
-    "Does a recipient have enough information to decide whether they want this item and arrange a pickup?",
-    {
-      true: "Item identity is clear + a pickup mechanism exists or is implied (curb address, 'message for address', posted time window).",
-      false: "Recipient can't act: no location signal at all, no way to get the item, or item identity too vague to choose."
-    }
-  ),
+  // `actionable` removed (2026-12-10): the `location_known` reject gate already
+  // drops "no way to get the item" and pickupStyle is inferred
+  // deterministically — the only residual signal was item-identity vagueness,
+  // which is evidence_sufficient's job.
   deadline_beyond_claims: noul("The listing states a pickup deadline (e.g. 'must go by Sunday', 'gone this weekend') beyond what the claims.must_go_by fact already captured."),
   // ---- fixed-vocabulary signal nouls (labels become enumerable policy) ----
   scam_wire_transfer: noul("The listing asks for payment via wire transfer, gift cards, crypto, or money order.", {
@@ -517,7 +514,6 @@ export class JevJudgeModelPort implements JudgeModelPort {
     const { answers, itemType } = raw;
     const scamP = bool(answers["scam_or_commercial"]) ?? 0;
     const evidenceP = bool(answers["evidence_sufficient"]) ?? 0;
-    const actionableP = bool(answers["actionable"]) ?? 0;
     // Composite confidence — real measured probabilities, not a written
     // scalar (plan 16: the written scalar was the dishonest gate).
     // worth_alerting was removed: "is this desirable" is a per-user
@@ -525,7 +521,7 @@ export class JevJudgeModelPort implements JudgeModelPort {
     // judgment — Jev's dead-zone answers on it confirmed it was ill-posed.
     // evidence_sufficient still double-punishes here (own gate + drags the
     // mean) — the calibration labels arbitrate whether it stays.
-    const confidence = Math.min(1, Math.max(0, ((actionableP + evidenceP) / 2) * (1 - scamP)));
+    const confidence = Math.min(1, Math.max(0, evidenceP * (1 - scamP)));
 
     const scamNouls: Array<[string, string]> = [
       ["scam_wire_transfer", "wire transfer or gift-card payment request"],
@@ -570,7 +566,6 @@ export class JevJudgeModelPort implements JudgeModelPort {
     };
 
     const noted = [
-      `actionable ${actionableP.toFixed(2)}`,
       `evidence ${evidenceP.toFixed(2)}`,
       `scam ${scamP.toFixed(2)}`,
       `condition ${conditionLevel ?? "?"}/4`,

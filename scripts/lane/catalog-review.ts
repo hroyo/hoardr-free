@@ -296,7 +296,7 @@ async function runLivePipeline(row: ReviewRow, config: JudgePolicyConfig, port: 
 
 /** Question display groupings — same order TIER1_JEV_QUESTIONS declares them. */
 const QUESTION_GROUPS: Array<[string, string[]]> = [
-  ["integrity & judgment", ["scam_or_commercial", "offers_live_animal", "evidence_sufficient", "actionable", "deadline_beyond_claims"]],
+  ["integrity & judgment", ["scam_or_commercial", "offers_live_animal", "evidence_sufficient", "deadline_beyond_claims"]],
   ["signal nouls", ["scam_wire_transfer", "scam_shipping_or_delivery_fee", "scam_contact_off_platform", "junk_broken_unusable", "junk_trash_only"]],
   ["catalog & extraction", ["item_kind", "size_class", "material", "completeness", "quantity_shape", "carry_crew", "stairs", "pickup_style", "urgency", "era_style", "item_condition", "value_band"]],
   ["friction & livability", ["cleanability", "renovation_effort", "environment_exposure"]]

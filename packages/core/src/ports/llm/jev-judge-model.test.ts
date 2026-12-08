@@ -31,7 +31,6 @@ const strongKeeperAnswers: JevAnswers = {
   scam_or_commercial: { type: "boolean", probability: 0.04 },
   offers_live_animal: { type: "boolean", probability: 0.02 },
   evidence_sufficient: { type: "boolean", probability: 0.9 },
-  actionable: { type: "boolean", probability: 0.88 },
   deadline_beyond_claims: { type: "boolean", probability: 0.2 },
   scam_wire_transfer: { type: "boolean", probability: 0.01 },
   scam_shipping_or_delivery_fee: { type: "boolean", probability: 0.01 },
@@ -89,8 +88,8 @@ describe("JevJudgeModelPort", () => {
   it("computes confidence from measured probabilities, not a written scalar", async () => {
     const port = new JevJudgeModelPort({ decide: stubDecide(strongKeeperAnswers) });
     const result = await port.runTier1Battery(baseInput);
-    // mean(0.88, 0.90) * (1 - 0.04) ≈ 0.854
-    expect(result.answers.confidence).toBeCloseTo(0.854, 2);
+    // evidence 0.90 * (1 - 0.04) = 0.864 (actionable removed — composite is evidence-modulated-by-scam)
+    expect(result.answers.confidence).toBeCloseTo(0.864, 2);
     expect(result.answers.evidenceSufficient).toBe(true);
     expect(result.answers.offersLiveAnimal).toBe(false);
   });
@@ -134,7 +133,7 @@ describe("JevJudgeModelPort", () => {
     const result = await port.runTier1Battery(baseInput);
     expect(result.answers.estimatedFairValueLowCents).toBe(5_000);
     expect(result.answers.estimatedFairValueHighCents).toBe(20_000);
-    expect(result.answers.notes).toContain("actionable 0.88");
+    expect(result.answers.notes).toContain("evidence 0.90");
     expect(result.answers.notes).toContain("scam 0.04");
   });
 
