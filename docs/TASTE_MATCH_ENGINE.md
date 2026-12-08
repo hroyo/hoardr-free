@@ -192,11 +192,33 @@ The Taste & Match Engine never hardcodes logistics routing or service pricing; i
 
 ### The live queue (replaces plan-file tracking — update this list, not a plan)
 
-**Judge battery state (2026-12-09):** `JevJudgeModelPort` is the only Tier-1 renderer (`packages/core/src/ports/llm/jev-judge-model.ts`) — the Gemini chat battery was removed outright, not through the policy-shadow path. The battery is ~24 parallel questions (integrity nouls, fixed signal nouls, catalog Choices, condition Score, value band, hierarchical itemType) + `listingState` json + wrapped untrusted text, no images yet. Composite confidence `mean(worth, actionable, evidence) × (1−scam)` is a v1 guess — **on real listings it measures ~0.30–0.42 vs `minKeeperConfidence: 0.68`, so every judged listing currently parks at `needs_review` and no `catalog_projection`/`attrs` get written.** Calibration is the blocker for the whole match engine.
+**Judge battery state (2026-12-10):** `JevJudgeModelPort` is the only Tier-1 renderer (`packages/core/src/ports/llm/jev-judge-model.ts`) — the Gemini chat battery was removed outright, not through the policy-shadow path. `runRawBattery`/`mapAnswers` are exported for live replay; `catalog-review.ts --anatomy` runs the full pipeline live per listing (fresh gates → raw battery → merged answers → fresh verdict vs stored receipt) and renders every question granularly. Composite confidence `mean(worth, actionable, evidence) × (1−scam)` is a v1 guess — **on real listings it measures ~0.30–0.42 vs `minKeeperConfidence: 0.68`, so every judged listing currently parks at `needs_review` and no `catalog_projection`/`attrs` get written.** Calibration is the blocker for the whole match engine.
 
-- [ ] **Calibration floor (THE blocker):** label ~100 listings through the `catalog-review.ts` worksheet → measure Jev accuracy/Brier/ECE → set `minKeeperConfidence` (and tune the composite formula) from evidence. Until then: Jev runs, everything `needs_review`, `attrs` don't land.
-- [ ] **Step-4.5 image slice:** `item_condition` + `item_kind` (item-axis only) get `media.photos[0]` (`model.jpg` rendition, already stored) as a file state part — ablation-proven win; integrity questions stay text-only.
-- [ ] **Closed-spine taste enums into the battery** — `aestheticStyle`/`craftTier`/`colorPalette`/`surfaceFinish`/`silhouette`/`roomContext`/`cleanability`/`renovationEffort`/transport physicals/handoff/takeAll/environmentExposure (§3 Layer A) as parallel Jev Choices/Nouls. The battery is built to scale to this question count.
-- [ ] **Producer pass for open descriptors** — `vibeTags[]` + `visualSummary` from a cheap vision/chat model over `model.jpg` (producer role — NOT the battery; the chat model's permanent job per §4).
-- [ ] **M-e5** conversational curation eval over frozen snapshot; **M-e6** alert→claim north-star.
-- [ ] **`decideJudgeVerdict` routing on raw probabilities** — per-question distribution thresholds in policy config instead of the mapped-boolean bridge (plan 17 §4 seam 3; deferred, the mapping is honest meanwhile).
+#### The battery — target design (one `decide()` call, three consumers)
+
+All ~80–95 questions are asked against the same state in one parallel call (per `parallel_questions`: 13-in-1 = 12.2× cheaper, zero accuracy drop — the shape is designed for this). The three layers separate only in **who consumes the answers** — integrity is universal, taste is per-user:
+
+| Layer | Questions | Consumer |
+|---|---|---|
+| Judgment (~15) | integrity nouls (`scam_or_commercial`, `evidence_sufficient`, `actionable`, `worth_alerting`, `offers_live_animal`), signal nouls (bed_bugs, mold, wire_transfer, broken…), `item_condition` Score, `value_band` Choice, hierarchical `canonicalCategory`→`subcategory` | `decideJudgeVerdict` — the only answers that vote on admission |
+| Objective spine (~12) | `sizeClass`, `material`, `completeness`, `quantityShape`, `pickupStyle`, `urgency`, `carryCrew`, `stairs`, `eraStyle` | `listings.attrs` → physics/feasibility + catalog |
+| Taste spine (~50, §3 Layer A) | multi-label dims = **one Noul per vocab option** (`aestheticStyle` 15, `colorPalette` 12, `surfaceFinish` 10, `roomContext` 10) · singles as Choices (`craftTier`, `silhouette`, `handoffSetting`, `setupAndHiddenCost`, `environmentExposure`) · ordinals as Scores name-mapped at the boundary (`cleanability` 0–3, `renovationEffort` 0–4) · `weightClass`/`disassembles`/`fragility`/`takeAllRequired` | `listings.attrs` → Taste Ledger + match scoring. Never feeds the verdict — a `budget_flatpack` veto is the *user's* filter, not the gate's |
+
+#### Image slice (`model.jpg` file part, `filename:"photo"` — item-axis only)
+
+Integrity questions stay text-only (the text-claims-vs-pixel-evidence split is the ablation's proven win). The image battery: `photo_item_present` (Noul — the presence gate; a Box has no "not found"), `photo_item_count` (`none|one|several|unclear` — pile detection), `photo_item_kind` (canonical Choice — pixel answer wins over text for itemType), `photo_item_condition` (Score 0–4 — pixel wins over text score), `photo_primary_item` (**Box** — one box per target, answer carries `confidence`). Built in the port; Box is dreamer-tier and blocked **client-side only** by the gateway adapter (`supportedQuestionTypes` + response schema without a box variant) → worksheet-side raw POST to the same gateway `/decision-model` endpoint. The `typesafe` SDK is **deliberately not added** — it needs a direct `TYPESAFE_API_KEY` and would bypass the gateway's metering/cost accounting (`estimateCostMicros` is a load-bearing receipt field).
+
+#### Weak-question detection → remedies (the calibration instrument)
+
+Per-question health signals, flagged in the anatomy worksheet: `refusal` · Noul `|p−0.5|` in the dead zone · flat Choice/Score distributions · Box confidence below threshold. Remedy order, cheapest first: **structured rubrics** (JSON instructions/criteria per `primitives/advanced` — sharpen option boundaries for free) → **cascade B re-ask** (reasoning-model assessor writes evidence *claims* into state; Jev re-answers only flagged questions — the chat model never produces a probability) → rewrite/drop the question. Per `cookbooks/sde_cascade`: **Jev is the verifier, not the thing escaped** — measured probability decides when expensive inference is warranted, and its output always re-enters through the measured path.
+
+#### Queue order
+
+- [ ] **Anatomy flag markers + box probe** — dead-zone/refusal/flat-dist markers per question in the worksheet; prove whether the gateway passes box server-side.
+- [ ] **Calibration floor (THE blocker):** label ~100 listings through `catalog-review.ts` → per-question accuracy/Brier → fix the composite (`evidence_sufficient` double-punishes: own gate + drags the score) → set `minKeeperConfidence` from evidence. Until then: Jev runs, everything `needs_review`, `attrs` don't land.
+- [ ] **Image slice promotion** — verify the pixel answers change mapped outputs on real listings; backfill `model.jpg` for pre-2026-12-07 listings.
+- [ ] **Full Layer-A expansion** — the ~50-question taste spine with structured rubrics on the closed enums.
+- [ ] **Producer pass + cascade A** — cheap vision model writes `vibeTags[]`/`visualSummary`/claims → Jev Nouls verify each claim → reasoning model re-produces only flagged claims (vaccination-card pattern; the chat model's permanent producer role per §4).
+- [ ] **Jev-native match scorer** (`demos/airbnb-listing-search` — the Engine-2 mirror): keepers → one `decide()` per user scoring each against a taste brief rendered from `UserTasteDocument`. Measured per-user affinity covering what closed vocab can't; sits next to the deterministic ledger scorer (always-on cheap rung).
+- [ ] **M-e5** conversational curation eval; **M-e6** alert→claim north-star.
+- [ ] **`decideJudgeVerdict` routing on raw probabilities** — per-question distribution thresholds in policy config instead of the mapped-boolean bridge (deferred; the mapping is honest meanwhile).
