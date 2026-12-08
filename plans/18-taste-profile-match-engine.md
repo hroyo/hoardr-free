@@ -31,20 +31,24 @@ The thesis: **the match engine's unit is the person, not the want.** A want is o
 
 ## 3. The taste profile entity
 
-`packages/db/src/schema/demand.ts` — new `taste_profiles` table, account-scoped (`user_id` PK, lane-isolated like all user state):
+`packages/db/src/schema/demand.ts` — the `taste_profiles` table **already exists** (line 62): `user_id` PK, `category_weights_json`, `strictness_policy_id` → `policy_versions`, `updated_at`. This plan **extends** it:
 
 ```text
-taste_profiles
-  user_id           pk, fk users.id
-  affinities_jsonb  { category: weight } — accumulated, time-decayed
-  avoidances_jsonb  { category: weight } — PASSED outcomes below want level
-  signals_jsonb     raw recent events (capped ~200) — auditable, prunable
-  updated_at, version
+taste_profiles (existing — extend, don't recreate)
+  user_id                  pk, fk users.id               (exists)
+  strictness_policy_id     fk policy_versions            (exists — see below)
+  category_weights_json    { canonical_category: weight } (exists — this IS affinities;
+                           reuse it, don't add affinities_jsonb)
+  + avoidances_jsonb       { canonical_category: weight } — PASSED outcomes
+  + signals_jsonb          raw recent events (capped ~200) — auditable, prunable
+  + updated_signal_cursor  monotonic cursor so the mobile flush is idempotent
 ```
 
+`strictness_policy_id` is a **dormant per-user demand-policy hook**: `searchMatchCandidates` already left-joins `policy_versions` through it and surfaces `policyThreshold` per want (`strictnessThresholdFor` consumes it when present). A later strictness-retune milestone can write per-user policy rows and tuning lands per-account with zero schema work — flagged here so nobody adds a second mechanism.
+
 **Writers (append-only semantics, aggregate on read):**
-- **Pile flush** — `POST /v1/demand/commands/flush-taste-signals`: mobile sends the local log once, at post-onboarding completion (replacing today's clear-and-forget); server folds categories into `affinities`. Idempotent via a `flushed` marker so replays don't double-count.
-- **Match outcomes** — the existing `PASSED`/`CLAIM_PENDING`/`EXPIRED` transitions (already enforcing their state machine in `transitionMatch`) emit affinity deltas: claim = strong positive on the listing's `itemType`/category; pass = mild negative; expire = neutral. This is the label source that compounds.
+- **Pile flush** — `POST /v1/demand/commands/flush-taste-signals`: mobile sends the local log once, at post-onboarding completion (replacing today's clear-and-forget); server folds categories into `category_weights_json`. Idempotent via `updated_signal_cursor` so replays don't double-count.
+- **Match outcomes** — the existing `PASSED`/`CLAIM_PENDING`/`EXPIRED`/`DROPPED_STALE` transitions (already enforcing their state machine in `transitionMatch`) emit affinity deltas: claim = strong positive on the listing's `itemType`/canonical category; pass = mild negative (into `avoidances_jsonb`); expired/dropped-stale = neutral, no write. This is the label source that compounds.
 - **Want declarations/edits** — declared categories count as strong explicit affinity (weighted above implicit).
 
 **Reads:** the scorer reads affinities for candidate *re-ranking* only. Profile never enters `searchMatchCandidates` filtering — doctrine 1.
@@ -75,7 +79,7 @@ crew_available: boolean | undefined
 | `physical.sizeClass` | `effort_tolerance` | mismatch → −0.10..−0.20 by severity |
 | `logistics.stairs` | `stairs_ok` | `up`/`down` when `stairs_ok=false` → −0.10 |
 | `logistics.carryCrew` | `crew_available` | `crew_or_movers` when solo → −0.15 |
-| `catalog.conditionGrade` | strictness tier | `poor`/`fair` → penalty scaled by tier; `full_raccoon` hardest |
+| `catalog.conditionGrade` | `mandateJson.conditionFloor` (already in `Want` contract, `demand.ts:13`) when present; strictness tier is the default, not a second concept | below floor → penalty scaled by distance; `full_raccoon` default is hardest |
 | `scarcityClass` | — | `scarce_fast_moving` → alert urgency bonus (delivery priority, not score) |
 | `freshnessHeatScore` | — | freshness multiplier on ranking within a batch |
 | `itemType`/`canonicalCategory` | want category + profile affinities | replaces today's weak free-form `category` equality with taxonomy-aware alignment |
@@ -86,7 +90,7 @@ crew_available: boolean | undefined
 
 `embeddingTextForListing` currently gets title + description + category + neighborhood. Add catalog terms — `itemType`, `subcategory`, `brand`, `eraStyle`, `material`, `conditionGrade` — so a posting that says "brown thing, works" still embeds near "wooden mid-century dresser." Re-embed on verdict completion (the content hash mechanism in `listingContentHash` already detects source changes — extend the hash inputs, not the machinery).
 
-Same for `embeddingTextForWant`: append effort/category structure as text tokens so thin queries ("bike") still carry the want's shape.
+`embeddingTextForWant` gets category/taxonomy tokens only — **effort fields stay structured, never embedded**: embeddings can't express negation ("no truck" embeds *near* "truck"), so constraint fields must bind in the scorer, not the vector.
 
 ## 6. Profile-influenced ranking
 
@@ -95,22 +99,26 @@ Two-stage scorer inside `matchListingAgainstWants` / `matchWantAgainstActiveList
 ```text
 candidates  = searchMatchCandidates(want)          ← unchanged: want = hard gate
 baseScore   = current keywordFit + semantic + geo + worth + facet penalties   (§4)
+alert       = baseScore ≥ strictnessThreshold      ← profile CANNOT admit items
 rankScore   = baseScore + α·profileAffinity(itemType, canonicalCategory)
-            — α small (≈0.05–0.10), tuned on the eval corpus, never negative enough
-              to drop below threshold on its own
-alert       = rankScore ≥ strictnessThreshold
+            — α small (≈0.05–0.10), tuned on the eval corpus
+ordering    = rankScore orders the alert queue / feed only
 ```
 
+The earlier draft let `rankScore` decide `alert` — that contradicted rank-don't-gate (profile could lift a sub-threshold candidate into alerting). Resolved: **profile moves ordering, never admission.** If a future milestone wants profile-admitted marginal items, that is a doctrine change — edit this line deliberately, don't drift into it.
+
 `avoidances` apply the same way — negative affinity can lower rank but cannot itself produce a `PASSED` outcome; only the user passes.
+
+**WHERE-clause guardrail:** keep the existing SQL category gate on `listings.category` (match-search.ts:201) — or widen it to `canonical_category is null or =`. Do **not** put canonical-taxonomy equality in the WHERE clause: `catalog_projection.canonicalCategory` is NULL for pre-backfill and misc-verdict rows, and a hard filter would silently exclude them. Taxonomy alignment lives in the score, never the candidate filter.
 
 ## 7. Evals — the corpus before the scorer
 
 Following plan 13/16 machinery (fixture shape, corpus-hash-pinned artifacts, report-first):
 
-- **M-e1 — Labeled want↔listing corpus** (`packages/evals/src/match-corpus.ts`): hand-labeled pairs `(wantInput, listingId, relevant: bool)` bootstrapped from the golden corpus + ~50 real dev-lane listings. Minimum 100 pairs so ±5-pt precision claims survive binomial noise (plan 16's own arithmetic).
-- **M-e2 — Replay harness** (`match-eval.ts`): runs each want through the real `matchListingAgainstWants` against a fixture-backed repository; precision/recall at each strictness tier. CI-gateable like `eval:golden`.
+- **M-e1 — Labeled want↔listing corpus** (`packages/evals/src/match-corpus.ts`): hand-labeled pairs `(wantInput, listingId, relevant, min_tier?)` — `min_tier` makes "chill-but-not-full_raccoon" pairs expressible, which a bare boolean can't. Bootstrapped from the golden corpus + ~50 real dev-lane listings; minimum 100 pairs so ±5-pt precision claims survive binomial noise (plan 16's own arithmetic).
+- **M-e2 — Replay harness** (`match-eval.ts`): runs each want through the real `matchListingAgainstWants` against a fixture-backed repository; precision/recall at each strictness tier. CI-gateable like `eval:golden`. Optional upstream stage: write the golden fixture's verdict + `catalog_projection` into the fixture repo *before* candidate search, so golden cases flow judge→match composed — the true end-to-end replay.
 - **M-e3 — Facet ablation** — same corpus, scorer with/without §4 facets; the answer to "does consuming the projection actually help" must be *measured*, not assumed.
-- **M-e4 — Embedding-text ablation** — jev-ablation's trick applied to retrieval: title-only vs +catalog vs +verdict text, recall@k on the labeled pool.
+- **M-e4 — Embedding-text ablation** — jev-ablation's trick applied to retrieval: title-only vs +catalog vs +verdict text, recall@k on the labeled pool. Must run against the **real gateway embedding port** (cost-capped live call) — never `createDeterministicEmbeddingPort`: that port is a hashed token-bag double, and token-bag recall improves mechanically when you add tokens, so it cannot honestly measure embedding-text changes.
 - **M-e5 — North-star metric** — `alert→claim rate` per want/user/week surfaced in `eval-policy` output. Not CI-gated; it's the number that proves "94 scanned · 3 worth your time."
 
 ## 8. Execution order
