@@ -160,12 +160,14 @@ export type CatalogDimensionsCm = z.infer<typeof CatalogDimensionsCmSchema>;
 
 export const CatalogMaterialSchema = z.enum([
   "solid_wood",
+  "veneer_laminate",
   "particle_board",
   "metal",
   "plastic",
   "fabric",
   "leather",
   "glass",
+  "wicker_rattan",
   "mixed",
   "other",
   "unknown"
@@ -263,6 +265,44 @@ export const CatalogProvenanceExtractionSchema = z.strictObject({
 });
 export type CatalogProvenanceExtraction = z.infer<typeof CatalogProvenanceExtractionSchema>;
 
+/** Everyday friction dims (TASTE_MATCH_ENGINE §3 Layer A) — the user's
+ * "how much work is this" filter. `unknown` is the honest unmeasured state,
+ * not an ordinal level. */
+export const CatalogCleanabilitySchema = z.enum([
+  "hard_to_sanitize",
+  "spot_or_steam_clean",
+  "machine_washable",
+  "wipe_or_dishwasher",
+  "unknown"
+]);
+export type CatalogCleanability = z.infer<typeof CatalogCleanabilitySchema>;
+
+export const CatalogRenovationEffortSchema = z.enum([
+  "zero_work",
+  "light_prep",
+  "cosmetic_refresh",
+  "functional_repair",
+  "heavy_restoration_or_salvage",
+  "unknown"
+]);
+export type CatalogRenovationEffort = z.infer<typeof CatalogRenovationEffortSchema>;
+
+export const CatalogEnvironmentExposureSchema = z.enum([
+  "pet_smoke_free_stated",
+  "pets_present",
+  "smoke_or_odor",
+  "outdoor_or_damp_stored",
+  "unknown"
+]);
+export type CatalogEnvironmentExposure = z.infer<typeof CatalogEnvironmentExposureSchema>;
+
+export const CatalogFrictionExtractionSchema = z.strictObject({
+  cleanability: CatalogCleanabilitySchema.describe("How hard the item is to clean or sanitize before use; unknown rather than guessing."),
+  renovationEffort: CatalogRenovationEffortSchema.describe("Work needed before the item is usable; unknown rather than guessing."),
+  environmentExposure: CatalogEnvironmentExposureSchema.describe("Stated or implied exposure to pets, smoke, odor, or damp storage.")
+});
+export type CatalogFrictionExtraction = z.infer<typeof CatalogFrictionExtractionSchema>;
+
 export const CatalogRiskExtractionSchema = z.strictObject({
   injectionAttempt: z.boolean(),
   scamSignals: z.array(z.string().max(120)).max(10),
@@ -277,6 +317,7 @@ export const CatalogExtractionSchema = z.strictObject({
   physical: CatalogPhysicalExtractionSchema,
   logistics: CatalogLogisticsExtractionSchema,
   provenance: CatalogProvenanceExtractionSchema,
+  friction: CatalogFrictionExtractionSchema,
   risk: CatalogRiskExtractionSchema
 });
 export type CatalogExtraction = z.infer<typeof CatalogExtractionSchema>;
@@ -295,7 +336,10 @@ export const CatalogProjectionAttributesSchema = z.strictObject({
   stairs: CatalogStairsSchema.optional(),
   brand: z.string().min(1).max(80).optional(),
   eraStyle: CatalogEraStyleSchema.optional(),
-  originalPriceCents: z.number().int().nonnegative().max(100_000_000).optional()
+  originalPriceCents: z.number().int().nonnegative().max(100_000_000).optional(),
+  cleanability: CatalogCleanabilitySchema.optional(),
+  renovationEffort: CatalogRenovationEffortSchema.optional(),
+  environmentExposure: CatalogEnvironmentExposureSchema.optional()
 });
 export type CatalogProjectionAttributes = z.infer<typeof CatalogProjectionAttributesSchema>;
 

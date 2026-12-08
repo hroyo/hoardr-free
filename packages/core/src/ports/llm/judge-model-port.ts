@@ -38,6 +38,11 @@ export function emptyTier1CatalogExtraction(itemType: CatalogItemType = "miscell
       brand: null,
       eraStyle: "unknown",
       originalPriceCents: null
+    },
+    friction: {
+      cleanability: "unknown",
+      renovationEffort: "unknown",
+      environmentExposure: "unknown"
     }
   };
 }

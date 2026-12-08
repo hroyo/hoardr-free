@@ -541,12 +541,12 @@ describe("untrusted data wrapping and cost estimation", () => {
   });
 
   it("estimates cost micros monotonically from tokens", () => {
-    const cheap = estimateCostMicros("google/gemini-2.5-flash-lite", 1_000, 200);
+    const cheap = estimateCostMicros("typesafe-ai/jev-1.14.0", 1_000, 200);
     const expensive = estimateCostMicros("anthropic/claude-haiku-4.5", 1_000, 200);
     expect(cheap).toBeGreaterThan(0);
     expect(expensive).toBeGreaterThan(cheap);
-    // flash-lite: 1000*1e-7 + 200*4e-7 = 1.8e-4 USD = 180 micros
-    expect(cheap).toBe(180);
+    // jev: 1000*4e-8 + 0 output = 4e-5 USD = 40 micros
+    expect(cheap).toBe(40);
   });
 });
 

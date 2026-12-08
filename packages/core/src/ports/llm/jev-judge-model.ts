@@ -2,6 +2,7 @@ import { experimental_decide as decide, type Experimental_DecisionQuestion } fro
 import {
   CatalogCanonicalCategorySchema,
   CatalogCarryCrewSchema,
+  CatalogEnvironmentExposureSchema,
   CatalogEraStyleSchema,
   CatalogMaterialSchema,
   CatalogPickupStyleSchema,
@@ -265,6 +266,13 @@ const CONDITION_LEVEL_TO_GRADE: Record<number, Tier1BatteryAnswers["conditionGra
   4: "like_new"
 };
 
+const CLEANABILITY_LEVELS = [
+  "hard_to_sanitize", "spot_or_steam_clean", "machine_washable", "wipe_or_dishwasher"
+] as const;
+const RENOVATION_LEVELS = [
+  "zero_work", "light_prep", "cosmetic_refresh", "functional_repair", "heavy_restoration_or_salvage"
+] as const;
+
 const VALUE_BAND_CENTS: Record<string, [number, number]> = {
   worthless: [0, 500],
   under_10: [0, 1_000],
@@ -308,6 +316,14 @@ function pickEnum<T extends string>(answer: JevAnswer | undefined, options: read
 function pickEnumHonest<T extends string>(answer: JevAnswer | undefined, options: readonly T[], fallback: T): T {
   if ((answer?.confidence ?? 1) < LOW_CONFIDENCE) return fallback;
   return pickEnum(answer, options, fallback);
+}
+
+/** scoreLevel + the honesty gate — low-confidence ordinals report "unknown"
+ * instead of writing a coin-flip level name into attrs. */
+function scoreEnumHonest<T extends string>(answer: JevAnswer | undefined, names: readonly T[]): T | "unknown" {
+  if ((answer?.confidence ?? 1) < LOW_CONFIDENCE) return "unknown";
+  const level = scoreLevel(answer, names.length);
+  return level === undefined ? "unknown" : names[level]!;
 }
 
 function scoreLevel(answer: JevAnswer | undefined, levels: number): number | undefined {
@@ -550,6 +566,11 @@ export class JevJudgeModelPort implements JudgeModelPort {
       brand: null, // free-text brand stays regex-owned — Jev emits no prose
       eraStyle: pickEnumHonest(answers["era_style"], CatalogEraStyleSchema.options, "unknown"),
       originalPriceCents: null
+    };
+    catalog.friction = {
+      cleanability: scoreEnumHonest(answers["cleanability"], CLEANABILITY_LEVELS),
+      renovationEffort: scoreEnumHonest(answers["renovation_effort"], RENOVATION_LEVELS),
+      environmentExposure: pickEnumHonest(answers["environment_exposure"], CatalogEnvironmentExposureSchema.options, "unknown")
     };
 
     const noted = [

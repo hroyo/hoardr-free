@@ -437,6 +437,11 @@ function deterministicCatalogExtraction(text: string, risk: CatalogExtraction["r
       eraStyle: "unknown",
       originalPriceCents: null
     },
+    friction: {
+      cleanability: "unknown",
+      renovationEffort: "unknown",
+      environmentExposure: "unknown"
+    },
     risk
   };
 }
@@ -632,6 +637,11 @@ function mergeCatalogExtraction(deterministic: CatalogExtraction, model: Tier1Ca
       brand: deterministic.provenance.brand ?? model.provenance.brand,
       eraStyle: model.provenance.eraStyle,
       originalPriceCents: model.provenance.originalPriceCents
+    },
+    friction: {
+      cleanability: preferEvidence(deterministic.friction.cleanability, model.friction.cleanability, "unknown"),
+      renovationEffort: preferEvidence(deterministic.friction.renovationEffort, model.friction.renovationEffort, "unknown"),
+      environmentExposure: preferEvidence(deterministic.friction.environmentExposure, model.friction.environmentExposure, "unknown")
     },
     risk
   };

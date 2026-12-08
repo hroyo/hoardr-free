@@ -67,6 +67,7 @@ type CatalogFixtureOverrides = {
   physical?: Partial<Tier1CatalogExtraction["physical"]>;
   logistics?: Partial<Tier1CatalogExtraction["logistics"]>;
   provenance?: Partial<Tier1CatalogExtraction["provenance"]>;
+  friction?: Partial<Tier1CatalogExtraction["friction"]>;
 };
 
 function catalogExtraction(itemType: CatalogItemType, overrides: CatalogFixtureOverrides = {}): Tier1CatalogExtraction {
@@ -75,7 +76,8 @@ function catalogExtraction(itemType: CatalogItemType, overrides: CatalogFixtureO
     itemType,
     physical: { ...base.physical, ...overrides.physical },
     logistics: { ...base.logistics, ...overrides.logistics },
-    provenance: { ...base.provenance, ...overrides.provenance }
+    provenance: { ...base.provenance, ...overrides.provenance },
+    friction: { ...base.friction, ...overrides.friction }
   };
 }
 

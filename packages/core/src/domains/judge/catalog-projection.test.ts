@@ -8,6 +8,7 @@ function extraction(overrides: {
   physical?: Partial<CatalogExtraction["physical"]>;
   logistics?: Partial<CatalogExtraction["logistics"]>;
   provenance?: Partial<CatalogExtraction["provenance"]>;
+  friction?: Partial<CatalogExtraction["friction"]>;
   risk?: Partial<CatalogExtraction["risk"]>;
 } = {}): CatalogExtraction {
   const base = emptyTier1CatalogExtraction(overrides.itemType ?? "furniture.storage.bookshelf");
@@ -17,6 +18,7 @@ function extraction(overrides: {
     physical: { ...base.physical, ...overrides.physical },
     logistics: { ...base.logistics, ...overrides.logistics },
     provenance: { ...base.provenance, ...overrides.provenance },
+    friction: { ...base.friction, ...overrides.friction },
     risk: {
       injectionAttempt: false,
       scamSignals: [],

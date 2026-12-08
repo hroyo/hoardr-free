@@ -34,7 +34,10 @@ function projectionAttributes(extraction: CatalogExtraction): CatalogProjectionA
     ...(present(extraction.logistics.stairs, "unknown") ? { stairs: extraction.logistics.stairs } : {}),
     ...(extraction.provenance.brand ? { brand: extraction.provenance.brand } : {}),
     ...(present(extraction.provenance.eraStyle, "unknown") ? { eraStyle: extraction.provenance.eraStyle } : {}),
-    ...(extraction.provenance.originalPriceCents !== null ? { originalPriceCents: extraction.provenance.originalPriceCents } : {})
+    ...(extraction.provenance.originalPriceCents !== null ? { originalPriceCents: extraction.provenance.originalPriceCents } : {}),
+    ...(present(extraction.friction.cleanability, "unknown") ? { cleanability: extraction.friction.cleanability } : {}),
+    ...(present(extraction.friction.renovationEffort, "unknown") ? { renovationEffort: extraction.friction.renovationEffort } : {}),
+    ...(present(extraction.friction.environmentExposure, "unknown") ? { environmentExposure: extraction.friction.environmentExposure } : {})
   };
 }
 
