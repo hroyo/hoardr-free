@@ -1,6 +1,6 @@
 import type { Listing, Match, Want } from "@hoardr/contracts";
 import { DemandService, type DemandRepository, type MatchWithContext } from "@hoardr/core";
-import { MATCH_CORPUS_LISTINGS, MATCH_CORPUS_PAIRS, MATCH_CORPUS_WANTS, personaDivergentPairs, type MatchCorpusListing, type MatchCorpusWant } from "./match-corpus.js";
+import { MATCH_CORPUS_LISTINGS, MATCH_CORPUS_PAIRS, MATCH_CORPUS_PERSONA_PHYSICS, MATCH_CORPUS_WANTS, personaDivergentPairs, type MatchCorpusListing, type MatchCorpusPersonaPhysics, type MatchCorpusWant } from "./match-corpus.js";
 
 /**
  * M-e2 — Match replay harness. Runs the real `DemandService.matchListingAgainstWants`
@@ -37,10 +37,15 @@ export type MatchEvalMetrics = {
   falseNegatives: Array<{ wantKey: string; listingId: string }>;
 };
 
-function memoryRepository(seedListings: Listing[]): { repository: DemandRepository; wants: Map<string, Want>; matches: Map<string, Match> } {
+function memoryRepository(seedListings: Listing[], personaPhysics: MatchCorpusPersonaPhysics = {}): { repository: DemandRepository; wants: Map<string, Want>; matches: Map<string, Match> } {
   const wants = new Map<string, Want>();
   const matches = new Map<string, Match>();
   const contexts = new Map<string, MatchWithContext>();
+  const profiles = new Map<string, { userId: string; physicsJson: Record<string, unknown>; tagWeightsJson: Record<string, never>; constitutionJson: Record<string, never>; signalsJson: never[]; updatedSignalCursor: null; updatedAt: string }>();
+  for (const [persona, physicsJson] of Object.entries(personaPhysics)) {
+    const userId = `usr_eval_${persona}`;
+    profiles.set(userId, { userId, physicsJson, tagWeightsJson: {}, constitutionJson: {}, signalsJson: [], updatedSignalCursor: null, updatedAt: "2026-01-15T00:00:00.000Z" });
+  }
   const repository: DemandRepository = {
     async insertWant(value) { wants.set(value.id, value); },
     async findWant(id) { return wants.get(id); },
@@ -71,8 +76,10 @@ function memoryRepository(seedListings: Listing[]): { repository: DemandReposito
     async listMatchesForUser(userId, limit) {
       return [...contexts.values()].filter((context) => context.want.userId === userId).slice(0, limit);
     },
-    async getTasteProfile() { return undefined; },
-    async upsertTasteProfile() { /* eval path — profile writes inert */ }
+    async getTasteProfile(userId) { return profiles.get(userId); },
+    async upsertTasteProfile(profile) {
+      profiles.set(profile.userId, profile as never);
+    }
   };
   return { repository, wants, matches };
 }
@@ -98,13 +105,25 @@ function corpusWantToWant(want: MatchCorpusWant): Want {
   } as unknown as Want;
 }
 
+export type MatchEvalOptions = {
+  /** false = keyword-only baseline (no FulfillmentPort) — the M-e3 ablation arm */
+  fulfillment?: boolean;
+  /** per-persona physics profiles — seeded as taste_profiles rows when fulfillment is on */
+  personaPhysics?: MatchCorpusPersonaPhysics;
+};
+
 export async function runMatchEval(
   wants: MatchCorpusWant[] = MATCH_CORPUS_WANTS,
-  listings: MatchCorpusListing[] = MATCH_CORPUS_LISTINGS
+  listings: MatchCorpusListing[] = MATCH_CORPUS_LISTINGS,
+  options: MatchEvalOptions = {}
 ): Promise<{ results: MatchEvalResult[]; metrics: MatchEvalMetrics }> {
+  const fulfillment = options.fulfillment ?? true;
   const listingsById = new Map(listings.map((entry) => [entry.listing.id as string, entry]));
-  const { repository, matches } = memoryRepository(listings.map((entry) => entry.listing));
-  const service = new DemandService(repository, { embeddingPort: null });
+  const { repository, matches } = memoryRepository(
+    listings.map((entry) => entry.listing),
+    fulfillment ? (options.personaPhysics ?? MATCH_CORPUS_PERSONA_PHYSICS) : {}
+  );
+  const service = new DemandService(repository, { embeddingPort: null, ...(fulfillment ? {} : { fulfillmentPort: null }) });
 
   for (const want of wants) {
     await repository.insertWant(corpusWantToWant(want));
@@ -168,6 +187,37 @@ export async function runMatchEval(
     falseNegatives: results.filter((result) => result.labeled && !result.admitted).map((result) => ({ wantKey: result.wantKey, listingId: result.listingId }))
   };
   return { results, metrics };
+}
+
+export type FacetAblationReport = {
+  baseline: MatchEvalMetrics;
+  withFacets: MatchEvalMetrics;
+  fixedFalsePositives: Array<{ wantKey: string; listingId: string }>;
+  introducedFalseNegatives: Array<{ wantKey: string; listingId: string }>;
+};
+
+/** M-e3 — runs the same corpus twice: keyword-only vs catalog-facet + physics. */
+export async function runFacetAblation(
+  wants: MatchCorpusWant[] = MATCH_CORPUS_WANTS,
+  listings: MatchCorpusListing[] = MATCH_CORPUS_LISTINGS
+): Promise<FacetAblationReport> {
+  const [baseline, withFacets] = await Promise.all([
+    runMatchEval(wants, listings, { fulfillment: false }),
+    runMatchEval(wants, listings, { fulfillment: true })
+  ]);
+  const baselineAdmitted = new Set(baseline.results.filter((r) => r.admitted).map((r) => `${r.wantKey}:${r.listingId}`));
+  const facetAdmitted = new Set(withFacets.results.filter((r) => r.admitted).map((r) => `${r.wantKey}:${r.listingId}`));
+  const labeled = new Map(withFacets.results.map((r) => [`${r.wantKey}:${r.listingId}`, r.labeled]));
+  return {
+    baseline: baseline.metrics,
+    withFacets: withFacets.metrics,
+    fixedFalsePositives: [...baselineAdmitted]
+      .filter((key) => !facetAdmitted.has(key) && labeled.get(key) === false)
+      .map((key) => { const [wantKey, listingId] = key.split(":"); return { wantKey: wantKey!, listingId: listingId! }; }),
+    introducedFalseNegatives: [...baselineAdmitted]
+      .filter((key) => !facetAdmitted.has(key) && labeled.get(key) === true)
+      .map((key) => { const [wantKey, listingId] = key.split(":"); return { wantKey: wantKey!, listingId: listingId! }; })
+  };
 }
 
 export function formatMatchEvalReport(metrics: MatchEvalMetrics): string {
