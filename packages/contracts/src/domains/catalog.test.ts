@@ -23,9 +23,6 @@ const fullExtraction = {
     carryCrew: "two_person",
     weightClass: "25_60kg_heavy"
   },
-  provenance: {
-    brand: "ikea"
-  },
   friction: {
     cleanability: "spot_or_steam_clean",
     renovationEffort: "light_prep"
@@ -137,14 +134,16 @@ describe("catalog taxonomy contracts", () => {
         deadlineText: "must go by Sunday",
         stairs: "up"
       },
-      provenance: { ...fullExtraction.provenance, eraStyle: "mid_century", originalPriceCents: 19_900 },
+      provenance: { brand: "ikea", eraStyle: "mid_century", originalPriceCents: 19_900 },
       friction: { ...fullExtraction.friction, environmentExposure: "pets_present" }
     };
     const result = CatalogExtractionSchema.safeParse(legacy);
     expect(result.success).toBe(false);
     if (!result.success) {
-      const deadPaths = result.error.issues.map((issue) => issue.path.join(".")).sort();
-      expect(deadPaths).toEqual(["friction", "logistics", "physical", "provenance"]);
+      const deadPaths = result.error.issues.map((issue) => issue.path.join(".")).filter(Boolean).sort();
+      const rootKeys = result.error.issues.filter((issue) => issue.path.length === 0).flatMap((issue) => (issue as { keys?: string[] }).keys ?? []);
+      expect(deadPaths).toEqual(["friction", "logistics", "physical"]);
+      expect(rootKeys).toEqual(["provenance"]);
     }
   });
 
@@ -160,8 +159,7 @@ describe("catalog taxonomy contracts", () => {
         material: "solid_wood",
         quantityShape: "single_item",
         carryCrew: "two_person",
-        weightClass: "25_60kg_heavy",
-        brand: "ikea"
+        weightClass: "25_60kg_heavy"
       },
       value: {
         logisticsEffortScore: 0.25,

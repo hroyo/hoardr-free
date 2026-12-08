@@ -303,9 +303,6 @@ function deterministicCatalogExtraction(text: string, risk: CatalogExtraction["r
       carryCrew: "unknown",
       weightClass: "unknown"
     },
-    provenance: {
-      brand: null // open vocabulary — the extract channel reads it; no keyword list can
-    },
     friction: {
       cleanability: "unknown",
       renovationEffort: "unknown"
@@ -488,9 +485,6 @@ function mergeCatalogExtraction(deterministic: CatalogExtraction, model: Tier1Ca
     logistics: {
       carryCrew: preferEvidence(deterministic.logistics.carryCrew, model.logistics.carryCrew, "unknown"),
       weightClass: preferEvidence(deterministic.logistics.weightClass, model.logistics.weightClass, "unknown")
-    },
-    provenance: {
-      brand: model.provenance.brand
     },
     friction: {
       cleanability: preferEvidence(deterministic.friction.cleanability, model.friction.cleanability, "unknown"),
@@ -929,7 +923,7 @@ export async function replayFixture(fixture: GoldenFixture, options: GoldenHarne
 
 export function expectedExtractionMismatches(fixture: GoldenFixture, receipt: JudgeReceiptRecord): { checked: boolean; mismatches: string[] } {
   const expected = fixture.expected;
-  const checked = !!(expected.normalizedCategory || expected.itemType || expected.physical || expected.logistics || expected.provenance);
+  const checked = !!(expected.normalizedCategory || expected.itemType || expected.physical || expected.logistics);
   if (!checked) return { checked, mismatches: [] };
   const extraction = receipt.typedAnswersJson.catalogExtraction as Record<string, unknown> | undefined;
   if (!extraction || typeof extraction !== "object" || Array.isArray(extraction)) {
@@ -943,7 +937,7 @@ export function expectedExtractionMismatches(fixture: GoldenFixture, receipt: Ju
   };
   if (expected.normalizedCategory) compare("normalizedCategory", expected.normalizedCategory, receipt.typedAnswersJson.normalizedCategory);
   if (expected.itemType) compare("catalogExtraction.itemType", expected.itemType, extraction.itemType);
-  for (const section of ["physical", "logistics", "provenance"] as const) {
+  for (const section of ["physical", "logistics"] as const) {
     const expectedSection = expected[section] as Record<string, unknown> | undefined;
     if (!expectedSection) continue;
     const actualSection = extraction[section] as Record<string, unknown> | undefined;

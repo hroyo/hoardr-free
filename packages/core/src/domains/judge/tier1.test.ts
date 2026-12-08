@@ -456,14 +456,11 @@ describe("C2 catalog extraction", () => {
     expect(Tier1BatteryAnswersSchema.safeParse(invalid).success).toBe(false);
   });
 
-  it("extracts verbatim dimension facts for free — semantic fields and brand stay with the model", () => {
+  it("extracts verbatim dimension facts for free — semantic fields stay with the model", () => {
     const deterministic = deterministicTypedAnswers(listing({
       title: "IKEA Malm dresser — 72 x 36 x 30 inches",
       description: "Curb alert: must go by Sunday. Bring help, down 2 flights."
     }));
-    // Brand is open vocabulary — no keyword list can carry it; the extract
-    // channel reads it, the deterministic skeleton honestly writes null.
-    expect(deterministic.catalogExtraction.provenance.brand).toBeNull();
     expect(deterministic.catalogExtraction.physical.dimensionsCm).toEqual({ widthCm: 183, depthCm: 91, heightCm: 76 });
     expect(deterministic.catalogExtraction.logistics.carryCrew).toBe("unknown");
     expect(deterministic.catalogExtraction.logistics.weightClass).toBe("unknown");
@@ -495,14 +492,12 @@ describe("C2 catalog extraction", () => {
       material: "particle_board",
       quantityShape: "single_item"
     };
-    modelCatalog.provenance = { brand: "ikea" }; // extract channel owns brand
     const merged = mergeTier1Answers(deterministic, goodTier1Answers({ catalog: modelCatalog }), { catalogExtractionEnabled: true });
 
     expect(merged.normalizedCategory).toBe("furniture.storage.dresser");
     expect(merged.catalogExtraction!.itemType).toBe("furniture.storage.dresser");
     expect(merged.catalogExtraction!.physical.dimensionsCm).toEqual({ widthCm: 183, depthCm: 91, heightCm: 76 });
     expect(merged.catalogExtraction!.physical.material).toBe("particle_board");
-    expect(merged.catalogExtraction!.provenance.brand).toBe("ikea");
     expect(merged.catalogExtraction!.logistics.carryCrew).toBe("unknown");
   });
 

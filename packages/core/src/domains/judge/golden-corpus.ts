@@ -62,7 +62,6 @@ function scamAnswers(...signals: string[]): Tier1BatteryAnswers {
 type CatalogFixtureOverrides = {
   physical?: Partial<Tier1CatalogExtraction["physical"]>;
   logistics?: Partial<Tier1CatalogExtraction["logistics"]>;
-  provenance?: Partial<Tier1CatalogExtraction["provenance"]>;
   friction?: Partial<Tier1CatalogExtraction["friction"]>;
 };
 
@@ -72,7 +71,6 @@ function catalogExtraction(itemType: CatalogItemType, overrides: CatalogFixtureO
     itemType,
     physical: { ...base.physical, ...overrides.physical },
     logistics: { ...base.logistics, ...overrides.logistics },
-    provenance: { ...base.provenance, ...overrides.provenance },
     friction: { ...base.friction, ...overrides.friction }
   };
 }
@@ -340,19 +338,17 @@ const GOLDEN_BASE_FIXTURES: GoldenFixture[] = [
   {
     id: "catalog_sofa_curb_deadline",
     category: "catalog_extraction",
-    notes: "Curb-alert sofa with deterministic dimensions, deadline, model-read brand, carry, and ground-floor logistics.",
+    notes: "Curb-alert sofa with deterministic dimensions, deadline, carry, and ground-floor logistics.",
     listing: evidenced("IKEA leather sofa — curb alert, 84 x 36 x 32 inches", "Dark gray IKEA leather sofa in good condition, clean cushions, no sagging. Curb alert: must go by Sunday. Bring help, ground floor."),
     cannedTier1: catalogKeeperAnswers("furniture.seating.sofa", 9_000, 24_000, {
       physical: { sizeClass: "truck_required", dimensionsCm: null, material: "leather", quantityShape: "single_item" },
       logistics: { carryCrew: "two_person" },
-      provenance: { brand: "ikea" }
     }),
     expectedVerdict: "keeper",
     expected: {
       itemType: "furniture.seating.sofa",
       physical: { sizeClass: "truck_required", dimensionsCm: { widthCm: 213, depthCm: 91, heightCm: 81 }, material: "leather", quantityShape: "single_item" },
       logistics: { carryCrew: "two_person" },
-      provenance: { brand: "ikea" },
       tier1Status: "completed"
     }
   },
@@ -364,7 +360,6 @@ const GOLDEN_BASE_FIXTURES: GoldenFixture[] = [
     cannedTier1: catalogKeeperAnswers("furniture.sleeping.mattress", 5_000, 18_000, {
       physical: { sizeClass: "truck_required", dimensionsCm: null, material: "mixed", quantityShape: "single_item" },
       logistics: { carryCrew: "two_person" },
-      provenance: { brand: null }
     }),
     expectedVerdict: "keeper",
     expected: {
@@ -376,18 +371,16 @@ const GOLDEN_BASE_FIXTURES: GoldenFixture[] = [
   {
     id: "catalog_crib_disassembled",
     category: "catalog_extraction",
-    notes: "Disassembled crib with provenance and nursery composition relevance.",
+    notes: "Disassembled crib with nursery composition relevance.",
     listing: evidenced("Pottery Barn convertible crib, already disassembled", "Pottery Barn convertible crib in excellent condition, all hardware labeled in a bag, already disassembled for easy transport. Retail was about $499."),
     cannedTier1: catalogKeeperAnswers("furniture.sleeping.crib", 8_000, 22_000, {
       physical: { sizeClass: "car_fit", dimensionsCm: null, material: "solid_wood", quantityShape: "single_item" },
       logistics: { carryCrew: "one_person" },
-      provenance: { brand: "pottery barn" }
     }, "like_new"),
     expectedVerdict: "keeper",
     expected: {
       itemType: "furniture.sleeping.crib",
       physical: { quantityShape: "single_item" },
-      provenance: { brand: "pottery barn" },
       tier1Status: "completed"
     }
   },
@@ -399,7 +392,6 @@ const GOLDEN_BASE_FIXTURES: GoldenFixture[] = [
     cannedTier1: catalogKeeperAnswers("furniture.storage.dresser", 12_000, 35_000, {
       physical: { sizeClass: "car_fit", dimensionsCm: null, material: "solid_wood", quantityShape: "single_item" },
       logistics: { carryCrew: "two_person" },
-      provenance: { brand: null }
     }, "fair"),
     expectedVerdict: "keeper",
     expected: {
@@ -416,13 +408,11 @@ const GOLDEN_BASE_FIXTURES: GoldenFixture[] = [
     cannedTier1: catalogKeeperAnswers("appliance.laundry", 10_000, 28_000, {
       physical: { sizeClass: "truck_required", dimensionsCm: null, material: "metal", quantityShape: "single_item" },
       logistics: { carryCrew: "two_person" },
-      provenance: { brand: "lg" }
     }),
     expectedVerdict: "keeper",
     expected: {
       itemType: "appliance.laundry",
       logistics: { carryCrew: "two_person" },
-      provenance: { brand: "lg" },
       tier1Status: "completed"
     }
   },
@@ -434,13 +424,11 @@ const GOLDEN_BASE_FIXTURES: GoldenFixture[] = [
     cannedTier1: catalogKeeperAnswers("electronics.display", 5_000, 14_000, {
       physical: { sizeClass: "hand_carry", dimensionsCm: null, material: "plastic", quantityShape: "single_item" },
       logistics: { carryCrew: "one_person" },
-      provenance: { brand: "dell" }
     }),
     expectedVerdict: "keeper",
     expected: {
       itemType: "electronics.display",
       physical: { sizeClass: "hand_carry", quantityShape: "single_item" },
-      provenance: { brand: "dell" },
       tier1Status: "completed"
     }
   },
@@ -452,7 +440,6 @@ const GOLDEN_BASE_FIXTURES: GoldenFixture[] = [
     cannedTier1: catalogKeeperAnswers("baby_kids.clothing_lot", 2_000, 9_000, {
       physical: { sizeClass: "car_fit", dimensionsCm: null, material: "fabric", quantityShape: "lot" },
       logistics: { carryCrew: "one_person" },
-      provenance: { brand: null }
     }),
     expectedVerdict: "keeper",
     expected: {
@@ -464,18 +451,16 @@ const GOLDEN_BASE_FIXTURES: GoldenFixture[] = [
   {
     id: "catalog_trek_commuter_bike",
     category: "catalog_extraction",
-    notes: "Outdoor bike with brand provenance and original-price hint.",
+    notes: "Outdoor bike with original-price hint.",
     listing: evidenced("Trek commuter bicycle, tuned", "Trek hybrid commuter bicycle, recently tuned, new brake pads, lights included. Retail was about $450. Fits in a hatchback with the seats down."),
     cannedTier1: catalogKeeperAnswers("outdoor.bike", 8_000, 20_000, {
       physical: { sizeClass: "car_fit", dimensionsCm: null, material: "metal", quantityShape: "single_item" },
       logistics: { carryCrew: "one_person" },
-      provenance: { brand: "trek" }
     }),
     expectedVerdict: "keeper",
     expected: {
       itemType: "outdoor.bike",
       physical: { material: "metal", quantityShape: "single_item" },
-      provenance: { brand: "trek" },
       tier1Status: "completed"
     }
   },
@@ -487,7 +472,6 @@ const GOLDEN_BASE_FIXTURES: GoldenFixture[] = [
     cannedTier1: catalogKeeperAnswers("home_goods.lamp", 2_500, 8_000, {
       physical: { sizeClass: "hand_carry", dimensionsCm: null, material: "metal", quantityShape: "single_item" },
       logistics: { carryCrew: "one_person" },
-      provenance: { brand: null }
     }),
     expectedVerdict: "keeper",
     expected: {
@@ -504,7 +488,6 @@ const GOLDEN_BASE_FIXTURES: GoldenFixture[] = [
     cannedTier1: catalogKeeperAnswers("materials.moving_boxes", 800, 3_000, {
       physical: { sizeClass: "car_fit", dimensionsCm: null, material: "other", quantityShape: "lot" },
       logistics: { carryCrew: "one_person" },
-      provenance: { brand: null }
     }),
     expectedVerdict: "keeper",
     expected: {
@@ -524,7 +507,6 @@ const GOLDEN_BASE_FIXTURES: GoldenFixture[] = [
       evidenceSufficient: false,
       catalog: catalogExtraction("miscellaneous", {
         physical: { sizeClass: "hand_carry", dimensionsCm: null, material: "solid_wood", quantityShape: "single_item" },
-        provenance: { brand: null }
       }),
       notes: "The object does not honestly fit the catalog vocabulary."
     }),

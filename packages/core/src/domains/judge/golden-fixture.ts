@@ -1,4 +1,4 @@
-import type { CatalogItemType, CatalogLogisticsExtraction, CatalogPhysicalExtraction, CatalogProvenanceExtraction, Listing } from "@hoardr/contracts";
+import type { CatalogItemType, CatalogLogisticsExtraction, CatalogPhysicalExtraction, Listing } from "@hoardr/contracts";
 import type { Tier1BatteryAnswers } from "../../ports/llm/index.js";
 
 export type GoldenCategory = "scam" | "hazard" | "junk" | "keeper" | "catalog_extraction" | "insufficient_evidence" | "prompt_injection" | "structural" | "inverted_context";
@@ -16,7 +16,6 @@ export type GoldenFixture = {
     itemType?: CatalogItemType;
     physical?: Partial<CatalogPhysicalExtraction>;
     logistics?: Partial<CatalogLogisticsExtraction>;
-    provenance?: Partial<CatalogProvenanceExtraction>;
     injectionFlagged?: boolean;
     tier1Status?: "completed" | "skipped_veto" | "skipped_insufficient_evidence" | "skipped_cost_breaker" | "degraded";
     /** Write-pass fact assertions: flat TypedJudgeAnswers fields the extraction must produce. */

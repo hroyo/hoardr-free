@@ -59,8 +59,6 @@ export type JevRawBattery = {
   imageError?: string;
   /** Raw answers from the scoped subcategory call, when it ran. */
   subcategoryAnswers?: Record<string, JevAnswer>;
-  /** Brand-shaped spans the regex proposed as `brand` options — the choice answer is one of these copied verbatim. */
-  brandCandidates?: string[];
   itemType: CatalogItemType;
   usage: Tier1BatteryUsage;
 };
@@ -332,36 +330,6 @@ function pickEnum<T extends string>(answer: JevAnswer | undefined, options: read
   return value && (options as readonly string[]).includes(value) ? value as T : fallback;
 }
 
-/** Recall-tuned brand-shaped spans — runs of capitalized tokens that could
- * name a maker ("IKEA", "Pottery Barn", "La-Z-Boy"). Over-inclusive by
- * design (cookbooks/pre_parsed_value_extraction): the model picks the real
- * span or reports none; code only proposes, never judges. */
-const BRAND_CANDIDATE_PATTERN = /\b(?:[A-Z][A-Za-z0-9'.\-]*|&)(?:\s+(?:[A-Z][A-Za-z0-9'.\-]*|&))*\b/g;
-const MAX_BRAND_CANDIDATES = 8;
-
-function findBrandCandidates(text: string): string[] {
-  const seen = new Set<string>();
-  const out: string[] = [];
-  for (const match of text.matchAll(BRAND_CANDIDATE_PATTERN)) {
-    const span = match[0].trim();
-    if (span.length < 2 || seen.has(span)) continue;
-    seen.add(span);
-    out.push(span);
-    if (out.length >= MAX_BRAND_CANDIDATES) break;
-  }
-  return out;
-}
-
-/** The brand pick is honest only when the gate noul says a brand is named,
- * the choice is confident, and the picked span is one of the candidates the
- * regex proposed — the model chooses a span; it never types one. */
-function brandHonest(answers: Record<string, JevAnswer>, candidates: string[] | undefined): string | null {
-  if (!candidates || decided(answers["brand_stated"]) !== true) return null;
-  if ((answers["brand"]?.confidence ?? 1) < LOW_CONFIDENCE) return null;
-  const picked = choiceValue(answers["brand"]);
-  return picked && candidates.includes(picked) ? picked.toLowerCase() : null;
-}
-
 /** pickEnum + the honesty gate — a low-confidence pick reports the fallback
  * ("unknown") instead of writing a coin-flip into attrs as if it were fact. */
 function pickEnumHonest<T extends string>(answer: JevAnswer | undefined, options: readonly T[], fallback: T): T {
@@ -405,12 +373,9 @@ function scoreLevel(answer: JevAnswer | undefined, labels: readonly string[]): n
  *
  * What Jev cannot do stays with the deterministic layer: prompt-injection
  * detection (Jev is not adversarially robust — never asked) and literal
- * numeric capture (unit conversion is arithmetic, not judgment). Verbatim
- * strings like brand are pre-parsed extraction (cookbooks/
- * pre_parsed_value_extraction): code finds candidate spans, a Choice
- * question picks among them, and the answer is a span copied verbatim —
- * the model chooses, it never types prose. `notes` is synthesized from the
- * measured distributions — the decision answers emit no prose, deliberately.
+ * numeric capture (unit conversion is arithmetic, not judgment).
+ * `notes` is synthesized from the measured distributions — the decision
+ * answers emit no prose, deliberately.
  */
 export class JevJudgeModelPort implements JudgeModelPort {
   private readonly model: string;
@@ -443,22 +408,7 @@ export class JevJudgeModelPort implements JudgeModelPort {
       }))]
       : state;
 
-    // Brand is a verbatim string — outside the choice/score/noul vocabulary
-    // but reachable through the pre-parsed-value pattern (cookbooks/
-    // pre_parsed_value_extraction): a recall-tuned regex proposes
-    // brand-shaped spans and a per-request Choice picks among them — the
-    // options ARE the spans, so the answer is a verbatim copy, gated by the
-    // brand_stated noul. Zero candidates → no question, honest null.
-    const brandCandidates = findBrandCandidates(`${input.title}\n${input.description}`);
-    const questions: Record<string, Experimental_DecisionQuestion> = brandCandidates.length > 0
-      ? {
-        ...TIER1_JEV_QUESTIONS,
-        brand_stated: noul("The listing names a specific brand or maker for the item itself (e.g. 'IKEA', 'Trek', 'KitchenAid') — not a store, delivery service, or unrelated mention."),
-        brand: choice(brandCandidates, "Which span is the item's brand or maker name?")
-      }
-      : TIER1_JEV_QUESTIONS;
-
-    const first = await this.decide({ model: this.model as never, state: state as never, questions: questions as never });
+    const first = await this.decide({ model: this.model as never, state: state as never, questions: TIER1_JEV_QUESTIONS as never });
     const answers = withConfidence(first.answers as Record<string, JevAnswer>, first.providerMetadata);
     const usage = {
       inputTokens: first.usage?.inputTokens ?? 0,
@@ -546,7 +496,6 @@ export class JevJudgeModelPort implements JudgeModelPort {
       ...(imageAnswers ? { imageAnswers } : {}),
       ...(imageError ? { imageError } : {}),
       ...(subcategoryAnswers ? { subcategoryAnswers } : {}),
-      ...(brandCandidates.length > 0 ? { brandCandidates } : {}),
       itemType,
       usage: this.usage(started, usage)
     };
@@ -611,9 +560,6 @@ export class JevJudgeModelPort implements JudgeModelPort {
       carryCrew: determinable("crew_determinable")
         ? pickEnumHonest(answers["carry_crew"], CatalogCarryCrewSchema.options, "unknown") : "unknown",
       weightClass
-    };
-    catalog.provenance = {
-      brand: brandHonest(answers, raw.brandCandidates)
     };
     catalog.friction = {
       cleanability: scoreEnumHonest(answers["cleanability"], CLEANABILITY_LABELS, CLEANABILITY_LEVELS),

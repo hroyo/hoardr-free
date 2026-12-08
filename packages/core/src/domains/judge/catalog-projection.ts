@@ -26,7 +26,6 @@ function projectionAttributes(extraction: CatalogExtraction): CatalogProjectionA
     ...(present(extraction.physical.quantityShape, "unknown") ? { quantityShape: extraction.physical.quantityShape } : {}),
     ...(present(extraction.logistics.carryCrew, "unknown") ? { carryCrew: extraction.logistics.carryCrew } : {}),
     ...(present(extraction.logistics.weightClass, "unknown") ? { weightClass: extraction.logistics.weightClass } : {}),
-    ...(extraction.provenance.brand ? { brand: extraction.provenance.brand } : {}),
     ...(present(extraction.friction.cleanability, "unknown") ? { cleanability: extraction.friction.cleanability } : {}),
     ...(present(extraction.friction.renovationEffort, "unknown") ? { renovationEffort: extraction.friction.renovationEffort } : {})
   };

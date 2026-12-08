@@ -100,8 +100,7 @@ function catalogFromTypedAnswers(typed: Record<string, unknown>): Tier1BatteryAn
   const candidate = {
     itemType: extraction.itemType,
     physical: extraction.physical,
-    logistics: extraction.logistics,
-    provenance: extraction.provenance
+    logistics: extraction.logistics
   };
   const parsed = Tier1CatalogExtractionSchema.safeParse(candidate);
   return parsed.success ? parsed.data : emptyTier1CatalogExtraction();
@@ -149,9 +148,6 @@ function expectedFromFixtureAnswers(answers: Tier1BatteryAnswers): JudgeCorpusFi
     },
     logistics: {
       carryCrew: answers.catalog.logistics.carryCrew
-    },
-    provenance: {
-      brand: answers.catalog.provenance.brand
     },
     injectionFlagged: answers.injectionAttempt
   };

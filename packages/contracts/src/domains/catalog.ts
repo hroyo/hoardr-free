@@ -219,11 +219,6 @@ export const CatalogLogisticsExtractionSchema = z.strictObject({
 });
 export type CatalogLogisticsExtraction = z.infer<typeof CatalogLogisticsExtractionSchema>;
 
-export const CatalogProvenanceExtractionSchema = z.strictObject({
-  brand: z.string().min(1).max(80).nullable().describe("Normalized brand or maker when evidenced; null when absent or uncertain.")
-});
-export type CatalogProvenanceExtraction = z.infer<typeof CatalogProvenanceExtractionSchema>;
-
 /** Everyday friction dims (TASTE_MATCH_ENGINE §3 Layer A) — the user's
  * "how much work is this" filter. `unknown` is the honest unmeasured state,
  * not an ordinal level. */
@@ -265,7 +260,6 @@ export const CatalogExtractionSchema = z.strictObject({
   itemType: CatalogItemTypeSchema,
   physical: CatalogPhysicalExtractionSchema,
   logistics: CatalogLogisticsExtractionSchema,
-  provenance: CatalogProvenanceExtractionSchema,
   friction: CatalogFrictionExtractionSchema,
   risk: CatalogRiskExtractionSchema
 });
@@ -278,7 +272,6 @@ export const CatalogProjectionAttributesSchema = z.strictObject({
   quantityShape: CatalogQuantityShapeSchema.optional(),
   carryCrew: CatalogCarryCrewSchema.optional(),
   weightClass: CatalogWeightClassSchema.optional(),
-  brand: z.string().min(1).max(80).optional(),
   cleanability: CatalogCleanabilitySchema.optional(),
   renovationEffort: CatalogRenovationEffortSchema.optional()
 });

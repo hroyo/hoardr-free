@@ -29,9 +29,6 @@ export function emptyTier1CatalogExtraction(itemType: CatalogItemType = "miscell
       carryCrew: "unknown",
       weightClass: "unknown"
     },
-    provenance: {
-      brand: null
-    },
     friction: {
       cleanability: "unknown",
       renovationEffort: "unknown"

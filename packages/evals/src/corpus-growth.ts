@@ -2,8 +2,7 @@ import { z } from "zod";
 import {
   CatalogItemTypeSchema,
   CatalogLogisticsExtractionSchema,
-  CatalogPhysicalExtractionSchema,
-  CatalogProvenanceExtractionSchema
+  CatalogPhysicalExtractionSchema
 } from "@hoardr/contracts";
 import { INJECTION_SANITIZED_DESCRIPTIONS, runGoldenHarness, Tier1BatteryAnswersSchema, type GoldenFixture } from "@hoardr/core";
 
@@ -20,7 +19,6 @@ export const JudgeCorpusExpectedSchema = z.strictObject({
   itemType: CatalogItemTypeSchema.optional(),
   physical: CatalogPhysicalExtractionSchema.partial().optional(),
   logistics: CatalogLogisticsExtractionSchema.partial().optional(),
-  provenance: CatalogProvenanceExtractionSchema.partial().optional(),
   injectionFlagged: z.boolean().optional(),
   tier1Status: z.enum(["completed", "skipped_veto", "skipped_insufficient_evidence", "skipped_cost_breaker", "degraded"]).optional()
 });

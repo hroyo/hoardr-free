@@ -63,55 +63,6 @@ describe("JevJudgeModelPort", () => {
     expect(parsed.catalog.physical.material).toBe("solid_wood");
   });
 
-  it("maps brand by picking a regex-proposed span verbatim — a false noul or coin-flip pick stays null", async () => {
-    const calls: Array<{ questions: Record<string, unknown> }> = [];
-    const port = new JevJudgeModelPort({
-      decide: stubDecide({
-        ...strongKeeperAnswers,
-        brand_stated: { type: "boolean", probability: 0.95 },
-        brand: { type: "choice", choice: "Teak", confidence: 0.9 }
-      }, undefined, calls)
-    });
-    const result = await port.runTier1Battery(baseInput);
-    // Brand-shaped spans from the title become Choice options — the answer
-    // is a verbatim span copy, lowercased, never model-typed prose.
-    const brandQ = calls[0]!.questions["brand"] as { type: string; criteria: Record<string, unknown> };
-    expect(brandQ.type).toBe("choice");
-    expect(Object.keys(brandQ.criteria)).toContain("Teak");
-    expect(result.answers.catalog.provenance.brand).toBe("teak");
-
-    const gated = new JevJudgeModelPort({
-      decide: stubDecide({
-        ...strongKeeperAnswers,
-        brand_stated: { type: "boolean", probability: 0.1 },
-        brand: { type: "choice", choice: "Teak", confidence: 0.9 }
-      })
-    });
-    expect((await gated.runTier1Battery(baseInput)).answers.catalog.provenance.brand).toBeNull();
-
-    const coinFlip = new JevJudgeModelPort({
-      decide: stubDecide({
-        ...strongKeeperAnswers,
-        brand_stated: { type: "boolean", probability: 0.95 },
-        brand: { type: "choice", choice: "Teak", confidence: 0.4 }
-      })
-    });
-    expect((await coinFlip.runTier1Battery(baseInput)).answers.catalog.provenance.brand).toBeNull();
-  });
-
-  it("skips the brand questions entirely when the text has no capitalized candidates", async () => {
-    const calls: Array<{ questions: Record<string, unknown> }> = [];
-    const port = new JevJudgeModelPort({ decide: stubDecide(strongKeeperAnswers, undefined, calls) });
-    const result = await port.runTier1Battery({
-      ...baseInput,
-      title: "old dresser, free if you haul",
-      description: "solid wood, pickup this weekend"
-    });
-    expect(calls[0]!.questions["brand"]).toBeUndefined();
-    expect(calls[0]!.questions["brand_stated"]).toBeUndefined();
-    expect(result.answers.catalog.provenance.brand).toBeNull();
-  });
-
   it("runs the hierarchical subcategory question only when the coarse pick is real", async () => {
     const calls: Array<{ questions: Record<string, unknown> }> = [];
     const port = new JevJudgeModelPort({ decide: stubDecide(strongKeeperAnswers, { item_subtype__furniture_storage: { type: "choice", choice: "dresser" } }, calls) });

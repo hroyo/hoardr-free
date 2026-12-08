@@ -7,7 +7,6 @@ function extraction(overrides: {
   itemType?: CatalogExtraction["itemType"];
   physical?: Partial<CatalogExtraction["physical"]>;
   logistics?: Partial<CatalogExtraction["logistics"]>;
-  provenance?: Partial<CatalogExtraction["provenance"]>;
   friction?: Partial<CatalogExtraction["friction"]>;
   risk?: Partial<CatalogExtraction["risk"]>;
 } = {}): CatalogExtraction {
@@ -17,7 +16,6 @@ function extraction(overrides: {
     itemType: base.itemType,
     physical: { ...base.physical, ...overrides.physical },
     logistics: { ...base.logistics, ...overrides.logistics },
-    provenance: { ...base.provenance, ...overrides.provenance },
     friction: { ...base.friction, ...overrides.friction },
     risk: {
       injectionAttempt: false,
@@ -62,9 +60,6 @@ describe("catalog projection", () => {
       logistics: {
         carryCrew: "two_person",
         weightClass: "25_60kg_heavy"
-      },
-      provenance: {
-        brand: "IKEA"
       }
     });
 
@@ -84,8 +79,7 @@ describe("catalog projection", () => {
       material: "solid_wood",
       quantityShape: "single_item",
       carryCrew: "two_person",
-      weightClass: "25_60kg_heavy",
-      brand: "IKEA"
+      weightClass: "25_60kg_heavy"
     });
     expect(projection.value.logisticsEffortScore).toBeCloseTo(0.4);
     expect(projection.value.freshnessHeatScore).toBeCloseTo(0.5);
@@ -119,7 +113,7 @@ describe("catalog projection", () => {
   });
 
   it("reflects promoted verdict extraction exactly and returns undefined for a policy flip to non-catalog verdicts", () => {
-    const catalog = extraction({ provenance: { brand: "Herman Miller" } });
+    const catalog = extraction({ physical: { material: "solid_wood" } });
     const catalogVerdict = verdict({ catalogExtraction: catalog });
     const legacyVerdict = verdict({ normalizedCategory: "bookshelf" });
 
@@ -128,7 +122,7 @@ describe("catalog projection", () => {
 
     expect(enabledProjection?.itemType).toBe(catalog.itemType);
     expect(enabledProjection?.canonicalCategory).toBe("furniture.storage");
-    expect(enabledProjection?.attrs.brand).toBe("Herman Miller");
+    expect(enabledProjection?.attrs.material).toBe("solid_wood");
     expect(disabledProjection).toBeUndefined();
     expect(legacyVerdict.structuredAttributesJson).not.toHaveProperty("catalogExtraction");
     expect(catalogVerdict.structuredAttributesJson.catalogExtraction).toEqual(catalog);
