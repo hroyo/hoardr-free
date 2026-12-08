@@ -171,7 +171,9 @@ export default function SignInScreen() {
           onEmail={() => setSurface("email")}
           onGoogle={google}
           onPhone={() => setSurface("phone")}
+          onApple={() => { /* wired when the Apple provider lands (APPLE_CLIENT_ID) */ }}
           phoneEnabled={capabilities?.methods.phoneNumber === true}
+          appleEnabled={capabilities?.methods.apple === true}
         />
       )}
       <Pressable
