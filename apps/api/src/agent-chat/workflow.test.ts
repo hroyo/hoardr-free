@@ -61,8 +61,11 @@ describe("agent chat workflow orchestration contract", () => {
       "check_matches",
       "declare_want",
       "get_scan_stats",
+      "get_taste_profile",
       "list_wants",
+      "record_match_feedback",
       "search_free_stuff",
+      "update_taste_profile",
       "update_want",
       "withdraw_want"
     ].sort());

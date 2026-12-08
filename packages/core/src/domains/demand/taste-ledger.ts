@@ -24,13 +24,16 @@ export type TasteTagWeight = {
 };
 
 export type TasteSignal = {
-  kind: "pile_tap" | "pile_gem" | "match_outcome" | "want_declared";
+  kind: "pile_tap" | "pile_gem" | "match_outcome" | "want_declared" | "agent_edit";
   listingId?: string;
   shownListingIds?: string[];
   matchId?: string;
   outcome?: string;
   reason?: string;
   tags?: string[];
+  /** agent_edit audit — which keys were set/deleted and the human's stated reason */
+  changedKeys?: string[];
+  note?: string;
   ts: string;
 };
 
@@ -204,4 +207,42 @@ export function applyWantDeclared(doc: TasteProfileDocument, input: { category?:
     foldTags(doc, [`canonical_category:${input.category.toLowerCase()}`], { pos: 2 }, input.at);
   }
   appendSignal(doc, { kind: "want_declared", ...(input.category ? { tags: [`canonical_category:${input.category.toLowerCase()}`] } : {}), ts: input.at });
+}
+
+/**
+ * Direct agent/human profile correction ("I only have a Honda Fit",
+ * "no IKEA flatpack"). Shallow-merges into physicsJson / constitutionJson —
+ * `null` deletes a key — and logs an auditable signal so taste changes are
+ * never buried in chat history. Returns false when nothing changed.
+ */
+export function applyAgentEdit(
+  doc: TasteProfileDocument,
+  input: {
+    physics?: Record<string, unknown> | undefined;
+    constitution?: Record<string, unknown> | undefined;
+    note?: string | undefined;
+    at: string;
+  }
+): boolean {
+  const changedKeys: string[] = [];
+  for (const [section, patch] of [["physics", input.physics], ["constitution", input.constitution]] as const) {
+    if (!patch) continue;
+    const target = section === "physics" ? doc.physicsJson : doc.constitutionJson;
+    for (const [key, value] of Object.entries(patch)) {
+      if (value === null) {
+        if (key in target) { delete target[key]; changedKeys.push(`-${section}.${key}`); }
+      } else if (target[key] !== value) {
+        target[key] = value;
+        changedKeys.push(`${section}.${key}`);
+      }
+    }
+  }
+  if (changedKeys.length === 0 && !input.note) return false;
+  appendSignal(doc, {
+    kind: "agent_edit",
+    ...(changedKeys.length > 0 ? { changedKeys } : {}),
+    ...(input.note ? { note: input.note.slice(0, 500) } : {}),
+    ts: input.at
+  });
+  return changedKeys.length > 0;
 }

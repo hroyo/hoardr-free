@@ -16,6 +16,7 @@ import {
   type MatchSearchWantInput
 } from "../../read-models/match-search.js";
 import {
+  applyAgentEdit,
   applyMatchOutcome,
   applyPileSignal,
   applyWantDeclared,
@@ -523,6 +524,29 @@ export class DemandService {
     const document = await this.tasteProfileDocument(want.userId);
     applyWantDeclared(document, { ...(want.category ? { category: want.category } : {}), at });
     await this.persistTasteProfile(want.userId, document);
+  }
+
+  /** Agent/tool-readable view of the taste ledger — undefined until the profile exists. */
+  async getTasteProfile(userId: string): Promise<TasteProfileDocument | undefined> {
+    const row = await this.repository.getTasteProfile(userId);
+    if (!row) return undefined;
+    return this.tasteProfileDocument(userId);
+  }
+
+  /**
+   * Explicit taste/physics corrections from the agent surface ("I only have a
+   * Honda Fit", "no IKEA flatpack") — shallow-merged with `null` deletes and
+   * an auditable signal, never buried in chat history.
+   */
+  async updateTasteProfile(userId: string, input: {
+    physics?: Record<string, unknown> | undefined;
+    constitution?: Record<string, unknown> | undefined;
+    note?: string | undefined;
+  }): Promise<TasteProfileDocument> {
+    const document = await this.tasteProfileDocument(userId);
+    applyAgentEdit(document, { ...input, at: new Date().toISOString() });
+    await this.persistTasteProfile(userId, document);
+    return document;
   }
 
   async markMatchClaimPending(matchId: string): Promise<void> {

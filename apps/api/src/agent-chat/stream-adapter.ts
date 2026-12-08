@@ -12,7 +12,10 @@ const toolStatusLabels: Record<string, string> = {
   update_want: "Updating your want",
   withdraw_want: "Withdrawing your want",
   check_matches: "Checking what changed",
-  browse_local_inventory: "Browsing local inventory"
+  browse_local_inventory: "Browsing local inventory",
+  get_taste_profile: "Reading taste profile",
+  update_taste_profile: "Updating taste profile",
+  record_match_feedback: "Recording feedback"
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {

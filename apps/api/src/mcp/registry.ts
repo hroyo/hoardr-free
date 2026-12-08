@@ -78,6 +78,18 @@ const browseInventoryInputShape = {
   maxResults: z.number().int().min(1).max(60).optional().describe("How many fresh keepers to return (default 30, max 60).")
 };
 
+const updateTasteProfileInputShape = {
+  physics: z.record(z.string(), z.unknown()).optional().describe("Physics floors to set or clear (set a key to null to delete it): vehicle (walk/bike/compact_car/suv/truck), carryCrew (solo/partner/helpers), stairsTolerance (none/few_flights/any), minCleanability, maxRenovationEffort (zero_work/light_prep/cosmetic_refresh/functional_repair/any), allowInsideHomeEntry."),
+  constitution: z.record(z.string(), z.unknown()).optional().describe("Taste Constitution entries to set or clear — exclusions (e.g. 'no IKEA flatpack'), anchors (e.g. 'owns walnut credenza'), style statements."),
+  note: z.string().max(500).optional().describe("The human's stated reason for this correction, recorded for provenance.")
+};
+
+const recordMatchFeedbackInputShape = {
+  matchId: z.string().min(1).describe("The Hoardr match id, from check_matches."),
+  outcome: z.enum(["passed", "claimed", "dropped_stale"]).describe("The human's decision on this match."),
+  reason: z.enum(["not_my_style", "too_far_or_heavy", "bad_condition", "already_have", "other"]).optional().describe("Why — reasons route into the taste ledger: style reasons touch style tags, physics reasons tighten physics dials, already_have records saturation.")
+};
+
 type McpToolContext = {
   http?: {
     authInfo?: {
@@ -449,6 +461,113 @@ export function createWave0McpHandler(verifyToken: typeof verifyMcpToken = verif
           resultCount: items.length
         };
         return toolResult(output);
+      }
+    );
+
+    server.registerTool(
+      "get_taste_profile",
+      {
+        title: "Get taste profile",
+        description: "Reads the human's taste profile: physical constraints (vehicle, carry crew, stairs), the top countable taste-ledger tags, and the taste constitution. Read at the start of a curation turn so recommendations respect declared physics and learned taste.",
+        inputSchema: {},
+        annotations: { readOnlyHint: true, idempotentHint: true },
+        scopeChallenge: requireMcpScopes(MCP_TOOL_REQUIRED_SCOPES.get_taste_profile)
+      },
+      async (ctx) => {
+        const userId = demandUserId(ctx);
+        const doc = await getApiServices().demand.getTasteProfile(userId);
+        const output = doc === undefined
+          ? {
+            profile: null,
+            summary: "No taste profile yet — physics, taste ledger, and constitution are empty. Learn from corrections via update_taste_profile.",
+            presentationInstructions: "Do not invent preferences. When the human states a physical constraint or taste correction, persist it via update_taste_profile.",
+            resultCount: 0
+          }
+          : (() => {
+            const topTags = Object.entries(doc.tagWeightsJson)
+              .map(([tag, weight]) => ({ tag, pos: weight.pos, neg: weight.neg, sat: weight.sat ?? 0, net: weight.pos - weight.neg }))
+              .sort((a, b) => Math.abs(b.net) - Math.abs(a.net))
+              .slice(0, 15);
+            return {
+              profile: { physics: doc.physicsJson, topTags, constitution: doc.constitutionJson, signalCount: doc.signalsJson.length },
+              summary: `Taste profile: ${Object.keys(doc.physicsJson).length} physics entries, ${topTags.length} top ledger tags, ${Object.keys(doc.constitutionJson).length} constitution entries, ${doc.signalsJson.length} signals on file.`,
+              presentationInstructions: "Use the physics floors and top tags to ground curation — never surface items the declared physics rule out. The ledger is evidence, not gospel; explicit human statements always win.",
+              resultCount: topTags.length
+            };
+          })();
+        return toolResult(output);
+      }
+    );
+
+    server.registerTool(
+      "update_taste_profile",
+      {
+        title: "Update taste profile",
+        description: "Persists an explicit taste or physics correction the human stated ('I only have a Honda Fit', 'no IKEA flatpack', 'I own a walnut credenza') with provenance. Use instead of remembering it in chat — corrections must be auditable, not buried.",
+        inputSchema: updateTasteProfileInputShape,
+        scopeChallenge: requireMcpScopes(MCP_TOOL_REQUIRED_SCOPES.update_taste_profile)
+      },
+      async (args, ctx) => {
+        const userId = demandUserId(ctx);
+        const input = {
+          ...(args.physics !== undefined ? { physics: args.physics } : {}),
+          ...(args.constitution !== undefined ? { constitution: args.constitution } : {}),
+          ...(args.note !== undefined ? { note: args.note } : {})
+        };
+        const result = await getApiServices().runDomainCommand({
+          callerScope: userId,
+          commandName: "demand.updateTasteProfile",
+          idempotencyKey: deterministicIdempotencyKey("mcp-taste-profile", userId, input),
+          commandInput: input,
+          eventType: "demand.taste_profile_updated",
+          eventPayload: () => ({ userId, note: args.note ?? null, occurredAt: new Date().toISOString() }),
+          execute: async (tx) => ({ profile: await tx.demand.updateTasteProfile(userId, input) })
+        });
+        const profile = result.response.profile as { physicsJson: Record<string, unknown>; tagWeightsJson: Record<string, unknown>; constitutionJson: Record<string, unknown> };
+        return toolResult({
+          updated: true,
+          physicsKeys: Object.keys(profile.physicsJson),
+          constitutionKeys: Object.keys(profile.constitutionJson),
+          tagCount: Object.keys(profile.tagWeightsJson).length,
+          summary: "Taste profile updated — the correction is now part of the auditable ledger and will shape scoring and curation.",
+          presentationInstructions: "Confirm the correction in one short sentence. Do not promise retroactive rescoring of existing matches.",
+          resultCount: 1
+        });
+      }
+    );
+
+    server.registerTool(
+      "record_match_feedback",
+      {
+        title: "Record match feedback",
+        description: "Records the human's decision on a match (passed / claimed / dropped_stale) with an optional reason. Reasons teach the taste ledger where the miss was: style, physics, condition, or saturation.",
+        inputSchema: recordMatchFeedbackInputShape,
+        scopeChallenge: requireMcpScopes(MCP_TOOL_REQUIRED_SCOPES.record_match_feedback)
+      },
+      async (args, ctx) => {
+        const userId = demandUserId(ctx);
+        const input = {
+          matchId: args.matchId,
+          outcome: args.outcome,
+          ...(args.reason !== undefined ? { reason: args.reason } : {})
+        };
+        const result = await getApiServices().runDomainCommand({
+          callerScope: userId,
+          commandName: "demand.recordMatchOutcome",
+          idempotencyKey: deterministicIdempotencyKey("mcp-match-feedback", userId, input),
+          commandInput: input,
+          eventType: "demand.match_feedback_recorded",
+          eventPayload: () => ({ userId, matchId: args.matchId, outcome: args.outcome, reason: args.reason ?? null, occurredAt: new Date().toISOString() }),
+          execute: async (tx) => ({ match: await tx.demand.recordMatchOutcome(userId, args.matchId, args.outcome, args.reason) })
+        });
+        const match = result.response.match as { match: { status: string } };
+        return toolResult({
+          recorded: true,
+          matchStatus: match.match.status,
+          summary: `Feedback recorded — the ${args.outcome}${args.reason ? ` (${args.reason})` : ""} folded into the taste ledger.`,
+          presentationInstructions: "Acknowledge briefly; do not re-present the dismissed item. A claimed match may still fall through — never say it is secured.",
+          resultCount: 1
+        });
       }
     );
   }, {

@@ -48,6 +48,18 @@ const checkMatchesInputSchema = z.object({
   maxResults: z.number().int().min(1).max(30).optional().describe("Optional cap on matches returned (default 10, max 30).")
 });
 
+const updateTasteProfileInputSchema = z.object({
+  physics: z.record(z.string(), z.unknown()).optional().describe("Physics floors to set or clear (set a key to null to delete it): vehicle (walk/bike/compact_car/suv/truck), carryCrew (solo/partner/helpers), stairsTolerance (none/few_flights/any), minCleanability, maxRenovationEffort (zero_work/light_prep/cosmetic_refresh/functional_repair/any), allowInsideHomeEntry."),
+  constitution: z.record(z.string(), z.unknown()).optional().describe("Taste Constitution entries to set or clear — exclusions (e.g. 'no IKEA flatpack'), anchors (e.g. 'owns walnut credenza'), style statements."),
+  note: z.string().max(500).optional().describe("The human's stated reason for this correction, recorded for provenance.")
+});
+
+const recordMatchFeedbackInputSchema = z.object({
+  matchId: z.string().min(1).describe("The Hoardr match id, from check_matches."),
+  outcome: z.enum(["passed", "claimed", "dropped_stale"]).describe("The human's decision on this match."),
+  reason: z.enum(["not_my_style", "too_far_or_heavy", "bad_condition", "already_have", "other"]).optional().describe("Why — reasons route into the taste ledger: style reasons touch style tags, physics reasons tighten physics dials, already_have records saturation.")
+});
+
 const browseInventoryInputSchema = z.object({
   sinceHours: z.number().int().min(1).max(720).optional().describe("How far back to look, in hours (default 72 = last 3 days, max 720)."),
   canonicalCategory: z.string().min(1).max(80).optional().describe("Catalog spine category, e.g. furniture, baby_kids, tools_diy, home_goods."),
@@ -337,6 +349,92 @@ export async function checkMatchesStep(args: z.infer<typeof checkMatchesInputSch
   };
 }
 
+export async function getTasteProfileStep(_args: Record<string, never>, options?: ToolExecutionOptions) {
+  "use step";
+
+  const context = requireContext(options);
+  await emitStatus(context.turnId, "Reading taste profile");
+  const doc = await getApiServices().demand.getTasteProfile(context.userId);
+  if (!doc) {
+    return {
+      profile: null,
+      summary: "No taste profile yet — physics, taste ledger, and constitution are empty. Learn from corrections via update_taste_profile.",
+      presentationInstructions: "Do not invent preferences. When the human states a physical constraint or taste correction, persist it via update_taste_profile.",
+      resultCount: 0
+    };
+  }
+  const topTags = Object.entries(doc.tagWeightsJson)
+    .map(([tag, weight]) => ({ tag, pos: weight.pos, neg: weight.neg, sat: weight.sat ?? 0, net: weight.pos - weight.neg }))
+    .sort((a, b) => Math.abs(b.net) - Math.abs(a.net))
+    .slice(0, 15);
+  return {
+    profile: { physics: doc.physicsJson, topTags, constitution: doc.constitutionJson, signalCount: doc.signalsJson.length },
+    summary: `Taste profile: ${Object.keys(doc.physicsJson).length} physics entr${Object.keys(doc.physicsJson).length === 1 ? "y" : "ies"}, ${topTags.length} top ledger tags, ${Object.keys(doc.constitutionJson).length} constitution entr${Object.keys(doc.constitutionJson).length === 1 ? "y" : "ies"}, ${doc.signalsJson.length} signals on file.`,
+    presentationInstructions: "Use the physics floors and top tags to ground curation — never surface items the declared physics rule out. The ledger is evidence, not gospel; explicit human statements always win.",
+    resultCount: topTags.length
+  };
+}
+
+export async function updateTasteProfileStep(args: z.infer<typeof updateTasteProfileInputSchema>, options?: ToolExecutionOptions) {
+  "use step";
+
+  const context = requireContext(options);
+  await emitStatus(context.turnId, "Updating taste profile");
+  const input = {
+    ...(args.physics !== undefined ? { physics: args.physics } : {}),
+    ...(args.constitution !== undefined ? { constitution: args.constitution } : {}),
+    ...(args.note !== undefined ? { note: args.note } : {})
+  };
+  const result = await getApiServices().runDomainCommand({
+    callerScope: context.userId,
+    commandName: "demand.updateTasteProfile",
+    idempotencyKey: deterministicIdempotencyKey("agent-chat-taste-profile", context.userId, input),
+    commandInput: input,
+    eventType: "demand.taste_profile_updated",
+    eventPayload: () => ({ userId: context.userId, note: args.note ?? null, occurredAt: new Date().toISOString() }),
+    execute: async (tx) => ({ profile: await tx.demand.updateTasteProfile(context.userId, input) })
+  });
+  const profile = result.response.profile as { physicsJson: Record<string, unknown>; tagWeightsJson: Record<string, unknown>; constitutionJson: Record<string, unknown> };
+  return {
+    updated: true,
+    physicsKeys: Object.keys(profile.physicsJson),
+    constitutionKeys: Object.keys(profile.constitutionJson),
+    tagCount: Object.keys(profile.tagWeightsJson).length,
+    summary: "Taste profile updated — the correction is now part of the auditable ledger and will shape scoring and curation.",
+    presentationInstructions: "Confirm the correction in one short sentence. Do not promise retroactive rescoring of existing matches.",
+    resultCount: 1
+  };
+}
+
+export async function recordMatchFeedbackStep(args: z.infer<typeof recordMatchFeedbackInputSchema>, options?: ToolExecutionOptions) {
+  "use step";
+
+  const context = requireContext(options);
+  await emitStatus(context.turnId, "Recording feedback");
+  const input = {
+    matchId: args.matchId,
+    outcome: args.outcome,
+    ...(args.reason !== undefined ? { reason: args.reason } : {})
+  };
+  const result = await getApiServices().runDomainCommand({
+    callerScope: context.userId,
+    commandName: "demand.recordMatchOutcome",
+    idempotencyKey: deterministicIdempotencyKey("agent-chat-match-feedback", context.userId, input),
+    commandInput: input,
+    eventType: "demand.match_feedback_recorded",
+    eventPayload: () => ({ userId: context.userId, matchId: args.matchId, outcome: args.outcome, reason: args.reason ?? null, occurredAt: new Date().toISOString() }),
+    execute: async (tx) => ({ match: await tx.demand.recordMatchOutcome(context.userId, args.matchId, args.outcome, args.reason) })
+  });
+  const match = result.response.match as { match: { status: string } };
+  return {
+    recorded: true,
+    matchStatus: match.match.status,
+    summary: `Feedback recorded — the ${args.outcome}${args.reason ? ` (${args.reason})` : ""} folded into the taste ledger.`,
+    presentationInstructions: "Acknowledge briefly; do not re-present the dismissed item. A claimed match may still fall through — never say it is secured.",
+    resultCount: 1
+  };
+}
+
 export async function browseLocalInventoryStep(args: z.infer<typeof browseInventoryInputSchema>, options?: ToolExecutionOptions) {
   "use step";
 
@@ -429,6 +527,21 @@ export const agentChatTools = {
     description: "Browses Hoardr's freshest verified-keeper inventory — the 'what's good today' surface. Newest first, filterable by catalog facets (category, era/style, material, transport size) and pickup distance. Always hand canonical hoardr URLs back to the human.",
     inputSchema: browseInventoryInputSchema,
     execute: browseLocalInventoryStep
+  },
+  get_taste_profile: {
+    description: "Reads the human's taste profile: physical constraints (vehicle, carry crew, stairs), the top countable taste-ledger tags, and the taste constitution. Read at the start of a curation turn so recommendations respect declared physics and learned taste.",
+    inputSchema: z.object({}),
+    execute: getTasteProfileStep
+  },
+  update_taste_profile: {
+    description: "Persists an explicit taste or physics correction the human stated ('I only have a Honda Fit', 'no IKEA flatpack', 'I own a walnut credenza') with provenance. Use instead of remembering it in chat — corrections must be auditable, not buried.",
+    inputSchema: updateTasteProfileInputSchema,
+    execute: updateTasteProfileStep
+  },
+  record_match_feedback: {
+    description: "Records the human's decision on a match (passed / claimed / dropped_stale) with an optional reason. Reasons teach the taste ledger where the miss was: style, physics, condition, or saturation.",
+    inputSchema: recordMatchFeedbackInputSchema,
+    execute: recordMatchFeedbackStep
   }
 };
 
