@@ -1,4 +1,4 @@
-import { MAX_TASTE_EVENTS, summarizeTaste, type TasteEvent, type TasteSummary } from "./taste-signals.shared";
+import { MAX_TASTE_EVENTS, summarizeTaste, type PileTapMeta, type TasteEvent, type TasteSummary } from "./taste-signals.shared";
 
 // Web mirror: localStorage is already durable device storage.
 const key = "hoardr:taste-signals";
@@ -22,8 +22,17 @@ function writeEvents(events: TasteEvent[]): void {
   }
 }
 
-export function recordPileTap(category?: string): void {
-  writeEvents([...readEvents(), { ...(category ? { category } : {}), ts: Date.now() }]);
+export function recordPileTap(category?: string, meta?: PileTapMeta): void {
+  const shown = meta?.shownListingIds?.filter((id) => id && id !== meta.listingId);
+  writeEvents([
+    ...readEvents(),
+    {
+      ...(meta?.listingId ? { listingId: meta.listingId } : {}),
+      ...(shown && shown.length > 0 ? { shownListingIds: [...new Set(shown)].slice(0, 18) } : {}),
+      ...(category ? { category } : {}),
+      ts: Date.now()
+    }
+  ]);
 }
 
 export function recordPileGem(): void {

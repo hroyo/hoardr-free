@@ -44,7 +44,7 @@ const GEM_CHANCE = 0.12;
 
 type PileContent =
   | { kind: "emoji"; emoji: string; category?: string }
-  | { kind: "photo"; uri: string; category?: string }
+  | { kind: "photo"; uri: string; listingId?: string; category?: string }
   | { kind: "gem" };
 
 function pickEmoji(): PileContent {
@@ -76,7 +76,12 @@ function makePileDeck() {
     }
     const photo = items[order.pop()!]!;
     const category = photo.canonicalCategory ?? photo.category;
-    return { kind: "photo", uri: photo.url, ...(category ? { category } : {}) };
+    return {
+      kind: "photo",
+      uri: photo.url,
+      ...(photo.listingId ? { listingId: photo.listingId } : {}),
+      ...(category ? { category } : {})
+    };
   };
 }
 
@@ -117,7 +122,23 @@ const DEPTH_OPACITY = { back: 0.5, mid: 0.8, front: 1 } as const;
 const DEPTH_Z = { back: 1, mid: 2, front: 3 } as const;
 const tossEase = Easing.bezier(0.23, 1, 0.32, 1);
 
-function PileItem({ slot, fieldWidth, fieldHeight, draw }: { slot: PileSlot; fieldWidth: number; fieldHeight: number; draw: () => PileContent }) {
+function PileItem({
+  slotIndex,
+  slot,
+  fieldWidth,
+  fieldHeight,
+  draw,
+  onSlotListingChange,
+  getShownListingIds
+}: {
+  slotIndex: number;
+  slot: PileSlot;
+  fieldWidth: number;
+  fieldHeight: number;
+  draw: () => PileContent;
+  onSlotListingChange: (slotIndex: number, listingId?: string) => void;
+  getShownListingIds: () => string[];
+}) {
   const colorTokens = useColorTokens();
   const reduced = useReducedMotion();
   const [item, setItem] = useState<PileContent>(draw);
@@ -162,7 +183,9 @@ function PileItem({ slot, fieldWidth, fieldHeight, draw }: { slot: PileSlot; fie
       }, 900);
       return;
     }
-    recordPileTap(item.category);
+    recordPileTap(item.category, item.kind === "photo"
+      ? { ...(item.listingId ? { listingId: item.listingId } : {}), shownListingIds: getShownListingIds() }
+      : undefined);
     const direction = slot.x < 0.45 ? -1 : slot.x > 0.55 ? 1 : Math.random() < 0.5 ? -1 : 1;
     translateX.set(withTiming(direction * fieldWidth * 0.8, { duration, easing: Easing.linear }));
     translateY.set(withSequence(
@@ -175,7 +198,12 @@ function PileItem({ slot, fieldWidth, fieldHeight, draw }: { slot: PileSlot; fie
       withTiming(0, { duration: duration - Math.round(duration * 0.5) })
     ));
     setTimeout(respawn, respawnMs);
-  }, [duration, item, fieldHeight, fieldWidth, opacity, respawn, respawnMs, rotate, scale, slot.depth, slot.rot, slot.x, translateX, translateY]);
+  }, [duration, fieldHeight, fieldWidth, getShownListingIds, item, opacity, respawn, respawnMs, rotate, scale, slot.depth, slot.rot, slot.x, translateX, translateY]);
+
+  useEffect(() => {
+    onSlotListingChange(slotIndex, item.kind === "photo" ? item.listingId : undefined);
+    return () => onSlotListingChange(slotIndex, undefined);
+  }, [item, onSlotListingChange, slotIndex]);
 
   // When photo items arrive after mount, emoji placeholders upgrade to real
   // listing photos — staggered so the pile fills in rather than snapping.
@@ -273,8 +301,13 @@ function PileItem({ slot, fieldWidth, fieldHeight, draw }: { slot: PileSlot; fie
 
 export function AuthItemPile() {
   const [area, setArea] = useState<{ width: number; height: number }>();
-  const drawRef = useRef<(() => PileContent) | undefined>(undefined);
-  drawRef.current ??= makePileDeck();
+  const [draw] = useState<() => PileContent>(() => makePileDeck());
+  const visibleListingsRef = useRef<Map<number, string>>(new Map());
+  const onSlotListingChange = useCallback((slotIndex: number, listingId?: string) => {
+    if (listingId) visibleListingsRef.current.set(slotIndex, listingId);
+    else visibleListingsRef.current.delete(slotIndex);
+  }, []);
+  const getShownListingIds = useCallback(() => [...visibleListingsRef.current.values()], []);
   const ready = area !== undefined && area.height > 0;
 
   return (
@@ -288,7 +321,16 @@ export function AuthItemPile() {
     >
       {ready
         ? PILE_SLOTS.map((slot, index) => (
-          <PileItem key={index} slot={slot} fieldWidth={area.width} fieldHeight={area.height} draw={drawRef.current!} />
+          <PileItem
+            key={index}
+            slotIndex={index}
+            slot={slot}
+            fieldWidth={area.width}
+            fieldHeight={area.height}
+            draw={draw}
+            onSlotListingChange={onSlotListingChange}
+            getShownListingIds={getShownListingIds}
+          />
         ))
         : null}
     </View>

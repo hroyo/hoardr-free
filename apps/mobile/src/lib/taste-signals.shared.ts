@@ -4,7 +4,18 @@
  * lives in taste-signals.{native,web}.ts (expo-sqlite kv-store / localStorage),
  * the same split as the onboarding flag. */
 
-export type TasteEvent = { category?: string; gem?: boolean; ts: number };
+export type TasteEvent = {
+  listingId?: string;
+  shownListingIds?: string[];
+  category?: string;
+  gem?: boolean;
+  ts: number;
+};
+
+export type PileTapMeta = {
+  listingId?: string;
+  shownListingIds?: string[];
+};
 
 export type TasteSummary = {
   /** Categories by tap count, most-dug first. */

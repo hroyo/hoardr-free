@@ -123,7 +123,7 @@ export async function fetchPublicListing(id: string): Promise<PublicListingView>
   return data.listing;
 }
 
-export type PilePhotoSample = { url: string; category?: string; canonicalCategory?: string; subcategory?: string };
+export type PilePhotoSample = { url: string; listingId?: string; category?: string; canonicalCategory?: string; subcategory?: string };
 
 /** Anonymous thumbnail sample for the guest sign-in pile — decorative only. */
 export async function fetchPilePhotoSample(limit = 24): Promise<PilePhotoSample[]> {
@@ -136,6 +136,7 @@ export async function fetchPilePhotoSample(limit = 24): Promise<PilePhotoSample[
         if (typeof record.url !== "string") return undefined;
         return {
           url: record.url,
+          ...(typeof record.listingId === "string" ? { listingId: record.listingId } : {}),
           ...(typeof record.canonicalCategory === "string" ? { canonicalCategory: record.canonicalCategory } : {}),
           ...(typeof record.subcategory === "string" ? { subcategory: record.subcategory } : {}),
           ...(typeof record.category === "string" ? { category: record.category } : {})
@@ -218,11 +219,13 @@ export async function createWant(input: {
 }
 
 
-export async function passMatch(matchId: string): Promise<void> {
+export type MatchPassReason = "not_my_style" | "too_far_or_heavy" | "bad_condition" | "already_have" | "other";
+
+export async function passMatch(matchId: string, reason?: MatchPassReason): Promise<void> {
   await request("/v1/demand/commands/pass-match", {
     method: "POST",
     idempotencyKey: `web-pass-${Date.now()}-${Math.random().toString(36).slice(2)}`,
-    body: { matchId }
+    body: { matchId, ...(reason ? { reason } : {}) }
   });
 }
 
