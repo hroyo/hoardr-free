@@ -38,7 +38,6 @@ const strongKeeperAnswers: JevAnswers = {
   material: { type: "choice", choice: "solid_wood", confidence: 0.9 },
   quantity_shape: { type: "choice", choice: "single_item" },
   weight_class: { type: "choice", choice: "25_60kg_heavy", confidence: 0.9 },
-  stairs: { type: "choice", choice: "unknown" },
   pickup_style: { type: "choice", choice: "porch_pickup", confidence: 0.9 },
   item_condition: { type: "score", score: 3.1, probabilities: { "3": 0.7, "4": 0.3 }, confidence: 0.9 },
   cleanability: { type: "score", score: 2.8, confidence: 0.9 },

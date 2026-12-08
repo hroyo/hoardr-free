@@ -4,7 +4,6 @@ import {
   CatalogMaterialSchema,
   CatalogQuantityShapeSchema,
   CatalogSizeClassSchema,
-  CatalogStairsSchema,
   CatalogTaxonomy,
   CatalogWeightClassSchema,
   type CatalogCanonicalCategory,
@@ -181,7 +180,8 @@ export const TIER1_JEV_QUESTIONS = {
     over_60kg_very_heavy: "Special effort or equipment — piano, safe, pool table, marble or armoire-class pieces.",
     unknown: "No weight signal — materials or item type not identifiable."
   }),
-  stairs: choice(CatalogStairsSchema.options, "What stair or elevator situation applies to the pickup, if stated?"),
+  // `stairs` removed (2026-12-10): fulfillment-domain and stated-text —
+  // inferStairs owns it via preferEvidence. Jev was coin-flipping none/unknown.
   // `pickup_style` + `urgency` removed (2026-12-10): fulfillment-domain
   // questions — and both are stated-text facts inferPickupStyle/inferDeadline
   // already own via preferEvidence. Jev answered unknown 0.77 anyway.
@@ -555,7 +555,7 @@ export class JevJudgeModelPort implements JudgeModelPort {
       mustGoByAt: null, // calendar math stays code-owned (plan §2 mustGoByAt hybrid)
       deadlineText,
       carryCrew: deriveCarryCrew(weightClass, sizeClass),
-      stairs: pickEnumHonest(answers["stairs"], CatalogStairsSchema.options, "unknown"),
+      stairs: "unknown", // stated stair facts are regex-owned (inferStairs wins via preferEvidence)
       weightClass
     };
     catalog.provenance = {
