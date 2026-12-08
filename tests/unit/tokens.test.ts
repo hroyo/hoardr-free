@@ -55,6 +55,17 @@ const rules: { name: string; re: RegExp; hint: string }[] = [
     name: "easing-literal",
     re: /cubic-bezier\(/,
     hint: "hardcoded easing curve — use easingTokens"
+  },
+  {
+    name: "font-size-literal",
+    re: /fontSize:\s*\d+|font-size:\s*\d+px/,
+    hint: "hardcoded font size — use typeScaleTokens",
+    skipPrefixes: ["apps/web/src/app/(marketing)/", "apps/web/src/components/machine/"]
+  },
+  {
+    name: "font-family-literal",
+    re: /fontFamily:\s*"[^"]+"/,
+    hint: "hardcoded font family — use fontFamilyTokens (Geist Mono for facts, never system monospace)"
   }
 ];
 
@@ -157,6 +168,7 @@ describe("design token discipline (DS-7)", () => {
         const hasFollowingStandaloneAllow = nextLine.startsWith("/*") && nextLine.endsWith("*/") && nextLine.includes(allowMarker);
         if (line.includes(allowMarker) || hasFollowingStandaloneAllow) return;
         for (const rule of rules) {
+          if ("skipPrefixes" in rule && rule.skipPrefixes?.some((prefix: string) => rel.startsWith(prefix))) continue;
           if (rule.re.test(line)) {
             findings.push(`${rel}:${index + 1} [${rule.name}] ${rule.hint}\n    ${line.trim()}`);
           }
