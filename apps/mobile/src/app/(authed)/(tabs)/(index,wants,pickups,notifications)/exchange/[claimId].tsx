@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ActivityIndicator, Pressable, ScrollView, Text, TextInput, View } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { colorTokens, radiusTokens } from "@hoardr/brand";
+import { colorTokens, radiusTokens, typeScaleTokens } from "@hoardr/brand";
 import * as Network from "expo-network";
 import { enqueueExchangeMessage, listExchangeOutbox } from "@/lib/exchange-outbox";
 import { useAuthSession } from "@/lib/auth-session";
@@ -206,8 +206,8 @@ export default function ExchangeScreen() {
         {exchange ? (
           <>
             <View style={{ gap: 6 }}>
-              <Text style={{ color: colorTokens.ink, fontSize: 28, fontWeight: "800" }}>{exchange.listing.title}</Text>
-              <Text style={{ color: colorTokens.scanCyan, fontSize: 13 }}>
+              <Text style={{ color: colorTokens.ink, fontSize: typeScaleTokens.title.size, fontWeight: "800" }}>{exchange.listing.title}</Text>
+              <Text style={{ color: colorTokens.scanCyan, fontSize: typeScaleTokens.caption.size }}>
                 {exchange.role === "giver" ? "You are giving this item" : "You claimed this item"} · {exchange.claim.status}
               </Text>
             </View>
@@ -215,26 +215,26 @@ export default function ExchangeScreen() {
             {leaseActive && lease ? (
               <View style={{ backgroundColor: colorTokens.surfaceRaised, borderRadius: radiusTokens.card, padding: 14, borderWidth: 1, borderColor: colorTokens.borderSubtle }}>
                 <Text style={{ color: colorTokens.scanCyan, fontWeight: "800" }}>Reserved · {lease.label}</Text>
-                <Text style={{ color: colorTokens.inkMuted, fontSize: 13, marginTop: 3 }}>Agree on a pickup window before the reservation lapses.</Text>
+                <Text style={{ color: colorTokens.inkMuted, fontSize: typeScaleTokens.caption.size, marginTop: 3 }}>Agree on a pickup window before the reservation lapses.</Text>
               </View>
             ) : null}
             {leaseExpired ? (
               <View style={{ backgroundColor: colorTokens.surfaceRaised, borderRadius: radiusTokens.card, padding: 14, borderWidth: 1, borderColor: colorTokens.borderSubtle }}>
                 <Text style={{ color: colorTokens.dangerRed, fontWeight: "800" }}>Reservation released</Text>
-                <Text style={{ color: colorTokens.inkMuted, fontSize: 13, marginTop: 3 }}>This reservation expired or was canceled, and the item is available again.</Text>
+                <Text style={{ color: colorTokens.inkMuted, fontSize: typeScaleTokens.caption.size, marginTop: 3 }}>This reservation expired or was canceled, and the item is available again.</Text>
               </View>
             ) : null}
 
             {disputed ? (
               <View style={{ backgroundColor: colorTokens.surfaceRaised, borderRadius: radiusTokens.card, padding: 16, borderWidth: 1, borderColor: colorTokens.dangerRed, gap: 4 }}>
-                <Text style={{ color: colorTokens.dangerRed, fontSize: 18, fontWeight: "800" }}>Exchange disputed</Text>
+                <Text style={{ color: colorTokens.dangerRed, fontSize: typeScaleTokens.headline.size, fontWeight: "800" }}>Exchange disputed</Text>
                 <Text style={{ color: colorTokens.inkMuted, lineHeight: 20 }}>A problem was reported in this exchange. The thread is closed and the reservation is released while the report is reviewed.</Text>
               </View>
             ) : null}
 
             {exchange.handoffComplete ? (
               <View style={{ backgroundColor: colorTokens.surfaceRaised, borderRadius: radiusTokens.card, padding: 16 }}>
-                <Text style={{ color: colorTokens.freeGreen, fontSize: 18, fontWeight: "800" }}>Pickup complete</Text>
+                <Text style={{ color: colorTokens.freeGreen, fontSize: typeScaleTokens.headline.size, fontWeight: "800" }}>Pickup complete</Text>
                 <Text style={{ color: colorTokens.inkMuted, marginTop: 4 }}>Both participants confirmed the handoff.</Text>
               </View>
             ) : exchange.waitingForOtherHandoffConfirmation ? (
@@ -252,14 +252,14 @@ export default function ExchangeScreen() {
             ) : !exchange.handoffComplete && !disputed ? (
               <View style={{ backgroundColor: colorTokens.surface, borderRadius: radiusTokens.card, padding: 16, borderWidth: 1, borderColor: colorTokens.borderSubtle, gap: 4 }}>
                 <Text style={{ color: colorTokens.inkMuted, fontWeight: "700" }}>Pickup details locked</Text>
-                <Text style={{ color: colorTokens.inkMuted, fontSize: 13, lineHeight: 19 }}>Exact pickup details unlock after a pickup window is accepted.</Text>
+                <Text style={{ color: colorTokens.inkMuted, fontSize: typeScaleTokens.caption.size, lineHeight: 19 }}>Exact pickup details unlock after a pickup window is accepted.</Text>
               </View>
             ) : null}
 
             {exchange.role === "giver" && !terminal ? (
               <View style={{ backgroundColor: colorTokens.surface, borderRadius: radiusTokens.card, padding: 16, borderWidth: 1, borderColor: colorTokens.borderSubtle, gap: 10 }}>
                 <Text style={{ color: colorTokens.ink, fontWeight: "800" }}>Exact pickup details</Text>
-                <Text style={{ color: colorTokens.inkMuted, fontSize: 13, lineHeight: 19 }}>
+                <Text style={{ color: colorTokens.inkMuted, fontSize: typeScaleTokens.caption.size, lineHeight: 19 }}>
                   You control these as the giver. They stay hidden from the claimant until a pickup window is accepted.
                 </Text>
                 {detailsEditing ? (
@@ -300,7 +300,7 @@ export default function ExchangeScreen() {
                 return (
                   <View key={turn.id} style={{ alignSelf: mine ? "flex-end" : "flex-start", maxWidth: "88%", backgroundColor: mine ? colorTokens.freeGreen : colorTokens.surface, borderColor: colorTokens.borderSubtle, borderWidth: mine ? 0 : 1, borderRadius: radiusTokens.card, padding: 13, gap: 5 }}>
                     <Text style={{ color: mine ? colorTokens.background : colorTokens.ink, lineHeight: 20 }}>{turnText(turn)}</Text>
-                    <Text style={{ color: mine ? colorTokens.background : colorTokens.inkMuted, fontSize: 11, opacity: 0.75 }}>{mine ? "You" : exchange.role === "claimant" ? "Giver" : "Claimant"} · {formatTime(turn.createdAt)}</Text>
+                    <Text style={{ color: mine ? colorTokens.background : colorTokens.inkMuted, fontSize: typeScaleTokens.caption.size, opacity: 0.75 }}>{mine ? "You" : exchange.role === "claimant" ? "Giver" : "Claimant"} · {formatTime(turn.createdAt)}</Text>
                   </View>
                 );
               })}
@@ -374,7 +374,7 @@ export default function ExchangeScreen() {
                       style={{ color: colorTokens.ink, backgroundColor: colorTokens.background, borderColor: colorTokens.borderSubtle, borderWidth: 1, borderRadius: radiusTokens.control, paddingHorizontal: 12, paddingVertical: 11, minHeight: 64, textAlignVertical: "top" }}
                     />
                     {reportConfirming ? (
-                      <Text style={{ color: colorTokens.dangerRed, fontSize: 13, lineHeight: 19 }}>
+                      <Text style={{ color: colorTokens.dangerRed, fontSize: typeScaleTokens.caption.size, lineHeight: 19 }}>
                         Reporting closes this exchange and releases the reservation. Press confirm again to file the report.
                       </Text>
                     ) : null}
@@ -389,7 +389,7 @@ export default function ExchangeScreen() {
                   </View>
                 ) : (
                   <Pressable onPress={() => setReportOpen(true)} style={{ alignSelf: "flex-start" }}>
-                    <Text style={{ color: colorTokens.inkMuted, fontSize: 13, textDecorationLine: "underline" }}>Report a problem</Text>
+                    <Text style={{ color: colorTokens.inkMuted, fontSize: typeScaleTokens.caption.size, textDecorationLine: "underline" }}>Report a problem</Text>
                   </Pressable>
                 )}
               </View>

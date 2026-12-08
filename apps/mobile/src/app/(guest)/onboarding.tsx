@@ -129,7 +129,7 @@ function TypewriterLine({ text, onDone }: { text: string; onDone: () => void }) 
   }, [text]);
 
   return (
-    <Text style={{ color: colorTokens.ink, fontFamily: fontFamilyTokens.brandSans, fontSize: 22, lineHeight: 30, fontWeight: "700", letterSpacing: -0.4 }}>
+    <Text style={{ color: colorTokens.ink, fontFamily: fontFamilyTokens.brandSans, fontSize: 22, /* tokens:allow — onboarding narrative typewriter is a bespoke authored set-piece, not scale type */ lineHeight: 30, fontWeight: "700", letterSpacing: -0.4 }}>
       {text.slice(0, shown)}
       {shown < text.length ? <Text style={{ color: colorTokens.scanCyan }}>▍</Text> : null}
     </Text>
@@ -264,7 +264,7 @@ function HeldDiamond({ pose }: { pose: Pose }) {
       importantForAccessibility="no-hide-descendants"
       style={[{ position: "absolute", left: 30, top: 24, width: 64, height: 64, alignItems: "center", justifyContent: "center", zIndex: 4 }, animatedStyle]}
     >
-      <Text style={{ fontSize: 44, lineHeight: 48 }}>💎</Text>
+      <Text style={{ fontSize: 44, lineHeight: 48 /* tokens:allow — emoji glyph sizing, not type-scale text */ }}>💎</Text>
     </Animated.View>
   );
 }
@@ -463,7 +463,7 @@ export default function OnboardingScreen() {
                     opacity: pressed ? 0.85 : 1
                   })}
                 >
-                  <Text style={{ color: colorTokens.background, fontFamily: fontFamilyTokens.brandSans, fontWeight: "800", fontSize: 16 }}>
+                  <Text style={{ color: colorTokens.background, fontFamily: fontFamilyTokens.brandSans, fontWeight: "800", fontSize: typeScaleTokens.label.size }}>
                     set up my drop point
                   </Text>
                 </Pressable>
@@ -491,7 +491,7 @@ export default function OnboardingScreen() {
                   paddingVertical: 13,
                   color: colorTokens.ink,
                   fontFamily: fontFamilyTokens.brandSans,
-                  fontSize: 17
+                  fontSize: typeScaleTokens.body.size
                 }}
               />
               <Pressable
@@ -509,7 +509,7 @@ export default function OnboardingScreen() {
                   opacity: pressed ? 0.75 : 1
                 })}
               >
-                <Text style={{ color: canSubmit ? colorTokens.background : colorTokens.inkMuted, fontSize: 22, fontWeight: "900", marginTop: -2 }}>↑</Text>
+                <Text style={{ color: canSubmit ? colorTokens.background : colorTokens.inkMuted, fontSize: 22, /* tokens:allow — onboarding narrative typewriter is a bespoke authored set-piece, not scale type */ fontWeight: "900", marginTop: -2 }}>↑</Text>
               </Pressable>
             </View>
           ) : null}

@@ -67,7 +67,7 @@ export default function PickupsScreen() {
             <KeeperCard tone="surface" padding={4}>
               <View style={{ gap: 9 }}>
                 <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start", gap: 12 }}>
-                  <Text style={{ color: colorTokens.ink, fontFamily: fontFamilyTokens.brandSans, fontSize: 20, lineHeight: 25, fontWeight: "700", flex: 1 }}>{listing.title}</Text>
+                  <Text style={{ color: colorTokens.ink, fontFamily: fontFamilyTokens.brandSans, fontSize: typeScaleTokens.headline.size, lineHeight: typeScaleTokens.headline.lineHeight, fontWeight: "700", flex: 1 }}>{listing.title}</Text>
                   <Chip label={claim.status.toLowerCase()} tone={claimTone(claim.status)} />
                 </View>
                 <Text style={{ color: colorTokens.scanCyan, fontFamily: fontFamilyTokens.brandSans, fontSize: typeScaleTokens.caption.size }}>

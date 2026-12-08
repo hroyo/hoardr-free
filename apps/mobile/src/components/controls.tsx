@@ -141,7 +141,7 @@ export function FormField({
               paddingHorizontal: 14,
               paddingVertical: 13,
               fontFamily: fontFamilyTokens.brandSans,
-              fontSize: 16,
+              fontSize: typeScaleTokens.body.size,
               minHeight: 48
             },
             inputProps.style as StyleProp<ViewStyle>
