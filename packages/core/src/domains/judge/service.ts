@@ -675,8 +675,10 @@ function emptyCatalogExtraction(risk: CatalogExtraction["risk"]): CatalogExtract
 
 export function mergeTier1Answers(deterministic: TypedJudgeAnswers, model: Tier1BatteryAnswers, options: { catalogExtractionEnabled?: boolean } = {}): TypedJudgeAnswers {
   const union = (a: string[], b: string[]) => [...new Set([...a, ...b.map((entry) => entry.toLowerCase())])];
-  const low = Math.min(model.estimatedFairValueLowCents, model.estimatedFairValueHighCents);
-  const high = Math.max(model.estimatedFairValueLowCents, model.estimatedFairValueHighCents);
+  // 0/0 is the model's explicit "no estimate" sentinel — the deterministic
+  // inferValue keyword range fills it; a real model estimate wins.
+  const low = model.estimatedFairValueHighCents === 0 ? deterministic.estimatedFairValueLowCents : Math.min(model.estimatedFairValueLowCents, model.estimatedFairValueHighCents);
+  const high = model.estimatedFairValueHighCents === 0 ? deterministic.estimatedFairValueHighCents : Math.max(model.estimatedFairValueLowCents, model.estimatedFairValueHighCents);
   const risk = {
     injectionAttempt: deterministic.injectionAttempt || model.injectionAttempt,
     scamSignals: model.scamSignals,

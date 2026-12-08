@@ -43,7 +43,6 @@ const strongKeeperAnswers: JevAnswers = {
   urgency: { type: "choice", choice: "deadline" },
   era_style: { type: "choice", choice: "mid_century" },
   item_condition: { type: "score", score: 3.1, probabilities: { "3": 0.7, "4": 0.3 }, confidence: 0.9 },
-  value_band: { type: "choice", choice: "fifty_to_200", confidence: 0.9 },
   cleanability: { type: "score", score: 2.8, confidence: 0.9 },
   renovation_effort: { type: "score", score: 0.5, confidence: 0.9 },
 };
@@ -125,11 +124,12 @@ describe("JevJudgeModelPort", () => {
     expect(result.answers.injectionAttempt).toBe(false);
   });
 
-  it("value band maps to honest cents bounds; notes carry the distributions", async () => {
+  it("no value estimate writes the 0/0 sentinel; notes carry the distributions", async () => {
     const port = new JevJudgeModelPort({ decide: stubDecide(strongKeeperAnswers) });
     const result = await port.runTier1Battery(baseInput);
-    expect(result.answers.estimatedFairValueLowCents).toBe(5_000);
-    expect(result.answers.estimatedFairValueHighCents).toBe(20_000);
+    // value_band question removed — 0/0 defers to inferValue's keyword range in mergeTier1Answers.
+    expect(result.answers.estimatedFairValueLowCents).toBe(0);
+    expect(result.answers.estimatedFairValueHighCents).toBe(0);
     expect(result.answers.notes).toContain("evidence 0.90");
     expect(result.answers.notes).toContain("scam 0.04");
   });

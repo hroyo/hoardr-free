@@ -210,18 +210,10 @@ export const TIER1_JEV_QUESTIONS = {
       "like-new — near mint, boxed, or barely used"
     ]
   } satisfies Experimental_DecisionQuestion,
-  value_band: choice(
-    ["worthless", "under_10", "ten_to_50", "fifty_to_200", "twohundred_to_1k", "over_1k"],
-    "Estimate the item's intrinsic used-market fair value band in USD, as if it were sold secondhand — even though this listing is free.",
-    {
-      worthless: "Effectively no resale value.",
-      under_10: "Under $10.",
-      ten_to_50: "$10–50.",
-      fifty_to_200: "$50–200.",
-      twohundred_to_1k: "$200–1,000.",
-      over_1k: "Over $1,000."
-    }
-  )
+  // `value_band` removed (2026-12-10): pricing free stuff from text was a
+  // coin-flip (low-conf ×7) — Jev can't appraise without brand/price context,
+  // and the deterministic inferValue keyword estimate covers stated cases.
+  // A real valuation channel is producer+market-comp work, not a guess.
 } satisfies Record<string, Experimental_DecisionQuestion>;
 
 /**
@@ -277,15 +269,6 @@ const CLEANABILITY_LEVELS = [
 const RENOVATION_LEVELS = [
   "zero_work", "light_prep", "cosmetic_refresh", "functional_repair", "heavy_restoration_or_salvage"
 ] as const;
-
-const VALUE_BAND_CENTS: Record<string, [number, number]> = {
-  worthless: [0, 500],
-  under_10: [0, 1_000],
-  ten_to_50: [1_000, 5_000],
-  fifty_to_200: [5_000, 20_000],
-  twohundred_to_1k: [20_000, 100_000],
-  over_1k: [100_000, 500_000]
-};
 
 /** Stamp each answer with the model's own confidence — the gateway returns it
  * under providerMetadata.typesafe.confidence keyed by question id. */
@@ -546,7 +529,7 @@ export class JevJudgeModelPort implements JudgeModelPort {
     // removed `evidence_sufficient` self-assessment noul. Unmeasured answers
     // count as the uninformative 0.5 prior; composite = evidence × (1−scam).
     const spineIds = [
-      "item_kind", "item_condition", "value_band",
+      "item_kind", "item_condition",
       "cleanability", "renovation_effort",
       "size_class", "material", "weight_class", "pickup_style"
     ];
@@ -564,7 +547,9 @@ export class JevJudgeModelPort implements JudgeModelPort {
     // Pixel-backed condition wins over the text-only score when the image
     // slice ran — the ablation showed condition is the known text weakness.
     const conditionLevel = scoreLevel(raw.imageAnswers?.["photo_item_condition"], 5) ?? scoreLevel(answers["item_condition"], 5);
-    const [valueLow, valueHigh] = VALUE_BAND_CENTS[choiceValue(answers["value_band"]) ?? ""] ?? [0, 5_000];
+    // No estimate: 0/0 is the explicit "unmeasured" sentinel — the merge
+    // falls back to the deterministic inferValue keyword range, and worth
+    // scoring treats 0 as unknown rather than a fabricated worthless band.
     const deadlineText = listingStateClaimsDeadlineText(input.listingState)
       ?? (decided(answers["deadline_beyond_claims"]) === true ? "deadline stated (unresolved text)" : null);
 
@@ -608,8 +593,8 @@ export class JevJudgeModelPort implements JudgeModelPort {
     return {
       normalizedCategory: itemType,
       conditionGrade: conditionLevel === undefined ? "unknown" : (CONDITION_LEVEL_TO_GRADE[conditionLevel] ?? "unknown"),
-      estimatedFairValueLowCents: valueLow,
-      estimatedFairValueHighCents: valueHigh,
+      estimatedFairValueLowCents: 0,
+      estimatedFairValueHighCents: 0,
       confidence,
       evidenceSufficient: evidenceP >= 0.5,
       injectionAttempt: false, // code-owned: regex + delimiters, never asked of Jev
