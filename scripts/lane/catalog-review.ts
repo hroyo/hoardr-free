@@ -313,13 +313,21 @@ function questionFlag(answer: JevAnswer | undefined): string {
   if (!answer) return "";
   if (answer.type === "refusal") return `<span class="qflag">refused</span>`;
   if (answer.type === "boolean" && Math.abs(answer.probability - 0.5) < 0.15) return `<span class="qflag">dead zone</span>`;
-  if (answer.type === "box" && (answer.confidence ?? 1) < 0.6) return `<span class="qflag">low conf</span>`;
-  if ((answer.type === "choice" || answer.type === "score") && answer.probabilities) {
+  // The model's own confidence (typesafe providerMetadata) is the calibrated
+  // signal; the top-2 margin is the fallback when confidence wasn't returned.
+  if ((answer.type === "choice" || answer.type === "score" || answer.type === "box") && answer.confidence !== undefined) {
+    if (answer.confidence < 0.5) return `<span class="qflag">low conf</span>`;
+  } else if ((answer.type === "choice" || answer.type === "score") && answer.probabilities) {
     const probs = Object.values(answer.probabilities).sort((a, b) => b - a);
     if (probs.length > 1 && probs[0]! - probs[1]! < 0.15) return `<span class="qflag">flat</span>`;
+    return `<span class="qflag dim">no conf</span>`;
   }
   if ((answer.type === "choice" || answer.type === "score") && !answer.probabilities) return `<span class="qflag dim">no dist</span>`;
   return "";
+}
+
+function confLabel(answer: JevAnswer): string {
+  return answer.confidence !== undefined ? ` <span class="qsub">conf ${answer.confidence.toFixed(2)}</span>` : "";
 }
 
 function questionRows(keys: string[], answers: Record<string, JevAnswer>, questions: Record<string, unknown> = TIER1_JEV_QUESTIONS): string {
@@ -338,20 +346,20 @@ function questionRows(keys: string[], answers: Record<string, JevAnswer>, questi
     if (answer.type === "boolean") {
       const p = answer.probability;
       const fired = p > 0.5;
-      return `${qhead}<div class="qans"><span class="prob">${p.toFixed(2)}</span>${probBar(p, 0.5, true)}<span class="qverdict">${fired ? "fires" : "clear"}</span></div></div>`;
+      return `${qhead}<div class="qans"><span class="prob">${p.toFixed(2)}</span>${probBar(p, 0.5, true)}<span class="qverdict">${fired ? "fires" : "clear"}</span>${confLabel(answer)}</div></div>`;
     }
     if (answer.type === "choice") {
       const dist = answer.probabilities
         ? Object.entries(answer.probabilities).sort((a, b) => b[1] - a[1])
           .map(([option, p]) => `<div class="opt"><span class="prob">${p.toFixed(2)}</span>${probBar(p, 0.5, false)}<span${option === answer.choice ? ' class="qpick"' : ""}>${escapeHtml(option)}</span></div>`).join("")
         : `<div class="opt"><span class="qsub">no distribution returned</span></div>`;
-      return `${qhead}<div class="qans"><strong>${escapeHtml(answer.choice)}</strong></div><div class="qdist">${dist}</div></div>`;
+      return `${qhead}<div class="qans"><strong>${escapeHtml(answer.choice)}</strong>${confLabel(answer)}</div><div class="qdist">${dist}</div></div>`;
     }
     const levels = answer.probabilities
       ? Object.entries(answer.probabilities).sort((a, b) => Number(a[0]) - Number(b[0]))
         .map(([level, p]) => `<div class="opt"><span class="prob">${p.toFixed(2)}</span>${probBar(p, 0.5, false)}<span>level ${escapeHtml(level)}</span></div>`).join("")
       : "";
-    return `${qhead}<div class="qans"><strong>score ${answer.score.toFixed(1)} / 4</strong></div>${levels ? `<div class="qdist">${levels}</div>` : ""}</div>`;
+    return `${qhead}<div class="qans"><strong>score ${answer.score.toFixed(1)} / 4</strong>${confLabel(answer)}</div>${levels ? `<div class="qdist">${levels}</div>` : ""}</div>`;
   }).join("");
 }
 

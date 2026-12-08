@@ -40,11 +40,16 @@ export type JevJudgeModelOptions = {
 const NOUL_TRUE_THRESHOLD = 0.5;
 
 export type JevAnswer =
-  | { type: "boolean"; probability: number }
-  | { type: "choice"; choice: string; probabilities?: Record<string, number> }
-  | { type: "score"; score: number; probabilities?: Record<string, number> }
+  | { type: "boolean"; probability: number; confidence?: number }
+  | { type: "choice"; choice: string; probabilities?: Record<string, number>; confidence?: number }
+  | { type: "score"; score: number; probabilities?: Record<string, number>; confidence?: number }
   | { type: "box"; box: { top: number; bottom: number; left: number; right: number }; confidence?: number }
-  | { type: "refusal" };
+  | { type: "refusal"; confidence?: number };
+
+/** Below this the model's own confidence marks the answer a coin flip —
+ * choices/scores report their honest coarse level instead of an argmax pick
+ * (cookbooks/classification_using_confidence: ≥0.9 → 93% vs 50% accurate). */
+const LOW_CONFIDENCE = 0.5;
 
 /** Raw battery output — per-question answers exactly as the decision model
  * returned them, before the mapped-boolean bridge flattens them into
@@ -267,6 +272,17 @@ const VALUE_BAND_CENTS: Record<string, [number, number]> = {
   over_1k: [100_000, 500_000]
 };
 
+/** Stamp each answer with the model's own confidence — the gateway returns it
+ * under providerMetadata.typesafe.confidence keyed by question id. */
+function withConfidence(answers: Record<string, JevAnswer>, metadata: unknown): Record<string, JevAnswer> {
+  const confidence = (metadata as { typesafe?: { confidence?: Record<string, number> } } | undefined)?.typesafe?.confidence;
+  if (!confidence) return answers;
+  return Object.fromEntries(Object.entries(answers).map(([key, answer]) => [
+    key,
+    confidence[key] !== undefined ? { ...answer, confidence: confidence[key] } : answer
+  ]));
+}
+
 function bool(answer: JevAnswer | undefined): number | undefined {
   return answer?.type === "boolean" ? answer.probability : undefined;
 }
@@ -283,6 +299,13 @@ function choiceValue(answer: JevAnswer | undefined): string | undefined {
 function pickEnum<T extends string>(answer: JevAnswer | undefined, options: readonly T[], fallback: T): T {
   const value = choiceValue(answer);
   return value && (options as readonly string[]).includes(value) ? value as T : fallback;
+}
+
+/** pickEnum + the honesty gate — a low-confidence pick reports the fallback
+ * ("unknown") instead of writing a coin-flip into attrs as if it were fact. */
+function pickEnumHonest<T extends string>(answer: JevAnswer | undefined, options: readonly T[], fallback: T): T {
+  if ((answer?.confidence ?? 1) < LOW_CONFIDENCE) return fallback;
+  return pickEnum(answer, options, fallback);
 }
 
 function scoreLevel(answer: JevAnswer | undefined, levels: number): number | undefined {
@@ -348,7 +371,7 @@ export class JevJudgeModelPort implements JudgeModelPort {
       : state;
 
     const first = await this.decide({ model: this.model as never, state: state as never, questions: TIER1_JEV_QUESTIONS as never });
-    const answers = first.answers as Record<string, JevAnswer>;
+    const answers = withConfidence(first.answers as Record<string, JevAnswer>, first.providerMetadata);
     const usage = {
       inputTokens: first.usage?.inputTokens ?? 0,
       outputTokens: first.usage?.outputTokens ?? 0
@@ -366,7 +389,7 @@ export class JevJudgeModelPort implements JudgeModelPort {
           state: imageState as never,
           questions: TIER1_JEV_IMAGE_QUESTIONS as never,
           headers: { "TypeSafe-Danger-Zone-Images": "true" }
-        } as never).then((result) => ({ answers: result.answers as Record<string, JevAnswer>, usage: result.usage }), (error: unknown) => ({ error: error instanceof Error ? error.message : String(error) })),
+        } as never).then((result) => ({ answers: withConfidence(result.answers as Record<string, JevAnswer>, result.providerMetadata), usage: result.usage }), (error: unknown) => ({ error: error instanceof Error ? error.message : String(error) })),
         this.decideBoxQuestions(imageState as never).then((result) => result, (error: unknown) => ({ error: error instanceof Error ? error.message : String(error) }))
       ]);
       const merged = { ...("answers" in supported ? supported.answers : {}), ...("answers" in boxed ? boxed.answers : {}) };
@@ -379,11 +402,14 @@ export class JevJudgeModelPort implements JudgeModelPort {
 
     // Hierarchical itemType — the narrow question only makes sense scoped to
     // the coarse winner (plan §2: flat 47-way Choice diffuses top-prob). The
-    // photo's own category vote wins when present.
-    const imageKind = choiceValue(imageAnswers?.["photo_item_kind"]);
-    const canonical = imageKind && (CatalogCanonicalCategorySchema.options as readonly string[]).includes(imageKind)
-      ? imageKind as typeof CatalogCanonicalCategorySchema.options[number]
-      : pickEnum(answers["item_kind"], CatalogCanonicalCategorySchema.options, "miscellaneous");
+    // photo's own category vote wins when present. Confidence gates the
+    // descent (cookbooks/classification_using_confidence): a low-confidence
+    // branch reports the honest coarse level instead of committing — and the
+    // scoped subcategory call is never spent on a coin flip.
+    const kindAnswer = imageAnswers?.["photo_item_kind"] ?? answers["item_kind"];
+    const canonical = (kindAnswer?.confidence ?? 1) >= LOW_CONFIDENCE
+      ? pickEnum(kindAnswer, CatalogCanonicalCategorySchema.options, "miscellaneous")
+      : "miscellaneous";
     let itemType: CatalogItemType = "miscellaneous";
     let subcategoryAnswers: Record<string, JevAnswer> | undefined;
     if (canonical !== "miscellaneous") {
@@ -395,8 +421,9 @@ export class JevJudgeModelPort implements JudgeModelPort {
           item_subtype: choice([...subcategories], `Within "${canonical}", which subcategory best describes the item?`)
         } as never
       });
-      subcategoryAnswers = second.answers as Record<string, JevAnswer>;
-      const picked = choiceValue(subcategoryAnswers["item_subtype"]);
+      subcategoryAnswers = withConfidence(second.answers as Record<string, JevAnswer>, second.providerMetadata);
+      const subtypeAnswer = subcategoryAnswers["item_subtype"];
+      const picked = (subtypeAnswer?.confidence ?? 1) >= LOW_CONFIDENCE ? choiceValue(subtypeAnswer) : undefined;
       if (picked && (subcategories as readonly string[]).includes(picked)) {
         itemType = `${canonical}.${picked}` as CatalogItemType;
       }
@@ -513,23 +540,23 @@ export class JevJudgeModelPort implements JudgeModelPort {
 
     const catalog = emptyTier1CatalogExtraction(itemType);
     catalog.physical = {
-      sizeClass: pickEnum(answers["size_class"], CatalogSizeClassSchema.options, "unknown"),
+      sizeClass: pickEnumHonest(answers["size_class"], CatalogSizeClassSchema.options, "unknown"),
       dimensionsCm: null, // code-verified facts own dimensions — merge prefers them
-      material: pickEnum(answers["material"], CatalogMaterialSchema.options, "unknown"),
-      completeness: pickEnum(answers["completeness"], CatalogCompletenessSchema.options, "unknown"),
-      quantityShape: pickEnum(answers["quantity_shape"], CatalogQuantityShapeSchema.options, "unknown")
+      material: pickEnumHonest(answers["material"], CatalogMaterialSchema.options, "unknown"),
+      completeness: pickEnumHonest(answers["completeness"], CatalogCompletenessSchema.options, "unknown"),
+      quantityShape: pickEnumHonest(answers["quantity_shape"], CatalogQuantityShapeSchema.options, "unknown")
     };
     catalog.logistics = {
-      pickupStyle: pickEnum(answers["pickup_style"], CatalogPickupStyleSchema.options, "unknown"),
-      urgency: pickEnum(answers["urgency"], CatalogUrgencySchema.options, "unknown"),
+      pickupStyle: pickEnumHonest(answers["pickup_style"], CatalogPickupStyleSchema.options, "unknown"),
+      urgency: pickEnumHonest(answers["urgency"], CatalogUrgencySchema.options, "unknown"),
       mustGoByAt: null, // calendar math stays code-owned (plan §2 mustGoByAt hybrid)
       deadlineText,
-      carryCrew: pickEnum(answers["carry_crew"], CatalogCarryCrewSchema.options, "unknown"),
-      stairs: pickEnum(answers["stairs"], CatalogStairsSchema.options, "unknown")
+      carryCrew: pickEnumHonest(answers["carry_crew"], CatalogCarryCrewSchema.options, "unknown"),
+      stairs: pickEnumHonest(answers["stairs"], CatalogStairsSchema.options, "unknown")
     };
     catalog.provenance = {
       brand: null, // free-text brand stays regex-owned — Jev emits no prose
-      eraStyle: pickEnum(answers["era_style"], CatalogEraStyleSchema.options, "unknown"),
+      eraStyle: pickEnumHonest(answers["era_style"], CatalogEraStyleSchema.options, "unknown"),
       originalPriceCents: null
     };
 
