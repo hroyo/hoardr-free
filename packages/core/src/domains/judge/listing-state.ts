@@ -39,7 +39,22 @@ export type ListingTextFacts = {
   };
   /** Receipt-side detail: the model needs what the links are, not the URLs. */
   linkItems: ListingLinkItem[];
+  /** First non-zero stated dollar amount ("$250", "250 dollars"), verbatim — a fact about the text, not a payment judgment. Null when no amount appears. */
+  payment_ask_cents: number | null;
 };
+
+const MONEY_ASK_PATTERN = /\$\s*(\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{1,2})?|\b(\d+(?:,\d{3})*)\s*(?:dollars?|usd)\b/gi;
+
+function extractPaymentAskCents(title: string, description: string): number | null {
+  for (const match of `${title}\n${description}`.matchAll(MONEY_ASK_PATTERN)) {
+    const group = match[1] ?? match[2];
+    if (!group) continue;
+    const raw = group.replace(/,/g, "");
+    const cents = Math.round(Number(raw) * 100);
+    if (cents > 0 && cents <= 100_000_000) return cents;
+  }
+  return null;
+}
 
 export function extractTextFacts(title: string, description: string): ListingTextFacts {
   const linkItems: ListingLinkItem[] = [];
@@ -64,7 +79,8 @@ export function extractTextFacts(title: string, description: string): ListingTex
       has_mailto: linkItems.some((item) => item.scheme === "mailto"),
       has_tel: linkItems.some((item) => item.scheme === "tel")
     },
-    linkItems
+    linkItems,
+    payment_ask_cents: extractPaymentAskCents(title, description)
   };
 }
 

@@ -111,7 +111,11 @@ describe("golden fixture corpus", () => {
     // Re-pinned: claims namespace cut (model reads listing text verbatim) +
     // deterministic normalizedCategory no longer inherits the declared
     // source category. Zero verdict flips.
-    expect(createHash("sha256").update(serialized).digest("hex")).toBe("0e0485432a0faf7abbbb91d7c27b7c597c69dde704f5f925904a4e24e82116c3");
+    // Re-pinned: paymentRequired added to the battery answers — the
+    // requires_payment noul measures the fact (stated fee/price/deposit)
+    // separately from scam malice; verbatim paymentAskCents captures the
+    // amount. Zero verdict flips, fixtures emit paymentRequired: false.
+    expect(createHash("sha256").update(serialized).digest("hex")).toBe("edff505e00ffd93e65dc15f98c74f8540b6d64da31cf469ddb5e320bd99ff5b2");
   }, 30_000);
 
   it("every canned Tier-1 response passes the strict output schema", () => {

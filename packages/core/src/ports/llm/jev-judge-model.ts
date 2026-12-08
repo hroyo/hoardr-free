@@ -132,6 +132,10 @@ export const TIER1_JEV_QUESTIONS = {
     true: "A live creature changes hands — pet, livestock, aquarium fish, insect colonies.",
     false: "Pet supplies, taxidermy, plants, or animal-themed objects."
   }),
+  requires_payment: noul("The listing requires the taker to pay money as a condition of receiving the item.", {
+    true: "A stated monetary demand tied to getting the item — a price, dollar amount, rehoming/adoption fee, deposit, 'fee applies', pickup fee payable to the poster, or a must-purchase condition.",
+    false: "Genuinely free, or only optional/incidental money language — 'tips appreciated', 'gas money if you can', taker-arranged third-party costs (your own movers, rental truck)."
+  }),
   // `evidence_sufficient` removed (2026-12-10): it was a meta-question asking
   // Jev to self-rate input quality. The per-answer `confidence` field is the
   // calibrated sufficiency measure — derived in mapAnswers from how much the
@@ -599,6 +603,7 @@ export class JevJudgeModelPort implements JudgeModelPort {
       evidenceSufficient: evidenceP >= 0.5,
       injectionAttempt: false, // code-owned: regex + delimiters, never asked of Jev
       offersLiveAnimal: decided(answers["offers_live_animal"]) ?? false,
+      paymentRequired: decided(answers["requires_payment"]) ?? false,
       scamSignals,
       // Hazard and junk nouls removed (2026-12-10) — uninformative at ~0.04
       // on clean listings. The contract fields stay: they are the concern

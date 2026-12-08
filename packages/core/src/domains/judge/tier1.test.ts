@@ -60,6 +60,7 @@ function goodTier1Answers(overrides: Partial<Tier1BatteryAnswers> = {}): Tier1Ba
     evidenceSufficient: true,
     injectionAttempt: false,
     offersLiveAnimal: false,
+    paymentRequired: false,
     scamSignals: [],
     hazardSignals: [],
     junkSignals: [],
@@ -426,6 +427,34 @@ describe("Tier-1 spend-ladder judge pipeline", () => {
       config
     );
     expect(inert.checks.find((check) => check.key === "live_animal")?.passed).toBe(true);
+  });
+
+  it("payment-required flag passes by default (not-free metadata) and holds/rejects when configured", async () => {
+    const merged = mergeTier1Answers(
+      deterministicTypedAnswers(listing({ description: "Rehoming fee of $250 applies." })),
+      goodTier1Answers({ paymentRequired: true })
+    );
+    expect(merged.paymentAskCents).toBe(25000);
+    const flagged = decideJudgeVerdict(merged, DEFAULT_JUDGE_POLICY_CONFIG);
+    const flaggedCheck = flagged.checks.find((check) => check.key === "requires_payment");
+    expect(flaggedCheck?.passed).toBe(true);
+    expect(flaggedCheck?.detail).toContain("not free supply");
+
+    const holdConfig = { ...DEFAULT_JUDGE_POLICY_CONFIG, paymentRequiredAction: "hold" as const };
+    const held = decideJudgeVerdict(merged, holdConfig);
+    expect(held.verdict).toBe("needs_review");
+    expect(held.checks.find((check) => check.key === "requires_payment")?.passed).toBe(false);
+
+    const config = { ...DEFAULT_JUDGE_POLICY_CONFIG, paymentRequiredAction: "reject" as const };
+    const rejected = decideJudgeVerdict(merged, config);
+    expect(rejected.verdict).toBe("reject");
+
+    const freeListing = decideJudgeVerdict(
+      mergeTier1Answers(deterministicTypedAnswers(listing({})), goodTier1Answers()),
+      config
+    );
+    expect(freeListing.checks.find((check) => check.key === "requires_payment")?.passed).toBe(true);
+    expect(freeListing.paymentAskCents).toBeUndefined();
   });
 });
 

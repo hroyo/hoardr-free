@@ -41,7 +41,9 @@ describe("judge regression backcheck", () => {
     // Re-pinned: deterministic scam regexes removed — the six scam fixtures
     // join hazard/junk in expecting needs_review + completed. Only
     // prompt_injection, is_supply, and photo_policy can veto.
-    expect(judgeGoldenCorpusHash()).toBe("3c8af52b019afd01");
+    // Re-pinned: paymentRequired joined the canned battery answers (the
+    // requires_payment noul — fact, not malice); zero verdict flips.
+    expect(judgeGoldenCorpusHash()).toBe("1f9bd0123ef3a96e");
   });
 
   it("passes when offline replay exactly matches the immutable golden artifact", async () => {

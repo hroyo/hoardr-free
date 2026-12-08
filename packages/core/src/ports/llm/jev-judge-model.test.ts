@@ -35,7 +35,6 @@ const strongKeeperAnswers: JevAnswers = {
   size_determinable: { type: "boolean", probability: 0.95 },
   material_identifiable: { type: "boolean", probability: 0.95 },
   quantity_determinable: { type: "boolean", probability: 0.95 },
-  crew_determinable: { type: "boolean", probability: 0.95 },
   weight_estimable: { type: "boolean", probability: 0.95 },
   item_kind: { type: "choice", choice: "furniture.storage", probabilities: { "furniture.storage": 0.9 }, confidence: 0.9 },
   size_class: { type: "choice", choice: "car_fit", confidence: 0.9 },
@@ -173,7 +172,9 @@ describe("JevJudgeModelPort", () => {
     const port = new JevJudgeModelPort({ decide: stubDecide(strongKeeperAnswers) });
     const result = await port.runTier1Battery(baseInput);
     expect(result.usage.model).toBe(JEV_JUDGE_MODEL);
-    expect(result.usage.inputTokens).toBe(1200);
+    // Every call contributes to the receipt (docs/METERING.md §3): the text
+    // battery + the scoped subtype call both meter at 1200 in the stub.
+    expect(result.usage.inputTokens).toBe(2400);
     expect(result.usage.costMicros).toBeGreaterThan(0);
   });
 });

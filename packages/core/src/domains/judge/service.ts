@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { type CatalogExtraction, type ConditionGrade, type JudgeReceipt, type JudgeVerdict, type Listing, type PolicyVersion } from "@hoardr/contracts";
+import { type CatalogCarryCrew, type CatalogExtraction, type ConditionGrade, type JudgeReceipt, type JudgeVerdict, type Listing, type PolicyVersion } from "@hoardr/contracts";
 import { z } from "zod";
 import {
   compromisedByInjectionAnswers,
@@ -42,6 +42,7 @@ export type JudgePolicyConfig = {
   maxPostAgeHours?: number;
   /** Consequence when the model reports the listing offers a living animal. Absent → hold (park for review); "reject" escalates to kill. */
   liveAnimalAction?: "hold" | "reject" | "ignore";
+  paymentRequiredAction?: "hold" | "reject" | "ignore";
 };
 
 /**
@@ -75,7 +76,8 @@ export const JudgePolicyConfigJsonSchema = z.strictObject({
   requireTier1ForKeeper: z.boolean(),
   catalogExtractionEnabled: z.boolean().optional(),
   maxPostAgeHours: z.number().positive().optional(),
-  liveAnimalAction: z.enum(["hold", "reject", "ignore"]).optional()
+  liveAnimalAction: z.enum(["hold", "reject", "ignore"]).optional(),
+  paymentRequiredAction: z.enum(["hold", "reject", "ignore"]).optional()
 });
 
 function decisionConfigJson(config: JudgePolicyConfig): Record<string, unknown> {
@@ -87,7 +89,8 @@ function decisionConfigJson(config: JudgePolicyConfig): Record<string, unknown> 
     requireTier1ForKeeper: config.requireTier1ForKeeper ?? true,
     ...(config.catalogExtractionEnabled ? { catalogExtractionEnabled: true } : {}),
     ...(config.maxPostAgeHours !== undefined ? { maxPostAgeHours: config.maxPostAgeHours } : {}),
-    ...(config.liveAnimalAction !== undefined ? { liveAnimalAction: config.liveAnimalAction } : {})
+    ...(config.liveAnimalAction !== undefined ? { liveAnimalAction: config.liveAnimalAction } : {}),
+    ...(config.paymentRequiredAction !== undefined ? { paymentRequiredAction: config.paymentRequiredAction } : {})
   };
 }
 
@@ -131,7 +134,8 @@ export function parseJudgePolicyConfigJson(configJson: Record<string, unknown>):
       requireTier1ForKeeper: parsed.data.requireTier1ForKeeper,
       catalogExtractionEnabled: parsed.data.catalogExtractionEnabled ?? false,
       ...(parsed.data.maxPostAgeHours !== undefined ? { maxPostAgeHours: parsed.data.maxPostAgeHours } : {}),
-      ...(parsed.data.liveAnimalAction !== undefined ? { liveAnimalAction: parsed.data.liveAnimalAction } : {})
+      ...(parsed.data.liveAnimalAction !== undefined ? { liveAnimalAction: parsed.data.liveAnimalAction } : {}),
+      ...(parsed.data.paymentRequiredAction !== undefined ? { paymentRequiredAction: parsed.data.paymentRequiredAction } : {})
     }
   };
 }
@@ -217,6 +221,8 @@ export type TypedJudgeAnswers = {
   postAgeHours?: number;
   /** Model-extracted fact: the listing offers a living animal. Undefined when no model call ran; the deterministic tier never guesses this. */
   offersLiveAnimal?: boolean;
+  /** Model-extracted fact: the taker must pay money to get the item — a stated price, fee, or deposit. On a free-stuff exchange this is a not-free flag, not a scam judgment. */
+  paymentRequired?: boolean;
   /** Model-emitted concerns — evidence for review, never an execution order. */
   modelScamSignals?: string[];
   modelHazardSignals?: string[];
@@ -237,6 +243,8 @@ export type TypedJudgeAnswers = {
   hasClSelfLink?: boolean;
   hasMailto?: boolean;
   hasTel?: boolean;
+  /** First non-zero stated dollar amount, verbatim from the text — the "$250" in a rehoming fee. A fact about the text; `requires_payment`/`paymentRequired` own the judgment. */
+  paymentAskCents?: number;
   /** Receipt-only detail: full per-link records. The model gets domains. */
   linkItems?: import("./listing-state.js").ListingLinkItem[];
   clustered?: boolean;
@@ -285,6 +293,22 @@ function extractDimensionsCm(text: string): CatalogDimensions | null {
   return Object.keys(dimensions).length === 0 ? null : dimensions;
 }
 
+const CREW_WORD_NUMBERS: Record<string, number> = {
+  one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10
+};
+const CREW_COUNT_PATTERN = /\b(\d+|one|two|three|four|five|six|seven|eight|nine|ten)\s*[- ]?\s*(?:people|persons?|helpers?)\b/i;
+
+/** Literal stated crew — verbatim "needs 3 people to carry", "two-person lift".
+ * The post must state the number itself; no statement is unknown, never a guess.
+ * Weight/size derivation lives on the model side (deriveCarryCrew); this wins
+ * via preferEvidence because deterministic evidence outranks it. */
+function inferCarryCrew(text: string): CatalogCarryCrew {
+  const match = CREW_COUNT_PATTERN.exec(text);
+  if (!match) return "unknown";
+  const n = Number(match[1]) || CREW_WORD_NUMBERS[match[1]!.toLowerCase()] || 0;
+  return n <= 1 ? "one_person" : n === 2 ? "two_person" : "crew_or_movers";
+}
+
 /** Literal-only deterministic extraction: code captures verbatim stated text
  * (brand names, dimension strings) and stays silent on every semantic enum —
  * interpreting "walk-up" or "must go by Sunday" is the model's job, and the
@@ -300,7 +324,7 @@ function deterministicCatalogExtraction(text: string, risk: CatalogExtraction["r
       quantityShape: "unknown"
     },
     logistics: {
-      carryCrew: "unknown",
+      carryCrew: inferCarryCrew(text),
       weightClass: "unknown"
     },
     friction: {
@@ -360,6 +384,7 @@ export function deterministicTypedAnswers(listing: Listing): TypedJudgeAnswers &
     hasClSelfLink: facts.links.has_cl_self_link,
     hasMailto: facts.links.has_mailto,
     hasTel: facts.links.has_tel,
+    ...(facts.payment_ask_cents !== null ? { paymentAskCents: facts.payment_ask_cents } : {}),
     linkItems: facts.linkItems,
     // Every listing gets a clusterId (singletons get fresh ones at ingest), so
     // presence of the column is meaningless — attributesJson.dedupe is written
@@ -416,6 +441,7 @@ export function decideJudgeVerdict(answers: TypedJudgeAnswers, config: JudgePoli
     { key: "model_confirmation", passed: modelConfidence !== undefined, consequence: "hold", detail: modelConfidence === undefined ? "no completed Tier-1 model confirmation" : "model call completed" },
     { key: "model_flags_concern", passed: modelConcerns.length === 0, consequence: "hold", detail: modelConcerns.length ? `model flags: ${modelConcerns.join("; ")}` : "no model-flagged concerns" },
     { key: "live_animal", passed: answers.offersLiveAnimal !== true || (config.liveAnimalAction ?? "ignore") === "ignore", consequence: config.liveAnimalAction === "reject" ? "reject" : "hold", detail: answers.offersLiveAnimal === true ? "listing offers a living animal — metadata flag only; the UI filter consumes it" : "no live animal offered" },
+    { key: "requires_payment", passed: answers.paymentRequired !== true || (config.paymentRequiredAction ?? "ignore") === "ignore", consequence: config.paymentRequiredAction === "reject" ? "reject" : "hold", detail: answers.paymentRequired === true ? "listing demands payment for the item — not free supply; metadata flag, the policy/UI consumes it" : "no payment required" },
     { key: "model_finds_evidence_sufficient", passed: answers.evidenceSufficient !== false, consequence: "hold", detail: answers.evidenceSufficient === false ? "model judged the evidence insufficient" : "no model insufficiency claim" },
     { key: "model_strictness", passed: modelConfidence === undefined || modelConfidence >= config.minKeeperConfidence, consequence: "hold", detail: modelConfidence !== undefined && modelConfidence < config.minKeeperConfidence ? `model confidence ${modelConfidence.toFixed(2)} below threshold ${config.minKeeperConfidence.toFixed(2)}` : "within strictness threshold" }
   ];
@@ -522,6 +548,7 @@ export function mergeTier1Answers(deterministic: TypedJudgeAnswers, model: Tier1
     ...(deterministic.postAgeHours !== undefined ? { postAgeHours: deterministic.postAgeHours } : {}),
     injectionAttempt: risk.injectionAttempt,
     offersLiveAnimal: model.offersLiveAnimal,
+    paymentRequired: model.paymentRequired,
     ...(model.scamSignals.length > 0 ? { modelScamSignals: model.scamSignals.map((entry) => entry.toLowerCase()) } : {}),
     ...(model.hazardSignals.length > 0 ? { modelHazardSignals: model.hazardSignals.map((entry) => entry.toLowerCase()) } : {}),
     ...(model.junkSignals.length > 0 ? { modelJunkSignals: model.junkSignals.map((entry) => entry.toLowerCase()) } : {}),
@@ -538,6 +565,7 @@ export function mergeTier1Answers(deterministic: TypedJudgeAnswers, model: Tier1
     ...(deterministic.hasClSelfLink !== undefined ? { hasClSelfLink: deterministic.hasClSelfLink } : {}),
     ...(deterministic.hasMailto !== undefined ? { hasMailto: deterministic.hasMailto } : {}),
     ...(deterministic.hasTel !== undefined ? { hasTel: deterministic.hasTel } : {}),
+    ...(deterministic.paymentAskCents !== undefined ? { paymentAskCents: deterministic.paymentAskCents } : {}),
     ...(deterministic.linkItems ? { linkItems: deterministic.linkItems } : {}),
     ...(deterministic.clustered !== undefined ? { clustered: deterministic.clustered } : {})
   };

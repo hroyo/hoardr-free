@@ -298,8 +298,8 @@ async function runLivePipeline(row: ReviewRow, config: JudgePolicyConfig, port: 
 const QUESTION_GROUPS: Array<[string, string[]]> = [
   ["integrity & judgment", ["scam_or_commercial", "offers_live_animal"]],
   ["signal nouls", ["scam_wire_transfer", "scam_shipping_or_delivery_fee"]],
-  ["determinability gates", ["item_identifiable", "size_determinable", "material_identifiable", "quantity_determinable", "crew_determinable", "weight_estimable"]],
-  ["catalog & extraction", ["item_kind", "size_class", "material", "quantity_shape", "weight_class", "carry_crew", "item_condition"]],
+  ["determinability gates", ["item_identifiable", "size_determinable", "material_identifiable", "quantity_determinable", "weight_estimable"]],
+  ["catalog & extraction", ["item_kind", "size_class", "material", "quantity_shape", "weight_class", "item_condition"]],
   ["friction & livability", ["cleanability", "renovation_effort"]]
 ];
 
@@ -537,8 +537,8 @@ function photoVariant(variants: Record<string, unknown>): { key: string; label: 
  * panel tags rows with it and omits fields nothing can fill. */
 const FIELD_SOURCE: Record<string, string> = {
   "physical.sizeClass": "jev", "physical.dimensionsCm": "literal", "physical.material": "jev",
-  "physical.quantityShape": "jev",
-  "logistics.carryCrew": "jev", "logistics.weightClass": "jev",
+  "physical.quantityShape": "jev+pixels",
+  "logistics.carryCrew": "derived+literal", "logistics.weightClass": "jev",
   "friction.cleanability": "jev", "friction.renovationEffort": "jev"
 };
 
@@ -584,6 +584,8 @@ function batteryPanelHtml(row: ReviewRow, battery: BatteryView): string {
     ["evidence sufficient", answers.evidenceSufficient],
     ["injection attempt", answers.injectionAttempt],
     ["live animal", answers.offersLiveAnimal],
+    ["payment required", answers.paymentRequired],
+    ["payment ask $", answers.paymentAskCents !== undefined ? answers.paymentAskCents / 100 : undefined],
     ["normalized category", answers.normalizedCategory]
   ];
   const signalRows: Array<[string, unknown]> = [
