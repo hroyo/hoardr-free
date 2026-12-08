@@ -80,9 +80,9 @@ describe("listing image processing", () => {
     expect(processed.dominantHex).toMatch(/^#[0-9a-f]{6}$/);
     expect(processed.phash).toMatch(/^[0-9a-f]{16}$/);
     expect(processed.dhash).toMatch(/^[0-9a-f]{16}$/);
-    expect(processed.variants.map((variant) => variant.variant)).toEqual(["thumb", "card", "full"]);
+    expect(processed.variants.map((variant) => variant.variant)).toEqual(["thumb", "card", "full", "model"]);
     for (const variant of processed.variants) {
-      expect(variant.contentType).toBe("image/webp");
+      expect(variant.contentType).toBe(variant.variant === "model" ? "image/jpeg" : "image/webp");
       expect(variant.bytes.byteLength).toBeGreaterThan(100);
     }
   });

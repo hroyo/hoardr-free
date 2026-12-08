@@ -11,11 +11,11 @@ export type ImageProcessorResult = {
   phash: string;
   dhash: string;
   variants: Array<{
-    variant: "thumb" | "card" | "full";
+    variant: "thumb" | "card" | "full" | "model";
     bytes: Uint8Array;
     width: number;
     height: number;
-    contentType: "image/webp";
+    contentType: "image/webp" | "image/jpeg";
   }>;
 };
 
@@ -111,7 +111,8 @@ export async function fetchAndStoreExternalImages(input: {
       const keyPrefix = input.keyPrefix ?? `photos/external/${input.sourceId}`;
       const variants: ListingPhoto["variants"] = {};
       for (const variant of processed.variants) {
-        const key = `${keyPrefix}/${photoId}/${variant.variant}.webp`;
+        const ext = variant.contentType === "image/jpeg" ? "jpg" : "webp";
+        const key = `${keyPrefix}/${photoId}/${variant.variant}.${ext}`;
         await input.storage.putObject({
           key,
           body: variant.bytes,

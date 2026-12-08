@@ -2,11 +2,11 @@ import type sharp from "sharp";
 import { rgbaToThumbHash } from "thumbhash";
 
 export type ProcessedImageVariant = {
-  variant: "thumb" | "card" | "full";
+  variant: "thumb" | "card" | "full" | "model";
   bytes: Uint8Array;
   width: number;
   height: number;
-  contentType: "image/webp";
+  contentType: "image/webp" | "image/jpeg";
 };
 
 export type ProcessedImage = {
@@ -130,6 +130,22 @@ async function encodeVariant(raw: { data: Buffer; width: number; height: number 
   };
 }
 
+async function encodeModelJpeg(raw: { data: Buffer; width: number; height: number }, targetWidth: number): Promise<ProcessedImageVariant> {
+  const sharp = await loadSharp();
+  const { data, info } = await sharp(raw.data, { raw: { width: raw.width, height: raw.height, channels: 4 } })
+    .resize({ width: targetWidth, withoutEnlargement: true })
+    .flatten({ background: "#ffffff" })
+    .jpeg({ quality: 82, mozjpeg: true })
+    .toBuffer({ resolveWithObject: true });
+  return {
+    variant: "model",
+    bytes: new Uint8Array(data),
+    width: info.width,
+    height: info.height,
+    contentType: "image/jpeg"
+  };
+}
+
 export async function processListingImage(input: Uint8Array): Promise<ProcessedImage> {
   if (input.byteLength === 0) throw new Error("Image upload was empty.");
   if (input.byteLength > MAX_INPUT_BYTES) throw new Error("Image uploads are limited to 8 MB.");
@@ -164,7 +180,8 @@ export async function processListingImage(input: Uint8Array): Promise<ProcessedI
   const variants = await Promise.all([
     encodeVariant(raw, "thumb", 400),
     encodeVariant(raw, "card", 800),
-    encodeVariant(raw, "full", 1600)
+    encodeVariant(raw, "full", 1600),
+    encodeModelJpeg(raw, 768)
   ]);
 
   return {
