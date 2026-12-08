@@ -9,7 +9,7 @@ import { SignInForm } from "@/components/sign-in-form";
 import { AuthChooser } from "@/components/auth-chooser";
 import { PhoneAuthForm } from "@/components/phone-auth-form";
 import { NativeBackButton } from "@/components/native-back-button";
-import { fetchAuthCapabilities, type AuthCapabilities } from "@/lib/auth-capabilities";
+import { fetchAuthCapabilities, fetchEmailAccountExists, type AuthCapabilities } from "@/lib/auth-capabilities";
 import { isValidE164PhoneNumber, normalizePhoneNumberInput } from "@/lib/phone-number";
 
 function first(value: string | string[] | undefined): string | undefined {
@@ -20,8 +20,6 @@ export default function SignInScreen() {
   const router = useRouter();
   const params = useLocalSearchParams<{ email?: string | string[]; mode?: string | string[] }>();
   const prefillEmail = first(params.email) ?? "";
-  const prefillMode = first(params.mode) === "sign-up" ? "sign-up" : "sign-in";
-  const [mode, setMode] = useState<"sign-in" | "sign-up">(prefillMode);
   const [email, setEmail] = useState(prefillEmail);
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
@@ -54,7 +52,7 @@ export default function SignInScreen() {
     router.replace("/post-onboarding");
   };
 
-  const submit = async () => {
+  const submit = async (mode: "sign-in" | "sign-up") => {
     setBusy(true);
     setError(undefined);
     try {
@@ -121,19 +119,20 @@ export default function SignInScreen() {
             <NativeBackButton onPress={() => setSurface("chooser")} />
           </View>
           <SignInForm
-            mode={mode}
             email={email}
             password={password}
             busy={busy}
             {...(error !== undefined ? { error } : {})}
-            onModeChange={(next) => {
+            onEmailChange={(value) => {
               setError(undefined);
-              setMode(next);
+              setEmail(value);
             }}
-            onEmailChange={setEmail}
-            onPasswordChange={setPassword}
-            onSubmit={() => void submit()}
-            onGoogle={google}
+            onPasswordChange={(value) => {
+              setError(undefined);
+              setPassword(value);
+            }}
+            onCheckEmail={fetchEmailAccountExists}
+            onSubmit={(nextMode) => void submit(nextMode)}
           />
         </>
       ) : surface === "phone" ? (
@@ -167,17 +166,12 @@ export default function SignInScreen() {
         />
       ) : (
         <AuthChooser
-          mode={mode}
           busy={busy}
           {...(error !== undefined ? { error } : {})}
           onEmail={() => setSurface("email")}
           onGoogle={google}
           onPhone={() => setSurface("phone")}
           phoneEnabled={capabilities?.methods.phoneNumber === true}
-          onModeChange={(next) => {
-            setError(undefined);
-            setMode(next);
-          }}
         />
       )}
       <Pressable

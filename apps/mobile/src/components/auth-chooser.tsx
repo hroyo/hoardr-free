@@ -12,7 +12,9 @@ export type AuthChooserProps = {
   onEmail: () => void;
   onGoogle: () => void;
   onPhone: () => void;
+  onApple: () => void;
   phoneEnabled: boolean;
+  appleEnabled: boolean;
 };
 
 function webBaseUrl(): string | undefined {
@@ -58,7 +60,7 @@ function AuthButton({
     >
       <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
         {icon}
-        <Text style={{ color: primary ? colorTokens.background : colorTokens.ink, fontFamily: fontFamilyTokens.brandSans, fontSize: 17, fontWeight: "700" }}>
+        <Text style={{ color: primary ? colorTokens.background : colorTokens.ink, fontFamily: fontFamilyTokens.brandSans, fontSize: typeScaleTokens.body.size, fontWeight: "700" }}>
           {label}
         </Text>
       </View>
@@ -66,7 +68,7 @@ function AuthButton({
   );
 }
 
-export function AuthChooser({ busy, error, onEmail, onGoogle, onPhone, phoneEnabled }: AuthChooserProps) {
+export function AuthChooser({ busy, error, onEmail, onGoogle, onPhone, onApple, phoneEnabled, appleEnabled }: AuthChooserProps) {
   const insets = useSafeAreaInsets();
   const colorTokens = useColorTokens();
   return (
@@ -88,14 +90,18 @@ export function AuthChooser({ busy, error, onEmail, onGoogle, onPhone, phoneEnab
           primary
           icon={<Image source={require("../../assets/images/google-icon.png")} style={{ width: 20, height: 20 }} resizeMode="contain" />}
         />
-        <AuthButton
-          label="Continue with Apple"
-          onPress={() => { }}
-          disabled
-          primary
-          icon={<SymbolView name={{ ios: "applelogo" }} size={18} tintColor={colorTokens.background} fallback={<View style={{ width: 18, height: 18 }} />} />}
-        />
-        <AuthButton label="Continue with phone number" onPress={onPhone} disabled={busy || !phoneEnabled} />
+        {appleEnabled ? (
+          <AuthButton
+            label="Continue with Apple"
+            onPress={onApple}
+            disabled={busy}
+            primary
+            icon={<SymbolView name={{ ios: "applelogo" }} size={18} tintColor={colorTokens.background} fallback={<View style={{ width: 18, height: 18 }} />} />}
+          />
+        ) : null}
+        {phoneEnabled ? (
+          <AuthButton label="Continue with phone number" onPress={onPhone} disabled={busy} />
+        ) : null}
         <Pressable
           onPress={onEmail}
           disabled={busy}

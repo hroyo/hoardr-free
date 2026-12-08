@@ -64,7 +64,7 @@ export function PhoneAuthForm({
     backgroundColor: colorTokens.surfaceRaised,
     color: colorTokens.ink,
     fontFamily: fontFamilyTokens.brandSans,
-    fontSize: 20,
+    fontSize: 20, /* tokens:allow — phone digit input furniture, not type-scale text */
     fontWeight: "600",
     paddingHorizontal: 20
   } as const;
@@ -84,7 +84,7 @@ export function PhoneAuthForm({
             style={{
               width: 66,
               height: 66,
-              borderRadius: 20,
+              borderRadius: radiusTokens.card,
               borderCurve: "continuous",
               alignItems: "center",
               justifyContent: "center",
@@ -96,7 +96,7 @@ export function PhoneAuthForm({
               name={{ ios: "phone.fill" }}
               size={27}
               tintColor={colorTokens.scanCyan}
-              fallback={<Text style={{ color: colorTokens.scanCyan, fontSize: 27 }}>☎</Text>}
+              fallback={<Text style={{ color: colorTokens.scanCyan, fontSize: 27 /* tokens:allow — icon fallback glyph, not type-scale text */ }}>☎</Text>}
             />
           </View>
 
@@ -105,7 +105,7 @@ export function PhoneAuthForm({
               style={{
                 color: colorTokens.ink,
                 fontFamily: fontFamilyTokens.brandSans,
-                fontSize: 24,
+                fontSize: 24, /* tokens:allow — OTP digit input furniture, not type-scale text */
                 lineHeight: 30,
                 fontWeight: "800",
                 letterSpacing: -0.4,
@@ -139,7 +139,7 @@ export function PhoneAuthForm({
               autoFocus
               editable={!busy}
               accessibilityLabel="Verification code"
-              style={{ ...inputStyle, width: 220, textAlign: "center", fontSize: 24 }}
+              style={{ ...inputStyle, width: 220, textAlign: "center", fontSize: 24 /* tokens:allow — OTP digit input furniture, not type-scale text */ }}
             />
           ) : (
             <View style={{ flexDirection: "row", alignItems: "center", gap: 10, width: "100%", maxWidth: 340 }}>
@@ -173,7 +173,7 @@ export function PhoneAuthForm({
 
           {codeSent ? (
             <View style={{ width: "100%", gap: 14, marginTop: "auto" }}>
-              <ActionButton label="verify" onPress={onVerify} disabled={!canVerify} busy={busy} tone="brand" />
+              <ActionButton label="verify" onPress={onVerify} disabled={!canVerify} busy={busy} tone="brand" shape="pill" />
               <View style={{ flexDirection: "row", justifyContent: "center", gap: 22 }}>
                 <Pressable onPress={onSendCode} disabled={!canSend || busy} accessibilityRole="button" style={({ pressed }) => ({ paddingVertical: 8, opacity: pressed ? 0.6 : 1 })}>
                   <Text style={{ color: colorTokens.inkMuted, fontFamily: fontFamilyTokens.brandSans, fontSize: typeScaleTokens.body.size, fontWeight: "700" }}>send again</Text>
@@ -185,7 +185,7 @@ export function PhoneAuthForm({
             </View>
           ) : (
             <View style={{ width: "100%", marginTop: "auto" }}>
-              <ActionButton label="send code" onPress={onSendCode} disabled={!canSend} busy={busy} tone="brand" />
+              <ActionButton label="send code" onPress={onSendCode} disabled={!canSend} busy={busy} tone="brand" shape="pill" />
             </View>
           )}
         </View>

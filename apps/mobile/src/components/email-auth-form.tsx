@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { KeyboardAvoidingView, Pressable, ScrollView, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { fontFamilyTokens, typeScaleTokens } from "@hoardr/brand";
@@ -5,33 +6,63 @@ import { useColorTokens } from "@hoardr/ui";
 import { ActionButton, ErrorText, FormField } from "./controls";
 
 export type SignInFormProps = {
-  mode: "sign-in" | "sign-up";
   email: string;
   password: string;
   busy: boolean;
   error?: string;
-  onModeChange: (mode: "sign-in" | "sign-up") => void;
   onEmailChange: (value: string) => void;
   onPasswordChange: (value: string) => void;
-  onSubmit: () => void;
-  onGoogle?: () => void;
+  onCheckEmail: (email: string) => Promise<boolean | undefined>;
+  onSubmit: (mode: "sign-in" | "sign-up") => void;
 };
 
 export function SignInForm({
-  mode,
   email,
   password,
   busy,
   error,
-  onModeChange,
   onEmailChange,
   onPasswordChange,
+  onCheckEmail,
   onSubmit
 }: SignInFormProps) {
   const insets = useSafeAreaInsets();
   const colorTokens = useColorTokens();
-  const invalid = busy || !email.includes("@") || password.length < 8;
+  const [step, setStep] = useState<"email" | "password">("email");
+  const [mode, setMode] = useState<"sign-in" | "sign-up">();
+  const [checking, setChecking] = useState(false);
+  const [checkError, setCheckError] = useState<string>();
+
+  const emailInvalid = !email.includes("@");
+  const passwordInvalid = password.length < 8;
   const signingUp = mode === "sign-up";
+
+  const checkEmail = async () => {
+    setChecking(true);
+    setCheckError(undefined);
+    try {
+      const exists = await onCheckEmail(email.trim().toLowerCase());
+      if (exists === undefined) {
+        setCheckError("could not reach the machine — try again");
+        return;
+      }
+      setMode(exists ? "sign-in" : "sign-up");
+      setStep("password");
+    } catch {
+      setCheckError("could not reach the machine — try again");
+    } finally {
+      setChecking(false);
+    }
+  };
+
+  const backToEmail = () => {
+    setStep("email");
+    setMode(undefined);
+    setCheckError(undefined);
+  };
+
+  const title = step === "email" ? "what's your email" : signingUp ? "join the pile" : "welcome back";
+  const shownError = error ?? checkError;
 
   return (
     <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
@@ -42,60 +73,79 @@ export function SignInForm({
         <View style={{ width: "100%", maxWidth: 420, alignSelf: "center", gap: 28 }}>
           <View style={{ gap: 8 }}>
             <Text style={{ color: colorTokens.ink, fontFamily: fontFamilyTokens.brandSans, fontSize: typeScaleTokens.title.size, lineHeight: typeScaleTokens.title.lineHeight, fontWeight: "800", letterSpacing: -0.6 }}>
-              {signingUp ? "create account" : "sign in"}
+              {title}
             </Text>
-
           </View>
 
-          <View style={{ gap: 16 }}>
-            <FormField
-              label="email"
-              value={email}
-              onChangeText={onEmailChange}
-              placeholder="you@example.com"
-              autoCapitalize="none"
-              autoCorrect={false}
-              keyboardType="email-address"
-              textContentType="emailAddress"
-              autoComplete="email"
-              returnKeyType="next"
-            />
-            <FormField
-              label="password"
-              value={password}
-              onChangeText={onPasswordChange}
-              placeholder={signingUp ? "8+ characters" : "your password"}
-              secureTextEntry
-              textContentType={signingUp ? "newPassword" : "password"}
-              autoComplete={signingUp ? "new-password" : "current-password"}
-              returnKeyType="go"
-              onSubmitEditing={onSubmit}
-            />
-          </View>
+          {step === "email" ? (
+            <>
+              <FormField
+                label="email"
+                value={email}
+                onChangeText={onEmailChange}
+                placeholder="you@example.com"
+                autoCapitalize="none"
+                autoCorrect={false}
+                keyboardType="email-address"
+                textContentType="emailAddress"
+                autoComplete="email"
+                returnKeyType="go"
+                onSubmitEditing={() => {
+                  if (!emailInvalid && !checking) void checkEmail();
+                }}
+              />
 
-          {error ? <ErrorText>{error}</ErrorText> : null}
+              {shownError ? <ErrorText>{shownError}</ErrorText> : null}
 
-          <ActionButton
-            label={signingUp ? "create account" : "sign in"}
-            onPress={onSubmit}
-            disabled={invalid}
-            busy={busy}
-            tone="brand"
-            accessibilityHint={signingUp ? "Creates your Hoardr account" : "Signs in to Hoardr"}
-          />
+              <ActionButton
+                label="continue"
+                onPress={() => void checkEmail()}
+                disabled={emailInvalid}
+                busy={checking}
+                tone="brand"
+                shape="pill"
+                accessibilityHint="Checks whether this email already has a Hoardr account"
+              />
+            </>
+          ) : (
+            <>
+              <Pressable onPress={backToEmail} accessibilityRole="button" style={({ pressed }) => ({ alignSelf: "flex-start", opacity: pressed ? 0.62 : 1 })}>
+                <Text style={{ color: colorTokens.inkMuted, fontFamily: fontFamilyTokens.functionalMono, fontSize: typeScaleTokens.caption.size, letterSpacing: 0.4 }}>
+                  {email.trim().toLowerCase()} <Text style={{ color: colorTokens.ink, textDecorationLine: "underline" }}>change</Text>
+                </Text>
+              </Pressable>
 
-          <Pressable
-            onPress={() => onModeChange(signingUp ? "sign-in" : "sign-up")}
-            accessibilityRole="button"
-            style={({ pressed }) => ({ alignSelf: "center", paddingVertical: 8, opacity: pressed ? 0.62 : 1 })}
-          >
-            <Text style={{ color: colorTokens.inkMuted, fontFamily: fontFamilyTokens.brandSans, fontSize: typeScaleTokens.body.size }}>
-              {signingUp ? "already have one " : "need an account "}
-              <Text style={{ color: colorTokens.ink, fontWeight: "800", textDecorationLine: "underline" }}>
-                {signingUp ? "sign in" : "sign up"}
-              </Text>
-            </Text>
-          </Pressable>
+              <FormField
+                label="password"
+                value={password}
+                onChangeText={onPasswordChange}
+                placeholder={signingUp ? "8+ characters" : "your password"}
+                helper={signingUp ? "this creates your account" : undefined}
+                secureTextEntry
+                autoFocus
+                textContentType={signingUp ? "newPassword" : "password"}
+                autoComplete={signingUp ? "new-password" : "current-password"}
+                returnKeyType="go"
+                onSubmitEditing={() => {
+                  if (!passwordInvalid && !busy && mode) onSubmit(mode);
+                }}
+              />
+
+              {shownError ? <ErrorText>{shownError}</ErrorText> : null}
+
+              <ActionButton
+                label={signingUp ? "create account" : "sign in"}
+                onPress={() => {
+                  if (mode) onSubmit(mode);
+                }}
+                disabled={passwordInvalid}
+                busy={busy}
+                tone="brand"
+                shape="pill"
+                accessibilityHint={signingUp ? "Creates your Hoardr account" : "Signs in to Hoardr"}
+              />
+            </>
+          )}
         </View>
       </ScrollView>
     </KeyboardAvoidingView>

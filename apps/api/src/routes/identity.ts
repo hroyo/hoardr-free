@@ -77,9 +77,22 @@ routes.get("/public/auth-capabilities", (c) => {
     methods: {
       email: true,
       google: Boolean(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET),
+      apple: Boolean(process.env.APPLE_CLIENT_ID),
       phoneNumber: services.phoneAuthEnabled
     }
   }, 200, { "Cache-Control": "no-store" });
+});
+
+// Deliberately unauthenticated: the email-first auth flow branches on whether
+// the account exists (sign-in vs create). This is a documented enumeration
+// trade-off — low-stakes consumer accounts, single-index lookup, no-store.
+routes.get("/public/email-account", async (c) => {
+  const email = (c.req.query("email") ?? "").trim().toLowerCase();
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
+    return c.json({ type: "invalid_arguments", message: "A valid email query parameter is required." }, 400);
+  }
+  const rows = await getApiServices().client.sql<{ id: string }[]>`select id from users where lower(email) = ${email} limit 1`;
+  return c.json({ exists: rows.length > 0 }, 200, { "Cache-Control": "no-store" });
 });
 
 routes.all("/auth/*", async (c) => getApiServices().betterAuth.handler(c.req.raw));
