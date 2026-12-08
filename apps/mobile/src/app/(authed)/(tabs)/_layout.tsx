@@ -1,14 +1,16 @@
 import { NativeTabs } from "expo-router/native-tabs";
-import { colorTokens } from "@hoardr/brand";
+import { useColorSchemeName, useColorTokens } from "@hoardr/ui";
 
 export default function AuthedTabsLayout() {
+  const scheme = useColorSchemeName();
+  const colorTokens = useColorTokens();
   return (
     <NativeTabs
-      tintColor={colorTokens.freeGreen}
-      iconColor={{ default: colorTokens.inkMuted, selected: colorTokens.freeGreen }}
-      labelStyle={{ default: { color: colorTokens.inkMuted }, selected: { color: colorTokens.freeGreen } }}
+      tintColor={colorTokens.brandOrange}
+      iconColor={{ default: colorTokens.inkMuted, selected: colorTokens.brandOrange }}
+      labelStyle={{ default: { color: colorTokens.inkMuted }, selected: { color: colorTokens.brandOrange } }}
       backgroundColor={colorTokens.background}
-      blurEffect="systemChromeMaterialDark"
+      blurEffect={scheme === "dark" ? "systemChromeMaterialDark" : "systemChromeMaterialLight"}
       minimizeBehavior="onScrollDown"
     >
       <NativeTabs.Trigger name="(index)">

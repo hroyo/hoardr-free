@@ -45,7 +45,7 @@ function AuthButton({
     >
       <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
         {icon ? <Image source={icon} style={{ width: 20, height: 20 }} resizeMode="contain" /> : null}
-        <Text style={{ color: primary ? colorTokens.background : colorTokens.ink, fontFamily: fontFamilyTokens.brandSans, fontSize: 17, fontWeight: "700" }}>
+        <Text style={{ color: primary ? colorTokens.background : colorTokens.ink, fontFamily: fontFamilyTokens.brandSans, fontSize: typeScaleTokens.body.size, fontWeight: "700" }}>
           {label}
         </Text>
       </View>
@@ -65,10 +65,10 @@ export function AuthChooser({ mode, busy, error, onEmail, onGoogle, onPhone, pho
           accessibilityIgnoresInvertColors
         />
         <View style={{ alignItems: "center", gap: 10 }}>
-          <Text style={{ color: colorTokens.ink, fontFamily: fontFamilyTokens.brandSans, fontSize: 34, lineHeight: 38, fontWeight: "900", letterSpacing: -1.2, textAlign: "center" }}>
+          <Text style={{ color: colorTokens.ink, fontFamily: fontFamilyTokens.brandSans, fontSize: typeScaleTokens.display.size, lineHeight: typeScaleTokens.display.lineHeight, fontWeight: "900", letterSpacing: -1.2, textAlign: "center" }}>
             free stuff,{"\n"}filtered first.
           </Text>
-          <Text style={{ color: colorTokens.inkMuted, fontFamily: fontFamilyTokens.brandSans, fontSize: 16, lineHeight: 22, textAlign: "center", maxWidth: 300 }}>
+          <Text style={{ color: colorTokens.inkMuted, fontFamily: fontFamilyTokens.brandSans, fontSize: typeScaleTokens.body.size, lineHeight: typeScaleTokens.body.lineHeight, textAlign: "center", maxWidth: 300 }}>
             one account for the things you want, the proof you receive, and the pickups you promise.
           </Text>
         </View>
@@ -93,7 +93,7 @@ export function AuthChooser({ mode, busy, error, onEmail, onGoogle, onPhone, pho
             {mode === "sign-in" ? "new here? create an account" : "already have a drop point? sign in"}
           </Text>
         </Pressable>
-        <Text style={{ color: colorTokens.inkMuted, fontFamily: fontFamilyTokens.brandSans, fontSize: 12, lineHeight: 17, textAlign: "center" }}>
+        <Text style={{ color: colorTokens.inkMuted, fontFamily: fontFamilyTokens.brandSans, fontSize: typeScaleTokens.caption.size, lineHeight: typeScaleTokens.caption.lineHeight, textAlign: "center" }}>
           your session stays inside this hoardr lane. no exact porch required.
         </Text>
       </View>

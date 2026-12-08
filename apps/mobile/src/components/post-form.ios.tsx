@@ -14,7 +14,7 @@ import {
   textInputAutocapitalization,
   tint
 } from "@expo/ui/swift-ui/modifiers";
-import { colorTokens } from "@hoardr/brand";
+import { useColorSchemeName, useColorTokens } from "@hoardr/ui";
 import { PostPhotoStrip, type PostFormProps } from "./post-form-shared";
 
 export function PostForm({
@@ -36,6 +36,8 @@ export function PostForm({
   onPickPhotos,
   onSubmit
 }: PostFormProps) {
+  const scheme = useColorSchemeName();
+  const colorTokens = useColorTokens();
   const titleState = useNativeState(title);
   const descriptionState = useNativeState(description);
   const categoryState = useNativeState(category);
@@ -45,7 +47,7 @@ export function PostForm({
   const invalid = busy || title.trim().length === 0;
 
   return (
-    <Host style={{ flex: 1 }} useViewportSizeMeasurement colorScheme="dark" seedColor={colorTokens.freeGreen}>
+    <Host style={{ flex: 1 }} useViewportSizeMeasurement colorScheme={scheme} seedColor={colorTokens.brandOrange}>
       <Form modifiers={[scrollContentBackground("hidden"), background(colorTokens.background)]}>
         <Section title="The find">
           <TextField
@@ -109,7 +111,7 @@ export function PostForm({
         </Section>
         {error ? (
           <Section>
-            <Text modifiers={[foregroundStyle(colorTokens.dangerRed), font({ textStyle: "footnote" })]}>{error}</Text>
+            <Text modifiers={[foregroundStyle(colorTokens.dangerRedText), font({ textStyle: "footnote" })]}>{error}</Text>
           </Section>
         ) : null}
         <Section>
@@ -117,7 +119,7 @@ export function PostForm({
             label={busy ? "Posting…" : "Post listing"}
             systemImage="paperplane.fill"
             onPress={onSubmit}
-            modifiers={[buttonStyle("borderedProminent"), controlSize("large"), tint(colorTokens.freeGreen), disabled(invalid)]}
+            modifiers={[buttonStyle("borderedProminent"), controlSize("large"), tint(colorTokens.brandOrange), disabled(invalid)]}
           />
         </Section>
       </Form>

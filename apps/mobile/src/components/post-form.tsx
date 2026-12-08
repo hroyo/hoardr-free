@@ -1,5 +1,5 @@
 import { ScrollView, Text, View } from "react-native";
-import { colorTokens, fontFamilyTokens, radiusTokens } from "@hoardr/brand";
+import { colorTokens, fontFamilyTokens, radiusTokens, typeScaleTokens } from "@hoardr/brand";
 import { KeeperCard } from "@hoardr/ui";
 import { ActionButton, ErrorText, FormField } from "./controls";
 import { PostPhotoStrip, type PostFormProps } from "./post-form-shared";
@@ -31,7 +31,7 @@ export function PostForm({
       <KeeperCard tone="surface" padding={5}>
         <View style={{ gap: 14 }}>
           <View style={{ gap: 4 }}>
-            <Text style={{ color: colorTokens.inkMuted, fontFamily: fontFamilyTokens.brandSans, fontSize: 15, lineHeight: 22 }}>
+            <Text style={{ color: colorTokens.inkMuted, fontFamily: fontFamilyTokens.brandSans, fontSize: typeScaleTokens.caption.size, lineHeight: typeScaleTokens.caption.lineHeight }}>
               Keep it factual. Add up to four honest photos; metadata is stripped and lightweight variants are generated automatically.
             </Text>
           </View>
@@ -43,7 +43,7 @@ export function PostForm({
             <View style={{ flex: 1 }}><FormField label="Latitude" value={latitude} onChangeText={onLatitudeChange} placeholder="37.77" keyboardType="numbers-and-punctuation" /></View>
             <View style={{ flex: 1 }}><FormField label="Longitude" value={longitude} onChangeText={onLongitudeChange} placeholder="-122.41" keyboardType="numbers-and-punctuation" /></View>
           </View>
-          <Text style={{ color: colorTokens.inkMuted, fontFamily: fontFamilyTokens.brandSans, fontSize: 13, lineHeight: 19 }}>
+          <Text style={{ color: colorTokens.inkMuted, fontFamily: fontFamilyTokens.brandSans, fontSize: typeScaleTokens.caption.size, lineHeight: typeScaleTokens.caption.lineHeight }}>
             Optional coordinates improve radius matching. Approximate is fine — never your exact address. Both are required together.
           </Text>
           <ActionButton label={photos.length > 0 ? `Replace photos (${photos.length}/4)` : "Add photos"} onPress={onPickPhotos} tone="scan" variant="outline" />

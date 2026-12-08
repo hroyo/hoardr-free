@@ -1,6 +1,7 @@
-import { colorTokens, radiusTokens } from "@hoardr/brand";
+import { radiusTokens } from "@hoardr/brand";
 import { View } from "react-native";
 import type { KeeperListingProps } from "./props";
+import { useColorTokens } from "./color-scheme";
 import { Button } from "./Button";
 import { Chip } from "./Chip";
 import { KeeperCard } from "./KeeperCard";
@@ -19,6 +20,7 @@ export function KeeperListing({
   accent,
   onAction
 }: KeeperListingProps) {
+  const colorTokens = useColorTokens();
   return (
     <KeeperCard tone={tone} {...(accent !== undefined ? { accent } : {})} padding={4}>
       <Stack gap={3}>

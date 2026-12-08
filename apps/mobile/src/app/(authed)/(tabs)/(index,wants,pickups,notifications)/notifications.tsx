@@ -104,8 +104,8 @@ export default function NotificationsScreen() {
                 <View style={{ gap: 5 }}>
                   <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
                     {unread ? <View style={{ width: 8, height: 8, borderRadius: radiusTokens.chip, backgroundColor: colorTokens.scanCyan }} /> : null}
-                    <Text style={{ color: colorTokens.ink, fontFamily: fontFamilyTokens.brandSans, fontWeight: unread ? "800" : "600", flex: 1, fontSize: 16 }}>{notification.title}</Text>
-                    <Text style={{ color: colorTokens.inkMuted, fontFamily: fontFamilyTokens.functionalMono, fontSize: 12 }}>{formatTime(notification.createdAt)}</Text>
+                    <Text style={{ color: colorTokens.ink, fontFamily: fontFamilyTokens.brandSans, fontWeight: unread ? "800" : "600", flex: 1, fontSize: typeScaleTokens.body.size }}>{notification.title}</Text>
+                    <Text style={{ color: colorTokens.inkMuted, fontFamily: fontFamilyTokens.functionalMono, fontSize: typeScaleTokens.caption.size }}>{formatTime(notification.createdAt)}</Text>
                   </View>
                   <Text style={{ color: colorTokens.inkMuted, fontFamily: fontFamilyTokens.brandSans, fontSize: typeScaleTokens.body.size, lineHeight: typeScaleTokens.body.lineHeight }}>{notification.body}</Text>
                 </View>

@@ -92,7 +92,7 @@ export default function HomeFeed() {
                   </Text>
                 </View>
               </View>
-              <Text style={{ color: colorTokens.inkMuted, fontFamily: fontFamilyTokens.brandSans, fontSize: 16, lineHeight: 24 }}>
+              <Text style={{ color: colorTokens.inkMuted, fontFamily: fontFamilyTokens.brandSans, fontSize: typeScaleTokens.body.size, lineHeight: typeScaleTokens.body.lineHeight }}>
                 Sign in to post a find, save a want, or claim a verified keeper. Hoardr scans the pile so the feed stays quiet.
               </Text>
               <ActionButton label="Sign in or create account" onPress={() => router.push("/sign-in")} tone="free" />
@@ -157,7 +157,7 @@ export default function HomeFeed() {
                         />
                       ) : null}
                       <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start", gap: 12 }}>
-                        <Text style={{ color: colorTokens.ink, fontFamily: fontFamilyTokens.brandSans, fontSize: 20, lineHeight: 25, fontWeight: "700", flex: 1 }}>{listing.title}</Text>
+                        <Text style={{ color: colorTokens.ink, fontFamily: fontFamilyTokens.brandSans, fontSize: typeScaleTokens.headline.size, lineHeight: typeScaleTokens.headline.lineHeight, fontWeight: "700", flex: 1 }}>{listing.title}</Text>
                         <Chip label="free" tone="free" />
                       </View>
                       {listing.description ? (
@@ -175,7 +175,7 @@ export default function HomeFeed() {
             })}
             {user?.email ? (
               <View style={{ alignItems: "center", gap: 10, paddingTop: 4 }}>
-                <Text style={{ color: colorTokens.inkMuted, fontFamily: fontFamilyTokens.functionalMono, fontSize: 12 }}>Signed in as {user.email}</Text>
+                <Text style={{ color: colorTokens.inkMuted, fontFamily: fontFamilyTokens.functionalMono, fontSize: typeScaleTokens.caption.size }}>Signed in as {user.email}</Text>
                 <ActionButton label="Sign out" onPress={signOut} tone="muted" variant="plain" fullWidth={false} />
               </View>
             ) : null}

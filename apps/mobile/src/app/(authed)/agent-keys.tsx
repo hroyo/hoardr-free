@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { ActivityIndicator, Pressable, ScrollView, Text, View } from "react-native";
 import { useRouter } from "expo-router";
-import { colorTokens, radiusTokens } from "@hoardr/brand";
+import { colorTokens, fontFamilyTokens, radiusTokens, typeScaleTokens } from "@hoardr/brand";
 import { useAuthSession } from "@/lib/auth-session";
 import {
   buildAgentConnectionFacts,
@@ -100,7 +100,7 @@ export default function AgentKeysScreen() {
       <ScrollView contentContainerStyle={{ padding: 20, paddingTop: 56, maxWidth: 760, width: "100%", alignSelf: "center", gap: 14 }}>
         <Pressable onPress={() => router.back()}><Text style={{ color: colorTokens.scanCyan }}>← Back</Text></Pressable>
         <View>
-          <Text style={{ color: colorTokens.ink, fontSize: 28, fontWeight: "800" }}>Agent key</Text>
+          <Text style={{ color: colorTokens.ink, fontSize: typeScaleTokens.title.size, fontWeight: "800" }}>Agent key</Text>
           <Text style={{ color: colorTokens.inkMuted, marginTop: 6, lineHeight: 22 }}>
             One key connects your agent — Claude, ChatGPT, Devin — to your hoardr. It reads and writes within MCP scope, nothing more. Physical pickup always needs your approval.
           </Text>
@@ -110,7 +110,7 @@ export default function AgentKeysScreen() {
 
         {!token ? (
           <View style={{ backgroundColor: colorTokens.surface, borderRadius: radiusTokens.card, padding: 22, borderWidth: 1, borderColor: colorTokens.borderSubtle, gap: 10 }}>
-            <Text style={{ color: colorTokens.ink, fontSize: 18, fontWeight: "700" }}>Sign in to mint your key.</Text>
+            <Text style={{ color: colorTokens.ink, fontSize: typeScaleTokens.headline.size, fontWeight: "700" }}>Sign in to mint your key.</Text>
             <Text style={{ color: colorTokens.inkMuted, lineHeight: 20 }}>Keys are minted for your account and scoped to you — no sign-in, no key.</Text>
             <Pressable onPress={() => router.push("/sign-in")} style={{ backgroundColor: colorTokens.freeGreen, borderRadius: radiusTokens.control, paddingVertical: 12, alignItems: "center" }}>
               <Text style={{ color: colorTokens.background, fontWeight: "800" }}>Sign in</Text>
@@ -120,12 +120,12 @@ export default function AgentKeysScreen() {
 
         {token && instructionBlock ? (
           <View style={{ backgroundColor: colorTokens.surfaceRaised, borderRadius: radiusTokens.card, padding: 18, borderWidth: 1, borderColor: colorTokens.borderStrong, gap: 12 }}>
-            <Text style={{ color: colorTokens.freeGreen, fontWeight: "800", fontSize: 16 }}>Key minted — copy this block now.</Text>
+            <Text style={{ color: colorTokens.freeGreen, fontWeight: "800", fontSize: typeScaleTokens.body.size }}>Key minted — copy this block now.</Text>
             <Text style={{ color: colorTokens.inkMuted, lineHeight: 20 }}>
               Shown once, never stored. Paste it into your agent and it connects itself. Lose it and you rotate — there is no recovery.
             </Text>
             <View style={{ backgroundColor: colorTokens.background, borderRadius: radiusTokens.control, padding: 14, borderWidth: 1, borderColor: colorTokens.borderSubtle }}>
-              <Text style={{ color: colorTokens.ink, fontFamily: "monospace", fontSize: 12, lineHeight: 19 }} selectable>{instructionBlock}</Text>
+              <Text style={{ color: colorTokens.ink, fontFamily: fontFamilyTokens.functionalMono, fontSize: typeScaleTokens.caption.size, lineHeight: 19 }} selectable>{instructionBlock}</Text>
             </View>
             <Pressable
               onPress={() => void copyBlock(instructionBlock)}
@@ -147,7 +147,7 @@ export default function AgentKeysScreen() {
             </Text>
             {!freshSecret ? (
               <View style={{ backgroundColor: colorTokens.background, borderRadius: radiusTokens.control, padding: 12, borderWidth: 1, borderColor: colorTokens.borderSubtle }}>
-                <Text style={{ color: colorTokens.inkMuted, fontFamily: "monospace", fontSize: 12, lineHeight: 18 }} selectable>{buildAgentConnectionFacts()}</Text>
+                <Text style={{ color: colorTokens.inkMuted, fontFamily: fontFamilyTokens.functionalMono, fontSize: typeScaleTokens.caption.size, lineHeight: 18 }} selectable>{buildAgentConnectionFacts()}</Text>
               </View>
             ) : null}
             <View style={{ flexDirection: "row", gap: 10, flexWrap: "wrap" }}>
@@ -169,14 +169,14 @@ export default function AgentKeysScreen() {
               </Pressable>
             </View>
             {confirmRevoke ? (
-              <Text style={{ color: colorTokens.inkMuted, fontSize: 12 }}>Revoking kills the key immediately. Any agent still using it loses access — rotation is the recovery path.</Text>
+              <Text style={{ color: colorTokens.inkMuted, fontSize: typeScaleTokens.caption.size }}>Revoking kills the key immediately. Any agent still using it loses access — rotation is the recovery path.</Text>
             ) : null}
           </View>
         ) : null}
 
         {token && !record && !instructionBlock ? (
           <View style={{ backgroundColor: colorTokens.surface, borderRadius: radiusTokens.card, padding: 22, borderWidth: 1, borderColor: colorTokens.borderSubtle, gap: 12 }}>
-            <Text style={{ color: colorTokens.ink, fontSize: 18, fontWeight: "700" }}>No key on this device yet.</Text>
+            <Text style={{ color: colorTokens.ink, fontSize: typeScaleTokens.headline.size, fontWeight: "700" }}>No key on this device yet.</Text>
             <Text style={{ color: colorTokens.inkMuted, lineHeight: 20 }}>
               Mint one key, paste the instruction block into your agent, done. If you minted a key somewhere else and lost it, minting here gives you a fresh one — rotate freely.
             </Text>
@@ -195,7 +195,7 @@ export default function AgentKeysScreen() {
             onPress={() => { clearAgentKeyRecord(); setRecord(undefined); }}
             style={{ alignSelf: "flex-start", paddingVertical: 6 }}
           >
-            <Text style={{ color: colorTokens.inkMuted, fontSize: 12 }}>Forgotten or wrong key reference? Clear local record</Text>
+            <Text style={{ color: colorTokens.inkMuted, fontSize: typeScaleTokens.caption.size }}>Forgotten or wrong key reference? Clear local record</Text>
           </Pressable>
         ) : null}
       </ScrollView>

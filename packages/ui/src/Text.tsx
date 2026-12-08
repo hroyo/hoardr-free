@@ -1,5 +1,6 @@
 import { typeScaleTokens } from "@hoardr/brand";
 import type { TextProps, TypeFamily } from "./props";
+import { useColorTokens } from "./color-scheme";
 import { textColors } from "./tone";
 
 const familyMap: Record<TypeFamily, string> = {
@@ -9,11 +10,12 @@ const familyMap: Record<TypeFamily, string> = {
 };
 
 export function Text({ level = "body", tone = "ink", family = "sans", children }: TextProps) {
+  const colors = useColorTokens();
   const step = typeScaleTokens[level];
   return (
     <span
       style={{
-        color: textColors[tone],
+        color: textColors(colors)[tone],
         fontFamily: familyMap[family],
         fontSize: step.size,
         lineHeight: `${step.lineHeight}px`,

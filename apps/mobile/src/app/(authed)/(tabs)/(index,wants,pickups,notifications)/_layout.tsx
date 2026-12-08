@@ -1,5 +1,6 @@
 import { Stack } from "expo-router";
-import { colorTokens, fontFamilyTokens } from "@hoardr/brand";
+import { fontFamilyTokens } from "@hoardr/brand";
+import { useColorTokens } from "@hoardr/ui";
 
 export const unstable_settings = {
   anchor: "index",
@@ -25,6 +26,7 @@ function segmentName(segment: string): TabSegment {
 /** Per-tab native stack. Auth enforcement lives only in the (authed) group
  * boundary; this layout owns tab chrome and shared modal/detail screens. */
 export default function SharedTabStackLayout({ segment }: { segment: string }) {
+  const colorTokens = useColorTokens();
   const tab = tabScreens[segmentName(segment)];
   return (
     <Stack
@@ -33,7 +35,7 @@ export default function SharedTabStackLayout({ segment }: { segment: string }) {
         headerBackButtonDisplayMode: "minimal",
         headerShadowVisible: false,
         headerStyle: { backgroundColor: colorTokens.background },
-        headerTintColor: colorTokens.freeGreen,
+        headerTintColor: colorTokens.brandOrange,
         headerTitleStyle: { color: colorTokens.ink, fontFamily: fontFamilyTokens.brandSans, fontWeight: "700" },
         headerLargeTitleStyle: { color: colorTokens.ink, fontFamily: fontFamilyTokens.brandSans, fontWeight: "800" },
         contentStyle: { backgroundColor: colorTokens.background }

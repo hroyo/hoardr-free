@@ -1,9 +1,12 @@
-import { colorTokens, fontFamilyTokens, spacingTokens, typeScaleTokens } from "@hoardr/brand";
+import { fontFamilyTokens, spacingTokens, typeScaleTokens } from "@hoardr/brand";
 import { Text, View } from "react-native";
 import type { ReceiptRowProps } from "./props";
-import { accentColors } from "./tone";
+import { useColorTokens } from "./color-scheme";
+import { accentTextColors } from "./tone";
 
 export function ReceiptRow({ label, value, accent, divider = false }: ReceiptRowProps) {
+  const colors = useColorTokens();
+  const accents = accentTextColors(colors);
   return (
     <View
       style={{
@@ -12,12 +15,12 @@ export function ReceiptRow({ label, value, accent, divider = false }: ReceiptRow
         alignItems: "baseline",
         gap: spacingTokens[4],
         paddingVertical: spacingTokens[2],
-        ...(divider ? { borderBottomWidth: 1, borderBottomColor: colorTokens.borderSubtle } : {})
+        ...(divider ? { borderBottomWidth: 1, borderBottomColor: colors.borderSubtle } : {})
       }}
     >
       <Text
         style={{
-          color: colorTokens.inkMuted,
+          color: colors.inkMuted,
           fontFamily: fontFamilyTokens.functionalMono,
           fontSize: typeScaleTokens.caption.size,
           lineHeight: typeScaleTokens.caption.lineHeight
@@ -27,7 +30,7 @@ export function ReceiptRow({ label, value, accent, divider = false }: ReceiptRow
       </Text>
       <Text
         style={{
-          color: accent ? accentColors[accent] : colorTokens.ink,
+          color: accent ? accents[accent] : colors.ink,
           fontFamily: fontFamilyTokens.functionalMono,
           fontSize: typeScaleTokens.body.size,
           lineHeight: typeScaleTokens.body.lineHeight,

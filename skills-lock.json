@@ -126,6 +126,13 @@
       "source": "expo/skills",
       "sourceType": "github"
     },
+    "expo-design-system": {
+      "commit": "1223b9b2e3e2081f6728369472601990515d9c58",
+      "computedHash": "254dcadd51eadecb0582b8b2ae5083cf958f55fad13bc5d97ebac1f511f770c5",
+      "skillPath": "plugins/expo/skills/expo-design-system/SKILL.md",
+      "source": "expo/skills",
+      "sourceType": "github"
+    },
     "expo-dev-client": {
       "commit": "a857fb5364531d58c6e702b3398acfbf40bbaf4b",
       "computedHash": "e04d875eff8cbe80ff8179179eea3ed82865c9dbb9eb3172c831dcb4d94e632c",

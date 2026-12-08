@@ -25,7 +25,7 @@ import { z } from "zod";
 
 const accentTone = z
   .enum(["keeper", "free", "scan", "danger", "brand"])
-  .describe("Accent role: keeper=found item pink, free=free-stuff green, scan=scanning cyan, danger=warning red, brand=brand blue");
+  .describe("Accent role: keeper=found item pink, free=free-stuff green, scan=scanning cyan, danger=warning red, brand=brand orange");
 
 const surfaceTone = z
   .enum(["surface", "raised"])
@@ -122,7 +122,7 @@ export const genuiComponents = [
   {
     name: "Card",
     componentName: "KeeperCard",
-    description: "Solid surface container for grouped content. Dark card on black canvas.",
+    description: "Solid surface container for grouped content.",
     props: z.object({
       children: childrenProp,
       tone: surfaceTone.optional().describe("Elevation, default surface"),

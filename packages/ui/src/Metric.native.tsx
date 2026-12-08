@@ -1,14 +1,17 @@
-import { colorTokens, fontFamilyTokens, spacingTokens, typeScaleTokens } from "@hoardr/brand";
+import { fontFamilyTokens, spacingTokens, typeScaleTokens } from "@hoardr/brand";
 import { Text, View } from "react-native";
 import type { MetricProps } from "./props";
-import { accentColors } from "./tone";
+import { useColorTokens } from "./color-scheme";
+import { accentTextColors } from "./tone";
 
 export function Metric({ label, value, accent }: MetricProps) {
+  const colors = useColorTokens();
+  const accents = accentTextColors(colors);
   return (
     <View style={{ gap: spacingTokens[1] }}>
       <Text
         style={{
-          color: colorTokens.inkMuted,
+          color: colors.inkMuted,
           fontFamily: fontFamilyTokens.functionalMono,
           fontSize: typeScaleTokens.caption.size,
           lineHeight: typeScaleTokens.caption.lineHeight,
@@ -20,7 +23,7 @@ export function Metric({ label, value, accent }: MetricProps) {
       </Text>
       <Text
         style={{
-          color: accent ? accentColors[accent] : colorTokens.ink,
+          color: accent ? accents[accent] : colors.ink,
           fontFamily: fontFamilyTokens.functionalMono,
           fontSize: typeScaleTokens.headline.size,
           lineHeight: typeScaleTokens.headline.lineHeight,

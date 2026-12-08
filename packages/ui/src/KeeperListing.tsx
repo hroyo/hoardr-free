@@ -1,5 +1,6 @@
-import { colorTokens } from "@hoardr/brand";
+import { radiusTokens } from "@hoardr/brand";
 import type { KeeperListingProps } from "./props";
+import { useColorTokens } from "./color-scheme";
 import { Button } from "./Button";
 import { Chip } from "./Chip";
 import { KeeperCard } from "./KeeperCard";
@@ -22,6 +23,7 @@ export function KeeperListing({
   accent,
   onAction
 }: KeeperListingProps) {
+  const colorTokens = useColorTokens();
   return (
     <KeeperCard tone={tone} {...(accent !== undefined ? { accent } : {})} padding={4}>
       <Stack gap={3}>
@@ -30,7 +32,7 @@ export function KeeperListing({
             style={{
               aspectRatio: "4 / 3",
               backgroundColor: colorTokens.surfaceInputStart,
-              borderRadius: 12,
+              borderRadius: radiusTokens.control,
               border: `1px solid ${colorTokens.borderSubtle}`,
               display: "flex",
               alignItems: "center",
