@@ -122,6 +122,32 @@ describe("catalog taxonomy contracts", () => {
     expect(CatalogExtractionSchema.safeParse(invalid).success).toBe(false);
   });
 
+  it("rejects the removed semantic fields — they are gone, not placeholder-unknown", () => {
+    // Fields whose channels were deleted (regex mappers, removed questions,
+    // never-built producer channels) must fail validation outright — a stored
+    // record carrying them is a stale-shape record, not a valid one.
+    const legacy = {
+      ...fullExtraction,
+      physical: { ...fullExtraction.physical, completeness: "complete" },
+      logistics: {
+        ...fullExtraction.logistics,
+        pickupStyle: "curb_alert",
+        urgency: "deadline",
+        mustGoByAt: "2026-12-08T18:00:00.000Z",
+        deadlineText: "must go by Sunday",
+        stairs: "up"
+      },
+      provenance: { ...fullExtraction.provenance, eraStyle: "mid_century", originalPriceCents: 19_900 },
+      friction: { ...fullExtraction.friction, environmentExposure: "pets_present" }
+    };
+    const result = CatalogExtractionSchema.safeParse(legacy);
+    expect(result.success).toBe(false);
+    if (!result.success) {
+      const deadPaths = result.error.issues.map((issue) => issue.path.join(".")).sort();
+      expect(deadPaths).toEqual(["friction", "logistics", "physical", "provenance"]);
+    }
+  });
+
   it("validates the forward catalog projection shape", () => {
     const classification = classifyCatalogItemType("furniture.seating.sofa");
     const parsed = CatalogProjectionSchema.parse({
