@@ -8,7 +8,8 @@
   },
   "scripts": {
     "check:types": "tsc --noEmit",
-    "eval:golden": "tsx src/cli.ts"
+    "eval:golden": "tsx src/cli.ts",
+    "eval:match": "tsx src/match-cli.ts"
   },
   "dependencies": {
     "@hoardr/contracts": "workspace:*",

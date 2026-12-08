@@ -32,8 +32,6 @@ export type MatchCorpusWant = {
 };
 
 export type MatchCorpusListing = {
-  id: string;
-  clusterId: string;
   listing: Listing;
   /** want keys a human labels relevant for this listing */
   relevantTo: string[];
@@ -109,67 +107,62 @@ function corpusListing(id: string, fields: {
     freshUntil: fresh,
     createdAt: now,
     updatedAt: now
-  } as Listing;
+  } as unknown as Listing;
 }
 
 const NEAR_SF = { latitude: 37.78, longitude: -122.41 };
 const SAN_JOSE = { latitude: 37.33, longitude: -121.88 };
 
 export const MATCH_CORPUS_LISTINGS: MatchCorpusListing[] = [
-  { id: "lst_eval_credenza", clusterId: "", listing: corpusListing("lst_eval_credenza", { title: "Teak credenza — mid century modern", description: "Tapered legs, brass pulls, great shape", category: "furniture", neighborhood: "Mission", ...NEAR_SF }), relevantTo: ["design.credenza"] },
-  { id: "lst_eval_danish_chair", clusterId: "", listing: corpusListing("lst_eval_danish_chair", { title: "Danish modern lounge chair", description: "Teak frame, original wool cushions", category: "furniture", ...NEAR_SF }), relevantTo: ["design.danish_chair"] },
-  { id: "lst_eval_brass_lamp", clusterId: "", listing: corpusListing("lst_eval_brass_lamp", { title: "Vintage brass pharmacy floor lamp", category: "home_goods", ...NEAR_SF }), relevantTo: ["design.brass_lamp"] },
-  { id: "lst_eval_wool_rug", clusterId: "", listing: corpusListing("lst_eval_wool_rug", { title: "Wool rug 8x10 hand-knotted", category: "home_goods", ...NEAR_SF }), relevantTo: ["design.wool_rug"] },
-  { id: "lst_eval_record", clusterId: "", listing: corpusListing("lst_eval_record", { title: "Technics record player turntable", description: "Works, needs new needle", category: "electronics", ...NEAR_SF }), relevantTo: ["design.record"] },
-  { id: "lst_eval_tablesaw", clusterId: "", listing: corpusListing("lst_eval_tablesaw", { title: "Craftsman table saw — runs strong", category: "tools_diy", ...NEAR_SF }), relevantTo: ["tinkerer.tablesaw"] },
+  { listing: corpusListing("lst_eval_credenza", { title: "Teak credenza — mid century modern", description: "Tapered legs, brass pulls, great shape", category: "furniture", neighborhood: "Mission", ...NEAR_SF }), relevantTo: ["design.credenza"] },
+  { listing: corpusListing("lst_eval_danish_chair", { title: "Danish modern lounge chair", description: "Teak frame, original wool cushions", category: "furniture", ...NEAR_SF }), relevantTo: ["design.danish_chair"] },
+  { listing: corpusListing("lst_eval_brass_lamp", { title: "Vintage brass pharmacy floor lamp", category: "home_goods", ...NEAR_SF }), relevantTo: ["design.brass_lamp"] },
+  { listing: corpusListing("lst_eval_wool_rug", { title: "Wool rug 8x10 hand-knotted", category: "home_goods", ...NEAR_SF }), relevantTo: ["design.wool_rug"] },
+  { listing: corpusListing("lst_eval_record", { title: "Technics record player turntable", description: "Works, needs new needle", category: "electronics", ...NEAR_SF }), relevantTo: ["design.record"] },
+  { listing: corpusListing("lst_eval_tablesaw", { title: "Craftsman table saw — runs strong", category: "tools_diy", ...NEAR_SF }), relevantTo: ["tinkerer.tablesaw"] },
   {
-    id: "lst_eval_dining_table", clusterId: "",
     listing: corpusListing("lst_eval_dining_table", { title: "Oak dining table seats 8", category: "furniture", ...NEAR_SF }),
     relevantTo: [],
     note: "near-miss: 'table' token overlaps 'table saw' want but this is furniture, not a tool — honest not-relevant"
   },
-  { id: "lst_eval_lumber", clusterId: "", listing: corpusListing("lst_eval_lumber", { title: "Plywood sheets and 2x4 lumber offcuts", category: "materials", ...NEAR_SF }), relevantTo: ["tinkerer.lumber"] },
-  { id: "lst_eval_motorcycle", clusterId: "", listing: corpusListing("lst_eval_motorcycle", { title: "1978 Honda CB550 motorcycle — project bike, doesn't run", category: "vehicles", ...NEAR_SF }), relevantTo: ["tinkerer.motorcycle"] },
-  { id: "lst_eval_powertools", clusterId: "", listing: corpusListing("lst_eval_powertools", { title: "DeWalt drill — power tools lot", category: "tools_diy", ...NEAR_SF }), relevantTo: ["tinkerer.powertools"] },
-  { id: "lst_eval_welding", clusterId: "", listing: corpusListing("lst_eval_welding", { title: "Stick welder and welding gear", category: "tools_diy", ...NEAR_SF }), relevantTo: ["tinkerer.welding"] },
-  { id: "lst_eval_crib", clusterId: "", listing: corpusListing("lst_eval_crib", { title: "IKEA baby crib — complete hardware", category: "baby_kids", ...NEAR_SF }), relevantTo: ["parent.crib"] },
-  { id: "lst_eval_stroller", clusterId: "", listing: corpusListing("lst_eval_stroller", { title: "BOB jogging stroller, single", category: "baby_kids", ...NEAR_SF }), relevantTo: ["parent.stroller"] },
-  { id: "lst_eval_toys", clusterId: "", listing: corpusListing("lst_eval_toys", { title: "Box of wooden toys and blocks", category: "baby_kids", ...NEAR_SF }), relevantTo: ["parent.toys"] },
-  { id: "lst_eval_monitor", clusterId: "", listing: corpusListing("lst_eval_monitor", { title: "Infant Optics baby monitor", category: "baby_kids", ...NEAR_SF }), relevantTo: ["parent.monitor"] },
-  { id: "lst_eval_highchair", clusterId: "", listing: corpusListing("lst_eval_highchair", { title: "Stokke-style high chair", category: "baby_kids", ...NEAR_SF }), relevantTo: ["parent.highchair"] },
-  { id: "lst_eval_boxes", clusterId: "", listing: corpusListing("lst_eval_boxes", { title: "40 moving boxes, flattened, curb pickup", category: "materials", ...NEAR_SF }), relevantTo: ["mover.boxes"] },
+  { listing: corpusListing("lst_eval_lumber", { title: "Plywood sheets and 2x4 lumber offcuts", category: "materials", ...NEAR_SF }), relevantTo: ["tinkerer.lumber"] },
+  { listing: corpusListing("lst_eval_motorcycle", { title: "1978 Honda CB550 motorcycle — project bike, doesn't run", category: "vehicles", ...NEAR_SF }), relevantTo: ["tinkerer.motorcycle"] },
+  { listing: corpusListing("lst_eval_powertools", { title: "DeWalt drill — power tools lot", category: "tools_diy", ...NEAR_SF }), relevantTo: ["tinkerer.powertools"] },
+  { listing: corpusListing("lst_eval_welding", { title: "Stick welder and welding gear", category: "tools_diy", ...NEAR_SF }), relevantTo: ["tinkerer.welding"] },
+  { listing: corpusListing("lst_eval_crib", { title: "IKEA baby crib — complete hardware", category: "baby_kids", ...NEAR_SF }), relevantTo: ["parent.crib"] },
+  { listing: corpusListing("lst_eval_stroller", { title: "BOB jogging stroller, single", category: "baby_kids", ...NEAR_SF }), relevantTo: ["parent.stroller"] },
+  { listing: corpusListing("lst_eval_toys", { title: "Box of wooden toys and blocks", category: "baby_kids", ...NEAR_SF }), relevantTo: ["parent.toys"] },
+  { listing: corpusListing("lst_eval_monitor", { title: "Infant Optics baby monitor", category: "baby_kids", ...NEAR_SF }), relevantTo: ["parent.monitor"] },
+  { listing: corpusListing("lst_eval_highchair", { title: "Stokke-style high chair", category: "baby_kids", ...NEAR_SF }), relevantTo: ["parent.highchair"] },
+  { listing: corpusListing("lst_eval_boxes", { title: "40 moving boxes, flattened, curb pickup", category: "materials", ...NEAR_SF }), relevantTo: ["mover.boxes"] },
   {
-    id: "lst_eval_sj_boxes", clusterId: "",
     listing: corpusListing("lst_eval_sj_boxes", { title: "Moving boxes — San Jose pickup", category: "materials", ...SAN_JOSE }),
     relevantTo: [],
     note: "token-match but ~61 km away — outside mover.boxes 25 km radius; geo exclusion should withhold it"
   },
-  { id: "lst_eval_futon", clusterId: "", listing: corpusListing("lst_eval_futon", { title: "Free futon — needs a clean", category: "furniture", ...NEAR_SF }), relevantTo: ["mover.futon"] },
-  { id: "lst_eval_fridge", clusterId: "", listing: corpusListing("lst_eval_fridge", { title: "Working mini fridge, dorm size", category: "appliances", ...NEAR_SF }), relevantTo: ["mover.fridge"] },
-  { id: "lst_eval_desk", clusterId: "", listing: corpusListing("lst_eval_desk", { title: "Standing desk — electric legs work", category: "furniture", ...NEAR_SF }), relevantTo: ["mover.desk"] },
-  { id: "lst_eval_bookshelf", clusterId: "", listing: corpusListing("lst_eval_bookshelf", { title: "IKEA BILLY bookshelf, white", category: "furniture", ...NEAR_SF }), relevantTo: ["mover.bookshelf"] },
-  { id: "lst_eval_houseplant", clusterId: "", listing: corpusListing("lst_eval_houseplant", { title: "Monstera houseplant in nursery pot", ...NEAR_SF }), relevantTo: ["plants.houseplant"] },
-  { id: "lst_eval_pots", clusterId: "", listing: corpusListing("lst_eval_pots", { title: "20 terracotta pots, assorted sizes", ...NEAR_SF }), relevantTo: ["plants.pots"] },
-  { id: "lst_eval_plantstand", clusterId: "", listing: corpusListing("lst_eval_plantstand", { title: "Wrought iron plant stand", ...NEAR_SF }), relevantTo: ["plants.stand"] },
+  { listing: corpusListing("lst_eval_futon", { title: "Free futon — needs a clean", category: "furniture", ...NEAR_SF }), relevantTo: ["mover.futon"] },
+  { listing: corpusListing("lst_eval_fridge", { title: "Working mini fridge, dorm size", category: "appliances", ...NEAR_SF }), relevantTo: ["mover.fridge"] },
+  { listing: corpusListing("lst_eval_desk", { title: "Standing desk — electric legs work", category: "furniture", ...NEAR_SF }), relevantTo: ["mover.desk"] },
+  { listing: corpusListing("lst_eval_bookshelf", { title: "IKEA BILLY bookshelf, white", category: "furniture", ...NEAR_SF }), relevantTo: ["mover.bookshelf"] },
+  { listing: corpusListing("lst_eval_houseplant", { title: "Monstera houseplant in nursery pot", ...NEAR_SF }), relevantTo: ["plants.houseplant"] },
+  { listing: corpusListing("lst_eval_pots", { title: "20 terracotta pots, assorted sizes", ...NEAR_SF }), relevantTo: ["plants.pots"] },
+  { listing: corpusListing("lst_eval_plantstand", { title: "Wrought iron plant stand", ...NEAR_SF }), relevantTo: ["plants.stand"] },
   {
-    id: "lst_eval_aquarium", clusterId: "",
     listing: corpusListing("lst_eval_aquarium", { title: "55gal aquarium with metal stand", ...NEAR_SF }),
     relevantTo: ["plants.stand"],
     note: "a stand is a stand — human says a plant person could use it"
   },
-  { id: "lst_eval_microwave", clusterId: "", listing: corpusListing("lst_eval_microwave", { title: "Broken microwave, sparks when run", ...NEAR_SF }), relevantTo: [] },
-  { id: "lst_eval_mattress", clusterId: "", listing: corpusListing("lst_eval_mattress", { title: "Stained king mattress on curb", ...NEAR_SF }), relevantTo: [] },
-  { id: "lst_eval_crayons", clusterId: "", listing: corpusListing("lst_eval_crayons", { title: "Half-used crayons", ...NEAR_SF }), relevantTo: [] },
-  { id: "lst_eval_crt", clusterId: "", listing: corpusListing("lst_eval_crt", { title: "CRT television, very heavy", ...NEAR_SF }), relevantTo: [] },
-  { id: "lst_eval_dirt", clusterId: "", listing: corpusListing("lst_eval_dirt", { title: "Free dirt — you haul", ...NEAR_SF }), relevantTo: [] },
+  { listing: corpusListing("lst_eval_microwave", { title: "Broken microwave, sparks when run", ...NEAR_SF }), relevantTo: [] },
+  { listing: corpusListing("lst_eval_mattress", { title: "Stained king mattress on curb", ...NEAR_SF }), relevantTo: [] },
+  { listing: corpusListing("lst_eval_crayons", { title: "Half-used crayons", ...NEAR_SF }), relevantTo: [] },
+  { listing: corpusListing("lst_eval_crt", { title: "CRT television, very heavy", ...NEAR_SF }), relevantTo: [] },
+  { listing: corpusListing("lst_eval_dirt", { title: "Free dirt — you haul", ...NEAR_SF }), relevantTo: [] },
   {
-    id: "lst_eval_dining_chairs", clusterId: "",
     listing: corpusListing("lst_eval_dining_chairs", { title: "Set of 4 dining chairs, wood", category: "furniture", ...NEAR_SF }),
     relevantTo: [],
     note: "near-miss: 'chair' token overlaps 'danish chair' and 'high chair' wants — generic token, honest not-relevant"
   },
   {
-    id: "lst_eval_baby_clothes", clusterId: "",
     listing: corpusListing("lst_eval_baby_clothes", { title: "Baby clothes lot 0-12m", category: "baby_kids", ...NEAR_SF }),
     relevantTo: [],
     note: "near-miss: 'baby' token overlaps 'baby crib'/'baby monitor' wants — generic token, honest not-relevant"
