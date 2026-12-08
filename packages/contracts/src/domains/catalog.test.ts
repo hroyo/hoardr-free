@@ -145,7 +145,6 @@ describe("catalog taxonomy contracts", () => {
       },
       value: {
         logisticsEffortScore: 0.25,
-        scarcityClass: "normal",
         freshnessHeatScore: 0.9
       },
       composition: { bundleAffinityKeys: ["living_room_seating"] }
@@ -162,7 +161,7 @@ describe("catalog taxonomy contracts", () => {
       canonicalCategory: "furniture.sleeping",
       subcategory: "mattress",
       attrs: {},
-      value: { scarcityClass: "unknown" },
+      value: {},
       composition: { bundleAffinityKeys: [] }
     };
     expect(CatalogProjectionSchema.safeParse(invalid).success).toBe(false);
@@ -174,7 +173,7 @@ describe("catalog taxonomy contracts", () => {
       itemType: "miscellaneous",
       canonicalCategory: "miscellaneous",
       attrs: {},
-      value: { scarcityClass: "unknown" },
+      value: {},
       composition: { bundleAffinityKeys: [] }
     });
     expect(parsed.subcategory).toBeUndefined();
@@ -189,7 +188,7 @@ describe("catalog taxonomy contracts", () => {
       canonicalCategory: classification.canonicalCategory,
       subcategory: classification.subcategory,
       attrs: {},
-      value: { freshnessHeatScore: 1.1, scarcityClass: "scarce_fast_moving" },
+      value: { freshnessHeatScore: 1.1 },
       composition: { bundleAffinityKeys: [] }
     };
     expect(CatalogProjectionSchema.safeParse(invalid).success).toBe(false);

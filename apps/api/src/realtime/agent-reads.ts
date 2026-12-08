@@ -102,7 +102,6 @@ export function catalogCardFields(projection: Record<string, unknown> | null | u
   copy("stairs", attrs);
   copy("carryCrew", attrs);
   copy("mustGoByAt", attrs);
-  copy("scarcityClass", value);
   copy("logisticsEffortScore", value);
   return out;
 }

@@ -107,7 +107,7 @@ describe("JevJudgeModelPort", () => {
       decide: stubDecide({
         ...strongKeeperAnswers,
         // bimodal: mean 1.5 would fake "fair"; deciding level 0 = trash → poor
-        item_condition: { type: "score", score: 1.5, probabilities: { "0": 0.55, "3": 0.45 } }
+        item_condition: { type: "score", score: 1.5, probabilities: { "trash": 0.55, "good": 0.45 } }
       })
     });
     const result = await port.runTier1Battery(baseInput);

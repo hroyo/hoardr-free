@@ -358,17 +358,8 @@ export const CatalogProjectionAttributesSchema = z.strictObject({
 });
 export type CatalogProjectionAttributes = z.infer<typeof CatalogProjectionAttributesSchema>;
 
-export const CatalogScarcityClassSchema = z.enum([
-  "scarce_fast_moving",
-  "normal",
-  "abundant_slow_moving",
-  "unknown"
-]);
-export type CatalogScarcityClass = z.infer<typeof CatalogScarcityClassSchema>;
-
 export const CatalogValueProjectionSchema = z.strictObject({
   logisticsEffortScore: z.number().min(0).max(1).optional().describe("0 means trivial pickup logistics; 1 means maximally difficult."),
-  scarcityClass: CatalogScarcityClassSchema.default("unknown"),
   freshnessHeatScore: z.number().min(0).max(1).optional().describe("0 is cold/stale; 1 is freshly posted and likely to disappear quickly.")
 });
 export type CatalogValueProjection = z.infer<typeof CatalogValueProjectionSchema>;

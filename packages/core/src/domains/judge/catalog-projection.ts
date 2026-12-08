@@ -6,7 +6,6 @@ import {
   type CatalogItemType,
   type CatalogProjection,
   type CatalogProjectionAttributes,
-  type CatalogScarcityClass,
   type Listing
 } from "@hoardr/contracts";
 import type { JudgeVerdictRecord } from "./service.js";
@@ -52,13 +51,6 @@ function logisticsEffortScore(extraction: CatalogExtraction): number | undefined
   return clamp(size + crew + stairs + pickup, 0, 1);
 }
 
-function scarcityClass(extraction: CatalogExtraction): CatalogScarcityClass {
-  if (extraction.itemType === "outdoor.bike" || extraction.provenance.eraStyle === "mid_century") return "scarce_fast_moving";
-  if (extraction.itemType === "materials.moving_boxes" || extraction.itemType === "materials.soil" || extraction.itemType === "materials.scrap") return "abundant_slow_moving";
-  if (extraction.itemType === "miscellaneous") return "unknown";
-  return "normal";
-}
-
 function freshnessHeatScore(listing: Pick<Listing, "lastSeenAt" | "freshUntil">, nowIso: string): number {
   const lastSeen = new Date(listing.lastSeenAt).getTime();
   const freshUntil = new Date(listing.freshUntil).getTime();
@@ -95,7 +87,6 @@ export function projectCatalogExtraction(input: {
     attrs: projectionAttributes(input.extraction),
     value: {
       ...(effort !== undefined ? { logisticsEffortScore: effort } : {}),
-      scarcityClass: scarcityClass(input.extraction),
       freshnessHeatScore: freshnessHeatScore(input.listing, now)
     },
     composition: {

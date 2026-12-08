@@ -102,7 +102,6 @@ describe("catalog projection", () => {
       originalPriceCents: 19_900
     });
     expect(projection.value.logisticsEffortScore).toBeCloseTo(0.55);
-    expect(projection.value.scarcityClass).toBe("normal");
     expect(projection.value.freshnessHeatScore).toBeCloseTo(0.5);
     expect(projection.composition).toEqual({ bundleAffinityKeys: [] });
     expect(projection.attrs).not.toHaveProperty("risk");
@@ -118,7 +117,6 @@ describe("catalog projection", () => {
     expect(projection.canonicalCategory).toBe("miscellaneous");
     expect(projection).not.toHaveProperty("subcategory");
     expect(projection.attrs).toEqual({});
-    expect(projection.value.scarcityClass).toBe("unknown");
     expect(projection.value).not.toHaveProperty("logisticsEffortScore");
   });
 

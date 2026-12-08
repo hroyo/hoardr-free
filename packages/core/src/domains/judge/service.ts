@@ -261,15 +261,6 @@ function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
 }
 
-function inferCondition(text: string): ConditionGrade {
-  if (/\b(new in box|brand new|unopened|nib)\b/i.test(text)) return "new";
-  if (/\b(like new|barely used|excellent condition|mint)\b/i.test(text)) return "like_new";
-  if (/\b(good condition|gently used|works well|clean)\b/i.test(text)) return "good";
-  if (/\b(fair condition|wear|scratches|scuffs|used)\b/i.test(text)) return "fair";
-  if (/\b(poor condition|broken|damaged|for parts)\b/i.test(text)) return "poor";
-  return "unknown";
-}
-
 
 const BRAND_PATTERNS: Array<[string, RegExp]> = [
   ["ikea", /\bikea\b/i],
@@ -474,7 +465,10 @@ export function deterministicTypedAnswers(listing: Listing): TypedJudgeAnswers &
   const sourceKind = typeof listing.attributesJson.sourceKind === "string" ? listing.attributesJson.sourceKind : undefined;
   return {
     normalizedCategory: listing.category?.toLowerCase() ?? "miscellaneous",
-    conditionGrade: inferCondition(text),
+    // Condition is a judgment, not a stated fact — no keyword table; the
+    // model channel (item_condition) owns it. Deterministic-only verdicts
+    // stay honest rather than storing a regex guess.
+    conditionGrade: "unknown",
     hasLocation,
     hasPhotoEvidence,
     injectionAttempt,

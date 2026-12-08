@@ -237,11 +237,20 @@ const CONDITION_LEVEL_TO_GRADE: Record<number, Tier1BatteryAnswers["conditionGra
   4: "like_new"
 };
 
+const CLEANABILITY_LABELS = [
+  "hard to sanitize", "spot or steam clean", "machine washable", "wipe or dishwasher"
+] as const;
 const CLEANABILITY_LEVELS = [
   "hard_to_sanitize", "spot_or_steam_clean", "machine_washable", "wipe_or_dishwasher"
 ] as const;
+const RENOVATION_LABELS = [
+  "zero work", "light prep", "cosmetic refresh", "functional repair", "heavy restoration or salvage"
+] as const;
 const RENOVATION_LEVELS = [
   "zero_work", "light_prep", "cosmetic_refresh", "functional_repair", "heavy_restoration_or_salvage"
+] as const;
+const CONDITION_LABELS = [
+  "trash", "rough", "usable", "good", "like-new"
 ] as const;
 
 /** Stamp each answer with the model's own confidence — the gateway returns it
@@ -281,22 +290,30 @@ function pickEnumHonest<T extends string>(answer: JevAnswer | undefined, options
 }
 
 /** scoreLevel + the honesty gate — low-confidence ordinals report "unknown"
- * instead of writing a coin-flip level name into attrs. */
-function scoreEnumHonest<T extends string>(answer: JevAnswer | undefined, names: readonly T[]): T | "unknown" {
+ * instead of writing a coin-flip level name into attrs. `labels` are the
+ * criterion stems the model emits as distribution keys; `names` are the
+ * contract enum values they map to. */
+function scoreEnumHonest<T extends string>(answer: JevAnswer | undefined, labels: readonly string[], names: readonly T[]): T | "unknown" {
   if ((answer?.confidence ?? 1) < LOW_CONFIDENCE) return "unknown";
-  const level = scoreLevel(answer, names.length);
+  const level = scoreLevel(answer, labels);
   return level === undefined ? "unknown" : names[level]!;
 }
 
-function scoreLevel(answer: JevAnswer | undefined, levels: number): number | undefined {
+/** Argmax the level distribution — keys are criterion label stems ("good",
+ * "hard to sanitize"), so the winning stem maps back to its ordinal index.
+ * The scalar `answer.score` is only a fallback when the distribution is absent. */
+function scoreLevel(answer: JevAnswer | undefined, labels: readonly string[]): number | undefined {
   if (answer?.type !== "score") return undefined;
   if (answer.probabilities && Object.keys(answer.probabilities).length > 0) {
-    const [level] = Object.entries(answer.probabilities).reduce((best, entry) => entry[1] > best[1] ? entry : best);
-    const parsed = Number(level);
-    if (Number.isInteger(parsed) && parsed >= 0 && parsed < levels) return parsed;
+    const [key] = Object.entries(answer.probabilities).reduce((best, entry) => entry[1] > best[1] ? entry : best);
+    const asIndex = Number(key);
+    const index = Number.isInteger(asIndex)
+      ? asIndex
+      : labels.findIndex((label) => label.toLowerCase() === key.split("—")[0]!.trim().toLowerCase());
+    if (index >= 0 && index < labels.length) return index;
   }
   const rounded = Math.round(answer.score);
-  return rounded >= 0 && rounded < levels ? rounded : undefined;
+  return rounded >= 0 && rounded < labels.length ? rounded : undefined;
 }
 
 /** carryCrew is derived, not asked: weight carries the muscle signal and
@@ -469,7 +486,7 @@ export class JevJudgeModelPort implements JudgeModelPort {
 
     // Pixel-backed condition wins over the text-only score when the image
     // slice ran — the ablation showed condition is the known text weakness.
-    const conditionLevel = scoreLevel(raw.imageAnswers?.["photo_item_condition"], 5) ?? scoreLevel(answers["item_condition"], 5);
+    const conditionLevel = scoreLevel(raw.imageAnswers?.["photo_item_condition"], CONDITION_LABELS) ?? scoreLevel(answers["item_condition"], CONDITION_LABELS);
     const deadlineText = listingStateClaimsDeadlineText(input.listingState)
       ?? (decided(answers["deadline_beyond_claims"]) === true ? "deadline stated (unresolved text)" : null);
 
@@ -498,8 +515,8 @@ export class JevJudgeModelPort implements JudgeModelPort {
       originalPriceCents: null
     };
     catalog.friction = {
-      cleanability: scoreEnumHonest(answers["cleanability"], CLEANABILITY_LEVELS),
-      renovationEffort: scoreEnumHonest(answers["renovation_effort"], RENOVATION_LEVELS),
+      cleanability: scoreEnumHonest(answers["cleanability"], CLEANABILITY_LABELS, CLEANABILITY_LEVELS),
+      renovationEffort: scoreEnumHonest(answers["renovation_effort"], RENOVATION_LABELS, RENOVATION_LEVELS),
       environmentExposure: "unknown" // stated exposure is regex-owned (inferEnvironmentExposure); implied is image-slice work
     };
 
