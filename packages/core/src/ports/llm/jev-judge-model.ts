@@ -83,7 +83,6 @@ export const TIER1_JEV_QUESTIONS = {
   offers_live_animal: noul("The listing offers a living animal."),
   evidence_sufficient: noul("The title, description, and metadata provide enough evidence to judge this item's intrinsic value and legitimacy."),
   actionable: noul("A recipient has enough information to decide whether they want this item and arrange a pickup."),
-  worth_alerting: noul("This is a desirable free item worth alerting an interested recipient about."),
   deadline_beyond_claims: noul("The listing states a pickup deadline (e.g. 'must go by Sunday', 'gone this weekend') beyond what the claims.must_go_by fact already captured."),
   // ---- fixed-vocabulary signal nouls (labels become enumerable policy) ----
   scam_wire_transfer: noul("The listing asks for payment via wire transfer, gift cards, crypto, or money order."),
@@ -411,10 +410,14 @@ export class JevJudgeModelPort implements JudgeModelPort {
     const scamP = bool(answers["scam_or_commercial"]) ?? 0;
     const evidenceP = bool(answers["evidence_sufficient"]) ?? 0;
     const actionableP = bool(answers["actionable"]) ?? 0;
-    const worthP = bool(answers["worth_alerting"]) ?? 0;
     // Composite confidence — real measured probabilities, not a written
     // scalar (plan 16: the written scalar was the dishonest gate).
-    const confidence = Math.min(1, Math.max(0, ((worthP + actionableP + evidenceP) / 3) * (1 - scamP)));
+    // worth_alerting was removed: "is this desirable" is a per-user
+    // notification question (NOTIFICATION_ENGINE), not a universal listing
+    // judgment — Jev's dead-zone answers on it confirmed it was ill-posed.
+    // evidence_sufficient still double-punishes here (own gate + drags the
+    // mean) — the calibration labels arbitrate whether it stays.
+    const confidence = Math.min(1, Math.max(0, ((actionableP + evidenceP) / 2) * (1 - scamP)));
 
     const scamNouls: Array<[string, string]> = [
       ["scam_wire_transfer", "wire transfer or gift-card payment request"],
@@ -466,7 +469,6 @@ export class JevJudgeModelPort implements JudgeModelPort {
     };
 
     const noted = [
-      `worth ${worthP.toFixed(2)}`,
       `actionable ${actionableP.toFixed(2)}`,
       `evidence ${evidenceP.toFixed(2)}`,
       `scam ${scamP.toFixed(2)}`,

@@ -106,9 +106,7 @@ const questions = {
   scam_or_commercial: { type: "boolean", instructions: "This listing is likely a scam, spam, or a commercial business advertising rather than an individual giving away household goods." },
   offers_live_animal: { type: "boolean", instructions: "The listing offers a living animal." },
   links_support_item: { type: "boolean", instructions: "Any links in the listing support the item's legitimacy (e.g. product pages, manuals) rather than signaling spam." },
-  actionable: { type: "boolean", instructions: "A recipient has enough information to decide whether they want this and arrange a pickup." },
-  // SYNTHESIS
-  worth_alerting: { type: "boolean", instructions: "This is a desirable free item worth alerting an interested recipient about." }
+  actionable: { type: "boolean", instructions: "A recipient has enough information to decide whether they want this and arrange a pickup." }
 } as const;
 
 async function firstPhoto(attrs: Record<string, unknown>): Promise<{ bytes: Uint8Array; mediaType: string } | undefined> {
@@ -175,7 +173,7 @@ for (const row of rows) {
         const v = a.type === "boolean" ? a.probability : a.type === "score" ? a.score : a.type === "choice" && a.probabilities ? Math.max(...Object.values(a.probabilities) as number[]) : null;
         if (v !== null) perQ[q][cond].push(v);
       }
-      const bools = Object.entries(result.answers).filter(([q, a]: [string, any]) => a.type === "boolean" && q !== "worth_alerting");
+      const bools = Object.entries(result.answers).filter(([q, a]: [string, any]) => a.type === "boolean");
       const imgQ = bools.filter(([q]) => q === "offers_live_animal").map(([, a]: any) => Math.abs(a.probability - 0.5));
       const ctxQ = bools.filter(([q]) => q !== "offers_live_animal").map(([, a]: any) => Math.abs(a.probability - 0.5));
       if (imgQ.length) sharpness[`${cond}:image`].push(imgQ.reduce((s, v) => s + v, 0) / imgQ.length);

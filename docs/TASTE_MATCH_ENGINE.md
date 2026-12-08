@@ -200,7 +200,7 @@ All ~80–95 questions are asked against the same state in one parallel call (pe
 
 | Layer | Questions | Consumer |
 |---|---|---|
-| Judgment (~15) | integrity nouls (`scam_or_commercial`, `evidence_sufficient`, `actionable`, `worth_alerting`, `offers_live_animal`), signal nouls (bed_bugs, mold, wire_transfer, broken…), `item_condition` Score, `value_band` Choice, hierarchical `canonicalCategory`→`subcategory` | `decideJudgeVerdict` — the only answers that vote on admission |
+| Judgment (~14) | integrity nouls (`scam_or_commercial`, `evidence_sufficient`, `actionable`, `offers_live_animal`), signal nouls (bed_bugs, mold, wire_transfer, broken…), `item_condition` Score, `value_band` Choice, hierarchical `canonicalCategory`→`subcategory` | `decideJudgeVerdict` — the only answers that vote on admission. `worth_alerting` was removed (2026-12-10): desirability is a per-user question — it lives in `docs/NOTIFICATION_ENGINE.md`, not the judge |
 | Objective spine (~12) | `sizeClass`, `material`, `completeness`, `quantityShape`, `pickupStyle`, `urgency`, `carryCrew`, `stairs`, `eraStyle` | `listings.attrs` → physics/feasibility + catalog |
 | Taste spine (~50, §3 Layer A) | multi-label dims = **one Noul per vocab option** (`aestheticStyle` 15, `colorPalette` 12, `surfaceFinish` 10, `roomContext` 10) · singles as Choices (`craftTier`, `silhouette`, `handoffSetting`, `setupAndHiddenCost`, `environmentExposure`) · ordinals as Scores name-mapped at the boundary (`cleanability` 0–3, `renovationEffort` 0–4) · `weightClass`/`disassembles`/`fragility`/`takeAllRequired` | `listings.attrs` → Taste Ledger + match scoring. Never feeds the verdict — a `budget_flatpack` veto is the *user's* filter, not the gate's |
 
@@ -219,6 +219,6 @@ Per-question health signals, flagged in the anatomy worksheet: `refusal` · Noul
 - [ ] **Image slice promotion** — verify the pixel answers change mapped outputs on real listings; backfill `model.jpg` for pre-2026-12-07 listings.
 - [ ] **Full Layer-A expansion** — the ~50-question taste spine with structured rubrics on the closed enums.
 - [ ] **Producer pass + cascade A** — cheap vision model writes `vibeTags[]`/`visualSummary`/claims → Jev Nouls verify each claim → reasoning model re-produces only flagged claims (vaccination-card pattern; the chat model's permanent producer role per §4).
-- [ ] **Jev-native match scorer** (`demos/airbnb-listing-search` — the Engine-2 mirror): keepers → one `decide()` per user scoring each against a taste brief rendered from `UserTasteDocument`. Measured per-user affinity covering what closed vocab can't; sits next to the deterministic ledger scorer (always-on cheap rung).
+- [ ] **Jev-native match scorer** (`docs/NOTIFICATION_ENGINE.md` §3 — `demos/airbnb-listing-search` is the reference): keepers → one `decide()` per user scoring each against a taste brief rendered from `UserTasteDocument`. Measured per-user affinity covering what closed vocab can't; sits next to the deterministic ledger scorer (always-on cheap rung). Owned by the Notification Engine, not the judge.
 - [ ] **M-e5** conversational curation eval; **M-e6** alert→claim north-star.
 - [ ] **`decideJudgeVerdict` routing on raw probabilities** — per-question distribution thresholds in policy config instead of the mapped-boolean bridge (deferred; the mapping is honest meanwhile).
