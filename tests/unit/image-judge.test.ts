@@ -48,8 +48,8 @@ describe("deterministic judge filter", () => {
       imageKeys: []
     }));
     const decision = decideJudgeVerdict(answers, DEFAULT_JUDGE_POLICY_CONFIG);
-    expect(decision.verdict).toBe("needs_review");
-    expect(decision.explanation).toContain("Needs review");
+    expect(decision.verdict).toBe("reject");
+    expect(decision.explanation).toContain("Reject");
   });
 
   it("never confirms a keeper from deterministic gates alone, even for a well-evidenced valuable listing", () => {

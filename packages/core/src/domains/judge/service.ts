@@ -20,6 +20,8 @@ export * from "./golden-corpus.js";
 export * from "./catalog-projection.js";
 export * from "./rescue.js";
 export * from "./world-drift.js";
+export * from "./calibration.js";
+export * from "./live-replay.js";
 
 export type { Tier1BatteryAnswers, Tier1BatteryInput, Tier1BatteryResult, Tier1BatteryUsage } from "../../ports/llm/index.js";
 export type { JudgeModelPort as Tier1JudgeModelPort } from "../../ports/llm/index.js";
@@ -892,7 +894,7 @@ const EVAL_PROMOTED_POLICY = {
   createdAt: "2026-01-01T00:00:00.000Z"
 } as PolicyVersion;
 
-class EvalJudgeRepository implements JudgeRepository {
+export class EvalJudgeRepository implements JudgeRepository {
   readonly inserted: Array<{ verdict: JudgeVerdictRecord; receipt: JudgeReceiptRecord }> = [];
 
   constructor(private readonly policy: PolicyVersion = EVAL_PROMOTED_POLICY) { }
@@ -989,7 +991,7 @@ export async function replayFixture(fixture: GoldenFixture, options: GoldenHarne
   return { verdict: result.verdict, receipt: result.receipt };
 }
 
-function expectedExtractionMismatches(fixture: GoldenFixture, receipt: JudgeReceiptRecord): { checked: boolean; mismatches: string[] } {
+export function expectedExtractionMismatches(fixture: GoldenFixture, receipt: JudgeReceiptRecord): { checked: boolean; mismatches: string[] } {
   const expected = fixture.expected;
   const checked = !!(expected.normalizedCategory || expected.itemType || expected.physical || expected.logistics || expected.provenance);
   if (!checked) return { checked, mismatches: [] };

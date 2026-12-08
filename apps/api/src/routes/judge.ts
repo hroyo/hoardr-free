@@ -12,6 +12,8 @@ import {
   judgeShadowCostDecision,
   parseJudgePolicyConfigJson,
   runJudgeRegressionBackcheck,
+  runLiveGoldenReplay,
+  formatLiveReplayReport,
   selectNeedsReviewRescueBatch,
   buildJudgeWorldDriftAlarmCommand,
   emptyJudgeWorldDistribution,
@@ -705,6 +707,53 @@ async function regressionBackcheckHandler(c: ApiContext): Promise<Response> {
   }, 500);
 }
 
+async function liveReplayHandler(c: ApiContext): Promise<Response> {
+  const denied = internalWorkerOnly(c);
+  if (denied) return denied;
+  const services = getApiServices();
+  const rows = await services.client.sql<PromotedPolicySqlRow[]>`
+    select id, domain, status, config_json, metrics_json, created_at
+    from policy_versions
+    where domain = 'judge' and status = 'PROMOTED'
+    order by created_at asc
+  `;
+  if (rows.length !== 1) {
+    return c.json({ status: "refused_invalid_promoted_state", promotedCount: rows.length }, 409);
+  }
+  const row = rows[0]!;
+  const policy: PolicyVersion = { id: row.id as PolicyVersion["id"], domain: row.domain, status: row.status, configJson: jsonObject(row.config_json), createdAt: iso(row.created_at) };
+  const { artifact } = await runLiveGoldenReplay({ policy });
+  // Write-once: the artifact is immutable evidence keyed by corpus hash. A
+  // rerun over an unchanged corpus must produce a new corpus-hash key or fail.
+  const attached = await services.client.sql<{ id: string }[]>`
+    update policy_versions
+    set metrics_json = jsonb_set(coalesce(metrics_json, '{}'::jsonb), array['liveGolden', ${artifact.corpusHash}], ${JSON.stringify(artifact)}::jsonb, true)
+    where id = ${row.id} and domain = 'judge' and status = 'PROMOTED'
+      and coalesce(metrics_json, '{}'::jsonb) #> array['liveGolden', ${artifact.corpusHash}] is null
+    returning id
+  `;
+  if (attached.length === 0) {
+    return c.json({ status: "refused_existing_artifact", corpusHash: artifact.corpusHash, policyVersionId: row.id }, 409);
+  }
+  return c.json({
+    status: "attached",
+    policyVersionId: row.id,
+    corpusHash: artifact.corpusHash,
+    model: artifact.model,
+    promptSchemaHash: artifact.promptSchemaHash,
+    metrics: {
+      verdictAgreementRate: artifact.metrics.verdictAgreementRate,
+      agreementRate: artifact.metrics.agreementRate,
+      calibration: artifact.metrics.calibration,
+      tier1Completed: artifact.metrics.tier1Completed,
+      totalCostMicros: artifact.metrics.totalCostMicros,
+      meanLatencyMs: artifact.metrics.meanLatencyMs,
+      confusion: artifact.metrics.confusion
+    },
+    report: formatLiveReplayReport(artifact)
+  }, 200);
+}
+
 export const judgeRoutes = new Hono<{ Variables: Variables }>()
   .get("/policies", async (c) => {
     if (!hasScope(c, "judge:read")) return forbidden(c, "judge:read");
@@ -725,6 +774,8 @@ export const judgeRoutes = new Hono<{ Variables: Variables }>()
   .get("/internal/world-drift-check", worldDriftHandler)
   .post("/internal/regression-backcheck", regressionBackcheckHandler)
   .get("/internal/regression-backcheck", regressionBackcheckHandler)
+  .post("/internal/live-replay", liveReplayHandler)
+  .get("/internal/live-replay", liveReplayHandler)
   .post("/commands/judge-listing", async (c) => {
     if (!hasScope(c, "judge:write")) return forbidden(c, "judge:write");
     const input = await parseBody(c, judgeListingSchema);
