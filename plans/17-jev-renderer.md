@@ -1,6 +1,8 @@
 # Plan 17 — Jev as the Tier-1 decision renderer: battery remap and adoption path
 
-**Status:** DRAFT — design document; not approved for implementation.
+**Status:** LANDED (2026-12-09) — `JevJudgeModelPort` is the sole Tier-1 renderer; the chat battery is deleted. The hierarchical itemType, noul signal vocabulary, and composite measured confidence shipped as designed. Superseded by the cutover: the `renderer` policy-field migration path (renderer is unconditional now) and `TypedJudgeAnswers` v2 (mapped-boolean bridge in place). Remaining items live in `docs/TASTE_MATCH_ENGINE.md` §8, not here.
+
+**Cutover decision (2026-12-08, maintainer):** **Jev is Tier-1 — the only Tier-1 renderer.** The chat LLM is **Tier-2**, the tier *after* Tier-1 — producer of `listingState` claims, escalation for low-confidence/hazard cases, free-text and open reasoning. `gemini_battery` is not an alternate or "degraded" Tier-1 renderer: on Jev promotion it is deleted from the `JudgeModelPort` role entirely, and its `renderer` config value exists only as migration machinery. There is exactly one renderer per tier.
 **Single source of truth:** this file specifies how `typesafe-ai/jev` becomes the default `JudgeModelPort` renderer for the judge battery — the field remap from chat-model schema to decision primitives, what stays code-owned, what chat models permanently own, and the adoption path through the plan-13 lifecycle machinery. Where silent: `plans/13-judge-catalog-machinery.md` (lifecycle/catalog machinery), `plans/14-deterministic-write-pass.md` (listingState write-pass), `plans/15-hoardr-listing-document.md` (the document contract Jev reads), `plans/16-judge-confidence-honesty.md` (the measurement floor that gates promotion) govern.
 **Read-only evidence:** `packages/evals/jev-ablation.ts` — 13-listing × 4-condition live ablation (RAW / IMG / DOC / DOCIMG); TypeSafe docs (primitives, confidence, images, cookbooks `pre_parsed_value_extraction`, `sde_cascade`, `hierarchical_classification`, `llm_guardrails`).
 
@@ -51,7 +53,7 @@ Three things make this cheap to do honestly:
 2. **`TypedJudgeAnswers` v2** — answers become distributions: `{ noul: probability, choice: {option, probabilities}, score: {score, probabilities, confidence} }`. Old written-confidence schema stays readable for old receipts (they are evidence, not rewritable).
 3. **`decideJudgeVerdict` routing v2** — consumes probabilities: Noul three-band (>0.7 yes / <0.3 no / middle = review), Score thresholds on the deciding level's probability, Choice top-prob thresholds. Thresholds live in policy config — `liveAnimalAction` becomes a numeric policy field, not an enum.
 
-The `gemini_battery` renderer stays implemented and runnable after Jev promotes — it is the degraded-mode Tier-1 (Jev retires/outages) and, permanently, the producer + Tier-2 capability (§1). It is never deleted; it changes jobs.
+`gemini_battery` is **deleted as a `JudgeModelPort`** once Jev promotes. The chat model's permanent jobs live outside the Tier-1 renderer role: `listingState` producer (extraction, prose) and **Tier-2** escalation (Step 4). If Jev retires or degrades, judgment degrades to deterministic-only `needs_review` under a degraded label — never silently back to a written-confidence battery (§6).
 
 ## 5. Adoption path
 
@@ -59,7 +61,7 @@ The `gemini_battery` renderer stays implemented and runnable after Jev promotes 
 
 **Step 1 — `listingState` lands (plan 14 P0/P1).** The producer→verifier contract. The write-pass is what makes Tier-1 a renderer change rather than a prompt rewrite. Expectation management: DOC ≈ RAW on text questions — the win is integrity questions + forward fields.
 
-**Step 2 — Jev candidate through the lifecycle; promotion makes it the default.** Policy config gains `renderer: "gemini_battery" | "jev_systemone"`. The Jev candidate goes EVALUATING; the deterministic 15% shadow sample produces real-listing divergence data for free; promotion requires golden evidence *against the floor* (Step 0), not a marginal delta over the incumbent. Promotion = Jev becomes the default Tier-1 renderer. The chat battery stays runnable — Tier-2 and degraded mode — it is never deleted.
+**Step 2 — Jev candidate through the lifecycle; promotion makes it the only Tier-1 renderer.** Policy config gains `renderer: "gemini_battery" | "jev_systemone"` — the `gemini_battery` value exists *only* as migration machinery so incumbent and candidate can shadow side by side. The Jev candidate goes EVALUATING; the deterministic 15% shadow sample produces real-listing divergence data for free; promotion requires golden evidence *against the floor* (Step 0), not a marginal delta over the incumbent. Promotion = Jev becomes the sole Tier-1 renderer and `gemini_battery` is deleted from the `JudgeModelPort` role (§4).
 
 **Step 3 — probability-native routing.** `liveAnimalAction` and hazard checks graduate to numeric thresholds — the guardrails cookbook's two-threshold-per-hazard shape (action threshold + review threshold). `minKeeperConfidence` becomes a composite computed in code from question confidences — judgments from the model, arithmetic ours.
 
@@ -73,7 +75,7 @@ The `gemini_battery` renderer stays implemented and runnable after Jev promotes 
 
 - **Jev is not adversarially robust** — tier-0 regex + untrusted delimiters + verified-facts-last ordering stay. Jev answers questions; it never sees raw trust boundaries (§3).
 - **Pin `jev-1.14.0`, never `jev-latest`** — plan 16 M5's version-drift probe exists exactly for this; a threshold measured on N is a hypothesis on N+1.
-- **Closed hosted vendor** — corpus, thresholds, harness stay ours. If Jev retires or degrades, Tier-1 falls back to `gemini_battery` (uncalibrated written confidence — degraded, not dead) by flipping a `renderer` value; the producer/Tier-2 duties never depended on Jev at all.
+- **Closed hosted vendor** — corpus, thresholds, harness stay ours. If Jev retires or degrades, Tier-1 degrades to deterministic-only `needs_review` under a degraded label — the chat LLM is Tier-2 (escalation *after* Tier-1), not an alternate renderer flipped in place of it; the producer/Tier-2 duties never depended on Jev at all.
 - **webp rejected** — `png`/`jpg`/`jpeg` only. Resolved for new ingest (2026-12-07): `processListingImage` emits a max-768px `model.jpg` rendition in `variantsJson` alongside WebP UI variants (pre-cutover rows still need transcode-at-send via `sharp`). Also: **min-dimension filter** — ablation hit `Invalid image dimensions` on a thumbnail grab.
 - **Image references multiply cost** — each `media.photos[0]` reference in a question re-adds the image to expanded input; one question per image role.
 - **No alternative decision model exists on the gateway** — Jev is the only `evaluation`-type model; an unmet judgment need falls back to a general LLM with written confidence, losing calibration.
@@ -86,7 +88,7 @@ The `gemini_battery` renderer stays implemented and runnable after Jev promotes 
 - Don't let a Noul's probability become a veto by itself — gates consume typed answers through policy.
 - Don't promote before the corpus can measure the floor (Step 0).
 - Don't make `injectionAttempt` model-owned (§3).
-- Don't treat the chat battery as an interim stand-in to delete later — extraction, prose, and Tier-2 reasoning are permanent jobs Jev cannot do (§1).
+- Don't keep the chat battery as an alternate Tier-1 renderer — Jev is the only Tier-1; the chat LLM's permanent jobs are `listingState` producer and Tier-2 escalation, work Jev cannot do (§1, Step 4).
 
 ## 8. Open questions
 

@@ -1,7 +1,8 @@
 # Hoardr Agent Execution Plans
 
 Independent, zero-overlap implementation plans derived from `PRODUCT.md`, `ARCHITECTURE.md`, and `BUILD_PLAN.md`.
-Completed plans are historical specs, not current marching orders. For as-built truth use the code, `DECISIONS.md`, `AGENTS.md`, and `docs/PROVISIONING.md`.
+
+**All plan files are historical specs, not current marching orders.** Forward work on the judge → match pipeline tracks `docs/TASTE_MATCH_ENGINE.md` (§8 live queue). For as-built truth use the code, `DECISIONS.md`, `AGENTS.md`, and `docs/PROVISIONING.md`.
 
 ---
 
@@ -33,13 +34,10 @@ Forward:   11-mobile-native-app.md — ACTIVE forward plan: auth hardening colla
           plus the catalog substrate (taxonomy, five-dimension extraction,
           queryable projections) shipped as the machinery's first policy evolution.
 
-           14-deterministic-write-pass.md — DRAFT: the deterministic tier's
-          additive side — every fact code can honestly write down (links,
-          reach-path components, boilerplate, quantities, photo count,
-          provenance, cluster residue) routed into three sinks: gate input,
-          model-visible prompt facts, receipt-only audit facts. No gates,
-          no interpretation — code writes facts, meaning stays with the
-          model + review channel.
+           14-deterministic-write-pass.md — LANDED: listing-state write-pass
+          shipped (buildListingState / listingStateForPrompt, plan-14 doc);
+          the three-sink fact routing is live and feeds the Jev renderer
+          as `state` verbatim — the producer→verifier hand-off exists.
 
            15-hoardr-listing-document.md — DRAFT: the canonical listing
           document — one contract produced by external parsers (scraped,
@@ -51,23 +49,24 @@ Forward:   11-mobile-native-app.md — ACTIVE forward plan: auth hardening colla
           is simultaneously the parser target, the form's field list, and
           the model's evidence paths.
 
-           16-judge-confidence-honesty.md — DRAFT: the measurement layer —
-          does the model's self-reported confidence mean anything on our
-          data? Live-model corpus replay, calibration metrics (per-band
-          accuracy, Brier, AUROC), plain-claim adversarial fixture
-          families, ordering/noise-floor probes, and a weekly live-model
-          drift alarm with model+prompt pinning. Also sets the graduation
-          bar for plan 14's Jev port spike. Source: Makarevych's decision-
-          models survey (x.com/sermakarevich/status/2129969313083797951).
+           16-judge-confidence-honesty.md — PARTIALLY LANDED, now the blocker:
+          calibration.ts + live-replay harness exist, but the labeled-corpus
+          floor (~100 listings → accuracy/Brier/ECE) is still open — and it is
+          now the gate on keepers: the Jev composite confidence measures
+          ~0.30–0.42 against minKeeperConfidence 0.68 tuned on the removed
+          chat battery's written confidence. Tracked in
+          docs/TASTE_MATCH_ENGINE.md §8.
 
-           17-jev-renderer.md — DRAFT: Jev as a JudgeModelPort renderer —
-          the battery remap from chat-model schema to decision
-          primitives (written confidence dies, distributions replace
-          scalars, free-text signal arrays become enumerable Noul
-          vocabulary, itemType goes hierarchical). Adoption is a policy
-          `renderer` diff through the plan-13 lifecycle, gated on plan
-          16's calibration evidence. Backed by the live 4-condition
-          ablation in packages/evals/jev-ablation.ts.
+           17-jev-renderer.md — LANDED, diverged by human decision:
+          JevJudgeModelPort is the ONLY Tier-1 renderer (the Gemini chat
+          battery was ripped out, not shadow-promoted through the plan-13
+          lifecycle). Hierarchical itemType, noul signal vocabulary, and
+          composite measured confidence shipped as designed. Superseded:
+          the `renderer` policy-field adoption path (renderer is now
+          unconditional) and the TypedJudgeAnswers-v2 distribution contract
+          (mapped-boolean bridge in place instead). Remaining work — image
+          slice, closed-spine taste questions, producer descriptors —
+          tracked in docs/TASTE_MATCH_ENGINE.md §8.
 
            18-taste-profile-match-engine.md — MVP SPINE LANDED (2026-12-08):
           persisted account-scoped taste_profiles (Physics + Countable Taste

@@ -1,6 +1,6 @@
 # Plan 14 — The deterministic write-pass: every fact code can honestly write down
 
-**Status:** DRAFT — approved for implementation when picked up.
+**Status:** LANDED — `buildListingState`/`listingStateForPrompt` live in `packages/core/src/domains/judge/listing-state.ts`, consumed as Jev `state` verbatim; the three-sink fact routing is in production.
 **Single source of truth:** this file specifies the deterministic tier's additive side. Where silent, `ARCHITECTURE.md`, `DECISIONS.md` (2026-12-07 entries), and `plans/13-judge-catalog-machinery.md` govern.
 **Ownership:** `packages/core/src/domains/judge/service.ts` (typed answers + pre-filter), `packages/core/src/ports/llm/judge-model-port.ts` (prompt/state builder), `apps/api/src/routes/supply.ts` (detail-page fact capture), `packages/core/src/domains/judge/{tier1.test,golden-corpus,regression-backcheck.test}.ts`, `packages/evals/src/evals.test.ts`.
 **Read-only references:** `DECISIONS.md` — pure-veto pre-filter; corpus audit (2026-12-07); TypeSafe/Jev docs (`docs.typesafe.ai/{primitives,patterns,images}`, `typesafe-ai/jev-1.14.0` on the AI Gateway model list).

@@ -1,7 +1,7 @@
 # TASTE_MATCH_ENGINE — First-Principles Subjective Match Engine
 
-**Status:** Directional strategy & architecture doc (living design — MVP core now aligned with `plans/18-taste-profile-match-engine.md`; advanced extensions remain post-MVP).
-**Tier:** `docs/` — narrative & design space. Where anything conflicts with canonical contracts (`PRODUCT.md`, `ARCHITECTURE.md`, `BUILD_PLAN.md`) or active execution plans, those win until updated.
+**Status:** **Working source of truth** for the judge → match pipeline (2026-12-09). This doc + the code describe the system; `plans/` is landed history. Where this doc and `plans/*.md` disagree, the code wins and this doc gets corrected.
+**Tier:** `docs/` — narrative & design space. Where anything conflicts with canonical contracts (`PRODUCT.md`, `ARCHITECTURE.md`, `BUILD_PLAN.md`), those win until updated.
 
 ---
 
@@ -170,7 +170,7 @@ The Taste & Match Engine never hardcodes logistics routing or service pricing; i
 
 **Maya** lives in SF Mission, drives a **Honda Fit (`compact_car`)**, carries solo, avoids multi-flight walkups, vetoes used mattresses, and already owns a **mid-century walnut credenza**.
 
-1. **Ingest & Tagging (once per city, ~$0.03/day total):** 94 SF listings scraped → Tier-0 vetoes kill 38 at $0 (write-pass records facts, never gates) → Objective Judge + extraction on `model.jpg` + text produces **44 eligible listings**, each carrying closed spine enums + open `vibeTags[]` + 15-word `visualSummary` in `listings.attrs`.
+1. **Ingest & Tagging (once per city, ~$0.03/day total):** 94 SF listings scraped → Tier-0 vetoes kill 38 at $0 (write-pass records facts, never gates) → **Jev battery** (judgment nouls/choices/scores over `listingState` + untrusted text; `model.jpg` image slice pending) produces eligible listings each carrying closed spine enums + open `vibeTags[]` + 15-word `visualSummary` in `listings.attrs`.
 2. **Cold-Start Pile (0 friction):** Maya taps 4 photos (walnut side table, teak chair, ceramic pour-over, minimalist steel stool) and skips a bulky microfiber sofa + IKEA Lack table. Mobile logs `{ listingId, shownListingIds }` and flushes on signup → server initializes Maya's **Taste Ledger** (`aestheticStyle:mid_century +4`, `material:solid_wood +4`, `craftTier:solid_craft +5`, `silhouette:sleek_low_profile +4`, `aestheticStyle:minimalist +2`).
 3. **Mode A — Proactive Alert (`$0` LLM, `<15ms`):** Maya declares `"living room lamp or side table"` (SF Mission, 5 mi). SQL filters out `cleanability: hard_to_sanitize` (mattresses/unwashable items) and out-of-radius → deterministic scorer boosts a matte-black steel arc lamp (`car_fit`, `porch_held_contactless`, `wipe_or_dishwasher`, `zero_work`, `solid_craft`, `minimalist`, `$180` comp → **0.88**) and walnut side table (**0.84**), while suppressing a `$15` IKEA Lack table (`budget_flatpack` → **0.51**). Receipt: **"94 scanned · 2 worth your time."**
 4. **Reasoned Pass:** Maya passes a `$600` teak dining table with `reason: "too_far_or_heavy"` → tightens `truck_required` physics penalty **without** hurting `mid_century` or `solid_wood`. Passing a Victorian mirror with `reason: "not_my_style"` adds negative weight only to `antique_ornate` / `ornate_detailed`.
@@ -190,11 +190,13 @@ The Taste & Match Engine never hardcodes logistics routing or service pricing; i
 - [x] **Scoring math fixes in `worth.ts`** — log-scaled free-item `valueScore` + monotonic lexical/semantic blend.
 - [x] **Removed hard SQL WHERE gate on raw `listings.category`** in `match-search.ts`.
 
-### Next MVP Steps (tracked in `plans/18-taste-profile-match-engine.md`)
-- [x] Surfaced `catalog_projection` facets in `search_free_stuff` + `browse_local_inventory` (`sinceHours`, facets, `limit: 60`) in `/chat` + MCP (`bf522a4`).
-- [x] `physics_jsonb`, `tag_weights_jsonb` (`dimension:value` Taste Ledger), `constitution_jsonb`, `signals_jsonb` + cursor on `taste_profiles` — schema pushed to dev Neon; reason-routed writers + pile flush landed (`fc2fe2d`).
-- [x] `get_taste_profile`, `update_taste_profile`, `record_match_feedback` live in `/chat` + MCP (`5d2bb80`).
-- [x] `FulfillmentPort` deterministic stub consumed by the scorer (`0d99ad9`) + ledger-affinity shadow ranking `rankScore = baseScore + α·affinity` (`ed4a2b2`).
-- [x] Persona-divergent match eval built (M-e1/M-e2: 792 pairs, `35340b2`) + facet ablation measured (M-e3: +3.1pt precision, `d52e17d`) + embedding-text ablation measured (M-e4: negative result — attrs-in-text ≈ +0.001 similarity, `8be2fc3`).
-- [ ] Add Closed Spine taste enums + open `vibeTags[]` + `visualSummary` to listing vision extraction (Plan 15/17 producer → verifier pass over `model.jpg`).
-- [ ] M-e5 conversational curation eval over frozen snapshot; M-e6 alert→claim north-star.
+### The live queue (replaces plan-file tracking — update this list, not a plan)
+
+**Judge battery state (2026-12-09):** `JevJudgeModelPort` is the only Tier-1 renderer (`packages/core/src/ports/llm/jev-judge-model.ts`) — the Gemini chat battery was removed outright, not through the policy-shadow path. The battery is ~24 parallel questions (integrity nouls, fixed signal nouls, catalog Choices, condition Score, value band, hierarchical itemType) + `listingState` json + wrapped untrusted text, no images yet. Composite confidence `mean(worth, actionable, evidence) × (1−scam)` is a v1 guess — **on real listings it measures ~0.30–0.42 vs `minKeeperConfidence: 0.68`, so every judged listing currently parks at `needs_review` and no `catalog_projection`/`attrs` get written.** Calibration is the blocker for the whole match engine.
+
+- [ ] **Calibration floor (THE blocker):** label ~100 listings through the `catalog-review.ts` worksheet → measure Jev accuracy/Brier/ECE → set `minKeeperConfidence` (and tune the composite formula) from evidence. Until then: Jev runs, everything `needs_review`, `attrs` don't land.
+- [ ] **Step-4.5 image slice:** `item_condition` + `item_kind` (item-axis only) get `media.photos[0]` (`model.jpg` rendition, already stored) as a file state part — ablation-proven win; integrity questions stay text-only.
+- [ ] **Closed-spine taste enums into the battery** — `aestheticStyle`/`craftTier`/`colorPalette`/`surfaceFinish`/`silhouette`/`roomContext`/`cleanability`/`renovationEffort`/transport physicals/handoff/takeAll/environmentExposure (§3 Layer A) as parallel Jev Choices/Nouls. The battery is built to scale to this question count.
+- [ ] **Producer pass for open descriptors** — `vibeTags[]` + `visualSummary` from a cheap vision/chat model over `model.jpg` (producer role — NOT the battery; the chat model's permanent job per §4).
+- [ ] **M-e5** conversational curation eval over frozen snapshot; **M-e6** alert→claim north-star.
+- [ ] **`decideJudgeVerdict` routing on raw probabilities** — per-question distribution thresholds in policy config instead of the mapped-boolean bridge (plan 17 §4 seam 3; deferred, the mapping is honest meanwhile).
