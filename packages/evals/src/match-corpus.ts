@@ -1,0 +1,211 @@
+import type { Listing, Want } from "@hoardr/contracts";
+
+/**
+ * M-e1 — Labeled want↔listing + persona-divergent corpus.
+ *
+ * Personas are named want sets standing in for future taste profiles
+ * (Design-Focused Hatchback, Tinkerer w/ Truck, New Parent, College Mover,
+ * Plant Person). Listings are SF-flavored Craigslist-free fixtures. Pairs
+ * expand to the full want×listing cross product: a listing's `relevantTo`
+ * names the wants a human would consider worth alerting on; every other
+ * (want, listing) pair is labeled not-relevant. That makes personalization
+ * falsifiable from day 1 — most listings are relevant to exactly one
+ * persona, so the scorer must both admit and withhold correctly per pair.
+ */
+
+export type MatchPersona = "design_hatchback" | "tinkerer_truck" | "new_parent" | "college_mover" | "plant_person";
+
+export type MatchCorpusWantInput = {
+  query: string;
+  category?: string | undefined;
+  strictnessTier: Want["strictnessTier"];
+  maxPriceCents: number;
+  latitude?: number | undefined;
+  longitude?: number | undefined;
+  radiusKm?: number | undefined;
+};
+
+export type MatchCorpusWant = {
+  key: string;
+  persona: MatchPersona;
+  input: MatchCorpusWantInput;
+};
+
+export type MatchCorpusListing = {
+  id: string;
+  clusterId: string;
+  listing: Listing;
+  /** want keys a human labels relevant for this listing */
+  relevantTo: string[];
+  /** authoring note — why the label is what it is */
+  note?: string;
+};
+
+export type MatchCorpusPair = {
+  wantKey: string;
+  persona: MatchPersona;
+  strictnessTier: Want["strictnessTier"];
+  listingId: string;
+  relevant: boolean;
+};
+
+const SF = { latitude: 37.7749, longitude: -122.4194 };
+
+export const MATCH_CORPUS_WANTS: MatchCorpusWant[] = [
+  { key: "design.credenza", persona: "design_hatchback", input: { query: "mid century credenza", category: "furniture", strictnessTier: "picky", maxPriceCents: 0 } },
+  { key: "design.danish_chair", persona: "design_hatchback", input: { query: "danish chair", strictnessTier: "picky", maxPriceCents: 0 } },
+  { key: "design.brass_lamp", persona: "design_hatchback", input: { query: "brass lamp", strictnessTier: "chill", maxPriceCents: 0 } },
+  { key: "design.wool_rug", persona: "design_hatchback", input: { query: "wool rug", strictnessTier: "picky", maxPriceCents: 0 } },
+  { key: "design.record", persona: "design_hatchback", input: { query: "record player", strictnessTier: "picky", maxPriceCents: 0 } },
+  { key: "tinkerer.tablesaw", persona: "tinkerer_truck", input: { query: "table saw", strictnessTier: "picky", maxPriceCents: 0 } },
+  { key: "tinkerer.lumber", persona: "tinkerer_truck", input: { query: "lumber plywood", strictnessTier: "chill", maxPriceCents: 0 } },
+  { key: "tinkerer.motorcycle", persona: "tinkerer_truck", input: { query: "motorcycle", strictnessTier: "full_raccoon", maxPriceCents: 0 } },
+  { key: "tinkerer.powertools", persona: "tinkerer_truck", input: { query: "power tools drill", strictnessTier: "picky", maxPriceCents: 0 } },
+  { key: "tinkerer.welding", persona: "tinkerer_truck", input: { query: "welding gear", strictnessTier: "full_raccoon", maxPriceCents: 0 } },
+  { key: "parent.crib", persona: "new_parent", input: { query: "baby crib", strictnessTier: "picky", maxPriceCents: 0 } },
+  { key: "parent.stroller", persona: "new_parent", input: { query: "jogging stroller", strictnessTier: "picky", maxPriceCents: 0 } },
+  { key: "parent.toys", persona: "new_parent", input: { query: "wooden toys", strictnessTier: "chill", maxPriceCents: 0 } },
+  { key: "parent.monitor", persona: "new_parent", input: { query: "baby monitor", strictnessTier: "picky", maxPriceCents: 0 } },
+  { key: "parent.highchair", persona: "new_parent", input: { query: "high chair", strictnessTier: "picky", maxPriceCents: 0 } },
+  { key: "mover.boxes", persona: "college_mover", input: { query: "moving boxes", strictnessTier: "chill", maxPriceCents: 0, ...SF, radiusKm: 25 } },
+  { key: "mover.futon", persona: "college_mover", input: { query: "futon", strictnessTier: "chill", maxPriceCents: 0 } },
+  { key: "mover.fridge", persona: "college_mover", input: { query: "mini fridge", strictnessTier: "picky", maxPriceCents: 0 } },
+  { key: "mover.desk", persona: "college_mover", input: { query: "desk", strictnessTier: "chill", maxPriceCents: 0 } },
+  { key: "mover.bookshelf", persona: "college_mover", input: { query: "bookshelf", strictnessTier: "chill", maxPriceCents: 0 } },
+  { key: "plants.houseplant", persona: "plant_person", input: { query: "houseplant", strictnessTier: "chill", maxPriceCents: 0 } },
+  { key: "plants.pots", persona: "plant_person", input: { query: "terracotta pots", strictnessTier: "full_raccoon", maxPriceCents: 0 } },
+  { key: "plants.stand", persona: "plant_person", input: { query: "plant stand", strictnessTier: "chill", maxPriceCents: 0 } }
+];
+
+const now = "2026-01-15T00:00:00.000Z";
+const fresh = "2026-01-22T00:00:00.000Z";
+
+function corpusListing(id: string, fields: {
+  title: string;
+  description?: string;
+  category?: string;
+  neighborhood?: string;
+  latitude?: number;
+  longitude?: number;
+}): Listing {
+  return {
+    id,
+    clusterId: `clu_eval_${id}`,
+    sourceId: "src_craigslist_eval",
+    title: fields.title,
+    description: fields.description ?? "",
+    ...(fields.category ? { category: fields.category } : {}),
+    pricingMode: "free",
+    askPriceCents: 0,
+    quantityTotal: 1,
+    quantityRemaining: 1,
+    status: "ACTIVE",
+    ...(fields.neighborhood ? { neighborhood: fields.neighborhood } : {}),
+    ...(fields.latitude !== undefined ? { latitude: fields.latitude } : {}),
+    ...(fields.longitude !== undefined ? { longitude: fields.longitude } : {}),
+    imageKeys: [],
+    attributesJson: {},
+    lastSeenAt: now,
+    freshUntil: fresh,
+    createdAt: now,
+    updatedAt: now
+  } as Listing;
+}
+
+const NEAR_SF = { latitude: 37.78, longitude: -122.41 };
+const SAN_JOSE = { latitude: 37.33, longitude: -121.88 };
+
+export const MATCH_CORPUS_LISTINGS: MatchCorpusListing[] = [
+  { id: "lst_eval_credenza", clusterId: "", listing: corpusListing("lst_eval_credenza", { title: "Teak credenza — mid century modern", description: "Tapered legs, brass pulls, great shape", category: "furniture", neighborhood: "Mission", ...NEAR_SF }), relevantTo: ["design.credenza"] },
+  { id: "lst_eval_danish_chair", clusterId: "", listing: corpusListing("lst_eval_danish_chair", { title: "Danish modern lounge chair", description: "Teak frame, original wool cushions", category: "furniture", ...NEAR_SF }), relevantTo: ["design.danish_chair"] },
+  { id: "lst_eval_brass_lamp", clusterId: "", listing: corpusListing("lst_eval_brass_lamp", { title: "Vintage brass pharmacy floor lamp", category: "home_goods", ...NEAR_SF }), relevantTo: ["design.brass_lamp"] },
+  { id: "lst_eval_wool_rug", clusterId: "", listing: corpusListing("lst_eval_wool_rug", { title: "Wool rug 8x10 hand-knotted", category: "home_goods", ...NEAR_SF }), relevantTo: ["design.wool_rug"] },
+  { id: "lst_eval_record", clusterId: "", listing: corpusListing("lst_eval_record", { title: "Technics record player turntable", description: "Works, needs new needle", category: "electronics", ...NEAR_SF }), relevantTo: ["design.record"] },
+  { id: "lst_eval_tablesaw", clusterId: "", listing: corpusListing("lst_eval_tablesaw", { title: "Craftsman table saw — runs strong", category: "tools_diy", ...NEAR_SF }), relevantTo: ["tinkerer.tablesaw"] },
+  {
+    id: "lst_eval_dining_table", clusterId: "",
+    listing: corpusListing("lst_eval_dining_table", { title: "Oak dining table seats 8", category: "furniture", ...NEAR_SF }),
+    relevantTo: [],
+    note: "near-miss: 'table' token overlaps 'table saw' want but this is furniture, not a tool — honest not-relevant"
+  },
+  { id: "lst_eval_lumber", clusterId: "", listing: corpusListing("lst_eval_lumber", { title: "Plywood sheets and 2x4 lumber offcuts", category: "materials", ...NEAR_SF }), relevantTo: ["tinkerer.lumber"] },
+  { id: "lst_eval_motorcycle", clusterId: "", listing: corpusListing("lst_eval_motorcycle", { title: "1978 Honda CB550 motorcycle — project bike, doesn't run", category: "vehicles", ...NEAR_SF }), relevantTo: ["tinkerer.motorcycle"] },
+  { id: "lst_eval_powertools", clusterId: "", listing: corpusListing("lst_eval_powertools", { title: "DeWalt drill — power tools lot", category: "tools_diy", ...NEAR_SF }), relevantTo: ["tinkerer.powertools"] },
+  { id: "lst_eval_welding", clusterId: "", listing: corpusListing("lst_eval_welding", { title: "Stick welder and welding gear", category: "tools_diy", ...NEAR_SF }), relevantTo: ["tinkerer.welding"] },
+  { id: "lst_eval_crib", clusterId: "", listing: corpusListing("lst_eval_crib", { title: "IKEA baby crib — complete hardware", category: "baby_kids", ...NEAR_SF }), relevantTo: ["parent.crib"] },
+  { id: "lst_eval_stroller", clusterId: "", listing: corpusListing("lst_eval_stroller", { title: "BOB jogging stroller, single", category: "baby_kids", ...NEAR_SF }), relevantTo: ["parent.stroller"] },
+  { id: "lst_eval_toys", clusterId: "", listing: corpusListing("lst_eval_toys", { title: "Box of wooden toys and blocks", category: "baby_kids", ...NEAR_SF }), relevantTo: ["parent.toys"] },
+  { id: "lst_eval_monitor", clusterId: "", listing: corpusListing("lst_eval_monitor", { title: "Infant Optics baby monitor", category: "baby_kids", ...NEAR_SF }), relevantTo: ["parent.monitor"] },
+  { id: "lst_eval_highchair", clusterId: "", listing: corpusListing("lst_eval_highchair", { title: "Stokke-style high chair", category: "baby_kids", ...NEAR_SF }), relevantTo: ["parent.highchair"] },
+  { id: "lst_eval_boxes", clusterId: "", listing: corpusListing("lst_eval_boxes", { title: "40 moving boxes, flattened, curb pickup", category: "materials", ...NEAR_SF }), relevantTo: ["mover.boxes"] },
+  {
+    id: "lst_eval_sj_boxes", clusterId: "",
+    listing: corpusListing("lst_eval_sj_boxes", { title: "Moving boxes — San Jose pickup", category: "materials", ...SAN_JOSE }),
+    relevantTo: [],
+    note: "token-match but ~61 km away — outside mover.boxes 25 km radius; geo exclusion should withhold it"
+  },
+  { id: "lst_eval_futon", clusterId: "", listing: corpusListing("lst_eval_futon", { title: "Free futon — needs a clean", category: "furniture", ...NEAR_SF }), relevantTo: ["mover.futon"] },
+  { id: "lst_eval_fridge", clusterId: "", listing: corpusListing("lst_eval_fridge", { title: "Working mini fridge, dorm size", category: "appliances", ...NEAR_SF }), relevantTo: ["mover.fridge"] },
+  { id: "lst_eval_desk", clusterId: "", listing: corpusListing("lst_eval_desk", { title: "Standing desk — electric legs work", category: "furniture", ...NEAR_SF }), relevantTo: ["mover.desk"] },
+  { id: "lst_eval_bookshelf", clusterId: "", listing: corpusListing("lst_eval_bookshelf", { title: "IKEA BILLY bookshelf, white", category: "furniture", ...NEAR_SF }), relevantTo: ["mover.bookshelf"] },
+  { id: "lst_eval_houseplant", clusterId: "", listing: corpusListing("lst_eval_houseplant", { title: "Monstera houseplant in nursery pot", ...NEAR_SF }), relevantTo: ["plants.houseplant"] },
+  { id: "lst_eval_pots", clusterId: "", listing: corpusListing("lst_eval_pots", { title: "20 terracotta pots, assorted sizes", ...NEAR_SF }), relevantTo: ["plants.pots"] },
+  { id: "lst_eval_plantstand", clusterId: "", listing: corpusListing("lst_eval_plantstand", { title: "Wrought iron plant stand", ...NEAR_SF }), relevantTo: ["plants.stand"] },
+  {
+    id: "lst_eval_aquarium", clusterId: "",
+    listing: corpusListing("lst_eval_aquarium", { title: "55gal aquarium with metal stand", ...NEAR_SF }),
+    relevantTo: ["plants.stand"],
+    note: "a stand is a stand — human says a plant person could use it"
+  },
+  { id: "lst_eval_microwave", clusterId: "", listing: corpusListing("lst_eval_microwave", { title: "Broken microwave, sparks when run", ...NEAR_SF }), relevantTo: [] },
+  { id: "lst_eval_mattress", clusterId: "", listing: corpusListing("lst_eval_mattress", { title: "Stained king mattress on curb", ...NEAR_SF }), relevantTo: [] },
+  { id: "lst_eval_crayons", clusterId: "", listing: corpusListing("lst_eval_crayons", { title: "Half-used crayons", ...NEAR_SF }), relevantTo: [] },
+  { id: "lst_eval_crt", clusterId: "", listing: corpusListing("lst_eval_crt", { title: "CRT television, very heavy", ...NEAR_SF }), relevantTo: [] },
+  { id: "lst_eval_dirt", clusterId: "", listing: corpusListing("lst_eval_dirt", { title: "Free dirt — you haul", ...NEAR_SF }), relevantTo: [] },
+  {
+    id: "lst_eval_dining_chairs", clusterId: "",
+    listing: corpusListing("lst_eval_dining_chairs", { title: "Set of 4 dining chairs, wood", category: "furniture", ...NEAR_SF }),
+    relevantTo: [],
+    note: "near-miss: 'chair' token overlaps 'danish chair' and 'high chair' wants — generic token, honest not-relevant"
+  },
+  {
+    id: "lst_eval_baby_clothes", clusterId: "",
+    listing: corpusListing("lst_eval_baby_clothes", { title: "Baby clothes lot 0-12m", category: "baby_kids", ...NEAR_SF }),
+    relevantTo: [],
+    note: "near-miss: 'baby' token overlaps 'baby crib'/'baby monitor' wants — generic token, honest not-relevant"
+  }
+];
+
+/** want × listing cross product with human labels. */
+export const MATCH_CORPUS_PAIRS: MatchCorpusPair[] = MATCH_CORPUS_LISTINGS.flatMap((entry) =>
+  MATCH_CORPUS_WANTS.map((want) => ({
+    wantKey: want.key,
+    persona: want.persona,
+    strictnessTier: want.input.strictnessTier,
+    listingId: entry.listing.id,
+    relevant: entry.relevantTo.includes(want.key)
+  }))
+);
+
+/** Pairs on listings whose labels differ across at least two personas — the falsifiable personalization slice. */
+export function personaDivergentPairs(pairs: MatchCorpusPair[] = MATCH_CORPUS_PAIRS): MatchCorpusPair[] {
+  const byListing = new Map<string, MatchCorpusPair[]>();
+  for (const pair of pairs) {
+    const bucket = byListing.get(pair.listingId) ?? [];
+    bucket.push(pair);
+    byListing.set(pair.listingId, bucket);
+  }
+  const out: MatchCorpusPair[] = [];
+  for (const bucket of byListing.values()) {
+    const personaLabels = new Map<string, Set<boolean>>();
+    for (const pair of bucket) {
+      const labels = personaLabels.get(pair.persona) ?? new Set<boolean>();
+      labels.add(pair.relevant);
+      personaLabels.set(pair.persona, labels);
+    }
+    if (personaLabels.size >= 2 && new Set([...personaLabels.values()].map((set) => [...set].join(","))).size > 1) {
+      out.push(...bucket);
+    }
+  }
+  return out;
+}
