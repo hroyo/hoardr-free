@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -33,6 +33,7 @@ export default function SignInScreen() {
   const [otpCode, setOtpCode] = useState("");
   const [phoneCodeSent, setPhoneCodeSent] = useState(false);
   const insets = useSafeAreaInsets();
+  const completionStartedRef = useRef(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -44,18 +45,9 @@ export default function SignInScreen() {
     };
   }, []);
 
-  useEffect(() => {
-    void adoptReturningSession().then((adopted) => {
-      if (!adopted) return;
-      if (router.canDismiss()) {
-        router.dismiss();
-      } else {
-        router.replace("/");
-      }
-    });
-  }, [router]);
-
-  const finishAuthenticatedEntry = async () => {
+  const finishAuthenticatedEntry = useCallback(async () => {
+    if (completionStartedRef.current) return;
+    completionStartedRef.current = true;
     // The funnel's artifact converts here: a want is account-owned state,
     // so it can only exist now that the session does. The raccoon's first
     // hunt begins the moment the account does — and the user lands on the
@@ -78,7 +70,18 @@ export default function SignInScreen() {
     } else {
       router.replace("/");
     }
-  };
+  }, [router]);
+
+  useEffect(() => {
+    let cancelled = false;
+    void adoptReturningSession().then((adopted) => {
+      if (!adopted || cancelled) return;
+      void finishAuthenticatedEntry();
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [finishAuthenticatedEntry]);
 
   const submit = async () => {
     setBusy(true);
@@ -139,8 +142,20 @@ export default function SignInScreen() {
   };
 
   const google = () => {
+    setBusy(true);
     setError(undefined);
-    signInGoogle().catch((cause) => setError(cause instanceof Error ? cause.message : "Google sign-in failed."));
+    void (async () => {
+      try {
+        await signInGoogle();
+        if (await adoptReturningSession()) {
+          await finishAuthenticatedEntry();
+        }
+      } catch (cause) {
+        setError(cause instanceof Error ? cause.message : "Google sign-in failed.");
+      } finally {
+        setBusy(false);
+      }
+    })();
   };
 
   return (

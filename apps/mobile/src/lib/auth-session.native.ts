@@ -39,7 +39,7 @@ export async function signUpEmail(input: { email: string; password: string; name
 }
 
 export async function signInGoogle(): Promise<void> {
-  const result = await authClient.signIn.social({ provider: "google", callbackURL: "/" });
+  const result = await authClient.signIn.social({ provider: "google", callbackURL: "/sign-in" });
   throwIfAuthError(result, "Google sign-in failed.");
 }
 
