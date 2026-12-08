@@ -132,9 +132,9 @@ export const TIER1_JEV_QUESTIONS = {
     true: "A live creature changes hands — pet, livestock, aquarium fish, insect colonies.",
     false: "Pet supplies, taxidermy, plants, or animal-themed objects."
   }),
-  requires_payment: noul("The listing requires the taker to pay money as a condition of receiving the item.", {
-    true: "A stated monetary demand tied to getting the item — a price, dollar amount, rehoming/adoption fee, deposit, 'fee applies', pickup fee payable to the poster, or a must-purchase condition.",
-    false: "Genuinely free, or only optional/incidental money language — 'tips appreciated', 'gas money if you can', taker-arranged third-party costs (your own movers, rental truck)."
+  requires_payment: noul("The listing requires the taker to give something in exchange for the item — money, goods, or services.", {
+    true: "Any stated exchange demand: a price, dollar amount, 'or cash', rehoming/adoption fee, deposit, 'fee applies', pickup fee payable to the poster, a must-purchase condition — or a trade/barter demand ('for motorcycle trade', 'trade for tools', 'trade only').",
+    false: "Genuinely free, or only optional/incidental language — 'tips appreciated', 'gas money if you can', taker-arranged third-party costs (your own movers, rental truck)."
   }),
   // `evidence_sufficient` removed (2026-12-10): it was a meta-question asking
   // Jev to self-rate input quality. The per-answer `confidence` field is the
