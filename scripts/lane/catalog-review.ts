@@ -2,12 +2,15 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import postgres from "postgres";
-import { evaluatePreFilterGates, deterministicTypedAnswers, JudgePolicyConfigJsonSchema, type JudgePolicyConfig, type DeterministicGate } from "../../packages/core/src/domains/judge/service.js";
+import { decideJudgeVerdict, evaluatePreFilterGates, deterministicTypedAnswers, JudgePolicyConfigJsonSchema, mergeTier1Answers, type JudgePolicyConfig, type DeterministicGate } from "../../packages/core/src/domains/judge/service.js";
+import { buildListingState, listingStateForPrompt } from "../../packages/core/src/domains/judge/listing-state.js";
 import { redactPii } from "../../packages/core/src/domains/supply/pii.js";
+import { JevJudgeModelPort, TIER1_JEV_QUESTIONS, type JevAnswer, type JevRawBattery } from "../../packages/core/src/ports/llm/jev-judge-model.js";
+import type { Tier1BatteryAnswers, Tier1BatteryInput } from "../../packages/core/src/ports/llm/judge-model-port.js";
 import { R2StoragePort } from "../../packages/core/src/ports/storage/r2.js";
 import { resolveAdminScriptLane } from "./script-lane.js";
 
-const { lane, values, args } = resolveAdminScriptLane();
+const { lane, values, env, args } = resolveAdminScriptLane();
 const root = process.cwd();
 
 function numberArg(name: string, fallback: number, min: number, max: number): number {
@@ -39,7 +42,9 @@ const expiresInSeconds = numberArg("photo-url-seconds", 60 * 60 * 24, 300, 60 * 
 const categoryFilter = stringArg("category");
 const verdictFilter = stringArg("verdict");
 const deterministicMode = args.includes("--deterministic");
-const outFile = stringArg("out") ?? join("artifacts", deterministicMode ? `deterministic-review-${lane}.html` : `catalog-review-${lane}.html`);
+const batteryMode = args.includes("--battery");
+const anatomyMode = args.includes("--anatomy");
+const outFile = stringArg("out") ?? join("artifacts", deterministicMode ? `deterministic-review-${lane}.html` : anatomyMode ? `anatomy-review-${lane}.html` : batteryMode ? `tier1-review-${lane}.html` : `catalog-review-${lane}.html`);
 
 const connectionString = values.DATABASE_URL_DIRECT;
 if (!connectionString || connectionString.includes("replace-")) throw new Error(`DATABASE_URL_DIRECT is required in env/${lane}.env.`);
@@ -83,6 +88,8 @@ type ReviewRow = {
   verdict_created_at: Date | string | null;
   veto_reasons: JsonValue;
   evidence_refs: JsonValue;
+  typed_answers_json: JsonValue;
+  deterministic_checks_json: JsonValue;
 };
 
 type PhotoRow = {
@@ -154,8 +161,8 @@ type DeterministicReplay = {
   fired: DeterministicGate[];
 };
 
-function replayDeterministicOnly(row: ReviewRow, config: JudgePolicyConfig): DeterministicReplay {
-  const listing = {
+function rowToListing(row: ReviewRow) {
+  return {
     id: row.id,
     clusterId: row.cluster_id,
     sourceId: row.source_id,
@@ -177,10 +184,225 @@ function replayDeterministicOnly(row: ReviewRow, config: JudgePolicyConfig): Det
     createdAt: iso(row.created_at),
     updatedAt: iso(row.updated_at)
   };
+}
+
+function replayDeterministicOnly(row: ReviewRow, config: JudgePolicyConfig): DeterministicReplay {
+  const listing = rowToListing(row);
   const answers = deterministicTypedAnswers(listing as never);
   // The gate evaluator IS the pre-filter: its outcome and gate rows are
   // rendered verbatim — no verdict mapping, no interpretation layer.
   return evaluatePreFilterGates(answers, config);
+}
+
+type CheckRow = { key: string; passed: boolean; detail: string };
+
+type BatteryView = {
+  status: string;
+  usage: Record<string, unknown>;
+  answers: Record<string, unknown>;
+  checks: CheckRow[];
+  modelGates: CheckRow[];
+  degradationError?: string;
+};
+
+function batteryView(row: ReviewRow): BatteryView {
+  const answers = jsonObject(row.typed_answers_json);
+  const checks = jsonArray(row.deterministic_checks_json).map((entry) => {
+    const check = jsonObject(entry as Record<string, unknown>);
+    return { key: String(check.key ?? "?"), passed: check.passed === true, detail: String(check.detail ?? "") };
+  });
+  return {
+    status: String(answers.tier1Status ?? "not_attempted"),
+    usage: jsonObject(answers.modelUsage as Record<string, unknown>),
+    answers,
+    checks,
+    // Post-model gates are the hold-consequence layer the battery feeds into;
+    // they share the receipt's check list with the pre-filter gates.
+    modelGates: checks.filter((check) => check.key.startsWith("model_") || check.key === "live_animal"),
+    ...(typeof answers.degradationError === "string" ? { degradationError: answers.degradationError } : {})
+  };
+}
+
+/** Fresh pipeline state for one listing — the whole chain re-run in the
+ * worksheet: tier-0 gates → Jev battery (raw, per-question) → merge → verdict.
+ * Battery runs only where the real pipeline would call it (gates pass). */
+type LivePipeline = {
+  gates: DeterministicGate[];
+  outcome: "reject" | "hold" | "pass";
+  batterySkippedReason?: string;
+  battery?: JevRawBattery;
+  batteryError?: string;
+  mapped?: Tier1BatteryAnswers;
+  listingState?: Record<string, unknown>;
+  verdict?: { verdict: string; confidence: number; checks: CheckRow[]; explanation: string; vetoReasons: string[] };
+};
+
+async function runLivePipeline(row: ReviewRow, config: JudgePolicyConfig, port: JevJudgeModelPort): Promise<LivePipeline> {
+  const listing = rowToListing(row);
+  const deterministic = deterministicTypedAnswers(listing as never);
+  const { gates, outcome } = evaluatePreFilterGates(deterministic, config);
+  const live: LivePipeline = { gates, outcome };
+  if (outcome !== "pass") {
+    live.batterySkippedReason = outcome === "reject"
+      ? "pre-filter veto — the battery is never called"
+      : "pre-filter hold — model cannot overturn thin evidence";
+    return live;
+  }
+  const listingState = listingStateForPrompt(buildListingState(listing as never, deterministic));
+  const input: Tier1BatteryInput = {
+    listingId: row.id,
+    title: row.title,
+    description: row.description ?? "",
+    ...(row.source_category ? { category: row.source_category } : {}),
+    ...(row.neighborhood ? { neighborhood: row.neighborhood } : {}),
+    pricingMode: "free",
+    askPriceCents: row.ask_price_cents ?? 0,
+    hasPhotoEvidence: deterministic.hasPhotoEvidence,
+    photoCount: listing.imageKeys.length,
+    catalogExtractionEnabled: true,
+    listingState
+  };
+  live.listingState = listingState;
+  try {
+    const raw = await port.runRawBattery(input);
+    const mapped = port.mapAnswers(input, raw.answers, raw.itemType);
+    const merged = mergeTier1Answers(deterministic, mapped, { catalogExtractionEnabled: true });
+    const decision = decideJudgeVerdict(merged, config);
+    live.battery = raw;
+    live.mapped = mapped;
+    live.verdict = {
+      verdict: decision.verdict,
+      confidence: decision.confidence,
+      vetoReasons: decision.vetoReasons,
+      explanation: decision.explanation,
+      checks: decision.checks.map((check) => ({ key: check.key, passed: check.passed, detail: check.detail }))
+    };
+  } catch (error) {
+    live.batteryError = error instanceof Error ? error.message.slice(0, 300) : String(error);
+  }
+  return live;
+}
+
+/** Question display groupings — same order TIER1_JEV_QUESTIONS declares them. */
+const QUESTION_GROUPS: Array<[string, string[]]> = [
+  ["integrity & judgment", ["scam_or_commercial", "offers_live_animal", "evidence_sufficient", "actionable", "worth_alerting", "deadline_beyond_claims"]],
+  ["signal nouls", ["scam_wire_transfer", "scam_shipping_or_delivery_fee", "scam_contact_off_platform", "hazard_bed_bugs", "hazard_mold", "hazard_recalled_item", "hazard_unsanitary", "junk_broken_unusable", "junk_trash_only"]],
+  ["catalog & extraction", ["item_kind", "size_class", "material", "completeness", "quantity_shape", "carry_crew", "stairs", "pickup_style", "urgency", "era_style", "item_condition", "value_band"]]
+];
+
+function probBar(p: number, threshold: number, warnWhenAbove: boolean): string {
+  const hit = warnWhenAbove ? p > threshold : p >= threshold;
+  return `<span class="pbar${hit ? " hit" : ""}"><i style="width:${Math.round(p * 100)}%"></i></span>`;
+}
+
+function questionRows(keys: string[], answers: Record<string, JevAnswer>): string {
+  return keys.map((key) => {
+    const question = (TIER1_JEV_QUESTIONS as Record<string, { type: string; instructions?: string; criteria?: unknown }>)[key];
+    const answer = answers[key];
+    const instruction = typeof question?.instructions === "string" ? question.instructions : "";
+    const qhead = `<div class="qrow"><div class="qhead"><code>${escapeHtml(key)}</code><span class="qtype">${escapeHtml(question?.type ?? "?")}</span></div><div class="qsub">${escapeHtml(instruction)}</div>`;
+    if (!answer) return `${qhead}<div class="qsub">no answer returned</div></div>`;
+    if (answer.type === "boolean") {
+      const p = answer.probability;
+      const fired = p > 0.5;
+      return `${qhead}<div class="qans"><span class="prob">${p.toFixed(2)}</span>${probBar(p, 0.5, true)}<span class="qverdict">${fired ? "fires" : "clear"}</span></div></div>`;
+    }
+    if (answer.type === "choice") {
+      const dist = answer.probabilities
+        ? Object.entries(answer.probabilities).sort((a, b) => b[1] - a[1])
+          .map(([option, p]) => `<div class="opt"><span class="prob">${p.toFixed(2)}</span>${probBar(p, 0.5, false)}<span${option === answer.choice ? ' class="qpick"' : ""}>${escapeHtml(option)}</span></div>`).join("")
+        : `<div class="opt"><span class="qsub">no distribution returned</span></div>`;
+      return `${qhead}<div class="qans"><strong>${escapeHtml(answer.choice)}</strong></div><div class="qdist">${dist}</div></div>`;
+    }
+    const levels = answer.probabilities
+      ? Object.entries(answer.probabilities).sort((a, b) => Number(a[0]) - Number(b[0]))
+        .map(([level, p]) => `<div class="opt"><span class="prob">${p.toFixed(2)}</span>${probBar(p, 0.5, false)}<span>level ${escapeHtml(level)}</span></div>`).join("")
+      : "";
+    return `${qhead}<div class="qans"><strong>score ${answer.score.toFixed(1)} / 4</strong></div>${levels ? `<div class="qdist">${levels}</div>` : ""}</div>`;
+  }).join("");
+}
+
+function chooseBatteryRows(rows: ReviewRow[]): ReviewRow[] {
+  // The point of this worksheet is what the model answered. Most slots go to
+  // completed battery calls (verdict-balanced); the remainder samples the
+  // degraded/skipped statuses so the non-happy paths stay visible.
+  const statusOf = (row: ReviewRow) => String(jsonObject(row.typed_answers_json).tier1Status ?? "not_attempted");
+  const completed = rows.filter((row) => statusOf(row) === "completed");
+  const other = rows.filter((row) => statusOf(row) !== "completed");
+  const completedTarget = Math.max(limit - Math.min(other.length, Math.ceil(limit / 4)), 0);
+
+  const chosen: ReviewRow[] = [];
+  const chosenIds = new Set<string>();
+  const counts = new Map<string, number>();
+  const verdictOrder = ["reject", "needs_review", "keeper"];
+  const groups = new Map<string, ReviewRow[]>();
+  for (const row of completed) {
+    const verdict = row.verdict ?? "unjudged";
+    const group = groups.get(verdict) ?? [];
+    group.push(row);
+    groups.set(verdict, group);
+  }
+  for (; ;) {
+    if (chosen.length >= completedTarget) break;
+    let added = false;
+    for (const verdict of verdictOrder) {
+      const row = (groups.get(verdict) ?? []).find((candidate) => {
+        if (chosenIds.has(candidate.id)) return false;
+        return (counts.get(candidate.canonical_category ?? "uncategorized") ?? 0) < perCategory;
+      });
+      if (!row) continue;
+      const category = row.canonical_category ?? "uncategorized";
+      counts.set(category, (counts.get(category) ?? 0) + 1);
+      chosen.push(row);
+      chosenIds.add(row.id);
+      added = true;
+      if (chosen.length >= completedTarget) break;
+    }
+    if (!added) break;
+  }
+  // Non-completed statuses get their share first; completed rows backfill.
+  for (const row of [...other, ...completed]) {
+    if (chosen.length >= limit) break;
+    if (!chosenIds.has(row.id)) {
+      chosen.push(row);
+      chosenIds.add(row.id);
+    }
+  }
+  return chosen;
+}
+
+function chooseAnatomyRows(rows: ReviewRow[]): ReviewRow[] {
+  // Round-robin pipeline-depth × verdict combos so the worksheet covers the
+  // full anatomy — vetoed at the gate, battery-completed keepers, holds, and
+  // degraded paths — not only the listings that reached the model.
+  const combo = (row: ReviewRow) => `${row.verdict ?? "unjudged"}:${String(jsonObject(row.typed_answers_json).tier1Status ?? "unknown")}`;
+  const groups = new Map<string, ReviewRow[]>();
+  for (const row of rows) {
+    const key = combo(row);
+    const group = groups.get(key) ?? [];
+    group.push(row);
+    groups.set(key, group);
+  }
+  // Deepest pipeline paths first (battery ran), early vetoes next, stragglers last.
+  const keys = [...groups.keys()].sort((a, b) => {
+    const rank = (key: string) => key.includes(":completed") ? 0 : key.includes(":skipped_veto") ? 1 : 2;
+    return rank(a) - rank(b) || a.localeCompare(b);
+  });
+  const chosen: ReviewRow[] = [];
+  const chosenIds = new Set<string>();
+  for (; ;) {
+    if (chosen.length >= limit) return chosen;
+    let added = false;
+    for (const key of keys) {
+      const row = (groups.get(key) ?? []).find((candidate) => !chosenIds.has(candidate.id));
+      if (!row) continue;
+      chosen.push(row);
+      chosenIds.add(row.id);
+      added = true;
+      if (chosen.length >= limit) return chosen;
+    }
+    if (!added) return chosen;
+  }
 }
 
 function chooseDeterministicRows(rows: ReviewRow[], replay: Map<string, DeterministicReplay>): ReviewRow[] {
@@ -276,7 +498,116 @@ function renderList(value: unknown[]): string {
   return value.length === 0 ? '<span class="muted">none</span>' : value.map((entry) => `<code>${escapeHtml(compact(entry))}</code>`).join(" ");
 }
 
-function rowHtml(row: ReviewRow, photos: PhotoView[], webBaseUrl: string | undefined, replay: DeterministicReplay | undefined): string {
+function batteryPanelHtml(row: ReviewRow, battery: BatteryView): string {
+  const { answers, usage, checks } = battery;
+  const catalog = jsonObject(answers.catalogExtraction as Record<string, unknown>);
+  const physical = jsonObject(catalog.physical as Record<string, unknown>);
+  const logistics = jsonObject(catalog.logistics as Record<string, unknown>);
+  const provenance = jsonObject(catalog.provenance as Record<string, unknown>);
+  const statusDetail = battery.status === "completed"
+    ? `${escapeHtml(compact(usage.model))} · ${compact(usage.inputTokens)}+${compact(usage.outputTokens)} tok · ${compact(usage.latencyMs)}ms · ${compact(usage.costMicros)}µ`
+    : battery.degradationError ? escapeHtml(battery.degradationError)
+      : battery.status === "skipped_cost_breaker" ? `spend at skip: ${compact(answers.spentMicrosAtSkip)}µ`
+        : battery.status === "skipped_veto" ? "pre-filter veto — model never called"
+          : battery.status === "skipped_insufficient_evidence" ? "pre-filter hold — model cannot confirm anyway"
+            : "model not called";
+  const answerRows: Array<[string, unknown]> = [
+    ["confidence", answers.modelConfidence],
+    ["condition", answers.conditionGrade],
+    ["fair value", `${money(typeof answers.estimatedFairValueLowCents === "number" ? answers.estimatedFairValueLowCents : null)}–${money(typeof answers.estimatedFairValueHighCents === "number" ? answers.estimatedFairValueHighCents : null)}`],
+    ["evidence sufficient", answers.evidenceSufficient],
+    ["injection attempt", answers.injectionAttempt],
+    ["live animal", answers.offersLiveAnimal],
+    ["normalized category", answers.normalizedCategory]
+  ];
+  const signalRows: Array<[string, unknown]> = [
+    ["scam signals", answers.modelScamSignals],
+    ["hazard signals", answers.modelHazardSignals],
+    ["junk signals", answers.modelJunkSignals]
+  ];
+  return `<section class="detpanel ${battery.status === "completed" ? "pass" : "hold"}">
+    <h3>Tier-1 typed battery <span class="muted small">model answers verbatim — the model never decides</span></h3>
+    <div class="kv"><span>status</span><strong>${escapeHtml(battery.status)} — ${statusDetail}</strong></div>
+    ${battery.status === "completed" ? `
+    ${answerRows.map(([key, value]) => `<div class="kv"><span>${escapeHtml(key)}</span><strong>${escapeHtml(compact(value))}</strong></div>`).join("")}
+    ${signalRows.map(([key, value]) => `<div class="kv"><span>${escapeHtml(key)}</span><strong>${renderList(Array.isArray(value) ? value : [])}</strong></div>`).join("")}
+    ${typeof answers.modelNotes === "string" && answers.modelNotes ? `<p class="explain">${escapeHtml(answers.modelNotes)}</p>` : ""}
+    ${Object.keys(catalog).length > 0 ? `<h4>catalog battery</h4>
+      <div class="kv"><span>itemType</span><strong>${escapeHtml(compact(catalog.itemType))}</strong></div>
+      ${renderKeyValues({ ...Object.fromEntries(Object.entries(physical).map(([k, v]) => [`physical.${k}`, v])), ...Object.fromEntries(Object.entries(logistics).map(([k, v]) => [`logistics.${k}`, v])), ...Object.fromEntries(Object.entries(provenance).map(([k, v]) => [`provenance.${k}`, v])) })}` : ""}` : ""}
+    <h4>gate list — pre-filter + model gates, verbatim</h4>
+    ${checks.map((check) => `<div class="kv gate${check.passed ? "" : " failed"}"><span>${escapeHtml(check.key)}</span><strong>${check.passed ? "pass" : "FAIL"} — ${escapeHtml(check.detail)}</strong></div>`).join("")}
+  </section>`;
+}
+
+function anatomyPanelHtml(row: ReviewRow, battery: BatteryView, description: string, live: LivePipeline | undefined): string {
+  const { answers, usage } = battery;
+  const storedPreGates = battery.checks.filter((check) => !check.key.startsWith("model_") && check.key !== "live_animal");
+  const catalog = jsonObject(answers.catalogExtraction as Record<string, unknown>);
+  const gateRow = (check: CheckRow) => `<div class="kv gate${check.passed ? "" : " failed"}"><span>${escapeHtml(check.key)}</span><strong>${check.passed ? "pass" : "FAIL"} — ${escapeHtml(check.detail)}</strong></div>`;
+  const stage = (n: string, title: string, cls: string, body: string) => `<section class="detpanel ${cls}"><h3><span class="stage-num">${escapeHtml(n)}</span> ${escapeHtml(title)}</h3>${body}</section>`;
+
+  // When the live pipeline ran, its fresh gates/verdict are the primary
+  // anatomy; the stored receipt becomes the comparison, not the subject.
+  const gates = live?.gates ?? storedPreGates;
+  const vetoed = gates.some((gate) => !gate.passed);
+  const gateTitle = live ? `Tier-0 deterministic gates — ${vetoed ? `${live.outcome === "reject" ? "VETO" : "HOLD"}, flow stops here` : "all passed"} <span class="eyebrow-dim">· fresh run</span>` : `Tier-0 deterministic gates — ${vetoed ? "VETO, flow stops here" : "all passed"}`;
+
+  const jevBody = (() => {
+    if (live?.batteryError) return `<div class="kv"><span>jev battery</span><strong>ERROR — ${escapeHtml(live.batteryError)}</strong></div>`;
+    if (live?.batterySkippedReason) return `<div class="kv"><span>jev battery</span><strong>not called — ${escapeHtml(live.batterySkippedReason)}</strong></div>`;
+    if (!live?.battery) {
+      return battery.status === "completed"
+        ? `<div class="kv"><span>model</span><strong>${escapeHtml(compact(usage.model))} · ${compact(usage.inputTokens)}+${compact(usage.outputTokens)} tok · ${compact(usage.latencyMs)}ms · ${compact(usage.costMicros)}µ</strong></div>
+          <div class="kv"><span>confidence</span><strong>${escapeHtml(compact(answers.modelConfidence))}</strong></div>
+          <div class="kv"><span>itemType</span><strong>${escapeHtml(compact(catalog.itemType ?? "—"))}</strong></div>
+          ${typeof answers.modelNotes === "string" && answers.modelNotes ? `<p class="explain">${escapeHtml(answers.modelNotes)}</p>` : ""}
+          <p class="qsub">stored receipt only — run with a gateway key to see the live per-question battery</p>`
+        : `<div class="kv"><span>status</span><strong>${escapeHtml(battery.status)} — ${battery.degradationError ? escapeHtml(battery.degradationError) : battery.status === "skipped_veto" ? "pre-filter veto — model never called, $0 spent" : battery.status === "skipped_insufficient_evidence" ? "pre-filter hold — model cannot confirm anyway" : battery.status === "skipped_cost_breaker" ? `daily spend cap ${compact(answers.spentMicrosAtSkip)}µ reached` : "model not called"}</strong></div>`;
+    }
+    const raw = live.battery;
+    const u = raw.usage;
+    const mapped = live.mapped;
+    return `<div class="kv"><span>jev call</span><strong>${escapeHtml(u.model)} · ${compact(u.inputTokens)}+${compact(u.outputTokens)} tok · ${compact(u.latencyMs)}ms · ${compact(u.costMicros)}µ · ${Object.keys(raw.answers).length} questions</strong></div>
+      ${live.listingState ? `<details><summary>model state — the listingState json Jev read (untrusted text omitted)</summary><pre class="statejson">${escapeHtml(JSON.stringify(live.listingState, null, 1))}</pre></details>` : ""}
+      ${QUESTION_GROUPS.map(([label, keys]) => `<h4>${escapeHtml(label)}</h4>${questionRows(keys, raw.answers)}`).join("")}
+      ${raw.subcategoryAnswers ? `<h4>hierarchical subtype (second scoped call)</h4>${questionRows(["item_subtype"], raw.subcategoryAnswers)}` : ""}
+      ${mapped ? `<h4>mapped answers — what decideJudgeVerdict consumed</h4>
+        <div class="kv"><span>composite confidence</span><strong>${escapeHtml(compact(mapped.confidence))}</strong></div>
+        <div class="kv"><span>condition</span><strong>${escapeHtml(compact(mapped.conditionGrade))}</strong></div>
+        <div class="kv"><span>fair value</span><strong>${money(mapped.estimatedFairValueLowCents)}–${money(mapped.estimatedFairValueHighCents)}</strong></div>
+        <div class="kv"><span>evidence sufficient</span><strong>${escapeHtml(compact(mapped.evidenceSufficient))}</strong></div>
+        <div class="kv"><span>scam / hazard / junk</span><strong>${renderList(mapped.scamSignals)} ${renderList(mapped.hazardSignals)} ${renderList(mapped.junkSignals)}</strong></div>
+        <div class="kv"><span>itemType</span><strong>${escapeHtml(mapped.catalog.itemType)}</strong></div>
+        ${renderKeyValues({
+      ...Object.fromEntries(Object.entries(mapped.catalog.physical).map(([k, v]) => [`physical.${k}`, v])),
+      ...Object.fromEntries(Object.entries(mapped.catalog.logistics).map(([k, v]) => [`logistics.${k}`, v])),
+      ...Object.fromEntries(Object.entries(mapped.catalog.provenance).map(([k, v]) => [`provenance.${k}`, v]))
+    })}` : ""}`;
+  })();
+
+  const decisionGates = live?.verdict ? live.verdict.checks.filter((check) => check.key.startsWith("model_") || check.key === "live_animal") : battery.modelGates;
+  const storedVerdictLine = row.verdict
+    ? `<div class="kv"><span>stored receipt</span><strong>${escapeHtml(row.verdict)} · confidence ${escapeHtml(compact(row.confidence))} · ${row.model_cost_micros ?? 0}µ — ${escapeHtml((row.worth_explanation ?? "").slice(0, 140))}</strong></div>`
+    : `<div class="kv"><span>stored receipt</span><strong>none — listing never judged</strong></div>`;
+
+  return `<div class="flow">
+    ${stage("1", "Source evidence — everything the pipeline sees", "", `
+      <div class="kv"><span>neighborhood</span><strong>${escapeHtml(row.neighborhood ?? "not listed")}</strong></div>
+      <div class="kv"><span>source category</span><strong>${escapeHtml(row.source_category ?? "uncategorized")}</strong></div>
+      <div class="kv"><span>pricing</span><strong>${escapeHtml(row.pricing_mode)}${row.ask_price_cents ? ` · ask ${money(row.ask_price_cents)}` : ""}</strong></div>
+      <details><summary>description</summary><p>${escapeHtml(description)}</p></details>`)}
+    ${stage("2", gateTitle, vetoed ? "reject" : "pass", gates.map(gateRow).join(""))}
+    ${stage("3", `Jev battery — raw per-question answers${live?.battery ? " · live" : ""}`, live?.battery ? "pass" : "hold", jevBody)}
+    ${stage("4", "Decision layer — post-model gates", decisionGates.some((g) => !g.passed) ? "hold" : "pass", decisionGates.length ? decisionGates.map(gateRow).join("") : '<span class="muted">no post-model gates ran</span>')}
+    ${stage("5", "Verdict — deterministic decision authority", live?.verdict ? (live.verdict.verdict === "reject" ? "reject" : live.verdict.verdict === "keeper" ? "pass" : "hold") : row.verdict === "reject" ? "reject" : row.verdict === "keeper" ? "pass" : "hold", `
+      ${live?.verdict ? `<div class="kv"><span>fresh verdict</span><strong>${escapeHtml(live.verdict.verdict)} · confidence ${escapeHtml(compact(live.verdict.confidence))}</strong></div>
+      <p class="explain">${escapeHtml(live.verdict.explanation)}</p>` : ""}
+      ${storedVerdictLine}`)}
+  </div>`;
+}
+
+function rowHtml(row: ReviewRow, photos: PhotoView[], webBaseUrl: string | undefined, replay: DeterministicReplay | undefined, battery: BatteryView | undefined, live: LivePipeline | undefined): string {
   const attrs = jsonObject(row.attrs);
   const projection = jsonObject(row.catalog_projection);
   const projectionValue = jsonObject(projection.value as Record<string, unknown> | string | null);
@@ -293,10 +624,10 @@ function rowHtml(row: ReviewRow, photos: PhotoView[], webBaseUrl: string | undef
     ? '<div class="no-photo">no photo evidence</div>'
     : photos.map((photo) => `<a href="${escapeHtml(photo.url)}" target="_blank" rel="noreferrer"><img src="${escapeHtml(photo.url)}" alt="photo evidence for ${escapeHtml(row.title)}" loading="lazy" /></a>`).join("");
 
-  return `<article class="card" data-listing-card="${id}" data-replay="${replay ? replay.outcome : ""}"${replay ? ` data-gates-failed="${replay.gates.filter((gate) => !gate.passed).map((gate) => gate.key).join(" ")}"` : ""}>
+  return `<article class="card" data-listing-card="${id}" data-replay="${replay ? replay.outcome : ""}"${battery ? ` data-battery="${escapeHtml(battery.status)}"` : ""}${replay ? ` data-gates-failed="${replay.gates.filter((gate) => !gate.passed).map((gate) => gate.key).join(" ")}"` : ""}>
     <header>
       <div>
-        ${replay ? '<div class="eyebrow">deterministic pre-filter audit</div>' : `<div class="eyebrow">live verdict: ${escapeHtml(verdict)} <span class="eyebrow-dim">· listing status ${escapeHtml(row.status)}</span></div>`}
+        ${replay ? '<div class="eyebrow">deterministic pre-filter audit</div>' : battery && anatomyMode ? `<div class="eyebrow">judge pipeline anatomy <span class="eyebrow-dim">· verdict ${escapeHtml(verdict)}</span></div>` : battery ? `<div class="eyebrow">tier-1 battery audit <span class="eyebrow-dim">· verdict ${escapeHtml(verdict)}</span></div>` : `<div class="eyebrow">live verdict: ${escapeHtml(verdict)} <span class="eyebrow-dim">· listing status ${escapeHtml(row.status)}</span></div>`}
         <h2>${escapeHtml(row.title)}</h2>
         <div class="muted small">${id} · updated ${escapeHtml(iso(row.updated_at))}</div>
       </div>
@@ -306,12 +637,13 @@ function rowHtml(row: ReviewRow, photos: PhotoView[], webBaseUrl: string | undef
       </div>
     </header>
     <div class="photos">${photoHtml}</div>
+    ${battery && anatomyMode ? anatomyPanelHtml(row, battery, description, live) : battery ? batteryPanelHtml(row, battery) : ""}
     ${replay ? `<section class="detpanel ${replay.outcome}">
       <h3>Deterministic pre-filter <span class="muted small">the gates below are the code, verbatim — zero model cost</span></h3>
       <div class="kv"><span>outcome</span><strong>${replay.outcome === "reject" ? `REJECT — ${replay.fired.map((g) => g.key).join(", ")}` : replay.outcome === "hold" ? `HOLD — ${replay.fired.map((g) => g.key).join(", ")}` : "PASS — every gate passed"}</strong></div>
       ${replay.gates.map((gate) => `<div class="kv gate${gate.passed ? "" : " failed"}"><span>${escapeHtml(gate.key)}</span><strong>${gate.passed ? "pass" : `FAIL → ${gate.consequence}`} — ${escapeHtml(gate.detail)}</strong></div>`).join("")}
     </section>` : ""}
-    <div class="grid">
+    ${anatomyMode ? "" : `<div class="grid">
       <section>
         <h3>Source evidence — the only input the pre-filter sees</h3>
         <div class="kv"><span>neighborhood</span><strong>${escapeHtml(row.neighborhood ?? "not listed")}</strong></div>
@@ -328,7 +660,7 @@ function rowHtml(row: ReviewRow, photos: PhotoView[], webBaseUrl: string | undef
         <details><summary>receipt signals</summary><h4>vetoes</h4>${renderList(vetoReasons)}<h4>evidence refs</h4>${renderList(evidenceRefs)}</details>
       </section>
       `}
-      ${replay ? "" : `<section>
+      ${replay || battery ? "" : `<section>
         <h3>Catalog extraction</h3>
         <div class="kv"><span>canonical</span><strong>${escapeHtml(row.canonical_category ?? "—")}</strong></div>
         <div class="kv"><span>subcategory</span><strong>${escapeHtml(row.subcategory ?? "—")}</strong></div>
@@ -337,13 +669,13 @@ function rowHtml(row: ReviewRow, photos: PhotoView[], webBaseUrl: string | undef
         ${renderKeyValues(attrs)}
       </section>
       `}
-      ${replay ? "" : `<section>
+      ${replay || battery ? "" : `<section>
         <h3>Projection</h3>
         ${renderKeyValues(projectionValue)}
         <h4>bundle affinity</h4>
         ${renderList(Array.isArray(composition.bundleAffinityKeys) ? composition.bundleAffinityKeys : [])}
       </section>`}
-    </div>
+    </div>`}
     <section class="review" data-review-for="${id}">
       <h3>Human review</h3>
       ${replay ? "" : `<label>extraction
@@ -370,8 +702,8 @@ function rowHtml(row: ReviewRow, photos: PhotoView[], webBaseUrl: string | undef
   </article>`;
 }
 
-function htmlDocument(rows: ReviewRow[], photoMap: Map<string, PhotoView[]>, warnings: string[], webBaseUrl: string | undefined, replayMap: Map<string, DeterministicReplay> | undefined, replaySummary: Record<string, number> | undefined, gateStats: Array<{ key: string; consequence: string; fired: number }> | undefined): string {
-  const cards = rows.map((row) => rowHtml(row, photoMap.get(row.id) ?? [], webBaseUrl, replayMap?.get(row.id))).join("\n");
+function htmlDocument(rows: ReviewRow[], photoMap: Map<string, PhotoView[]>, warnings: string[], webBaseUrl: string | undefined, replayMap: Map<string, DeterministicReplay> | undefined, replaySummary: Record<string, number> | undefined, gateStats: Array<{ key: string; consequence: string; fired: number }> | undefined, batteryMap: Map<string, BatteryView> | undefined, batterySummary: Record<string, number> | undefined, liveMap: Map<string, LivePipeline> | undefined): string {
+  const cards = rows.map((row) => rowHtml(row, photoMap.get(row.id) ?? [], webBaseUrl, replayMap?.get(row.id), batteryMap?.get(row.id), liveMap?.get(row.id))).join("\n");
   // Per-gate select options, counted over the cards actually rendered.
   const gateFilterOptions = replayMap
     ? (() => {
@@ -441,6 +773,23 @@ button { border:1px solid #42633f; background:#1f351f; color:var(--green); paddi
 .detpanel.reject { border-color:#6a3a3a; }
 .detpanel.hold { border-color:#6a5a3a; }
 .detpanel.pass { border-color:#36543a; }
+.qrow { border-top:1px solid rgb(255 255 255 / .055); padding:7px 0 8px; }
+.qhead { display:flex; align-items:center; gap:8px; }
+.qtype { color:var(--muted); font-size:11px; text-transform:uppercase; letter-spacing:.06em; }
+.qsub { color:var(--muted); font-size:12px; margin:3px 0 5px; }
+.qans { display:flex; align-items:center; gap:8px; }
+.qdist { margin-top:4px; }
+.opt { display:flex; align-items:center; gap:7px; padding:1px 0; font-size:12px; }
+.prob { display:inline-block; min-width:36px; font-variant-numeric:tabular-nums; color:var(--ink); font-size:12px; }
+.pbar { display:inline-block; width:110px; height:8px; background:#0e110e; border:1px solid var(--line); border-radius:4px; overflow:hidden; }
+.opt .pbar { width:64px; }
+.pbar > i { display:block; height:100%; background:var(--cyan); }
+.pbar.hit > i { background:var(--red); }
+.qverdict { font-size:12px; color:var(--muted); }
+.qpick { color:var(--green); font-weight:650; }
+.statejson { white-space:pre-wrap; color:var(--ink); font-size:12px; max-height:340px; overflow:auto; background:#0e110e; border:1px solid var(--line); border-radius:8px; padding:10px; }
+.stage-num { display:inline-block; min-width:22px; height:22px; line-height:22px; text-align:center; border-radius:50%; background:var(--cyan); color:#0b0d0b; font-size:12px; margin-right:6px; }
+.flow .detpanel { margin:0 0 12px; }
 .gate.failed span { color:var(--red); }
 .divergence { margin-top:10px; border:1px solid #705333; background:#2a2116; color:#ffd39a; border-radius:9px; padding:9px 11px; }
 .livekill { margin-top:10px; border:1px solid #6a3a3a; background:#2a1616; color:#ffb3ae; border-radius:9px; padding:9px 11px; }
@@ -454,9 +803,25 @@ button.pill:hover, button.pill.active { border-color:var(--cyan); }
 </style>
 </head>
 <body><main>
-<h1>${deterministicMode ? "Deterministic pre-filter audit" : "Hoardr catalog truth review"}</h1>
+<h1>${deterministicMode ? "Deterministic pre-filter audit" : anatomyMode ? "Judge pipeline anatomy" : batteryMode ? "Tier-1 battery audit" : "Hoardr catalog truth review"}</h1>
 <div class="muted">lane <strong>${escapeHtml(lane)}</strong> · generated ${escapeHtml(generatedAt)} · ${rows.length} listings</div>
-${deterministicMode ? `<div class="filterbar"><label for="cardFilter" class="muted small">show</label><select id="cardFilter"><option value="stopped" selected>stopped by gates</option><option value="veto">rejected by a gate</option><option value="thin">held by a gate</option><option value="all">all</option></select> <label for="gateFilter" class="muted small">gate</label><select id="gateFilter"><option value="any" selected>any</option>${gateFilterOptions.map(({ key, fired }) => `<option value="fired:${escapeHtml(key)}">${escapeHtml(key)} — fired (${fired})</option><option value="clear:${escapeHtml(key)}">${escapeHtml(key)} — clear</option>`).join("")}</select> <button id="exportReview" type="button">copy review JSON</button> <span id="exportStatus" class="muted"></span></div>${gateStats ? `<div class="summary">${gateStats.map((stat) => `<button type="button" class="pill gate-pill${stat.fired === 0 ? " dead-gate" : ""}" data-gate="${escapeHtml(stat.key)}" title="filter to cards where ${escapeHtml(stat.key)} fired">${escapeHtml(stat.key)} → ${escapeHtml(stat.consequence)}: ${stat.fired}</button>`).join("")}</div>` : ""}` : `<div class="notice"><strong>How to review:</strong> compare the source evidence and photos with the judge decision and extracted catalog fields. For each card choose an extraction assessment, a judge-decision assessment, and write the shortest useful note. Entries save in this browser's local storage. Use “copy review JSON” when finished and paste the result back to the agent.</div>
+${deterministicMode ? `<div class="filterbar"><label for="cardFilter" class="muted small">show</label><select id="cardFilter"><option value="stopped" selected>stopped by gates</option><option value="veto">rejected by a gate</option><option value="thin">held by a gate</option><option value="all">all</option></select> <label for="gateFilter" class="muted small">gate</label><select id="gateFilter"><option value="any" selected>any</option>${gateFilterOptions.map(({ key, fired }) => `<option value="fired:${escapeHtml(key)}">${escapeHtml(key)} — fired (${fired})</option><option value="clear:${escapeHtml(key)}">${escapeHtml(key)} — clear</option>`).join("")}</select> <button id="exportReview" type="button">copy review JSON</button> <span id="exportStatus" class="muted"></span></div>${gateStats ? `<div class="summary">${gateStats.map((stat) => `<button type="button" class="pill gate-pill${stat.fired === 0 ? " dead-gate" : ""}" data-gate="${escapeHtml(stat.key)}" title="filter to cards where ${escapeHtml(stat.key)} fired">${escapeHtml(stat.key)} → ${escapeHtml(stat.consequence)}: ${stat.fired}</button>`).join("")}</div>` : ""}` : batteryMode ? `<div class="notice"><strong>How to review:</strong> each card shows the Tier-1 typed battery verbatim — model answers, signals, notes, catalog extraction — plus the full gate list the deterministic decision layer applied on top. The model never decides; check whether its answers look honest and whether the gates mapped them to a sane verdict.</div>
+<div class="filterbar"><label for="cardFilter" class="muted small">tier-1</label><select id="cardFilter"><option value="all" selected>all</option><option value="completed">completed</option><option value="not-completed">skipped / degraded</option></select> <button id="exportReview" type="button">copy review JSON</button> <span id="exportStatus" class="muted"></span></div>
+<div class="warning"><strong>Internal artifact:</strong> contains temporary signed photo URLs and operational detail. It is generated under gitignored <code>artifacts/</code>; do not commit or share it broadly.</div>
+${warnings.length > 0 ? `<div class="warning"><strong>Generation warnings</strong><ul>${warnings.map((warning) => `<li>${escapeHtml(warning)}</li>`).join("")}</ul></div>` : ""}
+<div class="summary">
+  ${Object.entries(verdictCounts).map(([key, count]) => `<span class="pill">${escapeHtml(key)}: ${count}</span>`).join("")}
+  ${batterySummary ? Object.entries(batterySummary).map(([key, count]) => `<span class="pill">tier1 ${escapeHtml(key)}: ${count}</span>`).join("") : ""}
+  ${categories.map((category) => `<span class="pill">${escapeHtml(category)}</span>`).join("")}
+</div>` : anatomyMode ? `<div class="notice"><strong>How to review:</strong> each card is the judge pipeline <strong>run live now</strong> — fresh Tier-0 gates → the <strong>raw Jev battery (every question's measured answer)</strong> → mapped answers → post-model gates → fresh verdict — with the stored receipt (Gemini-era where present) shown as comparison. Spot the questions whose answers look wrong or mushy: those are the battery's weak spots.</div>
+<div class="filterbar"><label for="cardFilter" class="muted small">tier-1</label><select id="cardFilter"><option value="all" selected>all</option><option value="completed">battery ran</option><option value="vetoed">vetoed at gates</option><option value="not-completed">skipped / degraded</option></select> <button id="exportReview" type="button">copy review JSON</button> <span id="exportStatus" class="muted"></span></div>
+<div class="warning"><strong>Internal artifact:</strong> contains temporary signed photo URLs and operational detail. It is generated under gitignored <code>artifacts/</code>; do not commit or share it broadly.</div>
+${warnings.length > 0 ? `<div class="warning"><strong>Generation warnings</strong><ul>${warnings.map((warning) => `<li>${escapeHtml(warning)}</li>`).join("")}</ul></div>` : ""}
+<div class="summary">
+  ${Object.entries(verdictCounts).map(([key, count]) => `<span class="pill">${escapeHtml(key)}: ${count}</span>`).join("")}
+  ${batterySummary ? Object.entries(batterySummary).map(([key, count]) => `<span class="pill">tier1 ${escapeHtml(key)}: ${count}</span>`).join("") : ""}
+  ${categories.map((category) => `<span class="pill">${escapeHtml(category)}</span>`).join("")}
+</div>` : `<div class="notice"><strong>How to review:</strong> compare the source evidence and photos with the judge decision and extracted catalog fields. For each card choose an extraction assessment, a judge-decision assessment, and write the shortest useful note. Entries save in this browser's local storage. Use “copy review JSON” when finished and paste the result back to the agent.</div>
 <div class="warning"><strong>Internal artifact:</strong> contains temporary signed photo URLs and operational detail. It is generated under gitignored <code>artifacts/</code>; do not commit or share it broadly.</div>
 ${warnings.length > 0 ? `<div class="warning"><strong>Generation warnings</strong><ul>${warnings.map((warning) => `<li>${escapeHtml(warning)}</li>`).join("")}</ul></div>` : ""}
 <div class="summary">
@@ -485,6 +850,9 @@ ${cards}
         if (mode === "stopped") show = card.dataset.replay === "reject" || card.dataset.replay === "hold";
         else if (mode === "veto") show = card.dataset.replay === "reject";
         else if (mode === "thin") show = card.dataset.replay === "hold";
+        else if (mode === "completed") show = card.dataset.battery === "completed";
+        else if (mode === "vetoed") show = card.dataset.battery === "skipped_veto";
+        else if (mode === "not-completed") show = Boolean(card.dataset.battery) && card.dataset.battery !== "completed";
         if (gateWhich === "fired") show = show && (card.dataset.gatesFailed || "").split(" ").includes(gateKey);
         else if (gateWhich === "clear") show = show && !(card.dataset.gatesFailed || "").split(" ").includes(gateKey);
         card.style.display = show ? "" : "none";
@@ -586,12 +954,17 @@ try {
       v.model_cost_micros,
       v.created_at as verdict_created_at,
       r.veto_reasons,
-      r.evidence_refs
+      r.evidence_refs,
+      r.typed_answers_json,
+      r.deterministic_checks_json
     from listings l
     left join sources s on s.id = l.source_id
-    left join verdicts v on v.listing_id = l.id and v.policy_version_id = ${promotedPolicyVersionId}
-    left join judge_receipts r on r.verdict_id = v.id
-    where (${deterministicMode} or l.canonical_category is not null)
+    ${batteryMode
+      ? sql`join verdicts v on v.listing_id = l.id and v.policy_version_id = ${promotedPolicyVersionId}
+            join judge_receipts r on r.verdict_id = v.id`
+      : sql`left join verdicts v on v.listing_id = l.id and v.policy_version_id = ${promotedPolicyVersionId}
+            left join judge_receipts r on r.verdict_id = v.id`}
+    where (${deterministicMode} or ${batteryMode} or ${anatomyMode} or l.canonical_category is not null)
       ${categoryFilter ? sql`and l.canonical_category = ${categoryFilter}` : sql``}
       ${verdictFilter ? sql`and v.verdict = ${verdictFilter}` : sql``}
     order by l.updated_at desc
@@ -615,8 +988,44 @@ try {
     }
     gateStatsAll = [...stats.entries()].map(([key, stat]) => ({ key, ...stat }));
   }
-  const selected = deterministicMode && replayMap ? chooseDeterministicRows(rows, replayMap) : chooseBalancedRows(rows);
+  let batteryMap: Map<string, BatteryView> | undefined;
+  let batterySummary: Record<string, number> | undefined;
+  if (batteryMode || anatomyMode) {
+    batteryMap = new Map(rows.map((row) => [row.id, batteryView(row)]));
+    batterySummary = {};
+    for (const view of batteryMap.values()) {
+      batterySummary[view.status] = (batterySummary[view.status] ?? 0) + 1;
+    }
+  }
+  const selected = deterministicMode && replayMap ? chooseDeterministicRows(rows, replayMap) : anatomyMode ? chooseAnatomyRows(rows) : batteryMode ? chooseBatteryRows(rows) : chooseBalancedRows(rows);
   const warnings: string[] = [];
+
+  // Anatomy mode runs the pipeline live on the selected rows: fresh tier-0
+  // gates always, and the real Jev battery wherever the gates pass — the
+  // stored receipt (Gemini-era where present) is shown only as comparison.
+  let liveMap: Map<string, LivePipeline> | undefined;
+  if (anatomyMode) {
+    liveMap = new Map();
+    if (env.AI_GATEWAY_API_KEY && !args.includes("--stored")) {
+      process.env.AI_GATEWAY_API_KEY = env.AI_GATEWAY_API_KEY;
+      const port = new JevJudgeModelPort();
+      const queue = [...selected];
+      await Promise.all(Array.from({ length: 4 }, async () => {
+        for (; ;) {
+          const row = queue.shift();
+          if (!row) return;
+          liveMap!.set(row.id, await runLivePipeline(row, promotedConfig, port));
+        }
+      }));
+      const called = [...liveMap.values()].filter((live) => live.battery).length;
+      const errors = [...liveMap.values()].filter((live) => live.batteryError).length;
+      const cost = [...liveMap.values()].reduce((sum, live) => sum + (live.battery?.usage.costMicros ?? 0), 0);
+      console.log(JSON.stringify({ liveBattery: { rows: selected.length, batteryCalled: called, errors, totalCostMicros: cost } }));
+      if (errors > 0) warnings.push(`${errors} live battery calls failed — see card panels for the error text.`);
+    } else if (!env.AI_GATEWAY_API_KEY) {
+      warnings.push("AI_GATEWAY_API_KEY absent from lane env — anatomy shows stored receipts only, no live Jev battery.");
+    }
+  }
   const photoMap = new Map<string, PhotoView[]>();
   if (selected.length > 0) {
     const ids = selected.map((row) => row.id);
@@ -657,7 +1066,7 @@ try {
     }
   }
 
-  const output = htmlDocument(selected, photoMap, warnings, configuredWebBaseUrl(), replayMap, replaySummary, gateStatsAll);
+  const output = htmlDocument(selected, photoMap, warnings, configuredWebBaseUrl(), replayMap, replaySummary, gateStatsAll, batteryMap, batterySummary, liveMap);
   const absoluteOut = join(root, outFile);
   await mkdir(dirname(absoluteOut), { recursive: true });
   await writeFile(absoluteOut, output, "utf8");
@@ -675,6 +1084,7 @@ try {
       return acc;
     }, {}),
     ...(replaySummary ? { deterministicReplayAcrossAllRows: replaySummary } : {}),
+    ...(batterySummary ? { tier1StatusAcrossAllRows: batterySummary } : {}),
     warnings
   }, null, 2));
 } finally {

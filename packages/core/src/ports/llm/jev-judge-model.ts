@@ -39,10 +39,22 @@ export type JevJudgeModelOptions = {
 /** Boolean-answer threshold: a Noul at p > 0.5 lands as a true boolean/signal. */
 const NOUL_TRUE_THRESHOLD = 0.5;
 
-type JevAnswer =
+export type JevAnswer =
   | { type: "boolean"; probability: number }
   | { type: "choice"; choice: string; probabilities?: Record<string, number> }
   | { type: "score"; score: number; probabilities?: Record<string, number> };
+
+/** Raw battery output — per-question answers exactly as the decision model
+ * returned them, before the mapped-boolean bridge flattens them into
+ * Tier1BatteryAnswers. The worksheet + future probability-native routing
+ * consume this shape. */
+export type JevRawBattery = {
+  answers: Record<string, JevAnswer>;
+  /** Raw answers from the scoped subcategory call, when it ran. */
+  subcategoryAnswers?: Record<string, JevAnswer>;
+  itemType: CatalogItemType;
+  usage: Tier1BatteryUsage;
+};
 
 const choice = (options: readonly string[], instructions: string, descriptions?: Record<string, string>): Experimental_DecisionQuestion => ({
   type: "choice",
@@ -206,7 +218,9 @@ export class JevJudgeModelPort implements JudgeModelPort {
     this.now = options.now ?? (() => Date.now());
   }
 
-  async runTier1Battery(input: Tier1BatteryInput): Promise<Tier1BatteryResult> {
+  /** Run the question battery and return the raw per-question answers —
+   * nothing mapped, nothing thresholded. */
+  async runRawBattery(input: Tier1BatteryInput): Promise<JevRawBattery> {
     const started = this.now();
     const state = [
       ...(input.listingState ? [{ type: "json" as const, value: input.listingState }] : []),
@@ -224,7 +238,7 @@ export class JevJudgeModelPort implements JudgeModelPort {
     // the coarse winner (plan §2: flat 47-way Choice diffuses top-prob).
     const canonical = pickEnum(answers["item_kind"], CatalogCanonicalCategorySchema.options, "miscellaneous");
     let itemType: CatalogItemType = "miscellaneous";
-    let subcategory: string | undefined;
+    let subcategoryAnswers: Record<string, JevAnswer> | undefined;
     if (canonical !== "miscellaneous") {
       const subcategories = CatalogTaxonomy[canonical];
       const second = await this.decide({
@@ -234,20 +248,27 @@ export class JevJudgeModelPort implements JudgeModelPort {
           item_subtype: choice([...subcategories], `Within "${canonical}", which subcategory best describes the item?`)
         } as never
       });
-      const picked = choiceValue((second.answers as Record<string, JevAnswer>)["item_subtype"]);
+      subcategoryAnswers = second.answers as Record<string, JevAnswer>;
+      const picked = choiceValue(subcategoryAnswers["item_subtype"]);
       if (picked && (subcategories as readonly string[]).includes(picked)) {
-        subcategory = picked;
-        itemType = `${canonical}.${subcategory}` as CatalogItemType;
+        itemType = `${canonical}.${picked}` as CatalogItemType;
       }
     }
 
+    return { answers, ...(subcategoryAnswers ? { subcategoryAnswers } : {}), itemType, usage: this.usage(started, first.usage) };
+  }
+
+  async runTier1Battery(input: Tier1BatteryInput): Promise<Tier1BatteryResult> {
+    const raw = await this.runRawBattery(input);
     return {
-      answers: this.mapAnswers(input, answers, itemType),
-      usage: this.usage(started, first.usage)
+      answers: this.mapAnswers(input, raw.answers, raw.itemType),
+      usage: raw.usage
     };
   }
 
-  private mapAnswers(input: Tier1BatteryInput, answers: Record<string, JevAnswer>, itemType: CatalogItemType): Tier1BatteryAnswers {
+  /** Raw answers → the mapped Tier1BatteryAnswers contract. Exposed for the
+   * review worksheet so it can show raw→mapped without running the model twice. */
+  mapAnswers(input: Tier1BatteryInput, answers: Record<string, JevAnswer>, itemType: CatalogItemType): Tier1BatteryAnswers {
     const scamP = bool(answers["scam_or_commercial"]) ?? 0;
     const evidenceP = bool(answers["evidence_sufficient"]) ?? 0;
     const actionableP = bool(answers["actionable"]) ?? 0;
