@@ -68,6 +68,16 @@ Forward:   11-mobile-native-app.md — ACTIVE forward plan: auth hardening colla
           `renderer` diff through the plan-13 lifecycle, gated on plan
           16's calibration evidence. Backed by the live 4-condition
           ablation in packages/evals/jev-ablation.ts.
+
+           18-taste-profile-match-engine.md — DRAFT: the demand-side
+          half of the loop — persisted account-scoped taste profile
+          (pile-signal flush at conversion + match-outcome affinity
+          writes), catalog-facet-aware scoring (effort tolerance ×
+          stairs/carryCrew/sizeClass, condition floors, scarcity/
+          freshness urgency), enriched listing/want embeddings, and
+          rank-don't-gate profile bias behind a labeled want↔listing
+          eval corpus that lands before any scorer change. Resolves
+          TODO_TASTE_PROFILE_MATCHING.md.
 ```
 
 Historical wave ordering (0→1→2) is preserved in `archive/`. Do not reopen archived Wave 2 master-saga/migration items unless a human explicitly starts a new wave.
