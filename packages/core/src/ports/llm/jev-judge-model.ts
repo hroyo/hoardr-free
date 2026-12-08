@@ -533,7 +533,6 @@ export class JevJudgeModelPort implements JudgeModelPort {
     ];
     const scamSignals = scamNouls.filter(([key]) => decided(answers[key]) === true).map(([, label]) => label);
     if (scamP > NOUL_TRUE_THRESHOLD && scamSignals.length === 0) scamSignals.push("scam or commercial posting pattern");
-    const junkSignals: string[] = [];
 
     // Pixel-backed condition wins over the text-only score when the image
     // slice ran — the ablation showed condition is the known text weakness.
@@ -585,11 +584,12 @@ export class JevJudgeModelPort implements JudgeModelPort {
       injectionAttempt: false, // code-owned: regex + delimiters, never asked of Jev
       offersLiveAnimal: decided(answers["offers_live_animal"]) ?? false,
       scamSignals,
-      // Hazard nouls removed (2026-12-10) — uninformative at ~0.04 on clean
-      // listings; everyday risk lives in cleanability/environment_exposure,
-      // and the contract field stays for the deterministic path's own signals.
+      // Hazard and junk nouls removed (2026-12-10) — uninformative at ~0.04
+      // on clean listings. The contract fields stay: they are the concern
+      // gate's input vocabulary (model_flags_concern consumes them, the
+      // corpus exercises that path); this battery emits none.
       hazardSignals: [],
-      junkSignals,
+      junkSignals: [],
       catalog,
       notes: `jev battery: ${noted}`
     };

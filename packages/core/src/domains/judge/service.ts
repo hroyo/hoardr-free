@@ -360,13 +360,9 @@ function matchesAny(text: string, patterns: Array<[string, RegExp]>): string[] {
 
 export function deterministicTypedAnswers(listing: Listing): TypedJudgeAnswers & { catalogExtraction: CatalogExtraction } {
   const text = `${listing.title}\n${listing.description}`;
-  // Hazard detection is deliberately absent from the deterministic tier: hazard
-  // keywords invert (mold-killing primer, rat-proof mesh), so reading them is
-  // semantic work and belongs to the Tier-1 model, never to regexes.
-  // Junk and hazard are semantic judgments — the model's domain, never a
-  // deterministic regex's (inverted-context false kills proved it).
-  const hazardSignals: string[] = [];
-  const junkSignals: string[] = [];
+  // Hazard and junk detection are deliberately absent from the deterministic
+  // tier: keywords invert (mold-killing primer, rat-proof mesh), so reading
+  // them is semantic work — the Tier-1 model's domain, never a regex's.
   const externalImageUrls = listing.attributesJson.externalImageUrls;
   const hasPhotoEvidence = listing.imageKeys.length > 0 || Array.isArray(listing.attributesJson.photos) && listing.attributesJson.photos.length > 0 || Array.isArray(externalImageUrls) && externalImageUrls.length > 0;
   const hasLocation = Boolean(listing.neighborhood) || (listing.latitude !== undefined && listing.longitude !== undefined);
@@ -381,7 +377,7 @@ export function deterministicTypedAnswers(listing: Listing): TypedJudgeAnswers &
     ? undefined
     : Math.max(0, Math.round((ingestedAtMs - postedAtMs) / 3_600_000));
   const facts = extractTextFacts(listing.title, listing.description);
-  const catalogExtraction = deterministicCatalogExtraction(text, { injectionAttempt, scamSignals: [], hazardSignals, junkSignals });
+  const catalogExtraction = deterministicCatalogExtraction(text, { injectionAttempt, scamSignals: [], hazardSignals: [], junkSignals: [] });
   const sourceKind = typeof listing.attributesJson.sourceKind === "string" ? listing.attributesJson.sourceKind : undefined;
   return {
     // The declared source category is a claim, not our judgment — it reaches

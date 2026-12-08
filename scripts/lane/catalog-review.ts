@@ -647,7 +647,7 @@ function anatomyPanelHtml(row: ReviewRow, battery: BatteryView, description: str
         <div class="kv"><span>composite confidence</span><strong>${escapeHtml(compact(mapped.confidence))}</strong></div>
         <div class="kv"><span>condition</span><strong>${escapeHtml(compact(mapped.conditionGrade))}</strong></div>
         <div class="kv"><span>evidence sufficient</span><strong>${escapeHtml(compact(mapped.evidenceSufficient))}</strong></div>
-        <div class="kv"><span>scam / hazard / junk</span><strong>${renderList(mapped.scamSignals)} ${renderList(mapped.hazardSignals)} ${renderList(mapped.junkSignals)}</strong></div>
+        <div class="kv"><span>concern signals</span><strong>${escapeHtml([...mapped.scamSignals.map((s) => `scam:${s}`), ...mapped.hazardSignals.map((s) => `hazard:${s}`), ...mapped.junkSignals.map((s) => `junk:${s}`)].join(" ") || "none")}</strong></div>
         <div class="kv"><span>itemType</span><strong>${escapeHtml(mapped.catalog.itemType)}</strong></div>
         ${renderExtractionRows(mapped.catalog)}` : ""}`;
   })();
