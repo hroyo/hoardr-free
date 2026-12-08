@@ -37,7 +37,6 @@ const strongKeeperAnswers: JevAnswers = {
   size_class: { type: "choice", choice: "car_fit", confidence: 0.9 },
   material: { type: "choice", choice: "solid_wood", confidence: 0.9 },
   quantity_shape: { type: "choice", choice: "single_item" },
-  carry_crew: { type: "choice", choice: "one_person", confidence: 0.9 },
   weight_class: { type: "choice", choice: "25_60kg_heavy", confidence: 0.9 },
   stairs: { type: "choice", choice: "unknown" },
   pickup_style: { type: "choice", choice: "porch_pickup", confidence: 0.9 },

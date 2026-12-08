@@ -1,7 +1,6 @@
 import { experimental_decide as decide, type Experimental_DecisionQuestion } from "ai";
 import {
   CatalogCanonicalCategorySchema,
-  CatalogCarryCrewSchema,
   CatalogEnvironmentExposureSchema,
   CatalogEraStyleSchema,
   CatalogMaterialSchema,
@@ -23,7 +22,8 @@ import {
   type Tier1BatteryAnswers,
   type Tier1BatteryInput,
   type Tier1BatteryResult,
-  type Tier1BatteryUsage
+  type Tier1BatteryUsage,
+  type Tier1CatalogExtraction
 } from "./judge-model-port.js";
 
 export const JEV_JUDGE_MODEL = "typesafe-ai/jev-1.14.0";
@@ -179,7 +179,9 @@ export const TIER1_JEV_QUESTIONS = {
   // honestly and earned nothing. Missing-parts signal lives in
   // item_condition + renovation_effort; the contract field keeps "unknown".
   quantity_shape: choice(CatalogQuantityShapeSchema.options, "Is the post offering a single item, a pair/set, or a lot/pile?"),
-  carry_crew: choice(CatalogCarryCrewSchema.options, "How many people does carrying the item away require?"),
+  // `carry_crew` removed (2026-12-10): derivable — weight carries the muscle
+  // signal, size covers bulk (a light mattress still needs two). Explicit
+  // stated crew ("needs 3 people") still wins via inferCarryCrew's regex.
   weight_class: choice(CatalogWeightClassSchema.options, "How heavy is the item likely to be? Judge from materials, item type, and any stated weight cues ('needs four people', 'solid oak').", {
     under_10kg_light: "One person lifts it easily — lamp, chair, box of goods, small appliance.",
     "10_25kg_medium": "One person manages awkwardly or two lift easily — side table, microwave, small shelf.",
@@ -343,6 +345,23 @@ function scoreLevel(answer: JevAnswer | undefined, levels: number): number | und
   }
   const rounded = Math.round(answer.score);
   return rounded >= 0 && rounded < levels ? rounded : undefined;
+}
+
+/** carryCrew is derived, not asked: weight carries the muscle signal and
+ * size covers bulk (a light mattress still needs two people). Stated crew
+ * ("needs 3 people") wins earlier via inferCarryCrew's regex + preferEvidence. */
+function deriveCarryCrew(
+  weightClass: Tier1CatalogExtraction["logistics"]["weightClass"],
+  sizeClass: Tier1CatalogExtraction["physical"]["sizeClass"]
+): Tier1CatalogExtraction["logistics"]["carryCrew"] {
+  if (weightClass === "over_60kg_very_heavy") return "crew_or_movers";
+  if (weightClass === "25_60kg_heavy") return "two_person";
+  if (weightClass === "under_10kg_light" || weightClass === "10_25kg_medium") {
+    return sizeClass === "truck_required" ? "two_person" : "one_person";
+  }
+  if (sizeClass === "truck_required") return "two_person";
+  if (sizeClass === "hand_carry") return "one_person";
+  return "unknown";
 }
 
 function listingStateClaimsDeadlineText(listingState: Record<string, unknown> | undefined): string | null {
@@ -534,7 +553,7 @@ export class JevJudgeModelPort implements JudgeModelPort {
     const spineIds = [
       "item_kind", "item_condition", "value_band",
       "cleanability", "renovation_effort", "environment_exposure",
-      "size_class", "material", "carry_crew", "pickup_style"
+      "size_class", "material", "weight_class", "pickup_style"
     ];
     const evidenceP = spineIds.reduce((sum, id) => sum + (answers[id]?.confidence ?? 0.5), 0) / spineIds.length;
     const confidence = Math.min(1, Math.max(0, evidenceP * (1 - scamP)));
@@ -555,8 +574,10 @@ export class JevJudgeModelPort implements JudgeModelPort {
       ?? (decided(answers["deadline_beyond_claims"]) === true ? "deadline stated (unresolved text)" : null);
 
     const catalog = emptyTier1CatalogExtraction(itemType);
+    const sizeClass = pickEnumHonest(answers["size_class"], CatalogSizeClassSchema.options, "unknown");
+    const weightClass = pickEnumHonest(answers["weight_class"], CatalogWeightClassSchema.options, "unknown");
     catalog.physical = {
-      sizeClass: pickEnumHonest(answers["size_class"], CatalogSizeClassSchema.options, "unknown"),
+      sizeClass,
       dimensionsCm: null, // code-verified facts own dimensions — merge prefers them
       material: pickEnumHonest(answers["material"], CatalogMaterialSchema.options, "unknown"),
       completeness: "unknown", // question removed — needs a reasoning model; contract field stays honest
@@ -567,9 +588,9 @@ export class JevJudgeModelPort implements JudgeModelPort {
       urgency: pickEnumHonest(answers["urgency"], CatalogUrgencySchema.options, "unknown"),
       mustGoByAt: null, // calendar math stays code-owned (plan §2 mustGoByAt hybrid)
       deadlineText,
-      carryCrew: pickEnumHonest(answers["carry_crew"], CatalogCarryCrewSchema.options, "unknown"),
+      carryCrew: deriveCarryCrew(weightClass, sizeClass),
       stairs: pickEnumHonest(answers["stairs"], CatalogStairsSchema.options, "unknown"),
-      weightClass: pickEnumHonest(answers["weight_class"], CatalogWeightClassSchema.options, "unknown")
+      weightClass
     };
     catalog.provenance = {
       brand: null, // free-text brand stays regex-owned — Jev emits no prose
