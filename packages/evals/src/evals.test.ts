@@ -108,7 +108,7 @@ describe("golden fixture corpus", () => {
     // Re-pinned: dedupe.clustered now reads attributesJson.dedupe (repost-
     // matched), not clusterId — every listing gets a fresh cluster id at
     // ingest, so the column alone proved nothing. Zero verdict flips.
-    expect(createHash("sha256").update(serialized).digest("hex")).toBe("0aed06213f9bc8fe8ccb4f71494c083ecc93c2652d09c86ff07442ec25c6f1e8");
+    expect(createHash("sha256").update(serialized).digest("hex")).toBe("0bd79574075ef2d8deeece43cfdd79d927c94ac498b00aa714a67cbf24674bc8");
   }, 30_000);
 
   it("every canned Tier-1 response passes the strict output schema", () => {
@@ -172,7 +172,7 @@ describe("offline golden replay harness", () => {
       id: "pol_strict_candidate",
       domain: "judge",
       status: "PROMOTED",
-      configJson: seedJudgePolicyConfigJson({ minKeeperConfidence: 0.99, minEvidenceScore: 2, maxModelCostMicrosPerDay: 5_000_000, missingPhotoAction: "needs_review", fairValueFloorCents: 500, requireTier1ForKeeper: true }),
+      configJson: seedJudgePolicyConfigJson({ minKeeperConfidence: 0.99, minEvidenceScore: 2, maxModelCostMicrosPerDay: 5_000_000, missingPhotoAction: "needs_review", requireTier1ForKeeper: true }),
       createdAt: "2026-01-01T00:00:00.000Z"
     } as PolicyVersion;
     const { metrics } = await runGoldenHarness(GOLDEN_FIXTURES, { policy: candidate });

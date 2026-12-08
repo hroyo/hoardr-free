@@ -75,7 +75,7 @@ describe("judge policy patch parsing", () => {
       "missingPhotoAction=reject",
       "requireTier1ForKeeper=false",
       "catalogExtractionEnabled=true",
-      "fairValueFloorCents=700",
+      "maxPostAgeHours=336",
       "maxModelCostMicrosPerDay=4000000"
     ]);
     expect(patched).toMatchObject({
@@ -85,7 +85,7 @@ describe("judge policy patch parsing", () => {
       missingPhotoAction: "reject",
       requireTier1ForKeeper: false,
       catalogExtractionEnabled: true,
-      fairValueFloorCents: 700,
+      maxPostAgeHours: 336,
       maxModelCostMicrosPerDay: 4_000_000
     });
   });

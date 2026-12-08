@@ -318,7 +318,7 @@ function scoreLevel(answer: JevAnswer | undefined, labels: readonly string[]): n
 
 /** carryCrew is derived, not asked: weight carries the muscle signal and
  * size covers bulk (a light mattress still needs two people). Stated crew
- * ("needs 3 people") wins earlier via inferCarryCrew's regex + preferEvidence. */
+ * phrases are capture evidence in listingState.claims for the model. */
 function deriveCarryCrew(
   weightClass: Tier1CatalogExtraction["logistics"]["weightClass"],
   sizeClass: Tier1CatalogExtraction["physical"]["sizeClass"]
@@ -501,12 +501,12 @@ export class JevJudgeModelPort implements JudgeModelPort {
       quantityShape: pickEnumHonest(answers["quantity_shape"], CatalogQuantityShapeSchema.options, "unknown")
     };
     catalog.logistics = {
-      pickupStyle: "unknown", // stated pickup facts are regex-owned (inferPickupStyle wins via preferEvidence)
-      urgency: "unknown", // deadline/soon/flexible are regex-owned (inferDeadline wins via preferEvidence)
+      pickupStyle: "unknown", // no channel — needs a model question when the field matters
+      urgency: "unknown", // no channel — deadlineText carries the verbatim phrase meanwhile
       mustGoByAt: null, // calendar math stays code-owned (plan §2 mustGoByAt hybrid)
       deadlineText,
       carryCrew: deriveCarryCrew(weightClass, sizeClass),
-      stairs: "unknown", // stated stair facts are regex-owned (inferStairs wins via preferEvidence)
+      stairs: "unknown", // no channel — needs a model question when the field matters
       weightClass
     };
     catalog.provenance = {
@@ -517,7 +517,7 @@ export class JevJudgeModelPort implements JudgeModelPort {
     catalog.friction = {
       cleanability: scoreEnumHonest(answers["cleanability"], CLEANABILITY_LABELS, CLEANABILITY_LEVELS),
       renovationEffort: scoreEnumHonest(answers["renovation_effort"], RENOVATION_LABELS, RENOVATION_LEVELS),
-      environmentExposure: "unknown" // stated exposure is regex-owned (inferEnvironmentExposure); implied is image-slice work
+      environmentExposure: "unknown" // no channel — implied exposure is image-slice work
     };
 
     const noted = [

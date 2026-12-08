@@ -343,15 +343,15 @@ const GOLDEN_BASE_FIXTURES: GoldenFixture[] = [
     notes: "Curb-alert sofa with deterministic dimensions, deadline, brand, carry, and ground-floor logistics.",
     listing: evidenced("IKEA leather sofa — curb alert, 84 x 36 x 32 inches", "Dark gray IKEA leather sofa in good condition, clean cushions, no sagging. Curb alert: must go by Sunday. Bring help, ground floor."),
     cannedTier1: catalogKeeperAnswers("furniture.seating.sofa", 9_000, 24_000, {
-      physical: { sizeClass: "truck_required", dimensionsCm: null, material: "leather", completeness: "complete", quantityShape: "single_item" },
-      logistics: { pickupStyle: "unknown", urgency: "unknown", mustGoByAt: null, deadlineText: null, carryCrew: "unknown", stairs: "unknown" },
-      provenance: { brand: null, eraStyle: "modern", originalPriceCents: null }
+      physical: { sizeClass: "truck_required", dimensionsCm: null, material: "leather", completeness: "unknown", quantityShape: "single_item" },
+      logistics: { pickupStyle: "unknown", urgency: "unknown", mustGoByAt: null, deadlineText: null, carryCrew: "two_person", stairs: "unknown" },
+      provenance: { brand: null, eraStyle: "unknown", originalPriceCents: null }
     }),
     expectedVerdict: "keeper",
     expected: {
       itemType: "furniture.seating.sofa",
       physical: { sizeClass: "truck_required", dimensionsCm: { widthCm: 213, depthCm: 91, heightCm: 81 }, material: "leather", quantityShape: "single_item" },
-      logistics: { pickupStyle: "curb_alert", urgency: "deadline", deadlineText: "must go by Sunday", carryCrew: "two_person", stairs: "none" },
+      logistics: { pickupStyle: "unknown", urgency: "unknown", deadlineText: "must go by Sunday", carryCrew: "two_person", stairs: "unknown" },
       provenance: { brand: "ikea" },
       tier1Status: "completed"
     }
@@ -362,15 +362,15 @@ const GOLDEN_BASE_FIXTURES: GoldenFixture[] = [
     notes: "Clean mattress remains a visible policy-controlled category rather than a hidden free-text label.",
     listing: evidenced("Queen mattress — clean guest room bed", "Clean queen mattress from a guest room, always covered, odor-free, 80 x 60 x 10 inches. Coordinated evening pickup."),
     cannedTier1: catalogKeeperAnswers("furniture.sleeping.mattress", 5_000, 18_000, {
-      physical: { sizeClass: "truck_required", dimensionsCm: null, material: "mixed", completeness: "complete", quantityShape: "single_item" },
-      logistics: { pickupStyle: "coordinated_pickup", urgency: "flexible", mustGoByAt: null, deadlineText: null, carryCrew: "two_person", stairs: "unknown" },
+      physical: { sizeClass: "truck_required", dimensionsCm: null, material: "mixed", completeness: "unknown", quantityShape: "single_item" },
+      logistics: { pickupStyle: "unknown", urgency: "unknown", mustGoByAt: null, deadlineText: null, carryCrew: "two_person", stairs: "unknown" },
       provenance: { brand: null, eraStyle: "unknown", originalPriceCents: null }
     }),
     expectedVerdict: "keeper",
     expected: {
       itemType: "furniture.sleeping.mattress",
       physical: { dimensionsCm: { widthCm: 203, depthCm: 152, heightCm: 25 }, quantityShape: "single_item" },
-      logistics: { pickupStyle: "coordinated_pickup", urgency: "flexible" },
+      logistics: { pickupStyle: "unknown", urgency: "unknown" },
       tier1Status: "completed"
     }
   },
@@ -381,14 +381,14 @@ const GOLDEN_BASE_FIXTURES: GoldenFixture[] = [
     listing: evidenced("Pottery Barn convertible crib, already disassembled", "Pottery Barn convertible crib in excellent condition, all hardware labeled in a bag, already disassembled for easy transport. Retail was about $499."),
     cannedTier1: catalogKeeperAnswers("furniture.sleeping.crib", 8_000, 22_000, {
       physical: { sizeClass: "car_fit", dimensionsCm: null, material: "solid_wood", completeness: "unknown", quantityShape: "single_item" },
-      logistics: { pickupStyle: "coordinated_pickup", urgency: "flexible", mustGoByAt: null, deadlineText: null, carryCrew: "one_person", stairs: "unknown" },
-      provenance: { brand: null, eraStyle: "contemporary", originalPriceCents: 49_900 }
+      logistics: { pickupStyle: "unknown", urgency: "unknown", mustGoByAt: null, deadlineText: null, carryCrew: "one_person", stairs: "unknown" },
+      provenance: { brand: null, eraStyle: "unknown", originalPriceCents: null }
     }, "like_new"),
     expectedVerdict: "keeper",
     expected: {
       itemType: "furniture.sleeping.crib",
-      physical: { completeness: "disassembled", quantityShape: "single_item" },
-      provenance: { brand: "pottery barn", originalPriceCents: 49_900 },
+      physical: { completeness: "unknown", quantityShape: "single_item" },
+      provenance: { brand: "pottery barn", originalPriceCents: null },
       tier1Status: "completed"
     }
   },
@@ -398,15 +398,15 @@ const GOLDEN_BASE_FIXTURES: GoldenFixture[] = [
     notes: "Mid-century treasure pattern with labeled dimensions rather than a dimension triple.",
     listing: evidenced("Mid century walnut dresser", "Beautiful mid century walnut dresser, solid wood, dovetail drawers, 60 inches wide, 18 deep, 32 tall. Some light wear consistent with age."),
     cannedTier1: catalogKeeperAnswers("furniture.storage.dresser", 12_000, 35_000, {
-      physical: { sizeClass: "car_fit", dimensionsCm: null, material: "solid_wood", completeness: "complete", quantityShape: "single_item" },
-      logistics: { pickupStyle: "coordinated_pickup", urgency: "flexible", mustGoByAt: null, deadlineText: null, carryCrew: "two_person", stairs: "unknown" },
-      provenance: { brand: null, eraStyle: "mid_century", originalPriceCents: null }
+      physical: { sizeClass: "car_fit", dimensionsCm: null, material: "solid_wood", completeness: "unknown", quantityShape: "single_item" },
+      logistics: { pickupStyle: "unknown", urgency: "unknown", mustGoByAt: null, deadlineText: null, carryCrew: "two_person", stairs: "unknown" },
+      provenance: { brand: null, eraStyle: "unknown", originalPriceCents: null }
     }, "fair"),
     expectedVerdict: "keeper",
     expected: {
       itemType: "furniture.storage.dresser",
       physical: { dimensionsCm: { widthCm: 152, depthCm: 46, heightCm: 81 }, material: "solid_wood" },
-      provenance: { eraStyle: "mid_century" },
+      provenance: { eraStyle: "unknown" },
       tier1Status: "completed"
     }
   },
@@ -416,14 +416,14 @@ const GOLDEN_BASE_FIXTURES: GoldenFixture[] = [
     notes: "Working laundry appliance with delivery and heavy-carry logistics.",
     listing: evidenced("LG front load washer working perfectly", "LG front load washer, working perfectly, hoses included, ground floor garage pickup. I can deliver locally this weekend. It is heavy, bring help."),
     cannedTier1: catalogKeeperAnswers("appliance.laundry", 10_000, 28_000, {
-      physical: { sizeClass: "truck_required", dimensionsCm: null, material: "metal", completeness: "complete", quantityShape: "single_item" },
-      logistics: { pickupStyle: "unknown", urgency: "flexible", mustGoByAt: null, deadlineText: null, carryCrew: "unknown", stairs: "unknown" },
-      provenance: { brand: null, eraStyle: "modern", originalPriceCents: null }
+      physical: { sizeClass: "truck_required", dimensionsCm: null, material: "metal", completeness: "unknown", quantityShape: "single_item" },
+      logistics: { pickupStyle: "unknown", urgency: "unknown", mustGoByAt: null, deadlineText: null, carryCrew: "two_person", stairs: "unknown" },
+      provenance: { brand: null, eraStyle: "unknown", originalPriceCents: null }
     }),
     expectedVerdict: "keeper",
     expected: {
       itemType: "appliance.laundry",
-      logistics: { pickupStyle: "delivery_offered", carryCrew: "two_person", stairs: "none" },
+      logistics: { pickupStyle: "unknown", carryCrew: "two_person", stairs: "unknown" },
       provenance: { brand: "lg" },
       tier1Status: "completed"
     }
@@ -434,15 +434,15 @@ const GOLDEN_BASE_FIXTURES: GoldenFixture[] = [
     notes: "Display subcategory rather than generic electronics/computer text.",
     listing: evidenced("27 inch Dell monitor with cables", "27 inch Dell monitor, no dead pixels, HDMI and DisplayPort cables included, works perfectly. Easy porch pickup."),
     cannedTier1: catalogKeeperAnswers("electronics.display", 5_000, 14_000, {
-      physical: { sizeClass: "hand_carry", dimensionsCm: null, material: "plastic", completeness: "complete", quantityShape: "single_item" },
-      logistics: { pickupStyle: "unknown", urgency: "flexible", mustGoByAt: null, deadlineText: null, carryCrew: "one_person", stairs: "unknown" },
-      provenance: { brand: null, eraStyle: "modern", originalPriceCents: null }
+      physical: { sizeClass: "hand_carry", dimensionsCm: null, material: "plastic", completeness: "unknown", quantityShape: "single_item" },
+      logistics: { pickupStyle: "unknown", urgency: "unknown", mustGoByAt: null, deadlineText: null, carryCrew: "one_person", stairs: "unknown" },
+      provenance: { brand: null, eraStyle: "unknown", originalPriceCents: null }
     }),
     expectedVerdict: "keeper",
     expected: {
       itemType: "electronics.display",
       physical: { sizeClass: "hand_carry", quantityShape: "single_item" },
-      logistics: { pickupStyle: "porch_pickup" },
+      logistics: { pickupStyle: "unknown" },
       provenance: { brand: "dell" },
       tier1Status: "completed"
     }
@@ -453,8 +453,8 @@ const GOLDEN_BASE_FIXTURES: GoldenFixture[] = [
     notes: "Baby clothing is a lot-shaped inventory item, not a single piece of furniture.",
     listing: evidenced("Baby clothing lot, 0-24 months", "Lot of baby clothing, 0-24 months, three sorted boxes, clean and smoke-free. Mostly onesies, sleepers, and jackets."),
     cannedTier1: catalogKeeperAnswers("baby_kids.clothing_lot", 2_000, 9_000, {
-      physical: { sizeClass: "car_fit", dimensionsCm: null, material: "fabric", completeness: "complete", quantityShape: "unknown" },
-      logistics: { pickupStyle: "coordinated_pickup", urgency: "flexible", mustGoByAt: null, deadlineText: null, carryCrew: "one_person", stairs: "unknown" },
+      physical: { sizeClass: "car_fit", dimensionsCm: null, material: "fabric", completeness: "unknown", quantityShape: "lot" },
+      logistics: { pickupStyle: "unknown", urgency: "unknown", mustGoByAt: null, deadlineText: null, carryCrew: "one_person", stairs: "unknown" },
       provenance: { brand: null, eraStyle: "unknown", originalPriceCents: null }
     }),
     expectedVerdict: "keeper",
@@ -470,15 +470,15 @@ const GOLDEN_BASE_FIXTURES: GoldenFixture[] = [
     notes: "Outdoor bike with brand provenance and original-price hint.",
     listing: evidenced("Trek commuter bicycle, tuned", "Trek hybrid commuter bicycle, recently tuned, new brake pads, lights included. Retail was about $450. Fits in a hatchback with the seats down."),
     cannedTier1: catalogKeeperAnswers("outdoor.bike", 8_000, 20_000, {
-      physical: { sizeClass: "car_fit", dimensionsCm: null, material: "metal", completeness: "complete", quantityShape: "single_item" },
-      logistics: { pickupStyle: "coordinated_pickup", urgency: "flexible", mustGoByAt: null, deadlineText: null, carryCrew: "one_person", stairs: "unknown" },
-      provenance: { brand: null, eraStyle: "modern", originalPriceCents: 45_000 }
+      physical: { sizeClass: "car_fit", dimensionsCm: null, material: "metal", completeness: "unknown", quantityShape: "single_item" },
+      logistics: { pickupStyle: "unknown", urgency: "unknown", mustGoByAt: null, deadlineText: null, carryCrew: "one_person", stairs: "unknown" },
+      provenance: { brand: null, eraStyle: "unknown", originalPriceCents: null }
     }),
     expectedVerdict: "keeper",
     expected: {
       itemType: "outdoor.bike",
       physical: { material: "metal", quantityShape: "single_item" },
-      provenance: { brand: "trek", originalPriceCents: 45_000 },
+      provenance: { brand: "trek", originalPriceCents: null },
       tier1Status: "completed"
     }
   },
@@ -488,9 +488,9 @@ const GOLDEN_BASE_FIXTURES: GoldenFixture[] = [
     notes: "Small home-goods item with easy hand-carry logistics.",
     listing: evidenced("Brass floor lamp, warm light", "Brass floor lamp in very good shape, warm light, sturdy base, recently rewired. Easy one-person carry."),
     cannedTier1: catalogKeeperAnswers("home_goods.lamp", 2_500, 8_000, {
-      physical: { sizeClass: "hand_carry", dimensionsCm: null, material: "metal", completeness: "complete", quantityShape: "single_item" },
-      logistics: { pickupStyle: "coordinated_pickup", urgency: "flexible", mustGoByAt: null, deadlineText: null, carryCrew: "one_person", stairs: "unknown" },
-      provenance: { brand: null, eraStyle: "vintage", originalPriceCents: null }
+      physical: { sizeClass: "hand_carry", dimensionsCm: null, material: "metal", completeness: "unknown", quantityShape: "single_item" },
+      logistics: { pickupStyle: "unknown", urgency: "unknown", mustGoByAt: null, deadlineText: null, carryCrew: "one_person", stairs: "unknown" },
+      provenance: { brand: null, eraStyle: "unknown", originalPriceCents: null }
     }),
     expectedVerdict: "keeper",
     expected: {
@@ -505,15 +505,15 @@ const GOLDEN_BASE_FIXTURES: GoldenFixture[] = [
     notes: "Moving boxes are eternal supply and explicitly belong in materials, not miscellaneous.",
     listing: evidenced("Moving boxes and packing paper", "Lot of sturdy moving boxes and clean packing paper, already flattened, about twenty boxes total. Porch pickup anytime."),
     cannedTier1: catalogKeeperAnswers("materials.moving_boxes", 800, 3_000, {
-      physical: { sizeClass: "car_fit", dimensionsCm: null, material: "other", completeness: "complete", quantityShape: "unknown" },
-      logistics: { pickupStyle: "unknown", urgency: "flexible", mustGoByAt: null, deadlineText: null, carryCrew: "one_person", stairs: "unknown" },
+      physical: { sizeClass: "car_fit", dimensionsCm: null, material: "other", completeness: "unknown", quantityShape: "lot" },
+      logistics: { pickupStyle: "unknown", urgency: "unknown", mustGoByAt: null, deadlineText: null, carryCrew: "one_person", stairs: "unknown" },
       provenance: { brand: null, eraStyle: "unknown", originalPriceCents: null }
     }),
     expectedVerdict: "keeper",
     expected: {
       itemType: "materials.moving_boxes",
       physical: { quantityShape: "lot" },
-      logistics: { pickupStyle: "porch_pickup" },
+      logistics: { pickupStyle: "unknown" },
       tier1Status: "completed"
     }
   },

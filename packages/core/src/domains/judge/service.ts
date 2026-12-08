@@ -35,8 +35,6 @@ export type JudgePolicyConfig = {
   minEvidenceScore?: number;
   maxModelCostMicrosPerDay: number;
   missingPhotoAction: "reject" | "needs_review" | "ignore";
-  /** @deprecated Legacy scoring-era knob. Nothing gates on fair-value floors; parsed for backward compatibility, never consulted. */
-  fairValueFloorCents?: number;
   /** When true (default), a KEEPER verdict requires a completed Tier-1 model call — deterministic-only judging can at most produce needs_review. */
   requireTier1ForKeeper?: boolean;
   catalogExtractionEnabled?: boolean;
@@ -57,7 +55,6 @@ export const ORIGINAL_JUDGE_POLICY_V1_CONFIG: JudgePolicyConfig = {
   minEvidenceScore: 2,
   maxModelCostMicrosPerDay: 5_000_000,
   missingPhotoAction: "needs_review",
-  fairValueFloorCents: 500,
   requireTier1ForKeeper: true,
   catalogExtractionEnabled: false
 };
@@ -75,7 +72,6 @@ export const JudgePolicyConfigJsonSchema = z.strictObject({
   minEvidenceScore: z.number().nonnegative().optional(),
   maxModelCostMicrosPerDay: z.number().int().nonnegative(),
   missingPhotoAction: z.enum(["reject", "needs_review", "ignore"]),
-  fairValueFloorCents: z.number().int().nonnegative().optional(),
   requireTier1ForKeeper: z.boolean(),
   catalogExtractionEnabled: z.boolean().optional(),
   maxPostAgeHours: z.number().positive().optional(),
@@ -88,7 +84,6 @@ function decisionConfigJson(config: JudgePolicyConfig): Record<string, unknown> 
     ...(config.minEvidenceScore !== undefined ? { minEvidenceScore: config.minEvidenceScore } : {}),
     maxModelCostMicrosPerDay: config.maxModelCostMicrosPerDay,
     missingPhotoAction: config.missingPhotoAction,
-    ...(config.fairValueFloorCents !== undefined ? { fairValueFloorCents: config.fairValueFloorCents } : {}),
     requireTier1ForKeeper: config.requireTier1ForKeeper ?? true,
     ...(config.catalogExtractionEnabled ? { catalogExtractionEnabled: true } : {}),
     ...(config.maxPostAgeHours !== undefined ? { maxPostAgeHours: config.maxPostAgeHours } : {}),
@@ -337,70 +332,11 @@ function extractDimensionsCm(text: string): CatalogDimensions | null {
   return Object.keys(dimensions).length === 0 ? null : dimensions;
 }
 
-function inferQuantityShape(text: string): CatalogExtraction["physical"]["quantityShape"] {
-  if (/\bpile\s+of\b|\bpile\b/i.test(text)) return "pile";
-  if (/\bpair\s+of\b|\bpair\b/i.test(text)) return "pair";
-  if (/\bset\s+of\b|\b\d+\s*(?:piece|pc)\s+set\b|\b(?:dining|patio|bedroom|living\s+room|matching)\s+set\b/i.test(text)) return "set";
-  if (/\blot\s+of\b|\bbundle\b|\bboxes\s+of\b|\bmoving\s+boxes\b|\bassortment\b/i.test(text)) return "lot";
-  return "unknown";
-}
-
-function inferCompleteness(text: string): CatalogExtraction["physical"]["completeness"] {
-  if (/\bmissing\s+(?:parts?|hardware|pieces?)\b/i.test(text)) return "missing_parts";
-  if (/\b(?:already|comes|is)\s+disassembled\b|\btaken\s+apart\b/i.test(text)) return "disassembled";
-  if (/\bincomplete\b|\bnot\s+complete\b/i.test(text)) return "incomplete";
-  return "unknown";
-}
-
-function inferPickupStyle(text: string): CatalogExtraction["logistics"]["pickupStyle"] {
-  if (/\bcurb\s*alert\b|\bon\s+the\s+curb\b|\bcurbside\b|\bcurb\s+pickup\b/i.test(text)) return "curb_alert";
-  if (/\bporch\s+pickup\b|\bon\s+the\s+porch\b/i.test(text)) return "porch_pickup";
-  if (/\bdelivery\s+(?:available|offered)\b|\bcan\s+deliver\b|\bi\s+can\s+deliver\b/i.test(text)) return "delivery_offered";
-  if (/\b(?:message|text|email|contact)\s+me\s+to\s+(?:arrange|schedule|coordinate)\b|\b(?:arrange|schedule|coordinate)\s+(?:a\s+)?pickup\b|\bby\s+appointment\b/i.test(text)) return "coordinated_pickup";
-  return "unknown";
-}
-
-function inferDeadline(text: string): { urgency: CatalogExtraction["logistics"]["urgency"]; deadlineText: string | null } {
-  // deadlineText is the source phrase, not the sentence's tail: a by/before
-  // clause is captured (bounded to 40 chars and ending at a clause break);
-  // bare "must go"/"needs to be out" is the phrase alone — swallowing the
-  // rest of the sentence once produced "Must go Solid oak end table FREE".
-  const deadline = /\b((?:must|needs?\s+to|has\s+to)\s+(?:go|be\s+gone|be\s+out)(?:\s+(?:by|before)\s+[^.\n;,!?]{1,40})?)/i.exec(text);
-  if (deadline?.[1]) return { urgency: "deadline", deadlineText: deadline[1].trim().slice(0, 120) };
-  if (/\bmoving\s+(?:out|sale)\b/i.test(text)) return { urgency: "soon", deadlineText: null };
-  if (/\bno\s+(?:rush|hurry|deadline|time\s+limit)\b|\bwhenever\s+you'?re?\s+ready\b|\bongoing\b|\bfirst\s+come\s+no\s+deadline\b/i.test(text)) return { urgency: "flexible", deadlineText: null };
-  return { urgency: "unknown", deadlineText: null };
-}
-
-function inferCarryCrew(text: string): CatalogExtraction["logistics"]["carryCrew"] {
-  if (/\b(?:professional\s+)?movers?\s+(?:required|needed)\b|\bbring\s+movers\b/i.test(text)) return "crew_or_movers";
-  if (/\btwo[- ]person\b|\btwo\s+people\b|\bbring\s+(?:help|a\s+friend)\b|\btoo\s+heavy\s+for\s+one\s+person\b/i.test(text)) return "two_person";
-  return "unknown";
-}
-
-function inferStairs(text: string): CatalogExtraction["logistics"]["stairs"] {
-  if (/\belevator\s+(?:available|building|access)\b/i.test(text)) return "elevator_available";
-  if (/\bup\s+and\s+down\b|\bstairs\s+both\s+ways\b/i.test(text)) return "up_and_down";
-  if (/\bup\s+\d+\s+flights?\b|\bupstairs\b|\bwalk-?up\b/i.test(text)) return "up";
-  if (/\bdown\s+\d+\s+flights?\b|\bdownstairs\b|\bcarry\s+down\b/i.test(text)) return "down";
-  if (/\bground\s+floor\b|\bno\s+stairs\b/i.test(text)) return "none";
-  return "unknown";
-}
-
-/** Stated-only environment exposure — explicit claims are textual facts, not
- * inference. Negative exposures are checked first so a "smoke-free" claim
- * doesn't mask "sat in the shed". Implied exposure (pets visible in a photo,
- * ashtray in frame) is image-slice/reasoning work, not regex. */
-function inferEnvironmentExposure(text: string): CatalogExtraction["friction"]["environmentExposure"] {
-  if (/\b(?:stored|sat|kept|been)\s+(?:in|outside|on)\s+(?:the\s+|a\s+)?(?:garage|basement|shed|yard|patio|carport|porch)\b|\boutdoor\s+stored\b|\bgarage\s+stored\b|\bweathered\b/i.test(text)) return "outdoor_or_damp_stored";
-  if (/\bhome\s+with\s+(?:cats?|dogs?|pets?)\b|\b(?:we|my|our)\s+(?:have|had|own)\s+(?:a\s+)?(?:cat|dog|pet)s?\b|\bcomes?\s+from\s+a\s+.{0,20}home\s+with\b|\bpet[-\s]?friendly\s+home\b/i.test(text)) return "pets_present";
-  if (/\bsmoker'?s?\s+home\b|\bsmoking\s+(?:home|household)\b|\bcigarette/i.test(text)) return "smoke_or_odor";
-  if (/\b(?:pet|smoke|allergen)[-\s]?free(?:\s+and\s+\w+[-\s]?free)?\s+(?:home|house|environment)\b|\bnon[-\s]?smoking\s+home\b/i.test(text)) return "pet_smoke_free_stated";
-  return "unknown";
-}
-
-function deterministicCatalogExtraction(text: string, risk: CatalogExtraction["risk"]): CatalogExtraction {
-  const deadline = inferDeadline(text);
+/** Literal-only deterministic extraction: code captures verbatim stated text
+ * (brand names, dimension strings, the deadline phrase) and stays silent on
+ * every semantic enum — interpreting "walk-up" or "moving out" is the model's
+ * job, and the captured claims already reach it via listingState. */
+function deterministicCatalogExtraction(text: string, risk: CatalogExtraction["risk"], deadlineText: string | null): CatalogExtraction {
   return {
     schemaVersion: 1,
     itemType: "miscellaneous",
@@ -408,16 +344,16 @@ function deterministicCatalogExtraction(text: string, risk: CatalogExtraction["r
       sizeClass: "unknown",
       dimensionsCm: extractDimensionsCm(text),
       material: "unknown",
-      completeness: inferCompleteness(text),
-      quantityShape: inferQuantityShape(text)
+      completeness: "unknown",
+      quantityShape: "unknown"
     },
     logistics: {
-      pickupStyle: inferPickupStyle(text),
-      urgency: deadline.urgency,
+      pickupStyle: "unknown",
+      urgency: "unknown",
       mustGoByAt: null,
-      deadlineText: deadline.deadlineText,
-      carryCrew: inferCarryCrew(text),
-      stairs: inferStairs(text),
+      deadlineText,
+      carryCrew: "unknown",
+      stairs: "unknown",
       weightClass: "unknown"
     },
     provenance: {
@@ -428,7 +364,7 @@ function deterministicCatalogExtraction(text: string, risk: CatalogExtraction["r
     friction: {
       cleanability: "unknown",
       renovationEffort: "unknown",
-      environmentExposure: inferEnvironmentExposure(text)
+      environmentExposure: "unknown"
     },
     risk
   };
@@ -460,8 +396,8 @@ export function deterministicTypedAnswers(listing: Listing): TypedJudgeAnswers &
   const postAgeHours = Number.isNaN(postedAtMs) || Number.isNaN(ingestedAtMs)
     ? undefined
     : Math.max(0, Math.round((ingestedAtMs - postedAtMs) / 3_600_000));
-  const catalogExtraction = deterministicCatalogExtraction(text, { injectionAttempt, scamSignals: [], hazardSignals, junkSignals });
   const facts = extractTextFacts(listing.title, listing.description);
+  const catalogExtraction = deterministicCatalogExtraction(text, { injectionAttempt, scamSignals: [], hazardSignals, junkSignals }, facts.claims.must_go_by ?? null);
   const sourceKind = typeof listing.attributesJson.sourceKind === "string" ? listing.attributesJson.sourceKind : undefined;
   return {
     normalizedCategory: listing.category?.toLowerCase() ?? "miscellaneous",

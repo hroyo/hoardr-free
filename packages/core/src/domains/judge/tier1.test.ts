@@ -234,10 +234,9 @@ describe("Tier-1 spend-ladder judge pipeline", () => {
       minEvidenceScore: 2,
       maxModelCostMicrosPerDay: 5_000_000,
       missingPhotoAction: "needs_review",
-      fairValueFloorCents: 500,
       requireTier1ForKeeper: true
     });
-    expect(seedJudgePolicyVersionId()).toBe("pol_11224a6f2920358e");
+    expect(seedJudgePolicyVersionId()).toBe("pol_b71b61a58f0bd41d");
     expect(ORIGINAL_JUDGE_POLICY_V1_CONFIG).not.toBe(DEFAULT_JUDGE_POLICY_CONFIG);
     expect(DEFAULT_JUDGE_POLICY_CONFIG).toEqual(ORIGINAL_JUDGE_POLICY_V1_CONFIG);
   });
@@ -457,18 +456,18 @@ describe("C2 catalog extraction", () => {
     expect(Tier1BatteryAnswersSchema.safeParse(invalid).success).toBe(false);
   });
 
-  it("extracts high-precision brand, dimension, curb, deadline, carry, and stair signals for free", () => {
+  it("extracts verbatim brand, dimension, and deadline-phrase facts for free — semantic enums stay unknown", () => {
     const deterministic = deterministicTypedAnswers(listing({
       title: "IKEA Malm dresser — 72 x 36 x 30 inches",
       description: "Curb alert: must go by Sunday. Bring help, down 2 flights."
     }));
     expect(deterministic.catalogExtraction.provenance.brand).toBe("ikea");
     expect(deterministic.catalogExtraction.physical.dimensionsCm).toEqual({ widthCm: 183, depthCm: 91, heightCm: 76 });
-    expect(deterministic.catalogExtraction.logistics.pickupStyle).toBe("curb_alert");
-    expect(deterministic.catalogExtraction.logistics.urgency).toBe("deadline");
     expect(deterministic.catalogExtraction.logistics.deadlineText).toBe("must go by Sunday");
-    expect(deterministic.catalogExtraction.logistics.carryCrew).toBe("two_person");
-    expect(deterministic.catalogExtraction.logistics.stairs).toBe("down");
+    expect(deterministic.catalogExtraction.logistics.pickupStyle).toBe("unknown");
+    expect(deterministic.catalogExtraction.logistics.urgency).toBe("unknown");
+    expect(deterministic.catalogExtraction.logistics.carryCrew).toBe("unknown");
+    expect(deterministic.catalogExtraction.logistics.stairs).toBe("unknown");
   });
 
   it("does not let ordinary words masquerade as high-precision brand evidence", () => {
@@ -479,20 +478,20 @@ describe("C2 catalog extraction", () => {
     expect(deterministic.catalogExtraction.provenance.brand).toBeNull();
   });
 
-  it("extracts quantity shape and completeness deterministically", () => {
+  it("leaves semantic fields unknown — quantity shape, completeness, pickup style are model channels", () => {
     const lot = deterministicTypedAnswers(listing({
       title: "Lot of moving boxes",
       description: "Moving boxes and packing paper on the porch."
     }));
-    expect(lot.catalogExtraction.physical.quantityShape).toBe("lot");
-    expect(lot.catalogExtraction.logistics.pickupStyle).toBe("porch_pickup");
+    expect(lot.catalogExtraction.physical.quantityShape).toBe("unknown");
+    expect(lot.catalogExtraction.logistics.pickupStyle).toBe("unknown");
 
     const pair = deterministicTypedAnswers(listing({
       title: "Pair of dining chairs, already disassembled",
       description: "Two matching chairs with all hardware in a bag."
     }));
-    expect(pair.catalogExtraction.physical.quantityShape).toBe("pair");
-    expect(pair.catalogExtraction.physical.completeness).toBe("disassembled");
+    expect(pair.catalogExtraction.physical.quantityShape).toBe("unknown");
+    expect(pair.catalogExtraction.physical.completeness).toBe("unknown");
   });
 
   it("merges model catalog synthesis while preserving deterministic high-precision evidence", () => {
@@ -518,7 +517,7 @@ describe("C2 catalog extraction", () => {
     expect(merged.catalogExtraction!.physical.completeness).toBe("complete");
     expect(merged.catalogExtraction!.provenance.brand).toBe("ikea");
     expect(merged.catalogExtraction!.provenance.eraStyle).toBe("modern");
-    expect(merged.catalogExtraction!.logistics.pickupStyle).toBe("curb_alert");
+    expect(merged.catalogExtraction!.logistics.pickupStyle).toBe("unknown");
     expect(merged.catalogExtraction!.logistics.deadlineText).toBe("must go by Sunday");
   });
 
