@@ -56,7 +56,7 @@ for (const row of rows) {
     const result = await port.runTier1Battery(input);
     const a = result.answers;
     console.log(`  itemType=${a.catalog.itemType}  condition=${a.conditionGrade}  confidence=${a.confidence.toFixed(2)}`);
-    console.log(`  attrs: size=${a.catalog.physical.sizeClass} material=${a.catalog.physical.material} crew=${a.catalog.logistics.carryCrew} stairs=${a.catalog.logistics.stairs} pickup=${a.catalog.logistics.pickupStyle} urgency=${a.catalog.logistics.urgency} era=${a.catalog.provenance.eraStyle}`);
+    console.log(`  attrs: size=${a.catalog.physical.sizeClass} material=${a.catalog.physical.material} crew=${a.catalog.logistics.carryCrew} weight=${a.catalog.logistics.weightClass} brand=${a.catalog.provenance.brand}`);
     console.log(`  signals: scam=[${a.scamSignals}] hazard=[${a.hazardSignals}] junk=[${a.junkSignals}]`);
     console.log(`  ${a.notes}`);
     console.log(`  usage: in=${result.usage.inputTokens} out=${result.usage.outputTokens} ${result.usage.latencyMs}ms ~${result.usage.costMicros}µ`);

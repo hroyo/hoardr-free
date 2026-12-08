@@ -463,11 +463,8 @@ describe("C2 catalog extraction", () => {
     }));
     expect(deterministic.catalogExtraction.provenance.brand).toBe("ikea");
     expect(deterministic.catalogExtraction.physical.dimensionsCm).toEqual({ widthCm: 183, depthCm: 91, heightCm: 76 });
-    expect(deterministic.catalogExtraction.logistics.deadlineText).toBeNull();
-    expect(deterministic.catalogExtraction.logistics.pickupStyle).toBe("unknown");
-    expect(deterministic.catalogExtraction.logistics.urgency).toBe("unknown");
     expect(deterministic.catalogExtraction.logistics.carryCrew).toBe("unknown");
-    expect(deterministic.catalogExtraction.logistics.stairs).toBe("unknown");
+    expect(deterministic.catalogExtraction.logistics.weightClass).toBe("unknown");
   });
 
   it("does not let ordinary words masquerade as high-precision brand evidence", () => {
@@ -478,20 +475,18 @@ describe("C2 catalog extraction", () => {
     expect(deterministic.catalogExtraction.provenance.brand).toBeNull();
   });
 
-  it("leaves semantic fields unknown — quantity shape, completeness, pickup style are model channels", () => {
+  it("leaves semantic fields unknown — quantity shape is a model channel", () => {
     const lot = deterministicTypedAnswers(listing({
       title: "Lot of moving boxes",
       description: "Moving boxes and packing paper on the porch."
     }));
     expect(lot.catalogExtraction.physical.quantityShape).toBe("unknown");
-    expect(lot.catalogExtraction.logistics.pickupStyle).toBe("unknown");
 
     const pair = deterministicTypedAnswers(listing({
       title: "Pair of dining chairs, already disassembled",
       description: "Two matching chairs with all hardware in a bag."
     }));
     expect(pair.catalogExtraction.physical.quantityShape).toBe("unknown");
-    expect(pair.catalogExtraction.physical.completeness).toBe("unknown");
   });
 
   it("merges model catalog synthesis while preserving deterministic high-precision evidence", () => {
@@ -504,21 +499,17 @@ describe("C2 catalog extraction", () => {
       sizeClass: "car_fit",
       dimensionsCm: null,
       material: "particle_board",
-      completeness: "complete",
       quantityShape: "single_item"
     };
-    modelCatalog.provenance = { brand: null, eraStyle: "modern", originalPriceCents: 17_900 };
+    modelCatalog.provenance = { brand: null };
     const merged = mergeTier1Answers(deterministic, goodTier1Answers({ catalog: modelCatalog }), { catalogExtractionEnabled: true });
 
     expect(merged.normalizedCategory).toBe("furniture.storage.dresser");
     expect(merged.catalogExtraction!.itemType).toBe("furniture.storage.dresser");
     expect(merged.catalogExtraction!.physical.dimensionsCm).toEqual({ widthCm: 183, depthCm: 91, heightCm: 76 });
     expect(merged.catalogExtraction!.physical.material).toBe("particle_board");
-    expect(merged.catalogExtraction!.physical.completeness).toBe("complete");
     expect(merged.catalogExtraction!.provenance.brand).toBe("ikea");
-    expect(merged.catalogExtraction!.provenance.eraStyle).toBe("modern");
-    expect(merged.catalogExtraction!.logistics.pickupStyle).toBe("unknown");
-    expect(merged.catalogExtraction!.logistics.deadlineText).toBeNull();
+    expect(merged.catalogExtraction!.logistics.carryCrew).toBe("unknown");
   });
 
   it("merges dimensions field-wise so partial deterministic evidence does not discard complementary model facts", () => {

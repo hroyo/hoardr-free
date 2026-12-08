@@ -69,7 +69,6 @@ const checkMatchesInputShape = {
 const browseInventoryInputShape = {
   sinceHours: z.number().int().min(1).max(720).optional().describe("How far back to look, in hours (default 72 = last 3 days, max 720)."),
   canonicalCategory: z.string().min(1).max(80).optional().describe("Catalog spine category, e.g. furniture, baby_kids, tools_diy, home_goods."),
-  eraStyle: z.string().min(1).max(40).optional().describe("Era/style facet when present, e.g. mid_century, farmhouse, modern."),
   material: z.string().min(1).max(40).optional().describe("Material facet, e.g. solid_wood, metal, fabric."),
   maxSizeClass: z.enum(["hand_carry", "car_fit", "truck_required"]).optional().describe("Largest transport size the human can move; items tagged a bigger class are excluded."),
   latitude: z.number().min(-90).max(90).optional().describe("Optional pickup-area latitude. Must be paired with longitude; no geocoding is performed."),
@@ -432,7 +431,6 @@ export function createWave0McpHandler(verifyToken: typeof verifyMcpToken = verif
         const rows = await browseLocalInventory(sql, {
           ...(args.sinceHours !== undefined ? { sinceHours: args.sinceHours } : {}),
           ...(args.canonicalCategory ? { canonicalCategory: args.canonicalCategory } : {}),
-          ...(args.eraStyle ? { eraStyle: args.eraStyle } : {}),
           ...(args.material ? { material: args.material } : {}),
           ...(args.maxSizeClass ? { maxSizeClass: args.maxSizeClass } : {}),
           ...(args.latitude !== undefined ? { latitude: args.latitude } : {}),

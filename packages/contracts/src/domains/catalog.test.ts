@@ -17,21 +17,18 @@ const fullExtraction = {
     sizeClass: "car_fit",
     dimensionsCm: { widthCm: 210, depthCm: 90, heightCm: 85 },
     material: "solid_wood",
-    completeness: "complete",
     quantityShape: "single_item"
   },
   logistics: {
-    pickupStyle: "curb_alert",
-    urgency: "deadline",
-    mustGoByAt: "2026-01-04T18:00:00.000Z",
-    deadlineText: "must go by Sunday",
     carryCrew: "two_person",
-    stairs: "down"
+    weightClass: "25_60kg_heavy"
   },
   provenance: {
-    brand: "ikea",
-    eraStyle: "modern",
-    originalPriceCents: 39_900
+    brand: "ikea"
+  },
+  friction: {
+    cleanability: "spot_or_steam_clean",
+    renovationEffort: "light_prep"
   },
   risk: {
     injectionAttempt: false,
@@ -68,7 +65,7 @@ describe("catalog taxonomy contracts", () => {
       "furniture.seating": ["sofa", "chair", "sectional", "recliner", "stool", "bench"],
       "furniture.sleeping": ["bed_frame", "mattress", "crib", "futon"],
       "furniture.storage": ["dresser", "bookshelf", "wardrobe", "cabinet", "shelving"],
-      "furniture.surface": ["desk", "dining_table", "coffee_table", "nightstand"],
+      "furniture.surface": ["desk", "dining_table", "coffee_table", "nightstand", "side_table", "console_table"],
       appliance: ["kitchen", "laundry", "climate", "other"],
       electronics: ["computer", "display", "audio", "camera", "other"],
       baby_kids: ["gear", "toys", "clothing_lot"],
@@ -87,7 +84,7 @@ describe("catalog taxonomy contracts", () => {
   it("keeps every leaf item type unique and coherent with its two projection columns", () => {
     const itemTypes = CatalogItemTypeSchema.options;
     expect(new Set(itemTypes).size).toBe(itemTypes.length);
-    expect(itemTypes).toHaveLength(47);
+    expect(itemTypes).toHaveLength(49);
 
     for (const itemType of itemTypes) {
       const classification = classifyCatalogItemType(itemType);
@@ -106,7 +103,7 @@ describe("catalog taxonomy contracts", () => {
     const parsed = CatalogExtractionSchema.parse(fullExtraction);
     expect(parsed.itemType).toBe("furniture.seating.sofa");
     expect(parsed.physical.material).toBe("solid_wood");
-    expect(parsed.logistics.deadlineText).toBe("must go by Sunday");
+    expect(parsed.logistics.carryCrew).toBe("two_person");
   });
 
   it("structurally rejects out-of-vocabulary categories", () => {
@@ -136,11 +133,8 @@ describe("catalog taxonomy contracts", () => {
         sizeClass: "car_fit",
         material: "solid_wood",
         quantityShape: "single_item",
-        pickupStyle: "curb_alert",
-        urgency: "deadline",
-        mustGoByAt: "2026-01-04T18:00:00.000Z",
         carryCrew: "two_person",
-        stairs: "down",
+        weightClass: "25_60kg_heavy",
         brand: "ikea"
       },
       value: {

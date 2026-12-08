@@ -471,7 +471,6 @@ export async function readMatchMetadata(
 export type LocalInventoryInput = {
   sinceHours?: number | undefined;
   canonicalCategory?: string | undefined;
-  eraStyle?: string | undefined;
   material?: string | undefined;
   maxSizeClass?: string | undefined;
   latitude?: number | undefined;
@@ -528,7 +527,6 @@ export async function browseLocalInventory(
     with input as (
       select
         ${input.canonicalCategory ?? null}::text as canonical_category,
-        ${input.eraStyle ?? null}::text as era_style,
         ${input.material ?? null}::text as material,
         ${maxSizeRank}::integer as max_size_rank,
         ${input.latitude ?? null}::float8 as latitude,
@@ -568,7 +566,6 @@ export async function browseLocalInventory(
       and v.verdict = 'keeper'
       and l.created_at > now() - interval '1 hour' * ${sinceHours}
       and (w.canonical_category is null or l.catalog_projection->>'canonicalCategory' = w.canonical_category)
-      and (w.era_style is null or l.catalog_projection->'attrs'->>'eraStyle' = w.era_style)
       and (w.material is null or l.catalog_projection->'attrs'->>'material' = w.material)
       and (
         w.max_size_rank is null

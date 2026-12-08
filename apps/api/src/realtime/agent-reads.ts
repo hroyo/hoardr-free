@@ -95,13 +95,9 @@ export function catalogCardFields(projection: Record<string, unknown> | null | u
   copy("canonicalCategory", projection);
   copy("subcategory", projection);
   copy("material", attrs);
-  copy("eraStyle", attrs);
   copy("brand", attrs);
   copy("sizeClass", attrs);
-  copy("pickupStyle", attrs);
-  copy("stairs", attrs);
   copy("carryCrew", attrs);
-  copy("mustGoByAt", attrs);
   copy("logisticsEffortScore", value);
   return out;
 }

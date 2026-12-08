@@ -77,11 +77,40 @@ const noul = (instructions: string, criteria?: NoulCriteria): Experimental_Decis
 });
 
 /**
+ * Catch-all options are stripped from the criteria the model sees —
+ * primitives/choice: a companion Noul ("does any option fit / is this
+ * determinable?") outperforms an `other`/`unknown` option, which competes
+ * with the real options for probability mass. The mapped output still
+ * reports "unknown"/"miscellaneous" honestly — the gate, not the model,
+ * owns that answer. (`other` stays on material: it's a real tail answer —
+ * "identifiable material, just unlisted" — not an indeterminability exit.)
+ */
+const ITEM_KIND_OPTIONS = CatalogCanonicalCategorySchema.options.filter((o) => o !== "miscellaneous");
+const SIZE_CLASS_OPTIONS = CatalogSizeClassSchema.options.filter((o) => o !== "unknown");
+const MATERIAL_OPTIONS = CatalogMaterialSchema.options.filter((o) => o !== "unknown");
+const QUANTITY_SHAPE_OPTIONS = CatalogQuantityShapeSchema.options.filter((o) => o !== "unknown");
+const CARRY_CREW_OPTIONS = CatalogCarryCrewSchema.options.filter((o) => o !== "unknown");
+const WEIGHT_CLASS_OPTIONS = CatalogWeightClassSchema.options.filter((o) => o !== "unknown");
+const PHOTO_ITEM_COUNT_OPTIONS = ["none", "one", "several"] as const;
+
+/** Key for the scoped subcategory question under a canonical branch —
+ * ASCII-only so the same shape ports to providers with stricter key rules. */
+const subtypeKey = (canonical: string) => `item_subtype__${canonical.replaceAll(".", "_")}`;
+
+/** Beam descent parameters (cookbooks/hierarchical_classification): near-tie
+ * canonical branches keep their alternatives alive. A runner-up enters the
+ * beam when it holds at least BEAM_RELATIVE_FLOOR of the winner's share and
+ * BEAM_ABSOLUTE_FLOOR of the distribution outright; capped at MAX_BEAM. */
+const BEAM_RELATIVE_FLOOR = 0.4;
+const BEAM_ABSOLUTE_FLOOR = 0.15;
+const MAX_BEAM = 3;
+
+/**
  * The Tier-1 question battery — plan 17 §2's remap made concrete.
  * Integrity nouls are atomic single-signal questions so each probability is a
  * measurable, policy-consumable quantity; catalog fields are closed Choices
- * over the contract enums; itemType is hierarchical (coarse category first,
- * subcategory in a second call scoped to the winner).
+ * gated by companion determinability nouls; itemType is hierarchical (coarse
+ * category first, beam-probed subcategories in a second parallel call).
  */
 export const TIER1_JEV_QUESTIONS = {
   // ---- integrity + judgment nouls ----
@@ -107,14 +136,12 @@ export const TIER1_JEV_QUESTIONS = {
   // calibrated sufficiency measure — derived in mapAnswers from how much the
   // extraction spine actually extracted.
   // `actionable` removed (2026-12-10): the `location_known` reject gate already
-  // drops "no way to get the item" and pickupStyle is inferred
-  // deterministically — the only residual signal was item-identity vagueness,
-  // which is evidence_sufficient's job.
+  // drops "no way to get the item" — the only residual signal was item-identity
+  // vagueness, which is evidence_sufficient's job.
   // `deadline_beyond_claims` removed (2026-12-10): its only consumer was the
-  // claims.must_go_by verbatim-capture channel for deadlineText. With the
-  // claims namespace cut (model reads the listing text itself), the question
-  // fed a synthetic placeholder, not a source phrase — deadlineText now stays
-  // null until a real channel exists.
+  // claims.must_go_by verbatim-capture channel for a deadline text field. With
+  // the claims namespace cut (model reads the listing text itself), the
+  // question fed a synthetic placeholder, not a source phrase.
   // ---- fixed-vocabulary signal nouls (labels become enumerable policy) ----
   scam_wire_transfer: noul("The listing asks for payment via wire transfer, gift cards, crypto, or money order.", {
     true: "Any advance-payment channel is named — wire, gift card, crypto, money order, 'small deposit'.",
@@ -160,35 +187,45 @@ export const TIER1_JEV_QUESTIONS = {
   // `environment_exposure` removed (2026-12-10): stated cases are regex facts
   // (inferEnvironmentExposure wins via preferEvidence); implied cases are
   // image-slice/reasoning work — Jev answered unknown at conf 1.00.
-  // ---- catalog choices over contract enums ----
-  item_kind: choice(CatalogCanonicalCategorySchema.options, "Which canonical category best describes the item being offered? Use miscellaneous only when no category fits."),
-  size_class: choice(CatalogSizeClassSchema.options, "What transport size class does the item require?", {
+  // ---- determinability gates (companion nouls — patterns/companion-noul:
+  // "does any option fit?" gates the choice instead of a catch-all option
+  // competing for probability mass) ----
+  item_identifiable: noul("The listing offers a clearly identifiable physical item for pickup.", {
+    true: "A specific thing is being given away or left out — furniture, appliance, electronics, household goods, materials.",
+    false: "Nothing identifiable is offered — scam bait, services only, an informational post, or text too vague to name any item."
+  }),
+  size_determinable: noul("The item's transport size can be judged — item type, stated dimensions, or materials make clear whether one person can carry it, it fits in a car, or it needs a truck."),
+  material_identifiable: noul("The item's primary material is stated or can be reasonably inferred from the item type and description."),
+  quantity_determinable: noul("Whether the post offers a single item, a pair/set, or a lot/pile is clear from the listing."),
+  crew_determinable: noul("The number of people needed to carry the item can be judged from item type, size, or stated weight."),
+  weight_estimable: noul("The item's approximate weight can be judged from materials, item type, or stated weight cues ('needs four people', 'solid oak')."),
+  // ---- catalog choices over contract enums (catch-alls stripped; the
+  // companion nouls above own the "cannot tell" exit) ----
+  item_kind: choice(ITEM_KIND_OPTIONS, "Which canonical category best describes the item being offered?"),
+  size_class: choice(SIZE_CLASS_OPTIONS, "What transport size class does the item require?", {
     hand_carry: "One person can carry it away easily.",
     car_fit: "Fits in a normal car with seats folded or trunk space.",
-    truck_required: "Needs a truck, van, or multiple strong carriers.",
-    unknown: "Cannot be determined from the listing."
+    truck_required: "Needs a truck, van, or multiple strong carriers."
   }),
-  material: choice(CatalogMaterialSchema.options, "What is the item's primary material?"),
+  material: choice(MATERIAL_OPTIONS, "What is the item's primary material?"),
   // `completeness` removed (2026-12-10): needs reasoning about what an item
   // *should* contain vs what the listing shows — Jev answered unknown 0.94
   // honestly and earned nothing. Missing-parts signal lives in
-  // item_condition + renovation_effort; the contract field keeps "unknown".
-  quantity_shape: choice(CatalogQuantityShapeSchema.options, "Is the post offering a single item, a pair/set, or a lot/pile?"),
-  carry_crew: choice(CatalogCarryCrewSchema.options, "How many people are needed to carry the item to the vehicle or curb?", {
+  // item_condition + renovation_effort.
+  quantity_shape: choice(QUANTITY_SHAPE_OPTIONS, "Is the post offering a single item, a pair/set, or a lot/pile?"),
+  carry_crew: choice(CARRY_CREW_OPTIONS, "How many people are needed to carry the item to the vehicle or curb?", {
     one_person: "One person can move it alone.",
     two_person: "Two people — heavy, bulky, or awkward for one.",
-    crew_or_movers: "A crew or professional movers — piano, safe, heavy appliance.",
-    unknown: "Cannot be determined from the listing."
+    crew_or_movers: "A crew or professional movers — piano, safe, heavy appliance."
   }),
   // `carry_crew` removed (2026-12-10): derivable — weight carries the muscle
   // signal, size covers bulk (a light mattress still needs two). Explicit
   // stated crew ("needs 3 people") still wins via inferCarryCrew's regex.
-  weight_class: choice(CatalogWeightClassSchema.options, "How heavy is the item likely to be? Judge from materials, item type, and any stated weight cues ('needs four people', 'solid oak').", {
+  weight_class: choice(WEIGHT_CLASS_OPTIONS, "How heavy is the item likely to be? Judge from materials, item type, and any stated weight cues ('needs four people', 'solid oak').", {
     under_10kg_light: "One person lifts it easily — lamp, chair, box of goods, small appliance.",
     "10_25kg_medium": "One person manages awkwardly or two lift easily — side table, microwave, small shelf.",
     "25_60kg_heavy": "Two-person lift — dresser, sofa, washing machine, solid-wood furniture.",
-    over_60kg_very_heavy: "Special effort or equipment — piano, safe, pool table, marble or armoire-class pieces.",
-    unknown: "No weight signal — materials or item type not identifiable."
+    over_60kg_very_heavy: "Special effort or equipment — piano, safe, pool table, marble or armoire-class pieces."
   }),
   // `stairs` removed (2026-12-10): fulfillment-domain and stated-text —
   // inferStairs owns it via preferEvidence. Jev was coin-flipping none/unknown.
@@ -220,13 +257,13 @@ export const TIER1_JEV_QUESTIONS = {
 const MAX_IMAGES = 4;
 export const TIER1_JEV_IMAGE_QUESTIONS = {
   photo_item_present: noul("The listing photos show a clearly identifiable item being offered — not just bare rooms, street scenes, or a pile where nothing stands out."),
-  photo_item_count: choice(["none", "one", "several", "unclear"], "Across the listing photos, how many distinct items appear to be the offered goods?", {
+  photo_count_determinable: noul("The number of distinct offered items in the listing photos can be determined."),
+  photo_item_count: choice(PHOTO_ITEM_COUNT_OPTIONS, "Across the listing photos, how many distinct items appear to be the offered goods?", {
     none: "No identifiable offered item.",
     one: "A single offered item.",
-    several: "A curb pile / lot / multiple distinct offered items.",
-    unclear: "Cannot tell."
+    several: "A curb pile / lot / multiple distinct offered items."
   }),
-  photo_item_kind: choice(CatalogCanonicalCategorySchema.options, "From the listing photos alone, which canonical category best describes the offered item?"),
+  photo_item_kind: choice(ITEM_KIND_OPTIONS, "From the listing photos alone, which canonical category best describes the offered item?"),
   photo_item_condition: {
     type: "score",
     instructions: "Rate the offered item's condition from what is VISIBLE in the listing photos.",
@@ -400,31 +437,58 @@ export class JevJudgeModelPort implements JudgeModelPort {
 
     // Hierarchical itemType — the narrow question only makes sense scoped to
     // the coarse winner (plan §2: flat 47-way Choice diffuses top-prob). The
-    // photo's own category vote wins when present. Confidence gates the
-    // descent (cookbooks/classification_using_confidence): a low-confidence
-    // branch reports the honest coarse level instead of committing — and the
-    // scoped subcategory call is never spent on a coin flip.
-    const kindAnswer = imageAnswers?.["photo_item_kind"] ?? answers["item_kind"];
-    const canonical = (kindAnswer?.confidence ?? 1) >= LOW_CONFIDENCE
-      ? pickEnum(kindAnswer, CatalogCanonicalCategorySchema.options, "miscellaneous")
+    // photo's own category vote wins when the presence gate says a real item
+    // is in frame; the text-side item_identifiable noul gates the text vote
+    // (patterns/companion-noul). Confidence gates the descent
+    // (cookbooks/classification_using_confidence): a low-confidence branch
+    // reports the honest coarse level instead of committing — and the scoped
+    // subcategory call is never spent on a coin flip.
+    const photoKind = decided(imageAnswers?.["photo_item_present"]) === true
+      ? imageAnswers?.["photo_item_kind"]
+      : undefined;
+    const kindAnswer = photoKind ?? answers["item_kind"];
+    const identifiable = photoKind !== undefined || decided(answers["item_identifiable"]) === true;
+    const canonical = identifiable && (kindAnswer?.confidence ?? 1) >= LOW_CONFIDENCE
+      ? pickEnum(kindAnswer, ITEM_KIND_OPTIONS as readonly CatalogCanonicalCategory[], "miscellaneous")
       : "miscellaneous";
     let itemType: CatalogItemType = "miscellaneous";
     let subcategoryAnswers: Record<string, JevAnswer> | undefined;
     if (canonical !== "miscellaneous") {
-      const subcategories = CatalogTaxonomy[canonical];
+      // Beam descent (cookbooks/hierarchical_classification): near-tie
+      // canonical branches keep their alternatives alive — one parallel call
+      // asks the subtype question per candidate, and the path with the best
+      // geometric-mean edge probability wins. Most listings beam to width 1.
+      const kindProbs = (kindAnswer?.type === "choice" ? kindAnswer.probabilities : undefined) ?? {};
+      const topP = kindProbs[canonical] ?? 0;
+      const candidates: CatalogCanonicalCategory[] = [
+        canonical,
+        ...Object.entries(kindProbs)
+          .filter(([k, p]) => k !== canonical && (ITEM_KIND_OPTIONS as readonly string[]).includes(k)
+            && p >= topP * BEAM_RELATIVE_FLOOR && p >= BEAM_ABSOLUTE_FLOOR)
+          .sort((a, b) => b[1] - a[1])
+          .slice(0, MAX_BEAM - 1)
+          .map(([k]) => k as CatalogCanonicalCategory)
+      ];
       const second = await this.decide({
         model: this.model as never,
         state: imageState as never,
-        questions: {
-          item_subtype: choice([...subcategories], `Within "${canonical}", which subcategory best describes the item?`)
-        } as never
+        questions: Object.fromEntries(candidates.map((c) => [
+          subtypeKey(c),
+          choice([...CatalogTaxonomy[c]], `Within "${c}", which subcategory best describes the item?`)
+        ])) as never
       });
       subcategoryAnswers = withConfidence(second.answers as Record<string, JevAnswer>, second.providerMetadata);
-      const subtypeAnswer = subcategoryAnswers["item_subtype"];
-      const picked = (subtypeAnswer?.confidence ?? 1) >= LOW_CONFIDENCE ? choiceValue(subtypeAnswer) : undefined;
-      if (picked && (subcategories as readonly string[]).includes(picked)) {
-        itemType = `${canonical}.${picked}` as CatalogItemType;
+      let best: { itemType: CatalogItemType; pathScore: number } | undefined;
+      for (const c of candidates) {
+        const subtypeAnswer = subcategoryAnswers[subtypeKey(c)];
+        const picked = (subtypeAnswer?.confidence ?? 1) >= LOW_CONFIDENCE ? choiceValue(subtypeAnswer) : undefined;
+        if (!picked || !(CatalogTaxonomy[c] as readonly string[]).includes(picked)) continue;
+        const pKind = kindProbs[c] ?? 0;
+        const pSub = (subtypeAnswer?.type === "choice" ? subtypeAnswer.probabilities?.[picked] : undefined) ?? 0;
+        const pathScore = Math.sqrt(pKind * pSub);
+        if (!best || pathScore > best.pathScore) best = { itemType: `${c}.${picked}` as CatalogItemType, pathScore };
       }
+      if (best) itemType = best.itemType;
     }
 
     return {
@@ -476,33 +540,34 @@ export class JevJudgeModelPort implements JudgeModelPort {
     const conditionLevel = scoreLevel(raw.imageAnswers?.["photo_item_condition"], CONDITION_LABELS) ?? scoreLevel(answers["item_condition"], CONDITION_LABELS);
 
     const catalog = emptyTier1CatalogExtraction(itemType);
-    const sizeClass = pickEnumHonest(answers["size_class"], CatalogSizeClassSchema.options, "unknown");
-    const weightClass = pickEnumHonest(answers["weight_class"], CatalogWeightClassSchema.options, "unknown");
+    // Companion-noul gate: a determinable=false vote reports the honest
+    // catch-all without the choice answer ever being consulted
+    // (patterns/companion-noul) — the choice only speaks when its gate
+    // says the attribute is determinable, then the confidence gate applies.
+    const determinable = (key: string): boolean => decided(answers[key]) === true;
+    const sizeClass = determinable("size_determinable")
+      ? pickEnumHonest(answers["size_class"], CatalogSizeClassSchema.options, "unknown") : "unknown";
+    const weightClass = determinable("weight_estimable")
+      ? pickEnumHonest(answers["weight_class"], CatalogWeightClassSchema.options, "unknown") : "unknown";
     catalog.physical = {
       sizeClass,
       dimensionsCm: null, // code-verified facts own dimensions — merge prefers them
-      material: pickEnumHonest(answers["material"], CatalogMaterialSchema.options, "unknown"),
-      completeness: "unknown", // question removed — needs a reasoning model; contract field stays honest
-      quantityShape: pickEnumHonest(answers["quantity_shape"], CatalogQuantityShapeSchema.options, "unknown")
+      material: determinable("material_identifiable")
+        ? pickEnumHonest(answers["material"], CatalogMaterialSchema.options, "unknown") : "unknown",
+      quantityShape: determinable("quantity_determinable")
+        ? pickEnumHonest(answers["quantity_shape"], CatalogQuantityShapeSchema.options, "unknown") : "unknown"
     };
     catalog.logistics = {
-      pickupStyle: "unknown", // no channel — needs a model question when the field matters
-      urgency: "unknown", // no channel — needs a model question when the field matters
-      mustGoByAt: null, // calendar math stays code-owned (plan §2 mustGoByAt hybrid)
-      deadlineText: null, // no channel — needs a verbatim-quote answer when the field matters
-      carryCrew: pickEnumHonest(answers["carry_crew"], CatalogCarryCrewSchema.options, "unknown"),
-      stairs: "unknown", // no channel — needs a model question when the field matters
+      carryCrew: determinable("crew_determinable")
+        ? pickEnumHonest(answers["carry_crew"], CatalogCarryCrewSchema.options, "unknown") : "unknown",
       weightClass
     };
     catalog.provenance = {
-      brand: null, // free-text brand stays regex-owned — Jev emits no prose
-      eraStyle: "unknown", // style naming needs visual/taste judgment — §3 aestheticStyle + producer tags own it
-      originalPriceCents: null
+      brand: null // free-text brand stays regex-owned — Jev emits no prose
     };
     catalog.friction = {
       cleanability: scoreEnumHonest(answers["cleanability"], CLEANABILITY_LABELS, CLEANABILITY_LEVELS),
-      renovationEffort: scoreEnumHonest(answers["renovation_effort"], RENOVATION_LABELS, RENOVATION_LEVELS),
-      environmentExposure: "unknown" // no channel — implied exposure is image-slice work
+      renovationEffort: scoreEnumHonest(answers["renovation_effort"], RENOVATION_LABELS, RENOVATION_LEVELS)
     };
 
     const noted = [

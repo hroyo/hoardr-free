@@ -145,18 +145,13 @@ function expectedFromFixtureAnswers(answers: Tier1BatteryAnswers): JudgeCorpusFi
     physical: {
       sizeClass: answers.catalog.physical.sizeClass,
       material: answers.catalog.physical.material,
-      completeness: answers.catalog.physical.completeness,
       quantityShape: answers.catalog.physical.quantityShape
     },
     logistics: {
-      pickupStyle: answers.catalog.logistics.pickupStyle,
-      urgency: answers.catalog.logistics.urgency,
-      carryCrew: answers.catalog.logistics.carryCrew,
-      stairs: answers.catalog.logistics.stairs
+      carryCrew: answers.catalog.logistics.carryCrew
     },
     provenance: {
-      brand: answers.catalog.provenance.brand,
-      eraStyle: answers.catalog.provenance.eraStyle
+      brand: answers.catalog.provenance.brand
     },
     injectionFlagged: answers.injectionAttempt
   };

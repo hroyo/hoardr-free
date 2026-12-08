@@ -178,15 +178,6 @@ export const CatalogMaterialSchema = z.enum([
 ]);
 export type CatalogMaterial = z.infer<typeof CatalogMaterialSchema>;
 
-export const CatalogCompletenessSchema = z.enum([
-  "complete",
-  "missing_parts",
-  "disassembled",
-  "incomplete",
-  "unknown"
-]);
-export type CatalogCompleteness = z.infer<typeof CatalogCompletenessSchema>;
-
 export const CatalogQuantityShapeSchema = z.enum([
   "single_item",
   "pair",
@@ -201,27 +192,9 @@ export const CatalogPhysicalExtractionSchema = z.strictObject({
   sizeClass: CatalogSizeClassSchema.describe("Best transport size class; use unknown rather than guessing."),
   dimensionsCm: CatalogDimensionsCmSchema.nullable().describe("Dimensions in centimeters when stated or directly inferable; null otherwise."),
   material: CatalogMaterialSchema,
-  completeness: CatalogCompletenessSchema,
   quantityShape: CatalogQuantityShapeSchema.describe("Whether the post is one item, a pair/set, or a lot/pile.")
 });
 export type CatalogPhysicalExtraction = z.infer<typeof CatalogPhysicalExtractionSchema>;
-
-export const CatalogPickupStyleSchema = z.enum([
-  "curb_alert",
-  "porch_pickup",
-  "coordinated_pickup",
-  "delivery_offered",
-  "unknown"
-]);
-export type CatalogPickupStyle = z.infer<typeof CatalogPickupStyleSchema>;
-
-export const CatalogUrgencySchema = z.enum([
-  "flexible",
-  "soon",
-  "deadline",
-  "unknown"
-]);
-export type CatalogUrgency = z.infer<typeof CatalogUrgencySchema>;
 
 export const CatalogCarryCrewSchema = z.enum([
   "one_person",
@@ -230,16 +203,6 @@ export const CatalogCarryCrewSchema = z.enum([
   "unknown"
 ]);
 export type CatalogCarryCrew = z.infer<typeof CatalogCarryCrewSchema>;
-
-export const CatalogStairsSchema = z.enum([
-  "none",
-  "up",
-  "down",
-  "up_and_down",
-  "elevator_available",
-  "unknown"
-]);
-export type CatalogStairs = z.infer<typeof CatalogStairsSchema>;
 
 export const CatalogWeightClassSchema = z.enum([
   "under_10kg_light",
@@ -251,31 +214,13 @@ export const CatalogWeightClassSchema = z.enum([
 export type CatalogWeightClass = z.infer<typeof CatalogWeightClassSchema>;
 
 export const CatalogLogisticsExtractionSchema = z.strictObject({
-  pickupStyle: CatalogPickupStyleSchema,
-  urgency: CatalogUrgencySchema.describe("deadline only when the post states or clearly implies a must-go-by time."),
-  mustGoByAt: z.iso.datetime().nullable().describe("Absolute pickup deadline only when it can be resolved unambiguously; null otherwise."),
-  deadlineText: z.string().min(1).max(120).nullable().describe("Short source phrase for a deadline, such as 'must go by Sunday'; null when absent."),
   carryCrew: CatalogCarryCrewSchema,
-  stairs: CatalogStairsSchema,
   weightClass: CatalogWeightClassSchema
 });
 export type CatalogLogisticsExtraction = z.infer<typeof CatalogLogisticsExtractionSchema>;
 
-export const CatalogEraStyleSchema = z.enum([
-  "mid_century",
-  "antique",
-  "vintage",
-  "modern",
-  "contemporary",
-  "other",
-  "unknown"
-]);
-export type CatalogEraStyle = z.infer<typeof CatalogEraStyleSchema>;
-
 export const CatalogProvenanceExtractionSchema = z.strictObject({
-  brand: z.string().min(1).max(80).nullable().describe("Normalized brand or maker when evidenced; null when absent or uncertain."),
-  eraStyle: CatalogEraStyleSchema,
-  originalPriceCents: z.number().int().nonnegative().max(100_000_000).nullable().describe("Original retail price only when explicitly stated or directly evidenced; null otherwise.")
+  brand: z.string().min(1).max(80).nullable().describe("Normalized brand or maker when evidenced; null when absent or uncertain.")
 });
 export type CatalogProvenanceExtraction = z.infer<typeof CatalogProvenanceExtractionSchema>;
 
@@ -301,19 +246,9 @@ export const CatalogRenovationEffortSchema = z.enum([
 ]);
 export type CatalogRenovationEffort = z.infer<typeof CatalogRenovationEffortSchema>;
 
-export const CatalogEnvironmentExposureSchema = z.enum([
-  "pet_smoke_free_stated",
-  "pets_present",
-  "smoke_or_odor",
-  "outdoor_or_damp_stored",
-  "unknown"
-]);
-export type CatalogEnvironmentExposure = z.infer<typeof CatalogEnvironmentExposureSchema>;
-
 export const CatalogFrictionExtractionSchema = z.strictObject({
   cleanability: CatalogCleanabilitySchema.describe("How hard the item is to clean or sanitize before use; unknown rather than guessing."),
-  renovationEffort: CatalogRenovationEffortSchema.describe("Work needed before the item is usable; unknown rather than guessing."),
-  environmentExposure: CatalogEnvironmentExposureSchema.describe("Stated or implied exposure to pets, smoke, odor, or damp storage.")
+  renovationEffort: CatalogRenovationEffortSchema.describe("Work needed before the item is usable; unknown rather than guessing.")
 });
 export type CatalogFrictionExtraction = z.infer<typeof CatalogFrictionExtractionSchema>;
 
@@ -340,21 +275,12 @@ export const CatalogProjectionAttributesSchema = z.strictObject({
   sizeClass: CatalogSizeClassSchema.optional(),
   dimensionsCm: CatalogDimensionsCmSchema.optional(),
   material: CatalogMaterialSchema.optional(),
-  completeness: CatalogCompletenessSchema.optional(),
   quantityShape: CatalogQuantityShapeSchema.optional(),
-  pickupStyle: CatalogPickupStyleSchema.optional(),
-  urgency: CatalogUrgencySchema.optional(),
-  mustGoByAt: z.iso.datetime().optional(),
-  deadlineText: z.string().min(1).max(120).optional(),
   carryCrew: CatalogCarryCrewSchema.optional(),
-  stairs: CatalogStairsSchema.optional(),
   weightClass: CatalogWeightClassSchema.optional(),
   brand: z.string().min(1).max(80).optional(),
-  eraStyle: CatalogEraStyleSchema.optional(),
-  originalPriceCents: z.number().int().nonnegative().max(100_000_000).optional(),
   cleanability: CatalogCleanabilitySchema.optional(),
-  renovationEffort: CatalogRenovationEffortSchema.optional(),
-  environmentExposure: CatalogEnvironmentExposureSchema.optional()
+  renovationEffort: CatalogRenovationEffortSchema.optional()
 });
 export type CatalogProjectionAttributes = z.infer<typeof CatalogProjectionAttributesSchema>;
 

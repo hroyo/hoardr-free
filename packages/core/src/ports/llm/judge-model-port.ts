@@ -23,27 +23,18 @@ export function emptyTier1CatalogExtraction(itemType: CatalogItemType = "miscell
       sizeClass: "unknown",
       dimensionsCm: null,
       material: "unknown",
-      completeness: "unknown",
       quantityShape: "unknown"
     },
     logistics: {
-      pickupStyle: "unknown",
-      urgency: "unknown",
-      mustGoByAt: null,
-      deadlineText: null,
       carryCrew: "unknown",
-      stairs: "unknown",
       weightClass: "unknown"
     },
     provenance: {
-      brand: null,
-      eraStyle: "unknown",
-      originalPriceCents: null
+      brand: null
     },
     friction: {
       cleanability: "unknown",
-      renovationEffort: "unknown",
-      environmentExposure: "unknown"
+      renovationEffort: "unknown"
     }
   };
 }

@@ -57,21 +57,14 @@ describe("catalog projection", () => {
         sizeClass: "car_fit",
         dimensionsCm: { widthCm: 90, depthCm: 35, heightCm: 180 },
         material: "solid_wood",
-        completeness: "complete",
         quantityShape: "single_item"
       },
       logistics: {
-        pickupStyle: "coordinated_pickup",
-        urgency: "deadline",
-        mustGoByAt: "2026-12-08T18:00:00.000Z",
-        deadlineText: "must go by Monday evening",
         carryCrew: "two_person",
-        stairs: "up"
+        weightClass: "25_60kg_heavy"
       },
       provenance: {
-        brand: "IKEA",
-        eraStyle: "modern",
-        originalPriceCents: 19_900
+        brand: "IKEA"
       }
     });
 
@@ -89,19 +82,12 @@ describe("catalog projection", () => {
       sizeClass: "car_fit",
       dimensionsCm: { widthCm: 90, depthCm: 35, heightCm: 180 },
       material: "solid_wood",
-      completeness: "complete",
       quantityShape: "single_item",
-      pickupStyle: "coordinated_pickup",
-      urgency: "deadline",
-      mustGoByAt: "2026-12-08T18:00:00.000Z",
-      deadlineText: "must go by Monday evening",
       carryCrew: "two_person",
-      stairs: "up",
-      brand: "IKEA",
-      eraStyle: "modern",
-      originalPriceCents: 19_900
+      weightClass: "25_60kg_heavy",
+      brand: "IKEA"
     });
-    expect(projection.value.logisticsEffortScore).toBeCloseTo(0.55);
+    expect(projection.value.logisticsEffortScore).toBeCloseTo(0.4);
     expect(projection.value.freshnessHeatScore).toBeCloseTo(0.5);
     expect(projection.composition).toEqual({ bundleAffinityKeys: [] });
     expect(projection.attrs).not.toHaveProperty("risk");

@@ -201,8 +201,7 @@ export function fulfillmentPhysicalsFromAttrs(attrs: Record<string, unknown>): F
   const disassembles = pick("disassembles", ["already_disassembled", "yes_easy", "no_rigid", "unknown"]);
   const fragility = pick("fragility", ["rugged", "standard", "fragile_glass_ceramic", "unknown"]);
   const loadingAccess = pick("loadingAccess", ["driveway_or_garage", "loading_dock_or_elevator", "street_parking", "narrow_access", "unknown"]);
-  const handoffSetting = pick("handoffSetting", ["curb_fcfs", "porch_held_contactless", "driveway_or_garage", "inside_home_entry", "public_meetup", "unknown"])
-    ?? pick("pickupStyle", ["curb_fcfs", "porch_held_contactless", "driveway_or_garage", "inside_home_entry", "public_meetup", "unknown"]);
+  const handoffSetting = pick("handoffSetting", ["curb_fcfs", "porch_held_contactless", "driveway_or_garage", "inside_home_entry", "public_meetup", "unknown"]);
   const environmentExposure = pick("environmentExposure", ["pet_smoke_free_stated", "unknown", "pets_present", "smoke_or_odor", "outdoor_or_damp_stored"]);
   return {
     ...(sizeClass ? { sizeClass } : {}),

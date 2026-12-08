@@ -337,27 +337,18 @@ function deterministicCatalogExtraction(text: string, risk: CatalogExtraction["r
       sizeClass: "unknown",
       dimensionsCm: extractDimensionsCm(text),
       material: "unknown",
-      completeness: "unknown",
       quantityShape: "unknown"
     },
     logistics: {
-      pickupStyle: "unknown",
-      urgency: "unknown",
-      mustGoByAt: null,
-      deadlineText: null,
       carryCrew: "unknown",
-      stairs: "unknown",
       weightClass: "unknown"
     },
     provenance: {
-      brand: detectBrand(text),
-      eraStyle: "unknown",
-      originalPriceCents: null
+      brand: detectBrand(text)
     },
     friction: {
       cleanability: "unknown",
-      renovationEffort: "unknown",
-      environmentExposure: "unknown"
+      renovationEffort: "unknown"
     },
     risk
   };
@@ -536,27 +527,18 @@ function mergeCatalogExtraction(deterministic: CatalogExtraction, model: Tier1Ca
       sizeClass: model.physical.sizeClass,
       dimensionsCm: mergeDimensionsCm(deterministic.physical.dimensionsCm, model.physical.dimensionsCm),
       material: model.physical.material,
-      completeness: preferEvidence(deterministic.physical.completeness, model.physical.completeness, "unknown"),
       quantityShape: preferEvidence(deterministic.physical.quantityShape, model.physical.quantityShape, "unknown")
     },
     logistics: {
-      pickupStyle: preferEvidence(deterministic.logistics.pickupStyle, model.logistics.pickupStyle, "unknown"),
-      urgency: preferEvidence(deterministic.logistics.urgency, model.logistics.urgency, "unknown"),
-      mustGoByAt: deterministic.logistics.mustGoByAt ?? model.logistics.mustGoByAt,
-      deadlineText: deterministic.logistics.deadlineText ?? model.logistics.deadlineText,
       carryCrew: preferEvidence(deterministic.logistics.carryCrew, model.logistics.carryCrew, "unknown"),
-      stairs: preferEvidence(deterministic.logistics.stairs, model.logistics.stairs, "unknown"),
       weightClass: preferEvidence(deterministic.logistics.weightClass, model.logistics.weightClass, "unknown")
     },
     provenance: {
-      brand: deterministic.provenance.brand ?? model.provenance.brand,
-      eraStyle: model.provenance.eraStyle,
-      originalPriceCents: model.provenance.originalPriceCents
+      brand: deterministic.provenance.brand ?? model.provenance.brand
     },
     friction: {
       cleanability: preferEvidence(deterministic.friction.cleanability, model.friction.cleanability, "unknown"),
-      renovationEffort: preferEvidence(deterministic.friction.renovationEffort, model.friction.renovationEffort, "unknown"),
-      environmentExposure: preferEvidence(deterministic.friction.environmentExposure, model.friction.environmentExposure, "unknown")
+      renovationEffort: preferEvidence(deterministic.friction.renovationEffort, model.friction.renovationEffort, "unknown")
     },
     risk
   };

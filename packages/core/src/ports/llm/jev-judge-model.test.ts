@@ -20,7 +20,7 @@ const baseInput: Tier1BatteryInput = {
 function stubDecide(first: JevAnswers, second?: JevAnswers, calls: Array<{ questions: Record<string, unknown> }> = []) {
   return async (args: { questions: Record<string, unknown> }) => {
     calls.push(args);
-    const isSubtypeCall = "item_subtype" in args.questions;
+    const isSubtypeCall = Object.keys(args.questions).some((k) => k.startsWith("item_subtype"));
     const answers = isSubtypeCall ? (second ?? {}) : first;
     return { answers, usage: { inputTokens: 1200, outputTokens: 0, totalTokens: 1200 } } as never;
   };
@@ -31,6 +31,12 @@ const strongKeeperAnswers: JevAnswers = {
   offers_live_animal: { type: "boolean", probability: 0.02 },
   scam_wire_transfer: { type: "boolean", probability: 0.01 },
   scam_shipping_or_delivery_fee: { type: "boolean", probability: 0.01 },
+  item_identifiable: { type: "boolean", probability: 0.97 },
+  size_determinable: { type: "boolean", probability: 0.95 },
+  material_identifiable: { type: "boolean", probability: 0.95 },
+  quantity_determinable: { type: "boolean", probability: 0.95 },
+  crew_determinable: { type: "boolean", probability: 0.95 },
+  weight_estimable: { type: "boolean", probability: 0.95 },
   item_kind: { type: "choice", choice: "furniture.storage", probabilities: { "furniture.storage": 0.9 }, confidence: 0.9 },
   size_class: { type: "choice", choice: "car_fit", confidence: 0.9 },
   material: { type: "choice", choice: "solid_wood", confidence: 0.9 },
@@ -45,7 +51,7 @@ const strongKeeperAnswers: JevAnswers = {
 describe("JevJudgeModelPort", () => {
   it("produces schema-valid Tier1BatteryAnswers from measured distributions", async () => {
     const port = new JevJudgeModelPort({
-      decide: stubDecide(strongKeeperAnswers, { item_subtype: { type: "choice", choice: "dresser" } }),
+      decide: stubDecide(strongKeeperAnswers, { item_subtype__furniture_storage: { type: "choice", choice: "dresser" } }),
       now: (() => { let t = 0; return () => (t += 10); })()
     });
     const result = await port.runTier1Battery(baseInput);
@@ -55,27 +61,62 @@ describe("JevJudgeModelPort", () => {
     expect(parsed.catalog.itemType).toBe("furniture.storage.dresser");
     expect(parsed.catalog.physical.sizeClass).toBe("car_fit");
     expect(parsed.catalog.physical.material).toBe("solid_wood");
-    // pickupStyle/urgency/eraStyle are deterministic- or producer-owned now —
-    // the battery writes the honest "unknown" and regex/facts win in merge.
-    expect(parsed.catalog.logistics.pickupStyle).toBe("unknown");
-    expect(parsed.catalog.logistics.urgency).toBe("unknown");
-    expect(parsed.catalog.provenance.eraStyle).toBe("unknown");
   });
 
   it("runs the hierarchical subcategory question only when the coarse pick is real", async () => {
     const calls: Array<{ questions: Record<string, unknown> }> = [];
-    const port = new JevJudgeModelPort({ decide: stubDecide(strongKeeperAnswers, { item_subtype: { type: "choice", choice: "dresser" } }, calls) });
+    const port = new JevJudgeModelPort({ decide: stubDecide(strongKeeperAnswers, { item_subtype__furniture_storage: { type: "choice", choice: "dresser" } }, calls) });
     await port.runTier1Battery(baseInput);
     expect(calls).toHaveLength(2);
-    expect("item_subtype" in calls[1]!.questions).toBe(true);
+    expect("item_subtype__furniture_storage" in calls[1]!.questions).toBe(true);
 
+    // Companion-noul gate — the item_identifiable noul (not a miscellaneous
+    // option) reports the honest "nothing identifiable" verdict.
     const miscCalls: Array<{ questions: Record<string, unknown> }> = [];
     const miscPort = new JevJudgeModelPort({
-      decide: stubDecide({ ...strongKeeperAnswers, item_kind: { type: "choice", choice: "miscellaneous" } }, undefined, miscCalls)
+      decide: stubDecide({ ...strongKeeperAnswers, item_identifiable: { type: "boolean", probability: 0.08 } }, undefined, miscCalls)
     });
     const result = await miscPort.runTier1Battery(baseInput);
     expect(miscCalls).toHaveLength(1);
     expect(result.answers.catalog.itemType).toBe("miscellaneous");
+  });
+
+  it("beam descent keeps a near-tie canonical branch alive and can flip the winner", async () => {
+    const calls: Array<{ questions: Record<string, unknown> }> = [];
+    const port = new JevJudgeModelPort({
+      decide: stubDecide(
+        {
+          ...strongKeeperAnswers,
+          // storage wins the first level but only barely — seating stays in the beam
+          item_kind: { type: "choice", choice: "furniture.storage", probabilities: { "furniture.storage": 0.45, "furniture.seating": 0.35, "home_goods": 0.05 }, confidence: 0.7 }
+        },
+        {
+          item_subtype__furniture_storage: { type: "choice", choice: "cabinet", probabilities: { cabinet: 0.4 }, confidence: 0.8 },
+          item_subtype__furniture_seating: { type: "choice", choice: "chair", probabilities: { chair: 0.95 }, confidence: 0.95 }
+        },
+        calls
+      )
+    });
+    const result = await port.runTier1Battery(baseInput);
+    expect(calls).toHaveLength(2);
+    // Both branches probed in one parallel call — seating's decisive subtype
+    // (sqrt(0.35*0.95) ≈ 0.58) beats storage's weak one (sqrt(0.45*0.4) ≈ 0.42).
+    expect(Object.keys(calls[1]!.questions).sort()).toEqual(["item_subtype__furniture_seating", "item_subtype__furniture_storage"]);
+    expect(result.answers.catalog.itemType).toBe("furniture.seating.chair");
+  });
+
+  it("companion nouls gate the choices — a determinable=false vote reports the honest catch-all", async () => {
+    const port = new JevJudgeModelPort({
+      decide: stubDecide({
+        ...strongKeeperAnswers,
+        size_determinable: { type: "boolean", probability: 0.1 },
+        weight_estimable: { type: "boolean", probability: 0.2 }
+      }, { item_subtype__furniture_storage: { type: "choice", choice: "dresser" } })
+    });
+    const result = await port.runTier1Battery(baseInput);
+    expect(result.answers.catalog.physical.sizeClass).toBe("unknown");
+    expect(result.answers.catalog.logistics.weightClass).toBe("unknown");
+    expect(result.answers.catalog.physical.material).toBe("solid_wood");
   });
 
   it("computes confidence from measured probabilities, not a written scalar", async () => {

@@ -298,6 +298,7 @@ async function runLivePipeline(row: ReviewRow, config: JudgePolicyConfig, port: 
 const QUESTION_GROUPS: Array<[string, string[]]> = [
   ["integrity & judgment", ["scam_or_commercial", "offers_live_animal"]],
   ["signal nouls", ["scam_wire_transfer", "scam_shipping_or_delivery_fee"]],
+  ["determinability gates", ["item_identifiable", "size_determinable", "material_identifiable", "quantity_determinable", "crew_determinable", "weight_estimable"]],
   ["catalog & extraction", ["item_kind", "size_class", "material", "quantity_shape", "weight_class", "carry_crew", "item_condition"]],
   ["friction & livability", ["cleanability", "renovation_effort"]]
 ];
@@ -536,12 +537,10 @@ function photoVariant(variants: Record<string, unknown>): { key: string; label: 
  * panel tags rows with it and omits fields nothing can fill. */
 const FIELD_SOURCE: Record<string, string> = {
   "physical.sizeClass": "jev", "physical.dimensionsCm": "literal", "physical.material": "jev",
-  "physical.completeness": "no channel", "physical.quantityShape": "jev",
-  "logistics.pickupStyle": "no channel", "logistics.urgency": "no channel", "logistics.mustGoByAt": "no channel",
-  "logistics.deadlineText": "no channel", "logistics.carryCrew": "jev", "logistics.stairs": "no channel",
-  "logistics.weightClass": "jev", "provenance.brand": "literal", "provenance.eraStyle": "no channel",
-  "provenance.originalPriceCents": "no channel",
-  "friction.cleanability": "jev", "friction.renovationEffort": "jev", "friction.environmentExposure": "no channel"
+  "physical.quantityShape": "jev",
+  "logistics.carryCrew": "jev", "logistics.weightClass": "jev",
+  "provenance.brand": "literal",
+  "friction.cleanability": "jev", "friction.renovationEffort": "jev"
 };
 
 function renderExtractionRows(catalog: { physical: Record<string, unknown>; logistics: Record<string, unknown>; provenance: Record<string, unknown>; friction: Record<string, unknown> }): string {
@@ -643,7 +642,7 @@ function anatomyPanelHtml(row: ReviewRow, battery: BatteryView, description: str
       <h4>image slice — model.jpg${raw.imageAnswers ? "" : " (not attached — no jpeg rendition)"}</h4>
       ${raw.imageError ? `<div class="qsub"><strong>image error:</strong> ${escapeHtml(raw.imageError)}</div>` : ""}
       ${raw.imageAnswers ? questionRows(Object.keys(TIER1_JEV_IMAGE_QUESTIONS), raw.imageAnswers, TIER1_JEV_IMAGE_QUESTIONS as unknown as Record<string, unknown>) : `<div class="qsub">image-axis questions skipped — this row has no stored model.jpg rendition (pre-rendition listing or no photo)</div>`}
-      ${raw.subcategoryAnswers ? `<h4>hierarchical subtype (second scoped call)</h4>${questionRows(["item_subtype"], raw.subcategoryAnswers)}` : ""}
+      ${raw.subcategoryAnswers ? `<h4>hierarchical subtype (beam-scoped call)</h4>${questionRows(Object.keys(raw.subcategoryAnswers), raw.subcategoryAnswers, Object.fromEntries(Object.keys(raw.subcategoryAnswers).map((k) => [k, { type: "choice", instructions: `Within the winning canonical branch, which subcategory best describes the item?` }])))}` : ""}
       ${mapped ? `<h4>mapped answers — what decideJudgeVerdict consumed</h4>
         <div class="kv"><span>composite confidence</span><strong>${escapeHtml(compact(mapped.confidence))}</strong></div>
         <div class="kv"><span>condition</span><strong>${escapeHtml(compact(mapped.conditionGrade))}</strong></div>
