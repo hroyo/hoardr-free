@@ -1,4 +1,6 @@
+import "tsx/cjs";
 import type { ConfigContext, ExpoConfig } from "expo/config";
+import { colorTokens } from "@hoardr/brand";
 
 type Lane = "dev" | "prod";
 type NativeProfile = "development" | "production";
@@ -108,8 +110,20 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     },
     android: {
       ...(config.android ?? {}),
-      package: variant.androidPackage
+      package: variant.androidPackage,
+      adaptiveIcon: {
+        ...(config.android?.adaptiveIcon ?? {}),
+        backgroundColor: colorTokens.brandPaper
+      }
     },
+    plugins: config.plugins?.map((plugin) => {
+      if (!Array.isArray(plugin)) return plugin;
+      const [name, options] = plugin;
+      const settings = typeof options === "object" && options !== null ? options : {};
+      if (name === "expo-splash-screen") return [name, { ...settings, backgroundColor: colorTokens.brandBlue }];
+      if (name === "expo-notifications") return [name, { ...settings, color: colorTokens.brandOrange }];
+      return plugin;
+    }) as ExpoConfig["plugins"],
     extra: {
       ...(config.extra ?? {}),
       eas: {
