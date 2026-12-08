@@ -146,7 +146,24 @@ export type JudgedSupplySearchResult = {
 type RankedCandidate = {
   candidate: MatchSearchCandidate;
   assessment: WorthAssessment;
+  /** baseScore + α·ledgerAffinity — ordering only; admission stays on assessment.score */
+  rankScore: number;
 };
+
+/** Plan 18 §6 — ledger affinity coefficient for shadow ranking (rankScore = baseScore + α·affinity). */
+const LEDGER_AFFINITY_ALPHA = 0.08;
+
+/** Bounded [-1,1] mean net weight across a listing's enumerable tags. */
+function ledgerAffinityFor(tags: string[], tagWeights: Record<string, TasteTagWeight>): number {
+  if (tags.length === 0) return 0;
+  let sum = 0;
+  for (const tag of tags) {
+    const weight = tagWeights[tag];
+    if (!weight) continue;
+    sum += Math.max(-10, Math.min(10, weight.pos - weight.neg)) / 10;
+  }
+  return Math.max(-1, Math.min(1, sum / tags.length));
+}
 
 const TERMINAL_MATCH_STATUSES = new Set<Match["status"]>(["PASSED", "EXPIRED", "DROPPED_STALE"]);
 const ALLOWED_MATCH_TRANSITIONS: Record<Match["status"], ReadonlySet<Match["status"]>> = {
@@ -574,7 +591,7 @@ export class DemandService {
     };
   }
 
-  private async userPhysicsFor(want: Want): Promise<FulfillmentRequest["userPhysics"]> {
+  private async userLedgerFor(want: Want): Promise<{ physics: FulfillmentRequest["userPhysics"]; tagWeights: Record<string, TasteTagWeight> }> {
     const profile = await this.repository.getTasteProfile(want.userId).catch(() => undefined);
     const declared = (profile?.physicsJson ?? {}) as Record<string, unknown>;
     const override = (want.mandateJson as Record<string, unknown> | undefined)?.["physics"] as Record<string, unknown> | undefined;
@@ -590,20 +607,24 @@ export class DemandService {
     const maxRenovationEffort = pick("maxRenovationEffort", ["zero_work", "light_prep", "cosmetic_refresh", "functional_repair", "any"]);
     const allowInsideHomeEntry = typeof merged.allowInsideHomeEntry === "boolean" ? merged.allowInsideHomeEntry : undefined;
     return {
-      ...(vehicle ? { vehicle } : {}),
-      ...(carryCrew ? { carryCrew } : {}),
-      ...(stairsTolerance ? { stairsTolerance } : {}),
-      ...(minCleanability ? { minCleanability } : {}),
-      ...(maxRenovationEffort ? { maxRenovationEffort } : {}),
-      ...(allowInsideHomeEntry !== undefined ? { allowInsideHomeEntry } : {})
+      physics: {
+        ...(vehicle ? { vehicle } : {}),
+        ...(carryCrew ? { carryCrew } : {}),
+        ...(stairsTolerance ? { stairsTolerance } : {}),
+        ...(minCleanability ? { minCleanability } : {}),
+        ...(maxRenovationEffort ? { maxRenovationEffort } : {}),
+        ...(allowInsideHomeEntry !== undefined ? { allowInsideHomeEntry } : {})
+      },
+      tagWeights: profile?.tagWeightsJson ?? {}
     };
   }
 
   private async rankCandidates(want: Want & DemandWantDetails, candidates: MatchSearchCandidate[]): Promise<RankedCandidate[]> {
     const port = this.fulfillmentPort;
-    const userPhysics = port && candidates.some((candidate) => candidate.catalogAttrs)
-      ? await this.userPhysicsFor(want)
-      : {};
+    const hasFacets = candidates.some((candidate) => candidate.catalogAttrs);
+    const { physics: userPhysics, tagWeights } = hasFacets
+      ? await this.userLedgerFor(want)
+      : { physics: {}, tagWeights: {} };
     const ranked: RankedCandidate[] = [];
     for (const candidate of candidates) {
       let fulfillment;
@@ -652,10 +673,18 @@ export class DemandService {
         policyThreshold: candidate.policyThreshold,
         ...(fulfillment ? { fulfillment } : {})
       });
-      if (assessment) ranked.push({ candidate, assessment });
+      if (assessment) {
+        const affinity = ledgerAffinityFor(countableTags(candidate.catalogAttrs), tagWeights);
+        const rankScore = Math.round(Math.max(0, Math.min(1, assessment.score + LEDGER_AFFINITY_ALPHA * affinity)) * 1000) / 1000;
+        if (affinity !== 0) {
+          assessment.components.ledgerAffinity = affinity;
+          assessment.components.rankScore = rankScore;
+        }
+        ranked.push({ candidate, assessment, rankScore });
+      }
     }
     return ranked.sort((left, right) =>
-      right.assessment.score - left.assessment.score
+      right.rankScore - left.rankScore
       || (right.assessment.fitScore === left.assessment.fitScore ? Number(right.assessment.firstParty) - Number(left.assessment.firstParty) : 0)
       || right.candidate.createdAt.localeCompare(left.candidate.createdAt)
     );

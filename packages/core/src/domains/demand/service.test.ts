@@ -354,3 +354,47 @@ describe("fulfillment facet scoring", () => {
     expect(profiles.size).toBe(1);
   });
 });
+
+describe("ledger-affinity shadow ranking", () => {
+  it("positive tag affinity lifts rankScore without changing admission score", async () => {
+    const midCentury = listing({ title: "Mid century cabinet", attributesJson: { attrs: { itemType: "cabinet", eraStyle: "mid_century", material: "solid_wood", sizeClass: "car_fit" } } });
+    const plain = listing({ title: "Storage cabinet", attributesJson: { attrs: { itemType: "cabinet", material: "solid_wood", sizeClass: "car_fit" } } });
+    const { repository } = memoryRepository([midCentury, plain]);
+    await repository.upsertTasteProfile({
+      userId: "usr_test",
+      physicsJson: {},
+      tagWeightsJson: {
+        "era_style:mid_century": { pos: 8, neg: 0, lastSeenAt: "2026-01-01T00:00:00.000Z", exemplarListingIds: [] }
+      },
+      constitutionJson: {},
+      signalsJson: [],
+      updatedSignalCursor: null,
+      updatedAt: new Date().toISOString()
+    });
+    const service = new DemandService(repository, { embeddingPort: null });
+    const declared = await service.declareWant("usr_test", { query: "cabinet", category: "furniture" });
+    const created = await service.matchWantAgainstActiveListings(declared);
+    // Both admitted — affinity is a reorder term, never an admission lever.
+    expect(created).toHaveLength(2);
+    const scores = created.map((match) => match.score);
+    expect(scores[0]).toBeGreaterThanOrEqual(scores[1]!);
+    const boosted = created.find((match) => (match as Match & { worthComponentsJson: Record<string, unknown> }).worthComponentsJson["ledgerAffinity"] !== undefined);
+    expect(boosted).toBeDefined();
+    const components = (boosted as Match & { worthComponentsJson: Record<string, unknown> }).worthComponentsJson;
+    expect(components["ledgerAffinity"]).toBeGreaterThan(0);
+    expect((components["rankScore"] as number)).toBeGreaterThan(boosted!.score);
+    // admission truth stays on base score
+    expect(boosted!.score).toBeLessThanOrEqual(1);
+  });
+
+  it("no profile / no tags → no affinity fields recorded", async () => {
+    const item = listing({ title: "Storage cabinet", attributesJson: { attrs: { itemType: "cabinet", sizeClass: "car_fit" } } });
+    const { repository } = memoryRepository([item]);
+    const service = new DemandService(repository, { embeddingPort: null });
+    const declared = await service.declareWant("usr_test", { query: "cabinet", category: "furniture" });
+    const created = await service.matchWantAgainstActiveListings(declared);
+    expect(created).toHaveLength(1);
+    const components = (created[0] as Match & { worthComponentsJson: Record<string, unknown> }).worthComponentsJson;
+    expect(components["ledgerAffinity"]).toBeUndefined();
+  });
+});
