@@ -1,6 +1,5 @@
 import type { PolicyVersion } from "@hoardr/contracts";
-import { GatewayJudgeModelPort } from "../../ports/llm/gateway-judge-model.js";
-import { DEFAULT_JUDGE_MODEL, TIER1_SYSTEM_PROMPT, TIER1_SYSTEM_PROMPT_CORE } from "../../ports/llm/judge-model-port.js";
+import { JevJudgeModelPort, TIER1_JEV_QUESTIONS, JEV_JUDGE_MODEL } from "../../ports/llm/jev-judge-model.js";
 import { computeCalibration, type CalibrationMetrics } from "./calibration.js";
 import { judgeGoldenCorpusHash, stableGoldenSha256 } from "./golden-artifact.js";
 import { buildListing, GOLDEN_FIXTURES, type GoldenCategory, type GoldenFixture } from "./golden-corpus.js";
@@ -19,8 +18,8 @@ import {
  * Every existing eval artifact is computed over `cannedTier1` — human answers
  * replayed through the deterministic layer, which proves our *code* is stable
  * and says nothing about the live model's *answers*. This harness plays the
- * same fixtures through the real `GatewayJudgeModelPort` on the production
- * prompt path (`buildTier1UserPrompt` + battery schema — no parallel prompt),
+ * same fixtures through the real `JevJudgeModelPort` — the production
+ * decision-battery path (`experimental_decide` + listingState, no parallel question set),
  * records what the model actually says, and scores it against the human
  * expectation. The output is an immutable additive artifact
  * `metrics_json.liveGolden[corpusHash]` — write-once, stamped with model and
@@ -98,8 +97,8 @@ export async function runLiveGoldenReplay(input: {
   logger?: (level: "info" | "warn", message: string, context?: Record<string, unknown>) => void;
 }): Promise<{ artifact: LiveGoldenReplayArtifact; results: LiveGoldenReplayCase[] }> {
   const fixtures = input.fixtures ?? GOLDEN_FIXTURES;
-  const model = input.model ?? process.env.JUDGE_MODEL ?? DEFAULT_JUDGE_MODEL;
-  const port = new GatewayJudgeModelPort({ model });
+  const model = input.model ?? JEV_JUDGE_MODEL;
+  const port = new JevJudgeModelPort({ model });
   const service = new JudgeService(new EvalJudgeRepository(input.policy), { modelPort: port, logger: input.logger ?? (() => { }) });
 
   const results: LiveGoldenReplayCase[] = [];
@@ -171,7 +170,7 @@ export async function runLiveGoldenReplay(input: {
     corpusHash: judgeGoldenCorpusHash(),
     fixtureCount: fixtures.length,
     model,
-    promptSchemaHash: stableGoldenSha256({ system: TIER1_SYSTEM_PROMPT, systemCore: TIER1_SYSTEM_PROMPT_CORE }),
+    promptSchemaHash: stableGoldenSha256({ battery: TIER1_JEV_QUESTIONS }),
     metrics: {
       ...metrics,
       calibration,

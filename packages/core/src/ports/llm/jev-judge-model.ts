@@ -59,7 +59,7 @@ const noul = (instructions: string): Experimental_DecisionQuestion => ({ type: "
  * over the contract enums; itemType is hierarchical (coarse category first,
  * subcategory in a second call scoped to the winner).
  */
-const TIER1_JEV_QUESTIONS = {
+export const TIER1_JEV_QUESTIONS = {
   // ---- integrity + judgment nouls ----
   scam_or_commercial: noul("This listing is likely a scam, spam, or a commercial business advertising rather than an individual giving away household goods."),
   offers_live_animal: noul("The listing offers a living animal."),

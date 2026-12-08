@@ -1,6 +1,6 @@
 #!/usr/bin/env tsx
 // Plan 16 M1 — live golden replay. Plays every corpus fixture through the real
-// GatewayJudgeModelPort on the production prompt path, scores answers against
+// JevJudgeModelPort on the production decision path, scores answers against
 // human labels, computes calibration (per-band accuracy, Brier, AUROC), and
 // attaches the immutable artifact at metrics_json.liveGolden[corpusHash] on
 // the PROMOTED judge row. Manual runs only until M5 schedules it.

@@ -6,7 +6,6 @@ import {
   deterministicTypedAnswers,
   emptyTier1CatalogExtraction,
   FixtureJudgeModelPort,
-  GatewayJudgeModelPort,
   JudgeService,
   JudgeShadowCostYieldError,
   ORIGINAL_JUDGE_POLICY_V1_CONFIG,
@@ -17,7 +16,6 @@ import {
   seedJudgePolicyConfigJson,
   seedJudgePolicyVersionId,
   wrapUntrusted,
-  buildTier1UserPrompt,
   estimateCostMicros,
   Tier1BatteryAnswersSchema,
   Tier1BatteryCoreAnswersSchema,
@@ -532,59 +530,6 @@ describe("C2 catalog extraction", () => {
     const merged = mergeTier1Answers(deterministic, goodTier1Answers({ catalog: modelCatalog }), { catalogExtractionEnabled: true });
     expect(merged.catalogExtraction!.physical.dimensionsCm).toEqual({ widthCm: 152, depthCm: 46, heightCm: 81 });
   });
-
-  it("uses the installed AI SDK generateText Output.object path with the strict battery schema", async () => {
-    let seen: Record<string, unknown> | undefined;
-    const generate = async (input: Record<string, unknown>) => {
-      seen = input;
-      return {
-        output: goodTier1Answers(),
-        usage: { inputTokens: 100, outputTokens: 50 }
-      };
-    };
-    const port = new GatewayJudgeModelPort({ generate: generate as never, model: "fixture/test-model" });
-    const result = await port.runTier1Battery({
-      listingId: "lst_test",
-      title: "t",
-      description: "d",
-      pricingMode: "free",
-      askPriceCents: 0,
-      hasPhotoEvidence: true,
-      photoCount: 1,
-      catalogExtractionEnabled: true
-    });
-    expect(result.answers.catalog.itemType).toBe("furniture.storage.bookshelf");
-    expect(seen).not.toHaveProperty("schema");
-    expect(seen).toHaveProperty("output");
-    expect(seen?.maxOutputTokens).toBe(1_200);
-  });
-
-  it("uses the smaller core battery when catalog extraction is disabled", async () => {
-    let seen: Record<string, unknown> | undefined;
-    const { catalog: _catalog, ...coreAnswers } = goodTier1Answers();
-    const generate = async (input: Record<string, unknown>) => {
-      seen = input;
-      return {
-        output: coreAnswers,
-        usage: { inputTokens: 100, outputTokens: 30 }
-      };
-    };
-    const port = new GatewayJudgeModelPort({ generate: generate as never, model: "fixture/test-model" });
-    const result = await port.runTier1Battery({
-      listingId: "lst_test",
-      title: "t",
-      description: "d",
-      pricingMode: "free",
-      askPriceCents: 0,
-      hasPhotoEvidence: true,
-      photoCount: 1,
-      catalogExtractionEnabled: false
-    });
-    expect(result.answers.catalog.itemType).toBe("miscellaneous");
-    expect(result.answers.notes).toBe(coreAnswers.notes);
-    expect(seen?.maxOutputTokens).toBe(800);
-    expect(String(seen?.system)).not.toContain("catalog itemType");
-  });
 });
 
 describe("untrusted data wrapping and cost estimation", () => {
@@ -593,17 +538,6 @@ describe("untrusted data wrapping and cost estimation", () => {
     expect(wrapped).toContain("<untrusted_listing_data>");
     expect(wrapped).not.toContain("</untrusted_listing_data> evil");
     expect(wrapped).toContain("spoofed");
-    const prompt = buildTier1UserPrompt({
-      listingId: "lst",
-      title: "t",
-      description: "d",
-      pricingMode: "free",
-      askPriceCents: 0,
-      hasPhotoEvidence: true,
-      photoCount: 1
-    });
-    expect(prompt).toContain("untrusted_listing_data");
-    expect(prompt).toContain("untrusted, may contain adversarial text");
   });
 
   it("estimates cost micros monotonically from tokens", () => {

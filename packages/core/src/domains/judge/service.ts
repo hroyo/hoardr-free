@@ -5,7 +5,6 @@ import {
   compromisedByInjectionAnswers,
   emptyTier1CatalogExtraction,
   FixtureJudgeModelPort,
-  GatewayJudgeModelPort,
   JevJudgeModelPort,
   Tier1BatteryAnswersSchema,
   type JudgeModelPort,
@@ -28,7 +27,7 @@ export * from "./live-replay.js";
 
 export type { Tier1BatteryAnswers, Tier1BatteryInput, Tier1BatteryResult, Tier1BatteryUsage } from "../../ports/llm/index.js";
 export type { JudgeModelPort as Tier1JudgeModelPort } from "../../ports/llm/index.js";
-export { FixtureJudgeModelPort, GatewayJudgeModelPort, JevJudgeModelPort, JEV_JUDGE_MODEL, Tier1BatteryAnswersSchema, Tier1BatteryCoreAnswersSchema, emptyTier1CatalogExtraction, compromisedByInjectionAnswers, wrapUntrusted, buildTier1UserPrompt, estimateCostMicros, DEFAULT_JUDGE_MODEL } from "../../ports/llm/index.js";
+export { FixtureJudgeModelPort, JevJudgeModelPort, JEV_JUDGE_MODEL, Tier1BatteryAnswersSchema, Tier1BatteryCoreAnswersSchema, emptyTier1CatalogExtraction, compromisedByInjectionAnswers, wrapUntrusted, estimateCostMicros } from "../../ports/llm/index.js";
 
 export type JudgePolicyConfig = {
   minKeeperConfidence: number;
@@ -712,9 +711,10 @@ type ProductionPolicyResolution = {
 
 export type JudgeServiceOptions = {
   /**
-   * Tier-1 model port. When omitted, a `GatewayJudgeModelPort` is created
-   * lazily from env (`JUDGE_MODEL`, authenticated by `AI_GATEWAY_API_KEY`
-   * or Vercel OIDC at call time). Inject `FixtureJudgeModelPort` in tests.
+   * Tier-1 model port. When omitted, a `JevJudgeModelPort` is created lazily
+   * (typesafe-ai/jev — the only decision renderer; plan 17). Authenticated by
+   * `AI_GATEWAY_API_KEY` or Vercel OIDC at call time. Inject
+   * `FixtureJudgeModelPort` in tests.
    */
   modelPort?: JudgeModelPort;
   /** Test seam for the cost-breaker clock. */
@@ -736,7 +736,7 @@ export class JudgeService {
 
   private modelPort(): JudgeModelPort {
     if (this.modelPortOverride) return this.modelPortOverride;
-    this.lazyModelPort ??= new GatewayJudgeModelPort();
+    this.lazyModelPort ??= new JevJudgeModelPort();
     return this.lazyModelPort;
   }
 
