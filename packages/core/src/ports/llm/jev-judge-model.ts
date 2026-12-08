@@ -1,14 +1,11 @@
 import { experimental_decide as decide, type Experimental_DecisionQuestion } from "ai";
 import {
   CatalogCanonicalCategorySchema,
-  CatalogEraStyleSchema,
   CatalogMaterialSchema,
-  CatalogPickupStyleSchema,
   CatalogQuantityShapeSchema,
   CatalogSizeClassSchema,
   CatalogStairsSchema,
   CatalogTaxonomy,
-  CatalogUrgencySchema,
   CatalogWeightClassSchema,
   type CatalogCanonicalCategory,
   type CatalogItemType
@@ -185,20 +182,9 @@ export const TIER1_JEV_QUESTIONS = {
     unknown: "No weight signal — materials or item type not identifiable."
   }),
   stairs: choice(CatalogStairsSchema.options, "What stair or elevator situation applies to the pickup, if stated?"),
-  pickup_style: choice(CatalogPickupStyleSchema.options, "How is the pickup arranged?", {
-    curb_alert: "Left at the curb, first come first served.",
-    porch_pickup: "Held outside for a claimed contactless pickup.",
-    coordinated_pickup: "Pickup must be coordinated with the giver.",
-    delivery_offered: "The giver offers delivery.",
-    unknown: "Not stated."
-  }),
-  urgency: choice(CatalogUrgencySchema.options, "How urgent is the pickup deadline?", {
-    flexible: "No stated or implied deadline.",
-    soon: "The giver wants it gone soon but no hard deadline.",
-    deadline: "A stated or clearly implied must-go-by time.",
-    unknown: "Cannot be determined."
-  }),
-  era_style: choice(CatalogEraStyleSchema.options, "What era or design style does the item read as, if identifiable?"),
+  // `pickup_style` + `urgency` removed (2026-12-10): fulfillment-domain
+  // questions — and both are stated-text facts inferPickupStyle/inferDeadline
+  // already own via preferEvidence. Jev answered unknown 0.77 anyway.
   item_condition: {
     type: "score",
     instructions: "Rate the condition of the item itself, from any visible or described evidence.",
@@ -531,7 +517,7 @@ export class JevJudgeModelPort implements JudgeModelPort {
     const spineIds = [
       "item_kind", "item_condition",
       "cleanability", "renovation_effort",
-      "size_class", "material", "weight_class", "pickup_style"
+      "size_class", "material", "weight_class"
     ];
     const evidenceP = spineIds.reduce((sum, id) => sum + (answers[id]?.confidence ?? 0.5), 0) / spineIds.length;
     const confidence = Math.min(1, Math.max(0, evidenceP * (1 - scamP)));
@@ -564,8 +550,8 @@ export class JevJudgeModelPort implements JudgeModelPort {
       quantityShape: pickEnumHonest(answers["quantity_shape"], CatalogQuantityShapeSchema.options, "unknown")
     };
     catalog.logistics = {
-      pickupStyle: pickEnumHonest(answers["pickup_style"], CatalogPickupStyleSchema.options, "unknown"),
-      urgency: pickEnumHonest(answers["urgency"], CatalogUrgencySchema.options, "unknown"),
+      pickupStyle: "unknown", // stated pickup facts are regex-owned (inferPickupStyle wins via preferEvidence)
+      urgency: "unknown", // deadline/soon/flexible are regex-owned (inferDeadline wins via preferEvidence)
       mustGoByAt: null, // calendar math stays code-owned (plan §2 mustGoByAt hybrid)
       deadlineText,
       carryCrew: deriveCarryCrew(weightClass, sizeClass),
@@ -574,7 +560,7 @@ export class JevJudgeModelPort implements JudgeModelPort {
     };
     catalog.provenance = {
       brand: null, // free-text brand stays regex-owned — Jev emits no prose
-      eraStyle: pickEnumHonest(answers["era_style"], CatalogEraStyleSchema.options, "unknown"),
+      eraStyle: "unknown", // style naming needs visual/taste judgment — §3 aestheticStyle + producer tags own it
       originalPriceCents: null
     };
     catalog.friction = {

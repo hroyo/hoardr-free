@@ -387,6 +387,7 @@ function inferPickupStyle(text: string): CatalogExtraction["logistics"]["pickupS
   if (/\bcurb\s*alert\b|\bon\s+the\s+curb\b|\bcurbside\b|\bcurb\s+pickup\b/i.test(text)) return "curb_alert";
   if (/\bporch\s+pickup\b|\bon\s+the\s+porch\b/i.test(text)) return "porch_pickup";
   if (/\bdelivery\s+(?:available|offered)\b|\bcan\s+deliver\b|\bi\s+can\s+deliver\b/i.test(text)) return "delivery_offered";
+  if (/\b(?:message|text|email|contact)\s+me\s+to\s+(?:arrange|schedule|coordinate)\b|\b(?:arrange|schedule|coordinate)\s+(?:a\s+)?pickup\b|\bby\s+appointment\b/i.test(text)) return "coordinated_pickup";
   return "unknown";
 }
 
@@ -398,6 +399,7 @@ function inferDeadline(text: string): { urgency: CatalogExtraction["logistics"][
   const deadline = /\b((?:must|needs?\s+to|has\s+to)\s+(?:go|be\s+gone|be\s+out)(?:\s+(?:by|before)\s+[^.\n;,!?]{1,40})?)/i.exec(text);
   if (deadline?.[1]) return { urgency: "deadline", deadlineText: deadline[1].trim().slice(0, 120) };
   if (/\bmoving\s+(?:out|sale)\b/i.test(text)) return { urgency: "soon", deadlineText: null };
+  if (/\bno\s+(?:rush|hurry|deadline|time\s+limit)\b|\bwhenever\s+you'?re?\s+ready\b|\bongoing\b|\bfirst\s+come\s+no\s+deadline\b/i.test(text)) return { urgency: "flexible", deadlineText: null };
   return { urgency: "unknown", deadlineText: null };
 }
 

@@ -40,8 +40,6 @@ const strongKeeperAnswers: JevAnswers = {
   weight_class: { type: "choice", choice: "25_60kg_heavy", confidence: 0.9 },
   stairs: { type: "choice", choice: "unknown" },
   pickup_style: { type: "choice", choice: "porch_pickup", confidence: 0.9 },
-  urgency: { type: "choice", choice: "deadline" },
-  era_style: { type: "choice", choice: "mid_century" },
   item_condition: { type: "score", score: 3.1, probabilities: { "3": 0.7, "4": 0.3 }, confidence: 0.9 },
   cleanability: { type: "score", score: 2.8, confidence: 0.9 },
   renovation_effort: { type: "score", score: 0.5, confidence: 0.9 },
@@ -60,9 +58,11 @@ describe("JevJudgeModelPort", () => {
     expect(parsed.catalog.itemType).toBe("furniture.storage.dresser");
     expect(parsed.catalog.physical.sizeClass).toBe("car_fit");
     expect(parsed.catalog.physical.material).toBe("solid_wood");
-    expect(parsed.catalog.logistics.pickupStyle).toBe("porch_pickup");
-    expect(parsed.catalog.logistics.urgency).toBe("deadline");
-    expect(parsed.catalog.provenance.eraStyle).toBe("mid_century");
+    // pickupStyle/urgency/eraStyle are deterministic- or producer-owned now —
+    // the battery writes the honest "unknown" and regex/facts win in merge.
+    expect(parsed.catalog.logistics.pickupStyle).toBe("unknown");
+    expect(parsed.catalog.logistics.urgency).toBe("unknown");
+    expect(parsed.catalog.provenance.eraStyle).toBe("unknown");
   });
 
   it("runs the hierarchical subcategory question only when the coarse pick is real", async () => {
