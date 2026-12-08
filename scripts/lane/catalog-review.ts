@@ -216,7 +216,7 @@ function batteryView(row: ReviewRow): BatteryView {
     checks,
     // Post-model gates are the hold-consequence layer the battery feeds into;
     // they share the receipt's check list with the pre-filter gates.
-    modelGates: checks.filter((check) => check.key.startsWith("model_") || check.key === "live_animal"),
+    modelGates: checks.filter((check) => isDecisionGate(check.key)),
     ...(typeof answers.degradationError === "string" ? { degradationError: answers.degradationError } : {})
   };
 }
@@ -294,14 +294,23 @@ async function runLivePipeline(row: ReviewRow, config: JudgePolicyConfig, port: 
   return live;
 }
 
-/** Question display groupings — same order TIER1_JEV_QUESTIONS declares them. */
+/** Question display groupings — same order TIER1_JEV_QUESTIONS declares them.
+ * Any raw.answers key not listed here renders under "ungrouped" — a question
+ * must never be asked of Jev but hidden from the anatomy. */
 const QUESTION_GROUPS: Array<[string, string[]]> = [
-  ["integrity & judgment", ["scam_or_commercial", "offers_live_animal"]],
+  ["integrity & judgment", ["scam_or_commercial", "offers_live_animal", "requires_payment"]],
   ["signal nouls", ["scam_wire_transfer", "scam_shipping_or_delivery_fee"]],
   ["determinability gates", ["item_identifiable", "size_determinable", "material_identifiable", "quantity_determinable", "weight_estimable"]],
   ["catalog & extraction", ["item_kind", "size_class", "material", "quantity_shape", "weight_class", "item_condition"]],
   ["friction & livability", ["cleanability", "renovation_effort"]]
 ];
+const GROUPED_QUESTIONS = new Set(QUESTION_GROUPS.flatMap(([, keys]) => keys));
+
+/** Tier-0 deterministic gate keys — the fixed pre-filter set. Every other
+ * check key is a model-side decision gate; new gates (requires_payment,
+ * live_animal) must render without a filter update. */
+const PRE_GATE_KEYS = new Set(["prompt_injection", "is_supply", "photo_evidence", "location_known", "posted_recently"]);
+const isDecisionGate = (key: string) => !PRE_GATE_KEYS.has(key);
 
 function probBar(p: number, threshold: number, warnWhenAbove: boolean): string {
   const hit = warnWhenAbove ? p > threshold : p >= threshold;
@@ -610,7 +619,7 @@ function batteryPanelHtml(row: ReviewRow, battery: BatteryView): string {
 
 function anatomyPanelHtml(row: ReviewRow, battery: BatteryView, description: string, live: LivePipeline | undefined, photos: PhotoView[]): string {
   const { answers, usage } = battery;
-  const storedPreGates = battery.checks.filter((check) => !check.key.startsWith("model_") && check.key !== "live_animal");
+  const storedPreGates = battery.checks.filter((check) => !isDecisionGate(check.key));
   const catalog = jsonObject(answers.catalogExtraction as Record<string, unknown>);
   const gateRow = (check: CheckRow) => `<div class="kv gate${check.passed ? "" : " failed"}"><span>${escapeHtml(check.key)}</span><strong>${check.passed ? "pass" : "FAIL"} — ${escapeHtml(check.detail)}</strong></div>`;
   const stage = (n: string, title: string, cls: string, body: string) => `<section class="detpanel ${cls}"><h3><span class="stage-num">${escapeHtml(n)}</span> ${escapeHtml(title)}</h3>${body}</section>`;
@@ -639,6 +648,7 @@ function anatomyPanelHtml(row: ReviewRow, battery: BatteryView, description: str
     return `<div class="kv"><span>jev call</span><strong>${escapeHtml(u.model)} · ${compact(u.inputTokens)}+${compact(u.outputTokens)} tok · ${compact(u.latencyMs)}ms · ${compact(u.costMicros)}µ · ${Object.keys(raw.answers).length + Object.keys(raw.imageAnswers ?? {}).length} questions</strong></div>
       ${live.listingState ? `<details><summary>model state — the listingState json Jev read (untrusted text omitted)</summary><pre class="statejson">${escapeHtml(JSON.stringify(live.listingState, null, 1))}</pre></details>` : ""}
       ${QUESTION_GROUPS.map(([label, keys]) => `<h4>${escapeHtml(label)}</h4>${questionRows(keys, raw.answers)}`).join("")}
+      ${(() => { const ungrouped = Object.keys(raw.answers).filter((key) => !GROUPED_QUESTIONS.has(key)); return ungrouped.length > 0 ? `<h4>ungrouped</h4>${questionRows(ungrouped, raw.answers)}` : ""; })()}
       <h4>image slice — model.jpg${raw.imageAnswers ? "" : " (not attached — no jpeg rendition)"}</h4>
       ${raw.imageError ? `<div class="qsub"><strong>image error:</strong> ${escapeHtml(raw.imageError)}</div>` : ""}
       ${raw.imageAnswers ? questionRows(Object.keys(TIER1_JEV_IMAGE_QUESTIONS), raw.imageAnswers, TIER1_JEV_IMAGE_QUESTIONS as unknown as Record<string, unknown>) : `<div class="qsub">image-axis questions skipped — this row has no stored model.jpg rendition (pre-rendition listing or no photo)</div>`}
@@ -652,7 +662,7 @@ function anatomyPanelHtml(row: ReviewRow, battery: BatteryView, description: str
         ${renderExtractionRows(mapped.catalog)}` : ""}`;
   })();
 
-  const decisionGates = live?.verdict ? live.verdict.checks.filter((check) => check.key.startsWith("model_") || check.key === "live_animal") : battery.modelGates;
+  const decisionGates = live?.verdict ? live.verdict.checks.filter((check) => isDecisionGate(check.key)) : battery.modelGates;
   const storedVerdictLine = row.verdict
     ? `<div class="kv"><span>stored receipt</span><strong>${escapeHtml(row.verdict)} · confidence ${escapeHtml(compact(row.confidence))} · ${row.model_cost_micros ?? 0}µ — ${escapeHtml((row.worth_explanation ?? "").slice(0, 140))}</strong></div>`
     : `<div class="kv"><span>stored receipt</span><strong>none — listing never judged</strong></div>`;
