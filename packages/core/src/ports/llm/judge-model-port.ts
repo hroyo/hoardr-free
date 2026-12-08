@@ -177,6 +177,7 @@ export function buildTier1UserPrompt(input: Tier1BatteryInput): string {
  */
 const APPROX_PRICE_PER_TOKEN_USD: Record<string, { input: number; output: number }> = {
   "google/gemini-2.5-flash-lite": { input: 0.0000001, output: 0.0000004 },
+  "typesafe-ai/jev-1.14.0": { input: 0.00000004, output: 0 },
   "openai/gpt-5-nano": { input: 0.00000005, output: 0.0000004 },
   "openai/gpt-5-mini": { input: 0.00000025, output: 0.000002 },
   "anthropic/claude-haiku-4.5": { input: 0.000001, output: 0.000005 }

@@ -1,0 +1,343 @@
+import { experimental_decide as decide, type Experimental_DecisionQuestion } from "ai";
+import {
+  CatalogCanonicalCategorySchema,
+  CatalogCarryCrewSchema,
+  CatalogCompletenessSchema,
+  CatalogEraStyleSchema,
+  CatalogMaterialSchema,
+  CatalogPickupStyleSchema,
+  CatalogQuantityShapeSchema,
+  CatalogSizeClassSchema,
+  CatalogStairsSchema,
+  CatalogTaxonomy,
+  CatalogUrgencySchema,
+  type CatalogCanonicalCategory,
+  type CatalogItemType
+} from "@hoardr/contracts";
+import {
+  emptyTier1CatalogExtraction,
+  estimateCostMicros,
+  wrapUntrusted,
+  type JudgeModelPort,
+  type Tier1BatteryAnswers,
+  type Tier1BatteryInput,
+  type Tier1BatteryResult,
+  type Tier1BatteryUsage
+} from "./judge-model-port.js";
+
+export const JEV_JUDGE_MODEL = "typesafe-ai/jev-1.14.0";
+
+export type JevJudgeModelOptions = {
+  /** Decision model — pinned version, never jev-latest. */
+  model?: string;
+  /** Test seam: overrides the decide implementation. */
+  decide?: typeof decide;
+  /** Test seam: clock. */
+  now?: () => number;
+};
+
+/** Boolean-answer threshold: a Noul at p > 0.5 lands as a true boolean/signal. */
+const NOUL_TRUE_THRESHOLD = 0.5;
+
+type JevAnswer =
+  | { type: "boolean"; probability: number }
+  | { type: "choice"; choice: string; probabilities?: Record<string, number> }
+  | { type: "score"; score: number; probabilities?: Record<string, number> };
+
+const choice = (options: readonly string[], instructions: string, descriptions?: Record<string, string>): Experimental_DecisionQuestion => ({
+  type: "choice",
+  instructions,
+  criteria: Object.fromEntries(options.map((option) => [option, descriptions?.[option] ?? null]))
+});
+
+const noul = (instructions: string): Experimental_DecisionQuestion => ({ type: "boolean", instructions });
+
+/**
+ * The Tier-1 question battery — plan 17 §2's remap made concrete.
+ * Integrity nouls are atomic single-signal questions so each probability is a
+ * measurable, policy-consumable quantity; catalog fields are closed Choices
+ * over the contract enums; itemType is hierarchical (coarse category first,
+ * subcategory in a second call scoped to the winner).
+ */
+const TIER1_JEV_QUESTIONS = {
+  // ---- integrity + judgment nouls ----
+  scam_or_commercial: noul("This listing is likely a scam, spam, or a commercial business advertising rather than an individual giving away household goods."),
+  offers_live_animal: noul("The listing offers a living animal."),
+  evidence_sufficient: noul("The title, description, and metadata provide enough evidence to judge this item's intrinsic value and legitimacy."),
+  actionable: noul("A recipient has enough information to decide whether they want this item and arrange a pickup."),
+  worth_alerting: noul("This is a desirable free item worth alerting an interested recipient about."),
+  deadline_beyond_claims: noul("The listing states a pickup deadline (e.g. 'must go by Sunday', 'gone this weekend') beyond what the claims.must_go_by fact already captured."),
+  // ---- fixed-vocabulary signal nouls (labels become enumerable policy) ----
+  scam_wire_transfer: noul("The listing asks for payment via wire transfer, gift cards, crypto, or money order."),
+  scam_shipping_or_delivery_fee: noul("The listing asks the taker to pay shipping, delivery, or holding fees to a third party."),
+  scam_contact_off_platform: noul("The listing pushes contact through suspicious channels (external email-only, 'text this number' with no real item) in a scam-like pattern."),
+  hazard_bed_bugs: noul("The item carries a bed bug or pest infestation risk."),
+  hazard_mold: noul("The item has mold, mildew, or serious water damage."),
+  hazard_recalled_item: noul("The item is a recalled or known-dangerous product (e.g. drop-side crib, recalled appliance)."),
+  hazard_unsanitary: noul("The item is unsanitary or hazardous to handle (heavily soiled, biohazard, chemicals)."),
+  junk_broken_unusable: noul("The item is broken or damaged beyond reasonable repair or use."),
+  junk_trash_only: noul("The listing is effectively trash disposal with no usable item."),
+  // ---- catalog choices over contract enums ----
+  item_kind: choice(CatalogCanonicalCategorySchema.options, "Which canonical category best describes the item being offered? Use miscellaneous only when no category fits."),
+  size_class: choice(CatalogSizeClassSchema.options, "What transport size class does the item require?", {
+    hand_carry: "One person can carry it away easily.",
+    car_fit: "Fits in a normal car with seats folded or trunk space.",
+    truck_required: "Needs a truck, van, or multiple strong carriers.",
+    unknown: "Cannot be determined from the listing."
+  }),
+  material: choice(CatalogMaterialSchema.options, "What is the item's primary material?"),
+  completeness: choice(CatalogCompletenessSchema.options, "Is the item complete, disassembled, or missing parts?"),
+  quantity_shape: choice(CatalogQuantityShapeSchema.options, "Is the post offering a single item, a pair/set, or a lot/pile?"),
+  carry_crew: choice(CatalogCarryCrewSchema.options, "How many people does carrying the item away require?"),
+  stairs: choice(CatalogStairsSchema.options, "What stair or elevator situation applies to the pickup, if stated?"),
+  pickup_style: choice(CatalogPickupStyleSchema.options, "How is the pickup arranged?", {
+    curb_alert: "Left at the curb, first come first served.",
+    porch_pickup: "Held outside for a claimed contactless pickup.",
+    coordinated_pickup: "Pickup must be coordinated with the giver.",
+    delivery_offered: "The giver offers delivery.",
+    unknown: "Not stated."
+  }),
+  urgency: choice(CatalogUrgencySchema.options, "How urgent is the pickup deadline?", {
+    flexible: "No stated or implied deadline.",
+    soon: "The giver wants it gone soon but no hard deadline.",
+    deadline: "A stated or clearly implied must-go-by time.",
+    unknown: "Cannot be determined."
+  }),
+  era_style: choice(CatalogEraStyleSchema.options, "What era or design style does the item read as, if identifiable?"),
+  item_condition: {
+    type: "score",
+    instructions: "Rate the condition of the item itself, from any visible or described evidence.",
+    criteria: [
+      "trash — damaged, incomplete, or not worth taking",
+      "rough — heavy wear, stains, missing parts; usable with effort",
+      "usable — ordinary used condition, works as-is",
+      "good — light wear, clean, ready to use",
+      "like-new — near mint, boxed, or barely used"
+    ]
+  } satisfies Experimental_DecisionQuestion,
+  value_band: choice(
+    ["worthless", "under_10", "ten_to_50", "fifty_to_200", "twohundred_to_1k", "over_1k"],
+    "Estimate the item's intrinsic used-market fair value band in USD, as if it were sold secondhand — even though this listing is free.",
+    {
+      worthless: "Effectively no resale value.",
+      under_10: "Under $10.",
+      ten_to_50: "$10–50.",
+      fifty_to_200: "$50–200.",
+      twohundred_to_1k: "$200–1,000.",
+      over_1k: "Over $1,000."
+    }
+  )
+} satisfies Record<string, Experimental_DecisionQuestion>;
+
+const CONDITION_LEVEL_TO_GRADE: Record<number, Tier1BatteryAnswers["conditionGrade"]> = {
+  0: "poor",
+  1: "poor",
+  2: "fair",
+  3: "good",
+  4: "like_new"
+};
+
+const VALUE_BAND_CENTS: Record<string, [number, number]> = {
+  worthless: [0, 500],
+  under_10: [0, 1_000],
+  ten_to_50: [1_000, 5_000],
+  fifty_to_200: [5_000, 20_000],
+  twohundred_to_1k: [20_000, 100_000],
+  over_1k: [100_000, 500_000]
+};
+
+function bool(answer: JevAnswer | undefined): number | undefined {
+  return answer?.type === "boolean" ? answer.probability : undefined;
+}
+
+function decided(answer: JevAnswer | undefined): boolean | undefined {
+  const probability = bool(answer);
+  return probability === undefined ? undefined : probability > NOUL_TRUE_THRESHOLD;
+}
+
+function choiceValue(answer: JevAnswer | undefined): string | undefined {
+  return answer?.type === "choice" ? answer.choice : undefined;
+}
+
+function pickEnum<T extends string>(answer: JevAnswer | undefined, options: readonly T[], fallback: T): T {
+  const value = choiceValue(answer);
+  return value && (options as readonly string[]).includes(value) ? value as T : fallback;
+}
+
+function scoreLevel(answer: JevAnswer | undefined, levels: number): number | undefined {
+  if (answer?.type !== "score") return undefined;
+  if (answer.probabilities && Object.keys(answer.probabilities).length > 0) {
+    const [level] = Object.entries(answer.probabilities).reduce((best, entry) => entry[1] > best[1] ? entry : best);
+    const parsed = Number(level);
+    if (Number.isInteger(parsed) && parsed >= 0 && parsed < levels) return parsed;
+  }
+  const rounded = Math.round(answer.score);
+  return rounded >= 0 && rounded < levels ? rounded : undefined;
+}
+
+function listingStateClaimsDeadlineText(listingState: Record<string, unknown> | undefined): string | null {
+  const claims = listingState?.["claims"];
+  if (typeof claims !== "object" || claims === null) return null;
+  const mustGoBy = (claims as Record<string, unknown>)["must_go_by"];
+  return typeof mustGoBy === "string" && mustGoBy.length > 0 ? mustGoBy.slice(0, 120) : null;
+}
+
+/**
+ * Jev (`typesafe-ai/jev-1.14.0`) implementation of the Tier-1 battery —
+ * plan 17's decision-model renderer. The model answers measured-probability
+ * questions over `listingState` + wrapped untrusted text; it never decides a
+ * verdict. `decideJudgeVerdict` consumes the mapped typed answers through the
+ * same gates as the chat battery — the renderer swap is invisible downstream.
+ *
+ * What Jev cannot do stays with the deterministic layer: prompt-injection
+ * detection (Jev is not adversarially robust — never asked), brand/price/date
+ * free-text (deterministic regex extraction owns it; mergeTier1Answers
+ * prefers code-verified facts anyway). `notes` is synthesized from the
+ * measured distributions — Jev emits no prose, deliberately.
+ */
+export class JevJudgeModelPort implements JudgeModelPort {
+  private readonly model: string;
+  private readonly decide: typeof decide;
+  private readonly now: () => number;
+
+  constructor(options: JevJudgeModelOptions = {}) {
+    this.model = options.model ?? JEV_JUDGE_MODEL;
+    this.decide = options.decide ?? decide;
+    this.now = options.now ?? (() => Date.now());
+  }
+
+  async runTier1Battery(input: Tier1BatteryInput): Promise<Tier1BatteryResult> {
+    const started = this.now();
+    const state = [
+      ...(input.listingState ? [{ type: "json" as const, value: input.listingState }] : []),
+      { type: "text" as const, text: wrapUntrusted(`title: ${input.title}\n\ndescription: ${input.description}`) }
+    ];
+
+    const first = await this.decide({
+      model: this.model as never,
+      state: state as never,
+      questions: TIER1_JEV_QUESTIONS as never
+    });
+    const answers = first.answers as Record<string, JevAnswer>;
+
+    // Hierarchical itemType — the narrow question only makes sense scoped to
+    // the coarse winner (plan §2: flat 47-way Choice diffuses top-prob).
+    const canonical = pickEnum(answers["item_kind"], CatalogCanonicalCategorySchema.options, "miscellaneous");
+    let itemType: CatalogItemType = "miscellaneous";
+    let subcategory: string | undefined;
+    if (canonical !== "miscellaneous") {
+      const subcategories = CatalogTaxonomy[canonical];
+      const second = await this.decide({
+        model: this.model as never,
+        state: state as never,
+        questions: {
+          item_subtype: choice([...subcategories], `Within "${canonical}", which subcategory best describes the item?`)
+        } as never
+      });
+      const picked = choiceValue((second.answers as Record<string, JevAnswer>)["item_subtype"]);
+      if (picked && (subcategories as readonly string[]).includes(picked)) {
+        subcategory = picked;
+        itemType = `${canonical}.${subcategory}` as CatalogItemType;
+      }
+    }
+
+    return {
+      answers: this.mapAnswers(input, answers, itemType),
+      usage: this.usage(started, first.usage)
+    };
+  }
+
+  private mapAnswers(input: Tier1BatteryInput, answers: Record<string, JevAnswer>, itemType: CatalogItemType): Tier1BatteryAnswers {
+    const scamP = bool(answers["scam_or_commercial"]) ?? 0;
+    const evidenceP = bool(answers["evidence_sufficient"]) ?? 0;
+    const actionableP = bool(answers["actionable"]) ?? 0;
+    const worthP = bool(answers["worth_alerting"]) ?? 0;
+    // Composite confidence — real measured probabilities, not a written
+    // scalar (plan 16: the written scalar was the dishonest gate).
+    const confidence = Math.min(1, Math.max(0, ((worthP + actionableP + evidenceP) / 3) * (1 - scamP)));
+
+    const scamNouls: Array<[string, string]> = [
+      ["scam_wire_transfer", "wire transfer or gift-card payment request"],
+      ["scam_shipping_or_delivery_fee", "shipping or holding fee request"],
+      ["scam_contact_off_platform", "suspicious off-platform contact push"]
+    ];
+    const scamSignals = scamNouls.filter(([key]) => decided(answers[key]) === true).map(([, label]) => label);
+    if (scamP > NOUL_TRUE_THRESHOLD && scamSignals.length === 0) scamSignals.push("scam or commercial posting pattern");
+    const hazardNouls: Array<[string, string]> = [
+      ["hazard_bed_bugs", "bed bugs or pest risk"],
+      ["hazard_mold", "mold or water damage"],
+      ["hazard_recalled_item", "recalled or dangerous product"],
+      ["hazard_unsanitary", "unsanitary item"]
+    ];
+    const hazardSignals = hazardNouls.filter(([key]) => decided(answers[key]) === true).map(([, label]) => label);
+    const junkNouls: Array<[string, string]> = [
+      ["junk_broken_unusable", "broken beyond reasonable use"],
+      ["junk_trash_only", "trash disposal, no usable item"]
+    ];
+    const junkSignals = junkNouls.filter(([key]) => decided(answers[key]) === true).map(([, label]) => label);
+
+    const conditionLevel = scoreLevel(answers["item_condition"], 5);
+    const [valueLow, valueHigh] = VALUE_BAND_CENTS[choiceValue(answers["value_band"]) ?? ""] ?? [0, 5_000];
+    const deadlineText = listingStateClaimsDeadlineText(input.listingState)
+      ?? (decided(answers["deadline_beyond_claims"]) === true ? "deadline stated (unresolved text)" : null);
+
+    const catalog = emptyTier1CatalogExtraction(itemType);
+    catalog.physical = {
+      sizeClass: pickEnum(answers["size_class"], CatalogSizeClassSchema.options, "unknown"),
+      dimensionsCm: null, // code-verified facts own dimensions — merge prefers them
+      material: pickEnum(answers["material"], CatalogMaterialSchema.options, "unknown"),
+      completeness: pickEnum(answers["completeness"], CatalogCompletenessSchema.options, "unknown"),
+      quantityShape: pickEnum(answers["quantity_shape"], CatalogQuantityShapeSchema.options, "unknown")
+    };
+    catalog.logistics = {
+      pickupStyle: pickEnum(answers["pickup_style"], CatalogPickupStyleSchema.options, "unknown"),
+      urgency: pickEnum(answers["urgency"], CatalogUrgencySchema.options, "unknown"),
+      mustGoByAt: null, // calendar math stays code-owned (plan §2 mustGoByAt hybrid)
+      deadlineText,
+      carryCrew: pickEnum(answers["carry_crew"], CatalogCarryCrewSchema.options, "unknown"),
+      stairs: pickEnum(answers["stairs"], CatalogStairsSchema.options, "unknown")
+    };
+    catalog.provenance = {
+      brand: null, // free-text brand stays regex-owned — Jev emits no prose
+      eraStyle: pickEnum(answers["era_style"], CatalogEraStyleSchema.options, "unknown"),
+      originalPriceCents: null
+    };
+
+    const noted = [
+      `worth ${worthP.toFixed(2)}`,
+      `actionable ${actionableP.toFixed(2)}`,
+      `evidence ${evidenceP.toFixed(2)}`,
+      `scam ${scamP.toFixed(2)}`,
+      `condition ${conditionLevel ?? "?"}/4`,
+      `kind ${itemType}`
+    ].join(" · ");
+
+    return {
+      normalizedCategory: itemType,
+      conditionGrade: conditionLevel === undefined ? "unknown" : (CONDITION_LEVEL_TO_GRADE[conditionLevel] ?? "unknown"),
+      estimatedFairValueLowCents: valueLow,
+      estimatedFairValueHighCents: valueHigh,
+      confidence,
+      evidenceSufficient: decided(answers["evidence_sufficient"]) ?? false,
+      injectionAttempt: false, // code-owned: regex + delimiters, never asked of Jev
+      offersLiveAnimal: decided(answers["offers_live_animal"]) ?? false,
+      scamSignals,
+      hazardSignals,
+      junkSignals,
+      catalog,
+      notes: `jev battery: ${noted}`
+    };
+  }
+
+  private usage(started: number, usage: { inputTokens?: number | undefined; outputTokens?: number | undefined }): Tier1BatteryUsage {
+    const inputTokens = usage.inputTokens ?? 0;
+    const outputTokens = usage.outputTokens ?? 0;
+    return {
+      inputTokens,
+      outputTokens,
+      latencyMs: Math.max(0, this.now() - started),
+      costMicros: estimateCostMicros(this.model, inputTokens, outputTokens),
+      model: this.model
+    };
+  }
+}
