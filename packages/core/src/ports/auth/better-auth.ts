@@ -104,7 +104,9 @@ export function createBetterAuth(config: BetterAuthConfig) {
           "offline_access",
           "identity:write",
           "user:default",
-          "mcp:smoke"
+          "mcp:smoke",
+          "mcp:read",
+          "mcp:write"
         ],
         clientPrivileges: () => true,
         customAccessTokenClaims: ({ metadata }) => {
