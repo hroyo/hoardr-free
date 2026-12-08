@@ -5,6 +5,7 @@ import { colorTokens } from "@hoardr/brand";
 import * as ImagePicker from "expo-image-picker";
 import { manipulateAsync, SaveFormat } from "expo-image-manipulator";
 import { createListing, uploadListingPhoto } from "@/lib/api";
+import { DeviceLocationError, openDeviceLocationSettings, readApproximateArea } from "@/lib/device-location";
 import { PostForm, type PostPhoto } from "@/components/post-form";
 
 function parseCoordinate(raw: string, min: number, max: number): number | undefined {
@@ -12,6 +13,15 @@ function parseCoordinate(raw: string, min: number, max: number): number | undefi
   if (!trimmed) return undefined;
   const value = Number(trimmed);
   return Number.isFinite(value) && value >= min && value <= max ? value : undefined;
+}
+
+async function toPostPhoto(uri: string): Promise<PostPhoto | undefined> {
+  const manipulated = await manipulateAsync(uri, [{ resize: { width: 1280 } }], {
+    compress: 0.72,
+    format: SaveFormat.JPEG,
+    base64: true
+  });
+  return manipulated.base64 ? { uri: manipulated.uri, base64: manipulated.base64 } : undefined;
 }
 
 export default function PostListingScreen() {
@@ -24,6 +34,8 @@ export default function PostListingScreen() {
   const [longitude, setLongitude] = useState("");
   const [photos, setPhotos] = useState<PostPhoto[]>([]);
   const [busy, setBusy] = useState(false);
+  const [locating, setLocating] = useState(false);
+  const [locationBlocked, setLocationBlocked] = useState(false);
   const [error, setError] = useState<string>();
 
   const pickPhotos = async () => {
@@ -44,16 +56,52 @@ export default function PostListingScreen() {
       if (result.canceled) return;
       const prepared: PostPhoto[] = [];
       for (const asset of result.assets.slice(0, 4)) {
-        const manipulated = await manipulateAsync(asset.uri, [{ resize: { width: 1280 } }], {
-          compress: 0.72,
-          format: SaveFormat.JPEG,
-          base64: true
-        });
-        if (manipulated.base64) prepared.push({ uri: manipulated.uri, base64: manipulated.base64 });
+        const photo = await toPostPhoto(asset.uri);
+        if (photo) prepared.push(photo);
       }
       setPhotos(prepared.slice(0, 4));
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not prepare photos.");
+    }
+  };
+
+  const takePhoto = async () => {
+    setError(undefined);
+    try {
+      const permission = await ImagePicker.requestCameraPermissionsAsync();
+      if (!permission.granted) {
+        setError("Camera permission is required to photograph a find.");
+        return;
+      }
+      const result = await ImagePicker.launchCameraAsync({ quality: 0.8, base64: false });
+      if (result.canceled) return;
+      const asset = result.assets[0];
+      if (!asset) return;
+      const photo = await toPostPhoto(asset.uri);
+      if (photo) setPhotos((current) => [...current, photo].slice(0, 4));
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not capture the photo.");
+    }
+  };
+
+  const useMyArea = async () => {
+    setLocating(true);
+    setError(undefined);
+    setLocationBlocked(false);
+    try {
+      const area = await readApproximateArea();
+      setLatitude(String(area.latitude));
+      setLongitude(String(area.longitude));
+      if (area.label && !neighborhood.trim()) setNeighborhood(area.label);
+    } catch (cause) {
+      if (cause instanceof DeviceLocationError) {
+        setLocationBlocked(cause.code === "blocked");
+        setError(cause.message);
+      } else {
+        setError(cause instanceof Error ? cause.message : "Couldn't read your area.");
+      }
+    } finally {
+      setLocating(false);
     }
   };
 
@@ -99,6 +147,8 @@ export default function PostListingScreen() {
         longitude={longitude}
         photos={photos}
         busy={busy}
+        locating={locating}
+        locationBlocked={locationBlocked}
         {...(error !== undefined ? { error } : {})}
         onTitleChange={setTitle}
         onDescriptionChange={setDescription}
@@ -107,6 +157,9 @@ export default function PostListingScreen() {
         onLatitudeChange={setLatitude}
         onLongitudeChange={setLongitude}
         onPickPhotos={() => void pickPhotos()}
+        onTakePhoto={() => void takePhoto()}
+        onUseArea={() => void useMyArea()}
+        onOpenSettings={() => void openDeviceLocationSettings()}
         onSubmit={() => void submit()}
       />
     </View>

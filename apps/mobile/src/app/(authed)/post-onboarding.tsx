@@ -6,6 +6,7 @@ import { fontFamilyTokens, radiusTokens, typeScaleTokens } from "@hoardr/brand";
 import { KeeperCard, useColorTokens } from "@hoardr/ui";
 import { createWant } from "@/lib/api";
 import { updateCurrentUserName, useAuthSession } from "@/lib/auth-session";
+import { DeviceLocationError, openDeviceLocationSettings, readApproximateArea, type DeviceArea } from "@/lib/device-location";
 import { markPostOnboardingComplete } from "@/lib/onboarding";
 import { clearTasteSignals, readTasteSummary } from "@/lib/taste-signals";
 import { ActionButton, ErrorText, FormField } from "@/components/controls";
@@ -51,6 +52,9 @@ export default function PostOnboardingScreen() {
   const [answers, setAnswers] = useState<Partial<Record<AnswerField, string>>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
+  const [detectedArea, setDetectedArea] = useState<DeviceArea | null>(null);
+  const [locating, setLocating] = useState(false);
+  const [locationBlocked, setLocationBlocked] = useState(false);
   // Anonymous pile taps captured pre-auth, surfaced once as opt-in want seeds.
   const [taste] = useState(() => readTasteSummary());
 
@@ -76,7 +80,10 @@ export default function PostOnboardingScreen() {
 
       const what = nextAnswers.what?.trim() ?? "";
       const where = nextAnswers.where?.trim() ?? "";
-      await createWant({ query: where ? `${what} near ${where}` : what });
+      await createWant({
+        query: where ? `${what} near ${where}` : what,
+        ...(detectedArea ? { latitude: detectedArea.latitude, longitude: detectedArea.longitude, radiusKm: 25 } : {})
+      });
       clearTasteSignals();
       markPostOnboardingComplete(user.id);
       router.replace("/wants");
@@ -84,6 +91,31 @@ export default function PostOnboardingScreen() {
       setError(cause instanceof Error ? cause.message : "Could not save your first want.");
     } finally {
       setBusy(false);
+    }
+  };
+
+  const updateInput = (value: string) => {
+    setInput(value);
+    if (step.field === "where") setDetectedArea(null);
+  };
+
+  const useMyArea = async () => {
+    setLocating(true);
+    setError(undefined);
+    setLocationBlocked(false);
+    try {
+      const area = await readApproximateArea();
+      setDetectedArea(area);
+      if (area.label) setInput(area.label);
+    } catch (cause) {
+      if (cause instanceof DeviceLocationError) {
+        setLocationBlocked(cause.code === "blocked");
+        setError(cause.message);
+      } else {
+        setError(cause instanceof Error ? cause.message : "Couldn't read your area.");
+      }
+    } finally {
+      setLocating(false);
     }
   };
 
@@ -161,7 +193,7 @@ export default function PostOnboardingScreen() {
                 </Text>
                 <FormField
                   value={input}
-                  onChangeText={setInput}
+                  onChangeText={updateInput}
                   placeholder={step.placeholder}
                   autoFocus
                   autoCapitalize={step.field === "name" ? "words" : "none"}
@@ -209,6 +241,30 @@ export default function PostOnboardingScreen() {
                         </Pressable>
                       ))}
                     </View>
+                  </View>
+                ) : null}
+                {step.field === "where" ? (
+                  <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+                    <ActionButton
+                      label="use my area"
+                      onPress={() => void useMyArea()}
+                      disabled={busy}
+                      busy={locating}
+                      tone="scan"
+                      variant="outline"
+                      fullWidth={false}
+                      accessibilityHint="Shares your approximate area for radius matching — never your exact address"
+                    />
+                    {locationBlocked ? (
+                      <ActionButton
+                        label="open settings"
+                        onPress={() => void openDeviceLocationSettings()}
+                        disabled={busy}
+                        tone="muted"
+                        variant="plain"
+                        fullWidth={false}
+                      />
+                    ) : null}
                   </View>
                 ) : null}
                 {error ? <ErrorText>{error}</ErrorText> : null}

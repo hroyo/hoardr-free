@@ -1,5 +1,6 @@
 import { Image, ScrollView } from "react-native";
-import { colorTokens, radiusTokens } from "@hoardr/brand";
+import { radiusTokens } from "@hoardr/brand";
+import { useColorTokens } from "@hoardr/ui";
 
 export type PostPhoto = { uri: string; base64: string };
 
@@ -12,6 +13,8 @@ export type PostFormProps = {
   longitude: string;
   photos: PostPhoto[];
   busy: boolean;
+  locating: boolean;
+  locationBlocked: boolean;
   error?: string;
   onTitleChange: (value: string) => void;
   onDescriptionChange: (value: string) => void;
@@ -20,10 +23,14 @@ export type PostFormProps = {
   onLatitudeChange: (value: string) => void;
   onLongitudeChange: (value: string) => void;
   onPickPhotos: () => void;
+  onTakePhoto: () => void;
+  onUseArea: () => void;
+  onOpenSettings: () => void;
   onSubmit: () => void;
 };
 
 export function PostPhotoStrip({ photos }: { photos: PostPhoto[] }) {
+  const colorTokens = useColorTokens();
   if (photos.length === 0) return null;
   return (
     <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 10 }} style={{ height: 96 }}>

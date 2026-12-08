@@ -1,5 +1,5 @@
 import { ScrollView, Text, View } from "react-native";
-import { colorTokens, fontFamilyTokens, radiusTokens } from "@hoardr/brand";
+import { colorTokens, fontFamilyTokens, radiusTokens, typeScaleTokens } from "@hoardr/brand";
 import { KeeperCard } from "@hoardr/ui";
 import { ActionButton, ErrorText, FormField } from "./controls";
 import { PostPhotoStrip, type PostFormProps } from "./post-form-shared";
@@ -16,6 +16,8 @@ export function PostForm({
   longitude,
   photos,
   busy,
+  locating,
+  locationBlocked,
   error,
   onTitleChange,
   onDescriptionChange,
@@ -24,6 +26,9 @@ export function PostForm({
   onLatitudeChange,
   onLongitudeChange,
   onPickPhotos,
+  onTakePhoto,
+  onUseArea,
+  onOpenSettings,
   onSubmit
 }: PostFormProps) {
   return (
@@ -31,7 +36,7 @@ export function PostForm({
       <KeeperCard tone="surface" padding={5}>
         <View style={{ gap: 14 }}>
           <View style={{ gap: 4 }}>
-            <Text style={{ color: colorTokens.inkMuted, fontFamily: fontFamilyTokens.brandSans, fontSize: 15, lineHeight: 22 }}>
+            <Text style={{ color: colorTokens.inkMuted, fontFamily: fontFamilyTokens.brandSans, fontSize: typeScaleTokens.caption.size, lineHeight: typeScaleTokens.caption.lineHeight }}>
               Keep it factual. Add up to four honest photos; metadata is stripped and lightweight variants are generated automatically.
             </Text>
           </View>
@@ -43,10 +48,17 @@ export function PostForm({
             <View style={{ flex: 1 }}><FormField label="Latitude" value={latitude} onChangeText={onLatitudeChange} placeholder="37.77" keyboardType="numbers-and-punctuation" /></View>
             <View style={{ flex: 1 }}><FormField label="Longitude" value={longitude} onChangeText={onLongitudeChange} placeholder="-122.41" keyboardType="numbers-and-punctuation" /></View>
           </View>
-          <Text style={{ color: colorTokens.inkMuted, fontFamily: fontFamilyTokens.brandSans, fontSize: 13, lineHeight: 19 }}>
+          <Text style={{ color: colorTokens.inkMuted, fontFamily: fontFamilyTokens.brandSans, fontSize: typeScaleTokens.caption.size, lineHeight: typeScaleTokens.caption.lineHeight }}>
             Optional coordinates improve radius matching. Approximate is fine — never your exact address. Both are required together.
           </Text>
-          <ActionButton label={photos.length > 0 ? `Replace photos (${photos.length}/4)` : "Add photos"} onPress={onPickPhotos} tone="scan" variant="outline" />
+          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+            <ActionButton label="Use my area" onPress={onUseArea} disabled={busy} busy={locating} tone="scan" variant="outline" fullWidth={false} accessibilityHint="Fills approximate coordinates from your device — never your exact address" />
+            {locationBlocked ? <ActionButton label="Open settings" onPress={onOpenSettings} disabled={busy} tone="muted" variant="plain" fullWidth={false} /> : null}
+          </View>
+          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+            <ActionButton label={photos.length > 0 ? `Photos (${photos.length}/4)` : "Add photos"} onPress={onPickPhotos} disabled={busy || photos.length >= 4} tone="scan" variant="outline" />
+            <ActionButton label="Take photo" onPress={onTakePhoto} disabled={busy || photos.length >= 4} tone="scan" variant="outline" accessibilityHint="Opens the camera to photograph the find" />
+          </View>
           <PostPhotoStrip photos={photos} />
           {error ? <ErrorText>{error}</ErrorText> : null}
           <ActionButton label="Post listing" onPress={onSubmit} disabled={busy || title.trim().length === 0} busy={busy} tone="free" />

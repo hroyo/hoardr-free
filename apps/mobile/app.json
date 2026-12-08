@@ -16,7 +16,6 @@
     },
     "android": {
       "adaptiveIcon": {
-        "backgroundColor": "#E6F4FE",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
         "backgroundImage": "./assets/images/android-icon-background.png",
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
@@ -31,9 +30,75 @@
     "plugins": [
       "expo-router",
       [
+        "expo-font",
+        {
+          "ios": {
+            "fonts": [
+              "node_modules/@hoardr/brand/assets/fonts/Onest-Variable.ttf",
+              "node_modules/@hoardr/brand/assets/fonts/GeistMono-Variable.ttf",
+              "node_modules/@hoardr/brand/assets/fonts/VT323-Regular.ttf"
+            ]
+          },
+          "android": {
+            "fonts": [
+              {
+                "fontFamily": "Onest",
+                "path": "node_modules/@hoardr/brand/assets/fonts/Onest-Variable.ttf",
+                "fontDefinitions": [
+                  {
+                    "weight": 400
+                  },
+                  {
+                    "weight": 500
+                  },
+                  {
+                    "weight": 600
+                  },
+                  {
+                    "weight": 700
+                  },
+                  {
+                    "weight": 800
+                  },
+                  {
+                    "weight": 900
+                  }
+                ]
+              },
+              {
+                "fontFamily": "Geist Mono",
+                "path": "node_modules/@hoardr/brand/assets/fonts/GeistMono-Variable.ttf",
+                "fontDefinitions": [
+                  {
+                    "weight": 400
+                  },
+                  {
+                    "weight": 500
+                  },
+                  {
+                    "weight": 600
+                  },
+                  {
+                    "weight": 700
+                  }
+                ]
+              },
+              {
+                "fontFamily": "VT323",
+                "path": "node_modules/@hoardr/brand/assets/fonts/VT323-Regular.ttf",
+                "fontDefinitions": [
+                  {
+                    "weight": 400
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      [
         "expo-splash-screen",
         {
-          "backgroundColor": "#0B35F1",
           "image": "./assets/images/splash-icon.png",
           "imageWidth": 76
         }
@@ -49,15 +114,19 @@
       [
         "expo-location",
         {
-          "locationWhenInUsePermission": "Hoardr uses your approximate area to hunt for finds near you \u2014 never your exact porch."
+          "locationWhenInUsePermission": "Hoardr uses your approximate area to hunt for finds near you \u2014 never your exact porch.",
+          "isIosReducedAccuracyByDefault": true,
+          "locationFullAccuracyPermission": false,
+          "locationAlwaysAndWhenInUsePermission": false,
+          "locationAlwaysPermission": false,
+          "motionUsagePermission": false
         }
       ],
       [
         "expo-notifications",
-        {
-          "color": "#17C964"
-        }
+        {}
       ],
+      "expo-apple-authentication",
       "expo-sqlite"
     ],
     "experiments": {

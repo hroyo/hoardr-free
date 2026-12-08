@@ -14,7 +14,7 @@ import {
   textInputAutocapitalization,
   tint
 } from "@expo/ui/swift-ui/modifiers";
-import { colorTokens } from "@hoardr/brand";
+import { useColorSchemeName, useColorTokens } from "@hoardr/ui";
 import { PostPhotoStrip, type PostFormProps } from "./post-form-shared";
 
 export function PostForm({
@@ -26,6 +26,8 @@ export function PostForm({
   longitude,
   photos,
   busy,
+  locating,
+  locationBlocked,
   error,
   onTitleChange,
   onDescriptionChange,
@@ -34,8 +36,13 @@ export function PostForm({
   onLatitudeChange,
   onLongitudeChange,
   onPickPhotos,
+  onTakePhoto,
+  onUseArea,
+  onOpenSettings,
   onSubmit
 }: PostFormProps) {
+  const scheme = useColorSchemeName();
+  const colorTokens = useColorTokens();
   const titleState = useNativeState(title);
   const descriptionState = useNativeState(description);
   const categoryState = useNativeState(category);
@@ -45,7 +52,7 @@ export function PostForm({
   const invalid = busy || title.trim().length === 0;
 
   return (
-    <Host style={{ flex: 1 }} useViewportSizeMeasurement colorScheme="dark" seedColor={colorTokens.freeGreen}>
+    <Host style={{ flex: 1 }} useViewportSizeMeasurement colorScheme={scheme} seedColor={colorTokens.brandOrange}>
       <Form modifiers={[scrollContentBackground("hidden"), background(colorTokens.background)]}>
         <Section title="The find">
           <TextField
@@ -87,16 +94,36 @@ export function PostForm({
             onTextChange={onLongitudeChange}
             modifiers={[keyboardType("numbers-and-punctuation"), autocorrectionDisabled(), submitLabel("done")]}
           />
+          <Button
+            label={locating ? "Locating…" : "Use my area"}
+            systemImage="location"
+            onPress={onUseArea}
+            modifiers={[buttonStyle("bordered"), controlSize("large"), tint(colorTokens.scanCyan), disabled(busy || locating)]}
+          />
+          {locationBlocked ? (
+            <Button
+              label="Open Settings"
+              systemImage="gear"
+              onPress={onOpenSettings}
+              modifiers={[buttonStyle("bordered"), controlSize("large"), tint(colorTokens.scanCyan)]}
+            />
+          ) : null}
           <Text modifiers={[foregroundStyle({ type: "hierarchical", style: "secondary" }), font({ textStyle: "footnote" })]}>
             Optional. Approximate is fine — never your exact address. Both coordinates are required together.
           </Text>
         </Section>
         <Section title="Photos">
           <Button
-            label={photos.length > 0 ? `Replace photos (${photos.length}/4)` : "Add photos"}
+            label="Take photo"
+            systemImage="camera"
+            onPress={onTakePhoto}
+            modifiers={[buttonStyle("bordered"), controlSize("large"), tint(colorTokens.scanCyan), disabled(busy || photos.length >= 4)]}
+          />
+          <Button
+            label={photos.length > 0 ? `Choose photos (${photos.length}/4)` : "Add photos"}
             systemImage="photo"
             onPress={onPickPhotos}
-            modifiers={[buttonStyle("bordered"), controlSize("large"), tint(colorTokens.scanCyan), disabled(busy)]}
+            modifiers={[buttonStyle("bordered"), controlSize("large"), tint(colorTokens.scanCyan), disabled(busy || photos.length >= 4)]}
           />
           {photos.length > 0 ? (
             <RNHostView matchContents={{ vertical: true }} boundedByHost>
@@ -109,7 +136,7 @@ export function PostForm({
         </Section>
         {error ? (
           <Section>
-            <Text modifiers={[foregroundStyle(colorTokens.dangerRed), font({ textStyle: "footnote" })]}>{error}</Text>
+            <Text modifiers={[foregroundStyle(colorTokens.dangerRedText), font({ textStyle: "footnote" })]}>{error}</Text>
           </Section>
         ) : null}
         <Section>
@@ -117,7 +144,7 @@ export function PostForm({
             label={busy ? "Posting…" : "Post listing"}
             systemImage="paperplane.fill"
             onPress={onSubmit}
-            modifiers={[buttonStyle("borderedProminent"), controlSize("large"), tint(colorTokens.freeGreen), disabled(invalid)]}
+            modifiers={[buttonStyle("borderedProminent"), controlSize("large"), tint(colorTokens.brandOrange), disabled(invalid)]}
           />
         </Section>
       </Form>
