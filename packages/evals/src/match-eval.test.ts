@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { MATCH_CORPUS_LISTINGS, MATCH_CORPUS_PAIRS, MATCH_CORPUS_WANTS, personaDivergentPairs } from "./match-corpus.js";
-import { runFacetAblation, runMatchEval } from "./match-eval.js";
+import { runEmbeddingAblation, runFacetAblation, runMatchEval } from "./match-eval.js";
 
 describe("match corpus shape (M-e1)", () => {
   it("meets the minimum labeled-pair and persona-divergence floors", () => {
@@ -36,5 +36,38 @@ describe("facet + physics ablation (M-e3)", () => {
     expect(ablation.withFacets.recall).toBe(ablation.baseline.recall);
     expect((ablation.withFacets.precision ?? 0)).toBeGreaterThanOrEqual(ablation.baseline.precision ?? 0);
     expect((ablation.withFacets.agreementRate)).toBeGreaterThanOrEqual(ablation.baseline.agreementRate);
+  });
+});
+
+describe("embedding-text ablation (M-e4) — deterministic port, math only", () => {
+  it("runs both arms through assessWorth and reports similarity separation", async () => {
+    // Orthogonal-ish toy vectors: wants pointing at their relevant listing's
+    // axis; enriched text narrows the cone so irrelevant listings drift off-axis.
+    const dim = 8;
+    const port = {
+      model: "test/ablation",
+      async embedText(text: string) {
+        // hash-free toy embedding: relevant pairs share token roots; attrs text
+        // adds discriminative dimensions on axes 4-7.
+        const vector = new Array<number>(dim).fill(0);
+        for (const word of text.split(/\s+/)) {
+          const hash = [...word].reduce((acc, ch) => (acc * 31 + ch.charCodeAt(0)) | 0, 7);
+          vector[Math.abs(hash) % 4] += 1;
+          // catalog facets (single-token field names like itemType/eraStyle) push axes 4-7
+          if (/^(itemType|subcategory|brand|eraStyle|material|credenza|teak|mid_century|solid_wood|technics|dewalt|ikea|bob|stokke|aquarium|terracotta|wrought_iron|glass|brass|wool|futon|turntable|crib|stroller|welder|lumber|drill|motorcycle|aquarium)/i.test(word)) {
+            vector[4 + (Math.abs(hash) % 4)] += 1;
+          }
+        }
+        return vector;
+      }
+    };
+    const report = await runEmbeddingAblation(port as never);
+    expect(report.embeddings).toBeGreaterThan(0);
+    expect(report.model).toBe("test/ablation");
+    for (const arm of [report.titleOnly, report.withAttrs]) {
+      expect(arm.metrics.pairs).toBeGreaterThan(700);
+      expect(arm.meanSimilarityRelevant).not.toBeNull();
+      expect(arm.meanSimilarityIrrelevant).not.toBeNull();
+    }
   });
 });

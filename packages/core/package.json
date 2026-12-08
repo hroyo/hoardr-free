@@ -6,7 +6,10 @@
   "exports": {
     ".": "./src/index.ts",
     "./ports": "./src/ports/interfaces.ts",
-    "./ports/test-doubles": "./src/ports/test-doubles.ts"
+    "./ports/test-doubles": "./src/ports/test-doubles.ts",
+    "./worth": "./src/domains/demand/worth.ts",
+    "./demand-embeddings": "./src/read-models/demand-embeddings.ts",
+    "./embedding": "./src/domains/demand/embedding.ts"
   },
   "scripts": {
     "check:types": "tsc --noEmit"
