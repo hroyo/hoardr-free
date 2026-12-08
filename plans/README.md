@@ -69,18 +69,17 @@ Forward:   11-mobile-native-app.md — ACTIVE forward plan: auth hardening colla
           16's calibration evidence. Backed by the live 4-condition
           ablation in packages/evals/jev-ablation.ts.
 
-           18-taste-profile-match-engine.md — DRAFT (updated 2026-12-07; aligned
-          with docs/TASTE_MATCH_ENGINE.md + docs/FULFILLMENT_ENGINE.md): the
-          demand-side half of the loop — persisted account-scoped taste_profiles
-          (Person-level physics, dimension:value Countable Taste Ledger,
-          steerable Taste Constitution), pile-signal flush (listingId +
-          shownListingIds landed) + reasoned-pass routing (pass reason landed),
-          thin deterministic FulfillmentPort stub keeping fulfillment/services
-          decoupled from taste (worth.ts value/blend fixes + raw-category WHERE
-          removal landed), Agent Harness reranker tools (browse_local_inventory,
-          get/update_taste_profile, record_match_feedback) in /chat + MCP, and a
-          persona-divergent match + curation eval corpus. Resolves
-          TODO_TASTE_PROFILE_MATCHING.md.
+           18-taste-profile-match-engine.md — MVP SPINE LANDED (2026-12-08):
+          persisted account-scoped taste_profiles (Physics + Countable Taste
+          Ledger + Constitution), pile-signal flush + reasoned-pass routing,
+          FulfillmentPort deterministic stub consumed by the scorer
+          (feasibility gate + effort penalty), ledger-affinity shadow ranking
+          (rankScore = baseScore + α·affinity), and the full Agent Harness
+          reranker surface (search enrichment, browse_local_inventory,
+          get/update_taste_profile, record_match_feedback) in /chat + MCP.
+          Evidence: M-e3 facet ablation +3.1pt precision, M-e4 embedding-text
+          ablation negative result. Remaining: M-e5 curation eval, M-e6
+          north-star. Resolves TODO_TASTE_PROFILE_MATCHING.md.
 ```
 
 Historical wave ordering (0→1→2) is preserved in `archive/`. Do not reopen archived Wave 2 master-saga/migration items unless a human explicitly starts a new wave.

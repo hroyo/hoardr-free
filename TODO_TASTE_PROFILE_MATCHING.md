@@ -1,6 +1,6 @@
 # TODO — Taste Profile ⇄ Listing Matching
 
-**Status:** working audit — updated 2026-12-07 after landing five low-hanging-fruit foundations and aligning the taste/match architecture in `docs/TASTE_MATCH_ENGINE.md` + `plans/18-taste-profile-match-engine.md`. Owned collectively — edit as pieces land.
+**Status:** ⚠️ **LARGELY RESOLVED (2026-12-08)** — kept as an audit trail; do not treat as a work queue. Plan 18's MVP demand-side spine landed in full: taste profile entity + countable ledger + reasoned-pass routing + pile flush (`fc2fe2d`), agent reranker tools × `/chat`+MCP (`bf522a4`, `5d2bb80`), `FulfillmentPort` + facet scorer (`0d99ad9`), eval corpus + facet/embedding ablations (`35340b2`, `d52e17d`, `8be2fc3`), and ledger-affinity shadow ranking (`ed4a2b2`). Remaining open items live in `plans/18-taste-profile-match-engine.md` §8 + the unchecked list below (vision extraction → Plans 15/17, M-e5 curation eval, M-e6 north-star, objective/subjective verdict split → Plan 17).
 
 **The north star:** *a personal agent that knows what you'd bend over to pick up* — combining a **Countable Taste Ledger** (Mode A proactive alerts) with the **Hoardr Agent Harness** as an LLM reranker & relational curator (Mode B chat/MCP: *"what's good today?"*, *"modern contrast to mid-century"*).
 

@@ -1,6 +1,6 @@
 # FULFILLMENT_ENGINE — Logistics, Exchange Options & Local Services
 
-**Status:** Directional strategy & architecture doc (thin deterministic stub in MVP; third-party couriers, at-home handymen, cleaners, and escrow post-MVP).
+**Status:** Directional strategy & architecture doc. The thin deterministic MVP stub is **landed and consumed** — `packages/core/src/ports/fulfillment.ts` (`createSelfAndGiverFulfillmentPort`, `0d99ad9`) is called by `rankCandidates` for feasibility + effort scoring against `taste_profiles.physics_jsonb`. Third-party couriers, at-home handymen, cleaners, and multi-leg escrow remain post-MVP — they plug in behind `FulfillmentPort` without touching the Taste Ledger.
 **Tier:** `docs/` — narrative & design space. Separated deliberately from `docs/TASTE_MATCH_ENGINE.md` so Taste (subjective desire) and Fulfillment (physical execution, scheduling, privacy, pricing, and multi-party services) iterate independently.
 
 ---

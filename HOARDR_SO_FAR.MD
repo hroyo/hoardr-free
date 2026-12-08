@@ -415,6 +415,37 @@ Not yet built:
 - external alarm webhook in dev (`OPS_ALARM_WEBHOOK_URL` is optional and currently unset)
 - production lane deployment
 
+## 13. Demand side: taste, matching, and the agent reranker (landed 2026-12-08)
+
+The other half of the loop — matching supply to a person — is now real:
+
+- **Taste profile entity** — `taste_profiles` extended with `physics_jsonb`
+  (vehicle/crew/stairs/cleanability floors), `tag_weights_jsonb`
+  ("dimension:value" countable ledger), `constitution_jsonb` (steerable NL
+  beliefs), `signals_jsonb` (capped-200 audit log), and an idempotent flush
+  cursor. Schema pushed to dev Neon.
+- **Writers are reason-routed** (`domains/demand/taste-ledger.ts`): claims
+  pos+6, style passes neg+3 on leaf tags only, physics passes tighten physics
+  dials only, already_have records saturation, want declarations seed pos+2.
+  Mobile flushes the anonymous pile log once at signup.
+- **FulfillmentPort** — thin deterministic stub per FULFILLMENT_ENGINE.md;
+  rankCandidates drops `feasible:false` (declared physics only — learned
+  defaults never gate) and applies a bounded effort penalty.
+- **Ledger-affinity shadow ranking** — `rankScore = baseScore + α·affinity`
+  (α=0.08) reorders matches; admission stays on baseScore; recorded in
+  worthComponentsJson for shadow evaluation.
+- **Agent reranker surface** — `browse_local_inventory` + enriched
+  `search_free_stuff` (flattened catalog facets) + `get_taste_profile` /
+  `update_taste_profile` / `record_match_feedback` on /chat and MCP.
+  Corrections carry auditable provenance, never hidden chat memory.
+- **Measured, not assumed** — M-e1/M-e2 corpus (792 pairs): 97.1% agreement,
+  52% precision baseline. M-e3: facets +3.1pt precision, zero recall loss.
+  M-e4: catalog attrs in embedding text ≈ +0.001 similarity — the lever is
+  structured attrs; similarity is a rerank signal, not an admission gate.
+- **Still open** — M-e5 agent curation eval, M-e6 alert→claim north-star
+  (needs production traffic), Closed-Spine vision extraction (plans 15/17),
+  objective/subjective verdict split (plan 17), reason picker UI in wants.tsx.
+
 ## The shortest mental model
 
 Think of the system as three roles:

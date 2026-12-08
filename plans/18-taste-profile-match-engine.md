@@ -28,9 +28,9 @@ Engineering backwards from *"a personal agent that knows what you'd bend over to
 | Match pass reasons | **Landed (2026-12-07):** `pass-match` & `record-match-outcome` accept optional `reason` (`not_my_style \| too_far_or_heavy \| bad_condition \| already_have \| other`) → persisted in outbox + `outcome_events` | Route each pass reason to the right `taste_profiles` layer (style tags vs physics vs condition vs saturation) |
 | Scorer math & SQL filter | **Landed (2026-12-07):** log-scaled free-item `valueScore` + monotonic lexical/semantic blend in `worth.ts`; removed raw `listings.category` SQL WHERE gate in `match-search.ts` | Consume `catalog_projection` facets + Person Physics + Countable Taste Ledger in scorer |
 | Model image rendition | **Landed (2026-12-07):** `processListingImage` writes max-768px `model.jpg` alongside WebP variants (excluded from UI `photoResponse`) | Consumed by Plan 15/17 vision pass for closed taste enums + open `vibeTags[]` + 15-word `visualSummary` |
-| Taste profile entity | `taste_profiles` table exists (`user_id`, `strictness_policy_id`, `category_weights_json`), unwired | Extend with `physics_jsonb`, `tag_weights_jsonb`, `constitution_jsonb`, `signals_jsonb`, `updated_signal_cursor` |
-| Agent Harness reranker | `search_free_stuff` omits `catalog_projection`; prompt forbids storing taste; zero browse/taste tools | Expose `catalog_projection` + add `browse_local_inventory`, `get_taste_profile`, `update_taste_profile`, `record_match_feedback` across `/chat` + MCP |
-| Embedding text | `title + description + category + neighborhood` | Add catalog terms (`itemType`, `brand`, `eraStyle`, `material`, `visualSummary`) — structured physics stays out of embeddings |
+| Taste profile entity | **Landed (2026-12-08, `fc2fe2d`):** `taste_profiles` extended (`physics_jsonb`, `tag_weights_jsonb`, `constitution_jsonb`, `signals_jsonb`, `updated_signal_cursor` — pushed to dev Neon) + `taste-ledger.ts` reason routing + pile flush + want-declaration seed | — |
+| Agent Harness reranker | **Landed (2026-12-08, `bf522a4` + `5d2bb80`):** `search_free_stuff` carries flattened catalog facets; `browse_local_inventory` + `get_taste_profile` + `update_taste_profile` + `record_match_feedback` live on `/chat` + MCP; `workflow.ts` taste line now points at `update_taste_profile` as the auditable destination | — |
+| Embedding text | **Landed (2026-12-08, `0d99ad9`):** `itemType`/`subcategory`/`brand`/`eraStyle`/`material` in `embeddingTextForListing`; `catalogAttrs` in `listingContentHash` → re-embed on re-projection. **M-e4 measured:** enrichment moves cosine similarity by ~0.001 — kept for hash-correctness, not a quality lever | — |
 | Eval corpus | None | Labeled want↔listing + ~25 persona-divergent pairs + conversational curation prompts |
 
 ## 3. The taste profile entity (`UserTasteDocument`)
@@ -101,7 +101,7 @@ Expose the **same structured substrate** to both the first-party `WorkflowAgent`
 
 ## 6. Embedding-Text Enrichment & Profile Ranking Policy
 
-- **Listing embedding text** (`embeddingTextForListing`): add `itemType`, `subcategory`, `brand`, `eraStyle`, `material`, `conditionGrade` (and `visualSummary` when present), extending `listingContentHash` inputs so listings re-embed cleanly on verdict completion.
+- **Listing embedding text** (`embeddingTextForListing`): `itemType`, `subcategory`, `brand`, `eraStyle`, `material` landed (`0d99ad9`) with `catalogAttrs` in `listingContentHash` → re-embed on re-projection. **M-e4 measured (`8be2fc3`):** enriched text moves cosine similarity ~0.001 — catalog quality lives in the *structured* attrs, not embedded text; semantic similarity is a rerank signal, not an admission gate (0.514 mean irrelevant-pair similarity kills absolute thresholds).
 - **Want embedding text** (`embeddingTextForWant`): query + taxonomy tokens only — **physics/effort and negations stay structured, never embedded**.
 - **Proactive Mode A admission vs. ranking (Phase 1 conservative policy):**
   - Keep explicit `Want` + `baseScore` (now including facet & physics fit) as the admission gate for proactive alerts in Phase 1; `rankScore = baseScore + α·ledgerAffinity(listingTags)` reorders alerts/feeds and is evaluated shadow-style first.
@@ -120,12 +120,12 @@ Following Plan 13/16 machinery (corpus-hash-pinned artifacts, report-first):
 
 ## 8. Execution Order
 
-1. **Quickest live win:** Enrich `search_free_stuff` with `catalog_projection` + add `browse_local_inventory` in `/chat` & MCP (zero DB migration — unlocks *"what's good today?"* immediately).
-2. **M-e1 + M-e2:** Labeled match + persona-divergent eval corpus and replay harness (**before tuning any scorer weights**).
-3. **§3 Profile entity + writers:** Extend `taste_profiles` (`physics_jsonb`, `tag_weights_jsonb`, `constitution_jsonb`, `signals_jsonb`, cursor) + pile flush + reasoned-pass routing + `get_taste_profile`/`update_taste_profile`/`record_match_feedback` tools.
-4. **§4 + §6 `FulfillmentPort` stub + facet scorer + embedding enrichment:** Implement the ~50-line deterministic `SelfAndGiverFulfillmentEngine` behind `FulfillmentPort`, wire it into `worth.ts`/`match-search.ts` alongside `tag_weights_jsonb`, and enrich `embeddingTextForListing`.
-5. **M-e3 / M-e4 / M-e5 ablations** → tune α and penalties on measured evidence → ship ledger ranking report-first behind policy flag.
-6. **M-e6** north-star `alert→claim` metric.
+1. ✅ **`bf522a4`** — `search_free_stuff` enriched + `browse_local_inventory` in `/chat` & MCP.
+2. ✅ **`35340b2` + `464942f`** — M-e1 corpus (24 wants × 33 listings = 792 pairs, 576 persona-divergent) + M-e2 replay harness; baseline: 97.1% agreement / 52% precision.
+3. ✅ **`fc2fe2d` + `5d2bb80`** — §3 profile entity + countable ledger (reason routing) + pile flush + the three reranker tools.
+4. ✅ **`0d99ad9`** — `FulfillmentPort` deterministic stub consumed by `rankCandidates` (feasibility gate on declared physics + bounded effort penalty) + embedding enrichment.
+5. 🟡 **Partial:** M-e3 (`d52e17d`) measured facets: +3.1pt precision, 0 FNs; M-e4 (`8be2fc3`) measured embedding text: **negative result** (attrs-in-text ≈ +0.001 similarity — the lever is structured attrs, not embedded text; semantic similarity is a rerank signal, not a gate — supports §6's rankScore design). `ed4a2b2` landed `rankScore = baseScore + α·ledgerAffinity` shadow ordering (α=0.08, recorded in `worthComponentsJson`). **Remaining:** M-e5 agent curation eval.
+6. ⏳ **M-e6** north-star `alert→claim` — needs production traffic.
 
 ## 9. Verification Gate
 

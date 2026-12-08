@@ -172,7 +172,7 @@ The Taste & Match Engine never hardcodes logistics routing or service pricing; i
 
 1. **Ingest & Tagging (once per city, ~$0.03/day total):** 94 SF listings scraped → Tier-0 vetoes kill 38 at $0 (write-pass records facts, never gates) → Objective Judge + extraction on `model.jpg` + text produces **44 eligible listings**, each carrying closed spine enums + open `vibeTags[]` + 15-word `visualSummary` in `listings.attrs`.
 2. **Cold-Start Pile (0 friction):** Maya taps 4 photos (walnut side table, teak chair, ceramic pour-over, minimalist steel stool) and skips a bulky microfiber sofa + IKEA Lack table. Mobile logs `{ listingId, shownListingIds }` and flushes on signup → server initializes Maya's **Taste Ledger** (`aestheticStyle:mid_century +4`, `material:solid_wood +4`, `craftTier:solid_craft +5`, `silhouette:sleek_low_profile +4`, `aestheticStyle:minimalist +2`).
-3. **Mode A — Proactive Alert (`$0` LLM, `<15ms`):** Maya declares `"living room lamp or side table"` (SF Mission, 5 mi). SQL filters out `cleanability: hard_to_sanitize` (mattresses/unwashable items) and out-of-radius → deterministic scorer boosts a matte-black steel arc lamp (`car_fit`, `porch_pickup`, `wipe_or_dishwasher`, `zero_work`, `solid_craft`, `minimalist`, `$180` comp → **0.88**) and walnut side table (**0.84**), while suppressing a `$15` IKEA Lack table (`budget_flatpack` → **0.51**). Receipt: **"94 scanned · 2 worth your time."**
+3. **Mode A — Proactive Alert (`$0` LLM, `<15ms`):** Maya declares `"living room lamp or side table"` (SF Mission, 5 mi). SQL filters out `cleanability: hard_to_sanitize` (mattresses/unwashable items) and out-of-radius → deterministic scorer boosts a matte-black steel arc lamp (`car_fit`, `porch_held_contactless`, `wipe_or_dishwasher`, `zero_work`, `solid_craft`, `minimalist`, `$180` comp → **0.88**) and walnut side table (**0.84**), while suppressing a `$15` IKEA Lack table (`budget_flatpack` → **0.51**). Receipt: **"94 scanned · 2 worth your time."**
 4. **Reasoned Pass:** Maya passes a `$600` teak dining table with `reason: "too_far_or_heavy"` → tightens `truck_required` physics penalty **without** hurting `mid_century` or `solid_wood`. Passing a Victorian mirror with `reason: "not_my_style"` adds negative weight only to `antique_ornate` / `ornate_detailed`.
 5. **Mode B — Agent Harness Reranker (~2s, ~$0.002):** Maya asks in `/chat` (or Claude MCP): *"What's good today? Especially anything that pairs with my mid-century walnut credenza and creates a modern contrast."*
    - Agent calls `get_taste_profile()` + `browse_local_inventory({ sinceHours: 24, maxSizeClass: "car_fit", maxDistanceKm: 10, limit: 60 })` → receives **36 compact cards (~2.2K tokens total)**.
@@ -191,8 +191,10 @@ The Taste & Match Engine never hardcodes logistics routing or service pricing; i
 - [x] **Removed hard SQL WHERE gate on raw `listings.category`** in `match-search.ts`.
 
 ### Next MVP Steps (tracked in `plans/18-taste-profile-match-engine.md`)
-- [ ] Surface `catalog_projection` fields in `search_free_stuff` + add `browse_local_inventory` (`sinceHours`, facets, `limit: 60`) in `apps/api/src/agent-chat/tools.ts` + MCP.
-- [ ] Add `physics_jsonb`, `tag_weights_jsonb` (`dimension:value` Taste Ledger), and `constitution_jsonb` on `taste_profiles` + pile flush + reasoned-pass writers.
-- [ ] Add `get_taste_profile`, `update_taste_profile`, and `record_match_feedback` to `/chat` + MCP.
+- [x] Surfaced `catalog_projection` facets in `search_free_stuff` + `browse_local_inventory` (`sinceHours`, facets, `limit: 60`) in `/chat` + MCP (`bf522a4`).
+- [x] `physics_jsonb`, `tag_weights_jsonb` (`dimension:value` Taste Ledger), `constitution_jsonb`, `signals_jsonb` + cursor on `taste_profiles` — schema pushed to dev Neon; reason-routed writers + pile flush landed (`fc2fe2d`).
+- [x] `get_taste_profile`, `update_taste_profile`, `record_match_feedback` live in `/chat` + MCP (`5d2bb80`).
+- [x] `FulfillmentPort` deterministic stub consumed by the scorer (`0d99ad9`) + ledger-affinity shadow ranking `rankScore = baseScore + α·affinity` (`ed4a2b2`).
+- [x] Persona-divergent match eval built (M-e1/M-e2: 792 pairs, `35340b2`) + facet ablation measured (M-e3: +3.1pt precision, `d52e17d`) + embedding-text ablation measured (M-e4: negative result — attrs-in-text ≈ +0.001 similarity, `8be2fc3`).
 - [ ] Add Closed Spine taste enums + open `vibeTags[]` + `visualSummary` to listing vision extraction (Plan 15/17 producer → verifier pass over `model.jpg`).
-- [ ] Build persona-divergent match + conversational curation eval suite before tuning scorer weights.
+- [ ] M-e5 conversational curation eval over frozen snapshot; M-e6 alert→claim north-star.
