@@ -391,7 +391,11 @@ function inferPickupStyle(text: string): CatalogExtraction["logistics"]["pickupS
 }
 
 function inferDeadline(text: string): { urgency: CatalogExtraction["logistics"]["urgency"]; deadlineText: string | null } {
-  const deadline = /\b((?:must|needs?\s+to|has\s+to)\s+(?:go|be\s+gone|be\s+out)(?:\s+by|\s+before)?[^.\n;]{0,80})/i.exec(text);
+  // deadlineText is the source phrase, not the sentence's tail: a by/before
+  // clause is captured (bounded to 40 chars and ending at a clause break);
+  // bare "must go"/"needs to be out" is the phrase alone — swallowing the
+  // rest of the sentence once produced "Must go Solid oak end table FREE".
+  const deadline = /\b((?:must|needs?\s+to|has\s+to)\s+(?:go|be\s+gone|be\s+out)(?:\s+(?:by|before)\s+[^.\n;,!?]{1,40})?)/i.exec(text);
   if (deadline?.[1]) return { urgency: "deadline", deadlineText: deadline[1].trim().slice(0, 120) };
   if (/\bmoving\s+(?:out|sale)\b/i.test(text)) return { urgency: "soon", deadlineText: null };
   return { urgency: "unknown", deadlineText: null };
