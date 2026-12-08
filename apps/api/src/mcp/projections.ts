@@ -48,7 +48,6 @@ export type AgentMatchProjection = {
   status: string;
   score: number;
   worthExplanation: string;
-  fairValueCents?: { low: number; high: number };
   dealMarginCents?: number;
   distanceMeters?: number;
   category?: string;
@@ -84,9 +83,6 @@ export function projectMatchesForAgent(
         status: match.status,
         score: match.score,
         worthExplanation: match.worthExplanation,
-        ...(verdict && verdict.fairValueHighCents > 0
-          ? { fairValueCents: { low: verdict.fairValueLowCents, high: verdict.fairValueHighCents } }
-          : {}),
         ...(details.dealMarginCents !== undefined ? { dealMarginCents: details.dealMarginCents } : {}),
         ...(match.distanceMeters !== undefined ? { distanceMeters: match.distanceMeters } : {}),
         ...(listing.category ? { category: listing.category } : {}),

@@ -42,8 +42,6 @@ export type AgentVerdictSummary = {
   listingId: string;
   verdict: string;
   worthExplanation: string;
-  fairValueLowCents: number;
-  fairValueHighCents: number;
   conditionGrade: string;
 };
 
@@ -55,11 +53,9 @@ export async function latestVerdictsForListings(client: HoardrDbClient, listingI
     listing_id: string;
     verdict: string;
     worth_explanation: string;
-    fair_value_low_cents: number;
-    fair_value_high_cents: number;
     condition_grade: string;
   }>>`
-    select distinct on (listing_id) listing_id, verdict, worth_explanation, fair_value_low_cents, fair_value_high_cents, condition_grade
+    select distinct on (listing_id) listing_id, verdict, worth_explanation, condition_grade
     from verdicts
     where listing_id = any(${listingIds})
     order by listing_id, created_at desc
@@ -69,8 +65,6 @@ export async function latestVerdictsForListings(client: HoardrDbClient, listingI
       listingId: row.listing_id,
       verdict: row.verdict,
       worthExplanation: row.worth_explanation,
-      fairValueLowCents: row.fair_value_low_cents,
-      fairValueHighCents: row.fair_value_high_cents,
       conditionGrade: row.condition_grade
     });
   }

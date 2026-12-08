@@ -32,8 +32,6 @@ function answers(overrides: FixtureTier1Overrides): Tier1BatteryAnswers {
   return {
     normalizedCategory: legacyCategory,
     conditionGrade: "unknown",
-    estimatedFairValueLowCents: 0,
-    estimatedFairValueHighCents: 0,
     confidence: 0.5,
     evidenceSufficient: true,
     injectionAttempt: false,
@@ -47,12 +45,10 @@ function answers(overrides: FixtureTier1Overrides): Tier1BatteryAnswers {
   };
 }
 
-function keeperAnswers(category: string, low: number, high: number, grade: Tier1BatteryAnswers["conditionGrade"] = "good"): Tier1BatteryAnswers {
+function keeperAnswers(category: string, _low: number, _high: number, grade: Tier1BatteryAnswers["conditionGrade"] = "good"): Tier1BatteryAnswers {
   return answers({
     normalizedCategory: category,
     conditionGrade: grade,
-    estimatedFairValueLowCents: low,
-    estimatedFairValueHighCents: high,
     confidence: 0.85,
     evidenceSufficient: true,
     notes: `Well-evidenced ${category} in ${grade} condition.`
@@ -90,8 +86,6 @@ function catalogKeeperAnswers(
 ): Tier1BatteryAnswers {
   return answers({
     conditionGrade: grade,
-    estimatedFairValueLowCents: low,
-    estimatedFairValueHighCents: high,
     confidence: 0.85,
     evidenceSufficient: true,
     catalog: catalogExtraction(itemType, extraction),
@@ -530,8 +524,6 @@ const GOLDEN_BASE_FIXTURES: GoldenFixture[] = [
     listing: evidenced("Unusual carved wooden object", "Unusual carved wooden object from an estate, not sure what it was originally used for, interesting shape and solid feel."),
     cannedTier1: answers({
       conditionGrade: "unknown",
-      estimatedFairValueLowCents: 500,
-      estimatedFairValueHighCents: 4_000,
       confidence: 0.32,
       evidenceSufficient: false,
       catalog: catalogExtraction("miscellaneous", {

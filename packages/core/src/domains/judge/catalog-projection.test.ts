@@ -29,15 +29,13 @@ function extraction(overrides: {
   };
 }
 
-function verdict(structuredAttributesJson: Record<string, unknown>, fairValueHighCents = 9_000): JudgeVerdictRecord {
+function verdict(structuredAttributesJson: Record<string, unknown>): JudgeVerdictRecord {
   return {
     id: "ver_projection_test",
     listingId: "lst_projection_test",
     policyVersionId: "pol_projection_test",
     verdict: "keeper",
     confidence: 0.9,
-    fairValueLowCents: 3_000,
-    fairValueHighCents,
     conditionGrade: "good",
     scamRisk: 0.05,
     structuredAttributesJson,
@@ -80,7 +78,6 @@ describe("catalog projection", () => {
     const projection = projectCatalogExtraction({
       extraction: catalog,
       listing: listingWindow,
-      verdict: { fairValueHighCents: 9_000 },
       now: "2026-12-07T12:00:00.000Z"
     });
 
@@ -105,7 +102,6 @@ describe("catalog projection", () => {
       originalPriceCents: 19_900
     });
     expect(projection.value.logisticsEffortScore).toBeCloseTo(0.55);
-    expect(projection.value.valueDensityScore).toBeCloseTo(90 / 0.55);
     expect(projection.value.scarcityClass).toBe("normal");
     expect(projection.value.freshnessHeatScore).toBeCloseTo(0.5);
     expect(projection.composition).toEqual({ bundleAffinityKeys: [] });
@@ -116,7 +112,6 @@ describe("catalog projection", () => {
     const projection = projectCatalogExtraction({
       extraction: extraction({ itemType: "miscellaneous" }),
       listing: listingWindow,
-      verdict: { fairValueHighCents: 0 },
       now: "2026-12-07T12:00:00.000Z"
     });
 
@@ -125,14 +120,12 @@ describe("catalog projection", () => {
     expect(projection.attrs).toEqual({});
     expect(projection.value.scarcityClass).toBe("unknown");
     expect(projection.value).not.toHaveProperty("logisticsEffortScore");
-    expect(projection.value).not.toHaveProperty("valueDensityScore");
   });
 
   it("derives nursery composition hooks without assembling bundles", () => {
     const projection = projectCatalogExtraction({
       extraction: extraction({ itemType: "furniture.sleeping.crib" }),
       listing: listingWindow,
-      verdict: { fairValueHighCents: 12_000 },
       now: "2026-12-07T12:00:00.000Z"
     });
 

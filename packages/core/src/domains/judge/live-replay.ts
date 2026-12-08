@@ -78,8 +78,6 @@ export type LiveGoldenReplayArtifact = {
 const MODEL_ANSWER_KEYS = [
   "normalizedCategory",
   "conditionGrade",
-  "estimatedFairValueLowCents",
-  "estimatedFairValueHighCents",
   "offersLiveAnimal",
   "modelConfidence",
   "evidenceSufficient",

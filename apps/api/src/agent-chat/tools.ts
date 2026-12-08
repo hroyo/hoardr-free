@@ -178,7 +178,6 @@ export async function searchFreeStuffStep(args: z.infer<typeof searchInputSchema
       verdict: verdict?.verdict ?? "unjudged",
       worth: verdict?.worthExplanation || undefined,
       condition: verdict?.conditionGrade,
-      fairValueCents: verdict && verdict.fairValueHighCents > 0 ? { low: verdict.fairValueLowCents, high: verdict.fairValueHighCents } : undefined,
       category: listing.category ?? undefined,
       neighborhood: listing.neighborhood ?? undefined,
       ...catalogCardFields(projections.get(listing.id))
@@ -467,7 +466,6 @@ export async function browseLocalInventoryStep(args: z.infer<typeof browseInvent
     verdict: "keeper",
     worth: row.worthExplanation || undefined,
     condition: row.conditionGrade,
-    fairValueCents: row.fairValueHighCents > 0 ? { low: row.fairValueLowCents, high: row.fairValueHighCents } : undefined,
     category: row.category ?? undefined,
     neighborhood: row.neighborhood ?? undefined,
     distanceKm: row.distanceMeters !== null ? Math.round(row.distanceMeters / 100) / 10 : undefined,

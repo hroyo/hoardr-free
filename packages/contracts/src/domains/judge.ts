@@ -10,8 +10,6 @@ export const JudgeVerdictSchema = z.object({
   listingId: ListingIdSchema,
   policyVersionId: PolicyVersionIdSchema,
   verdict: z.enum(["keeper", "reject", "needs_review"]),
-  fairValueLowCents: z.number().int().nonnegative(),
-  fairValueHighCents: z.number().int().nonnegative(),
   conditionGrade: ConditionGradeSchema,
   structuredAttributesJson: z.record(z.string(), z.unknown()).default({}),
   worthExplanation: z.string().min(1),

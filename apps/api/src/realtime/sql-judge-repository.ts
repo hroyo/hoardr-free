@@ -19,8 +19,6 @@ type VerdictRow = {
   policy_version_id: string;
   verdict: JudgeVerdict["verdict"];
   confidence: number;
-  fair_value_low_cents: number;
-  fair_value_high_cents: number;
   condition_grade: JudgeVerdict["conditionGrade"];
   scam_risk: number;
   structured_attributes_json: Record<string, unknown> | string;
@@ -69,8 +67,6 @@ function asVerdict(row: VerdictRow): JudgeVerdictRecord {
     policyVersionId: row.policy_version_id as JudgeVerdict["policyVersionId"],
     verdict: row.verdict,
     confidence: row.confidence,
-    fairValueLowCents: row.fair_value_low_cents,
-    fairValueHighCents: row.fair_value_high_cents,
     conditionGrade: row.condition_grade,
     scamRisk: row.scam_risk,
     structuredAttributesJson: jsonObject(row.structured_attributes_json),
@@ -122,7 +118,7 @@ export class SqlJudgeRepository implements JudgeRepository {
 
   async findVerdict(listingId: string, policyVersionId: string): Promise<JudgeVerdictRecord | undefined> {
     const rows = await this.sql<VerdictRow[]>`
-      select id, listing_id, policy_version_id, verdict, confidence, fair_value_low_cents, fair_value_high_cents,
+      select id, listing_id, policy_version_id, verdict, confidence,
         condition_grade, scam_risk, structured_attributes_json, worth_explanation, model_cost_micros, created_at
       from verdicts
       where listing_id = ${listingId} and policy_version_id = ${policyVersionId}
@@ -149,11 +145,11 @@ export class SqlJudgeRepository implements JudgeRepository {
     const run = async (sql: HoardrDbClient["sql"]) => {
       await sql`
         insert into verdicts (
-          id, listing_id, policy_version_id, verdict, confidence, fair_value_low_cents, fair_value_high_cents,
+          id, listing_id, policy_version_id, verdict, confidence,
           condition_grade, scam_risk, structured_attributes_json, worth_explanation, model_cost_micros, created_at
         ) values (
           ${input.verdict.id}, ${input.verdict.listingId}, ${input.verdict.policyVersionId}, ${input.verdict.verdict}, ${input.verdict.confidence},
-          ${input.verdict.fairValueLowCents}, ${input.verdict.fairValueHighCents}, ${input.verdict.conditionGrade}, ${input.verdict.scamRisk},
+          ${input.verdict.conditionGrade}, ${input.verdict.scamRisk},
           ${JSON.stringify(input.verdict.structuredAttributesJson)}::jsonb, ${input.verdict.worthExplanation}, ${input.verdict.modelCostMicros}, ${input.verdict.createdAt}
         )
         on conflict (listing_id, policy_version_id) do nothing
@@ -182,7 +178,7 @@ export class SqlJudgeRepository implements JudgeRepository {
       evidence_refs: string[] | string | null;
       receipt_created_at: Date | null;
     }>>`
-      select v.id, v.listing_id, v.policy_version_id, v.verdict, v.confidence, v.fair_value_low_cents, v.fair_value_high_cents,
+      select v.id, v.listing_id, v.policy_version_id, v.verdict, v.confidence,
         v.condition_grade, v.scam_risk, v.structured_attributes_json, v.worth_explanation, v.model_cost_micros, v.created_at,
         r.id as receipt_id, r.typed_answers_json, r.deterministic_checks_json, r.veto_reasons, r.evidence_refs, r.created_at as receipt_created_at
       from verdicts v

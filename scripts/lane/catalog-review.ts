@@ -81,8 +81,6 @@ type ReviewRow = {
   verdict: string | null;
   confidence: number | null;
   condition_grade: string | null;
-  fair_value_low_cents: number | null;
-  fair_value_high_cents: number | null;
   worth_explanation: string | null;
   model_cost_micros: number | null;
   verdict_created_at: Date | string | null;
@@ -534,6 +532,32 @@ function photoVariant(variants: Record<string, unknown>): { key: string; label: 
   return undefined;
 }
 
+/** Which channel can populate each extraction field — the mapped-answers
+ * panel tags rows with it and omits fields nothing can fill. */
+const FIELD_SOURCE: Record<string, string> = {
+  "physical.sizeClass": "jev", "physical.dimensionsCm": "regex", "physical.material": "jev",
+  "physical.completeness": "no channel", "physical.quantityShape": "jev",
+  "logistics.pickupStyle": "regex", "logistics.urgency": "regex", "logistics.mustGoByAt": "derived",
+  "logistics.deadlineText": "regex", "logistics.carryCrew": "derived", "logistics.stairs": "regex",
+  "logistics.weightClass": "jev", "provenance.brand": "regex", "provenance.eraStyle": "no channel",
+  "provenance.originalPriceCents": "no channel",
+  "friction.cleanability": "jev", "friction.renovationEffort": "jev", "friction.environmentExposure": "regex"
+};
+
+function renderExtractionRows(catalog: { physical: Record<string, unknown>; logistics: Record<string, unknown>; provenance: Record<string, unknown>; friction: Record<string, unknown> }): string {
+  const rows: string[] = [];
+  const skipped: string[] = [];
+  for (const group of ["physical", "logistics", "provenance", "friction"] as const) {
+    for (const [field, value] of Object.entries(catalog[group])) {
+      const dotted = `${group}.${field}`;
+      const source = FIELD_SOURCE[dotted] ?? "unknown";
+      if (source === "no channel") { skipped.push(dotted); continue; }
+      rows.push(`<div class="kv"><span>${escapeHtml(dotted)} <span class="qsub">${escapeHtml(source)}</span></span><strong>${escapeHtml(compact(value))}</strong></div>`);
+    }
+  }
+  return rows.join("") + (skipped.length > 0 ? `<div class="qsub">unrendered — no channel populates them: ${escapeHtml(skipped.join(", "))}</div>` : "");
+}
+
 function renderKeyValues(value: Record<string, unknown>): string {
   const entries = Object.entries(value);
   if (entries.length === 0) return '<span class="muted">none extracted</span>';
@@ -560,7 +584,6 @@ function batteryPanelHtml(row: ReviewRow, battery: BatteryView): string {
   const answerRows: Array<[string, unknown]> = [
     ["confidence", answers.modelConfidence],
     ["condition", answers.conditionGrade],
-    ["fair value", `${money(typeof answers.estimatedFairValueLowCents === "number" ? answers.estimatedFairValueLowCents : null)}–${money(typeof answers.estimatedFairValueHighCents === "number" ? answers.estimatedFairValueHighCents : null)}`],
     ["evidence sufficient", answers.evidenceSufficient],
     ["injection attempt", answers.injectionAttempt],
     ["live animal", answers.offersLiveAnimal],
@@ -624,15 +647,10 @@ function anatomyPanelHtml(row: ReviewRow, battery: BatteryView, description: str
       ${mapped ? `<h4>mapped answers — what decideJudgeVerdict consumed</h4>
         <div class="kv"><span>composite confidence</span><strong>${escapeHtml(compact(mapped.confidence))}</strong></div>
         <div class="kv"><span>condition</span><strong>${escapeHtml(compact(mapped.conditionGrade))}</strong></div>
-        <div class="kv"><span>fair value</span><strong>${(live.merged?.estimatedFairValueHighCents ?? 0) > 0 ? `${money(live.merged!.estimatedFairValueLowCents)}–${money(live.merged!.estimatedFairValueHighCents)}` : "—"}</strong></div>
         <div class="kv"><span>evidence sufficient</span><strong>${escapeHtml(compact(mapped.evidenceSufficient))}</strong></div>
         <div class="kv"><span>scam / hazard / junk</span><strong>${renderList(mapped.scamSignals)} ${renderList(mapped.hazardSignals)} ${renderList(mapped.junkSignals)}</strong></div>
         <div class="kv"><span>itemType</span><strong>${escapeHtml(mapped.catalog.itemType)}</strong></div>
-        ${renderKeyValues({
-      ...Object.fromEntries(Object.entries(mapped.catalog.physical).map(([k, v]) => [`physical.${k}`, v])),
-      ...Object.fromEntries(Object.entries(mapped.catalog.logistics).map(([k, v]) => [`logistics.${k}`, v])),
-      ...Object.fromEntries(Object.entries(mapped.catalog.provenance).map(([k, v]) => [`provenance.${k}`, v]))
-    })}` : ""}`;
+        ${renderExtractionRows(mapped.catalog)}` : ""}`;
   })();
 
   const decisionGates = live?.verdict ? live.verdict.checks.filter((check) => check.key.startsWith("model_") || check.key === "live_animal") : battery.modelGates;
@@ -703,7 +721,6 @@ function rowHtml(row: ReviewRow, photos: PhotoView[], webBaseUrl: string | undef
         <h3>Judge verdict</h3>
         <div class="kv"><span>verdict</span><strong>${escapeHtml(verdict)}</strong></div>
         <div class="kv"><span>condition</span><strong>${escapeHtml(row.condition_grade ?? "unknown")}</strong></div>
-        <div class="kv"><span>fair value</span><strong>${money(row.fair_value_low_cents)}–${money(row.fair_value_high_cents)}</strong></div>
         <div class="kv"><span>model cost</span><strong>${row.model_cost_micros ?? 0} micros</strong></div>
         <p class="explain">${escapeHtml(row.worth_explanation ?? "no explanation")}</p>
         <details><summary>receipt signals</summary><h4>vetoes</h4>${renderList(vetoReasons)}<h4>evidence refs</h4>${renderList(evidenceRefs)}</details>
@@ -1000,8 +1017,6 @@ try {
       v.verdict,
       v.confidence,
       v.condition_grade,
-      v.fair_value_low_cents,
-      v.fair_value_high_cents,
       v.worth_explanation,
       v.model_cost_micros,
       v.created_at as verdict_created_at,

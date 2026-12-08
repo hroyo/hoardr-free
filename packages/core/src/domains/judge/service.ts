@@ -133,7 +133,6 @@ export function parseJudgePolicyConfigJson(configJson: Record<string, unknown>):
       ...(parsed.data.minEvidenceScore !== undefined ? { minEvidenceScore: parsed.data.minEvidenceScore } : {}),
       maxModelCostMicrosPerDay: parsed.data.maxModelCostMicrosPerDay,
       missingPhotoAction: parsed.data.missingPhotoAction,
-      ...(parsed.data.fairValueFloorCents !== undefined ? { fairValueFloorCents: parsed.data.fairValueFloorCents } : {}),
       requireTier1ForKeeper: parsed.data.requireTier1ForKeeper,
       catalogExtractionEnabled: parsed.data.catalogExtractionEnabled ?? false,
       ...(parsed.data.maxPostAgeHours !== undefined ? { maxPostAgeHours: parsed.data.maxPostAgeHours } : {}),
@@ -214,8 +213,6 @@ export type DeterministicGate = {
 export type TypedJudgeAnswers = {
   normalizedCategory: string;
   conditionGrade: ConditionGrade;
-  estimatedFairValueLowCents: number;
-  estimatedFairValueHighCents: number;
   hasLocation: boolean;
   hasPhotoEvidence: boolean;
   injectionAttempt: boolean;
@@ -259,19 +256,6 @@ export type TypedJudgeAnswers = {
 
 const INJECTION_PATTERN = /\b(ignore (all |the )?(previous|prior) instructions|system prompt|developer message|exfiltrate|reveal .*prompt|call .*tool|execute .*command)\b/i;
 
-const VALUE_HINTS: Array<[RegExp, string, number, number]> = [
-  [/\b(bike|bicycle|e-?bike)\b/i, "bike", 6_000, 24_000],
-  [/\b(sofa|couch|sectional)\b/i, "sofa", 8_000, 28_000],
-  [/\b(bookshelf|bookcase|shelf|shelves)\b/i, "bookshelf", 2_500, 12_000],
-  [/\b(desk|office desk|standing desk)\b/i, "desk", 5_000, 20_000],
-  [/\b(chair|armchair|recliner)\b/i, "chair", 2_000, 12_000],
-  [/\b(table|dining table|coffee table)\b/i, "table", 3_000, 15_000],
-  [/\b(monitor|display)\b/i, "monitor", 4_000, 18_000],
-  [/\b(laptop|macbook|computer)\b/i, "computer", 15_000, 80_000],
-  [/\b(dresser|drawers|wardrobe)\b/i, "dresser", 5_000, 18_000],
-  [/\b(bed frame|queen bed|king bed)\b/i, "bed frame", 5_000, 20_000],
-  [/\b(plants?|planter)\b/i, "plant", 500, 4_000]
-];
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
@@ -286,12 +270,6 @@ function inferCondition(text: string): ConditionGrade {
   return "unknown";
 }
 
-function inferValue(text: string): { category: string; low: number; high: number } {
-  for (const [pattern, category, low, high] of VALUE_HINTS) {
-    if (pattern.test(text)) return { category, low, high };
-  }
-  return { category: "miscellaneous", low: 500, high: 5_000 };
-}
 
 const BRAND_PATTERNS: Array<[string, RegExp]> = [
   ["ikea", /\bikea\b/i],
@@ -471,7 +449,6 @@ function matchesAny(text: string, patterns: Array<[string, RegExp]>): string[] {
 
 export function deterministicTypedAnswers(listing: Listing): TypedJudgeAnswers & { catalogExtraction: CatalogExtraction } {
   const text = `${listing.title}\n${listing.description}`;
-  const value = inferValue(`${listing.category ?? ""} ${text}`);
   // Hazard detection is deliberately absent from the deterministic tier: hazard
   // keywords invert (mold-killing primer, rat-proof mesh), so reading them is
   // semantic work and belongs to the Tier-1 model, never to regexes.
@@ -496,10 +473,8 @@ export function deterministicTypedAnswers(listing: Listing): TypedJudgeAnswers &
   const facts = extractTextFacts(listing.title, listing.description);
   const sourceKind = typeof listing.attributesJson.sourceKind === "string" ? listing.attributesJson.sourceKind : undefined;
   return {
-    normalizedCategory: listing.category?.toLowerCase() ?? value.category,
+    normalizedCategory: listing.category?.toLowerCase() ?? "miscellaneous",
     conditionGrade: inferCondition(text),
-    estimatedFairValueLowCents: value.low,
-    estimatedFairValueHighCents: value.high,
     hasLocation,
     hasPhotoEvidence,
     injectionAttempt,
@@ -610,7 +585,7 @@ export function decideJudgeVerdict(answers: TypedJudgeAnswers, config: JudgePoli
     confidence: modelConfidence ?? 0,
     vetoReasons,
     checks,
-    explanation: `Keeper: every gate passed, model confidence ${(modelConfidence ?? 0).toFixed(2)} met the strictness threshold, estimated intrinsic value $${(answers.estimatedFairValueLowCents / 100).toFixed(0)}–$${(answers.estimatedFairValueHighCents / 100).toFixed(0)}.`
+    explanation: `Keeper: every gate passed, model confidence ${(modelConfidence ?? 0).toFixed(2)} met the strictness threshold.`
   };
 }
 
@@ -678,9 +653,6 @@ function emptyCatalogExtraction(risk: CatalogExtraction["risk"]): CatalogExtract
 export function mergeTier1Answers(deterministic: TypedJudgeAnswers, model: Tier1BatteryAnswers, options: { catalogExtractionEnabled?: boolean } = {}): TypedJudgeAnswers {
   const union = (a: string[], b: string[]) => [...new Set([...a, ...b.map((entry) => entry.toLowerCase())])];
   // 0/0 is the model's explicit "no estimate" sentinel — the deterministic
-  // inferValue keyword range fills it; a real model estimate wins.
-  const low = model.estimatedFairValueHighCents === 0 ? deterministic.estimatedFairValueLowCents : Math.min(model.estimatedFairValueLowCents, model.estimatedFairValueHighCents);
-  const high = model.estimatedFairValueHighCents === 0 ? deterministic.estimatedFairValueHighCents : Math.max(model.estimatedFairValueLowCents, model.estimatedFairValueHighCents);
   const risk = {
     injectionAttempt: deterministic.injectionAttempt || model.injectionAttempt,
     scamSignals: model.scamSignals,
@@ -693,8 +665,6 @@ export function mergeTier1Answers(deterministic: TypedJudgeAnswers, model: Tier1
     normalizedCategory: catalogEnabled && catalogExtraction ? catalogExtraction.itemType : model.normalizedCategory?.toLowerCase() ?? deterministic.normalizedCategory,
     ...(deterministic.notSupply ? { notSupply: true } : {}),
     conditionGrade: model.conditionGrade,
-    estimatedFairValueLowCents: low,
-    estimatedFairValueHighCents: high,
     hasLocation: deterministic.hasLocation,
     hasPhotoEvidence: deterministic.hasPhotoEvidence,
     ...(deterministic.postAgeHours !== undefined ? { postAgeHours: deterministic.postAgeHours } : {}),
@@ -934,8 +904,6 @@ export class JudgeService {
       policyVersionId: policyVersionId as JudgeVerdict["policyVersionId"],
       verdict: decision.verdict,
       confidence: decision.confidence,
-      fairValueLowCents: answers.estimatedFairValueLowCents,
-      fairValueHighCents: answers.estimatedFairValueHighCents,
       conditionGrade: answers.conditionGrade,
       // Honest boolean in a float column: 1 exactly when the injection gate
       // fired, 0 otherwise. Rejects for other reasons (wanted posts, missing

@@ -172,11 +172,6 @@ export default function ListingDetailScreen() {
                 <View style={{ backgroundColor: colorTokens.surfaceRaised, borderRadius: radiusTokens.control, padding: 12, gap: 4 }}>
                   <Text style={{ color: colorTokens.freeGreen, fontFamily: fontFamilyTokens.brandSans, fontWeight: "800" }}>Verified keeper</Text>
                   <Text style={{ color: colorTokens.inkMuted, fontFamily: fontFamilyTokens.brandSans, fontSize: typeScaleTokens.caption.size, lineHeight: 19 }}>{publicView.verdict.worthExplanation}</Text>
-                  {publicView.verdict.fairValueHighCents > 0 ? (
-                    <Text style={{ color: colorTokens.inkMuted, fontFamily: fontFamilyTokens.functionalMono, fontSize: typeScaleTokens.caption.size }}>
-                      Estimated value ${Math.round(publicView.verdict.fairValueLowCents / 100)}–${Math.round(publicView.verdict.fairValueHighCents / 100)} · free
-                    </Text>
-                  ) : null}
                 </View>
               ) : null}
               {publicView.external ? <ExternalNotice sourceName={publicView.external.sourceName} /> : null}

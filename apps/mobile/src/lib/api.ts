@@ -106,8 +106,6 @@ export type PublicListingView = {
     verdict: string;
     worthExplanation: string;
     conditionGrade: string;
-    fairValueLowCents: number;
-    fairValueHighCents: number;
   };
   external?: {
     sourceKind: string;

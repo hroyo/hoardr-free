@@ -87,8 +87,6 @@ export class InMemoryJudgeModelPort implements JudgeModelPort {
       listingId: input.listingId as JudgeVerdict["listingId"],
       policyVersionId: (input.policyVersionId ?? "policy-test") as JudgeVerdict["policyVersionId"],
       verdict: "needs_review",
-      fairValueLowCents: 0,
-      fairValueHighCents: 0,
       conditionGrade: "unknown",
       structuredAttributesJson: {},
       worthExplanation: "Wave 0 deterministic test double did not evaluate value.",

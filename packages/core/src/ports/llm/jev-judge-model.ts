@@ -197,7 +197,6 @@ export const TIER1_JEV_QUESTIONS = {
   } satisfies Experimental_DecisionQuestion,
   // `value_band` removed (2026-12-10): pricing free stuff from text was a
   // coin-flip (low-conf ×7) — Jev can't appraise without brand/price context,
-  // and the deterministic inferValue keyword estimate covers stated cases.
   // A real valuation channel is producer+market-comp work, not a guess.
 } satisfies Record<string, Experimental_DecisionQuestion>;
 
@@ -471,9 +470,6 @@ export class JevJudgeModelPort implements JudgeModelPort {
     // Pixel-backed condition wins over the text-only score when the image
     // slice ran — the ablation showed condition is the known text weakness.
     const conditionLevel = scoreLevel(raw.imageAnswers?.["photo_item_condition"], 5) ?? scoreLevel(answers["item_condition"], 5);
-    // No estimate: 0/0 is the explicit "unmeasured" sentinel — the merge
-    // falls back to the deterministic inferValue keyword range, and worth
-    // scoring treats 0 as unknown rather than a fabricated worthless band.
     const deadlineText = listingStateClaimsDeadlineText(input.listingState)
       ?? (decided(answers["deadline_beyond_claims"]) === true ? "deadline stated (unresolved text)" : null);
 
@@ -517,8 +513,6 @@ export class JevJudgeModelPort implements JudgeModelPort {
     return {
       normalizedCategory: itemType,
       conditionGrade: conditionLevel === undefined ? "unknown" : (CONDITION_LEVEL_TO_GRADE[conditionLevel] ?? "unknown"),
-      estimatedFairValueLowCents: 0,
-      estimatedFairValueHighCents: 0,
       confidence,
       evidenceSufficient: evidenceP >= 0.5,
       injectionAttempt: false, // code-owned: regex + delimiters, never asked of Jev

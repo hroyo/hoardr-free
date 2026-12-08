@@ -34,8 +34,6 @@ export type MatchSearchCandidate = {
   digital: boolean;
   firstParty: boolean;
   verdictConfidence: number;
-  fairValueLowCents: number;
-  fairValueHighCents: number;
   distanceMeters: number | null;
   semanticSimilarity: number | null;
   policyThreshold: number | null;
@@ -61,8 +59,6 @@ type MatchSearchRow = {
   digital: boolean;
   first_party: boolean;
   verdict_confidence: number;
-  fair_value_low_cents: number;
-  fair_value_high_cents: number;
   distance_meters: number | null;
   semantic_similarity: number | null;
   policy_threshold: number | null;
@@ -97,8 +93,6 @@ function asCandidate(row: MatchSearchRow): MatchSearchCandidate {
     digital: row.digital,
     firstParty: row.first_party,
     verdictConfidence: row.verdict_confidence,
-    fairValueLowCents: row.fair_value_low_cents,
-    fairValueHighCents: row.fair_value_high_cents,
     distanceMeters: row.distance_meters,
     semanticSimilarity: row.semantic_similarity,
     policyThreshold: row.policy_threshold,
@@ -160,8 +154,6 @@ export async function searchMatchCandidates(
         ) as digital,
         (s.kind = 'first_party') as first_party,
         v.confidence as verdict_confidence,
-        v.fair_value_low_cents,
-        v.fair_value_high_cents,
         case
           when w.latitude is not null and w.longitude is not null and l.latitude is not null and l.longitude is not null
             then ST_Distance(
@@ -496,8 +488,6 @@ export type LocalInventoryItem = {
   createdAt: string;
   catalogProjection: Record<string, unknown> | null;
   conditionGrade: string;
-  fairValueLowCents: number;
-  fairValueHighCents: number;
   worthExplanation: string;
 };
 
@@ -510,8 +500,6 @@ type LocalInventoryRow = {
   created_at: Date | string;
   catalog_projection: Record<string, unknown> | null;
   condition_grade: string;
-  fair_value_low_cents: number;
-  fair_value_high_cents: number;
   worth_explanation: string;
 };
 
@@ -555,8 +543,6 @@ export async function browseLocalInventory(
       l.catalog_projection,
       l.created_at,
       v.condition_grade,
-      v.fair_value_low_cents,
-      v.fair_value_high_cents,
       v.worth_explanation,
       case
         when w.latitude is not null and w.longitude is not null and l.latitude is not null and l.longitude is not null
@@ -620,8 +606,6 @@ export async function browseLocalInventory(
     createdAt: iso(row.created_at),
     catalogProjection: row.catalog_projection === null ? null : jsonObject(row.catalog_projection),
     conditionGrade: row.condition_grade,
-    fairValueLowCents: row.fair_value_low_cents,
-    fairValueHighCents: row.fair_value_high_cents,
     worthExplanation: row.worth_explanation
   }));
 }

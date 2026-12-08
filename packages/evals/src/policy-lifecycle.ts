@@ -83,7 +83,6 @@ const PATCHABLE_KEYS = new Set([
   "minEvidenceScore",
   "maxModelCostMicrosPerDay",
   "missingPhotoAction",
-  "fairValueFloorCents",
   "requireTier1ForKeeper",
   "catalogExtractionEnabled",
   "maxPostAgeHours",

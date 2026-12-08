@@ -99,8 +99,6 @@ describe("MCP agent projections", () => {
         listingId: "lst_high",
         verdict: "keeper",
         worthExplanation: "Real solid wood, not laminate.",
-        fairValueLowCents: 8000,
-        fairValueHighCents: 12000,
         conditionGrade: "good"
       }]
     ]);
@@ -113,7 +111,6 @@ describe("MCP agent projections", () => {
       title: "Great shelf",
       url: "https://dev.hoardr.free/listing/lst_high",
       verdict: "keeper",
-      fairValueCents: { low: 8000, high: 12000 },
       neighborhood: "Mission"
     });
   });

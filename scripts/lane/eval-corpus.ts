@@ -113,8 +113,6 @@ function cannedAnswersFromReceipt(typed: Record<string, unknown>): Tier1BatteryA
   const candidate = {
     normalizedCategory: typeof typed.normalizedCategory === "string" ? typed.normalizedCategory : leafCategory,
     conditionGrade: typed.conditionGrade,
-    estimatedFairValueLowCents: typed.estimatedFairValueLowCents,
-    estimatedFairValueHighCents: typed.estimatedFairValueHighCents,
     confidence: typed.confidence ?? typed.modelConfidence,
     evidenceSufficient: typed.evidenceSufficient,
     injectionAttempt: typed.injectionAttempt,
@@ -129,8 +127,6 @@ function cannedAnswersFromReceipt(typed: Record<string, unknown>): Tier1BatteryA
   return {
     normalizedCategory: leafCategory,
     conditionGrade: "unknown",
-    estimatedFairValueLowCents: 0,
-    estimatedFairValueHighCents: 0,
     confidence: 0.5,
     evidenceSufficient: false,
     injectionAttempt: false,

@@ -145,7 +145,6 @@ describe("catalog taxonomy contracts", () => {
       },
       value: {
         logisticsEffortScore: 0.25,
-        valueDensityScore: 12_000,
         scarcityClass: "normal",
         freshnessHeatScore: 0.9
       },

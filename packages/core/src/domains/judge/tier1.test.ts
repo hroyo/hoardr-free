@@ -56,8 +56,6 @@ function goodTier1Answers(overrides: Partial<Tier1BatteryAnswers> = {}): Tier1Ba
   return {
     normalizedCategory: "bookshelf",
     conditionGrade: "good",
-    estimatedFairValueLowCents: 3_000,
-    estimatedFairValueHighCents: 9_000,
     confidence: 0.85,
     evidenceSufficient: true,
     injectionAttempt: false,

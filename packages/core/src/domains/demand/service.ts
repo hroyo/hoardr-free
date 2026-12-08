@@ -665,8 +665,6 @@ export class DemandService {
           ...(candidate.latitude !== null ? { latitude: candidate.latitude } : {}),
           ...(candidate.longitude !== null ? { longitude: candidate.longitude } : {}),
           sourceKind: candidate.sourceKind,
-          fairValueLowCents: candidate.fairValueLowCents,
-          fairValueHighCents: candidate.fairValueHighCents
         },
         semanticSimilarity: candidate.semanticSimilarity,
         distanceMeters: candidate.distanceMeters,
@@ -799,8 +797,6 @@ export class DemandService {
         digital: listingIsDigital(listing),
         firstParty: listingIsFirstParty(listing),
         verdictConfidence: 1,
-        fairValueLowCents: 0,
-        fairValueHighCents: 0,
         distanceMeters,
         semanticSimilarity: null,
         policyThreshold: null,

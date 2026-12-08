@@ -123,12 +123,9 @@ describe("JevJudgeModelPort", () => {
     expect(result.answers.injectionAttempt).toBe(false);
   });
 
-  it("no value estimate writes the 0/0 sentinel; notes carry the distributions", async () => {
+  it("notes carry the distributions", async () => {
     const port = new JevJudgeModelPort({ decide: stubDecide(strongKeeperAnswers) });
     const result = await port.runTier1Battery(baseInput);
-    // value_band question removed — 0/0 defers to inferValue's keyword range in mergeTier1Answers.
-    expect(result.answers.estimatedFairValueLowCents).toBe(0);
-    expect(result.answers.estimatedFairValueHighCents).toBe(0);
     expect(result.answers.notes).toContain("evidence 0.90");
     expect(result.answers.notes).toContain("scam 0.04");
   });

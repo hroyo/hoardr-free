@@ -670,8 +670,6 @@ export const supplyRoutes = new Hono<{ Variables: Variables }>()
             verdict: verdict.verdict,
             worthExplanation: verdict.worthExplanation,
             conditionGrade: verdict.conditionGrade,
-            fairValueLowCents: verdict.fairValueLowCents,
-            fairValueHighCents: verdict.fairValueHighCents
           }
         } : {}),
         ...(external ? { external } : {})

@@ -171,8 +171,11 @@ export function assessWorth(input: WorthInput): WorthAssessment | undefined {
   const compValueCents = fairLow > 0 && fairHigh > 0
     ? Math.round((fairLow + fairHigh) / 2)
     : Math.max(fairLow, fairHigh);
+  // Value estimation was removed from the judge — compValueCents stays 0 until
+  // the producer comp channel exists; the minValue filter only bites when a
+  // comp estimate is actually present.
   const minValueCents = input.want.minValueCents ?? 0;
-  if (minValueCents > 0 && compValueCents < minValueCents) return undefined;
+  if (minValueCents > 0 && compValueCents > 0 && compValueCents < minValueCents) return undefined;
   const askPriceCents = input.listing.askPriceCents;
   const dealMarginCents = Math.max(0, compValueCents - askPriceCents);
   const valueScore = compValueCents > 0

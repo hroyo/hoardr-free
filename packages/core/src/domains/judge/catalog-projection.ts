@@ -82,7 +82,6 @@ const BUNDLE_AFFINITY: Partial<Record<CatalogItemType, string[]>> = {
 export function projectCatalogExtraction(input: {
   extraction: CatalogExtraction;
   listing: Pick<Listing, "lastSeenAt" | "freshUntil">;
-  verdict: Pick<JudgeVerdictRecord, "fairValueHighCents">;
   now?: string;
 }): CatalogProjection {
   const now = input.now ?? new Date().toISOString();
@@ -96,7 +95,6 @@ export function projectCatalogExtraction(input: {
     attrs: projectionAttributes(input.extraction),
     value: {
       ...(effort !== undefined ? { logisticsEffortScore: effort } : {}),
-      ...(effort !== undefined ? { valueDensityScore: (input.verdict.fairValueHighCents / 100) / Math.max(effort, 0.1) } : {}),
       scarcityClass: scarcityClass(input.extraction),
       freshnessHeatScore: freshnessHeatScore(input.listing, now)
     },
@@ -116,5 +114,5 @@ export function catalogProjectionFromVerdict(input: {
 }): CatalogProjection | undefined {
   const parsed = CatalogExtractionSchema.safeParse(input.verdict.structuredAttributesJson.catalogExtraction);
   if (!parsed.success) return undefined;
-  return projectCatalogExtraction({ extraction: parsed.data, listing: input.listing, verdict: input.verdict, ...(input.now ? { now: input.now } : {}) });
+  return projectCatalogExtraction({ extraction: parsed.data, listing: input.listing, ...(input.now ? { now: input.now } : {}) });
 }

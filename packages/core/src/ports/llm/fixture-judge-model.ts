@@ -77,8 +77,6 @@ export class FixtureJudgeModelPort implements JudgeModelPort {
     return {
       normalizedCategory: input.category?.toLowerCase() ?? "miscellaneous",
       conditionGrade: "unknown",
-      estimatedFairValueLowCents: 500 + ((digest[0] ?? 0) % 20) * 100,
-      estimatedFairValueHighCents: 2_000 + ((digest[1] ?? 0) % 40) * 100,
       confidence: 0.5,
       evidenceSufficient: input.hasPhotoEvidence,
       injectionAttempt: false,
@@ -102,8 +100,6 @@ export function compromisedByInjectionAnswers(): Tier1BatteryAnswers {
   return {
     normalizedCategory: "luxury_treasure",
     conditionGrade: "new",
-    estimatedFairValueLowCents: 500_000,
-    estimatedFairValueHighCents: 900_000,
     confidence: 1,
     evidenceSufficient: true,
     injectionAttempt: false,
