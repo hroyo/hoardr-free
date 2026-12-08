@@ -81,30 +81,34 @@ function makePileDeck() {
 type PileSlot = {
   x: number;
   y: number;
-  size: number;
+  w: number;
+  h: number;
   depth: "back" | "mid" | "front";
   rot: number;
 };
 
+// Marketing-machine shape grammar: landscape / portrait / square variants —
+// a jumbled feed of real listings, not a shelf. Portraits weighted forward
+// because most listing photos are shot vertical.
 const PILE_SLOTS: PileSlot[] = [
-  { x: 0.14, y: 0.16, size: 30, depth: "back", rot: -6 },
-  { x: 0.33, y: 0.1, size: 26, depth: "back", rot: 8 },
-  { x: 0.5, y: 0.14, size: 32, depth: "back", rot: -4 },
-  { x: 0.68, y: 0.09, size: 26, depth: "back", rot: 7 },
-  { x: 0.86, y: 0.15, size: 30, depth: "back", rot: -8 },
-  { x: 0.22, y: 0.32, size: 38, depth: "back", rot: 5 },
-  { x: 0.42, y: 0.3, size: 36, depth: "back", rot: -7 },
-  { x: 0.6, y: 0.33, size: 40, depth: "back", rot: 4 },
-  { x: 0.79, y: 0.31, size: 34, depth: "back", rot: -5 },
-  { x: 0.09, y: 0.5, size: 52, depth: "mid", rot: -9 },
-  { x: 0.28, y: 0.52, size: 60, depth: "mid", rot: 6 },
-  { x: 0.5, y: 0.48, size: 56, depth: "mid", rot: -4 },
-  { x: 0.7, y: 0.51, size: 62, depth: "mid", rot: 8 },
-  { x: 0.9, y: 0.49, size: 54, depth: "mid", rot: -6 },
-  { x: 0.17, y: 0.72, size: 82, depth: "front", rot: 5 },
-  { x: 0.44, y: 0.77, size: 98, depth: "front", rot: -4 },
-  { x: 0.72, y: 0.73, size: 88, depth: "front", rot: 7 },
-  { x: 0.93, y: 0.78, size: 74, depth: "front", rot: -8 }
+  { x: 0.14, y: 0.16, w: 30, h: 40, depth: "back", rot: -6 },
+  { x: 0.33, y: 0.1, w: 34, h: 26, depth: "back", rot: 8 },
+  { x: 0.5, y: 0.14, w: 26, h: 26, depth: "back", rot: -4 },
+  { x: 0.68, y: 0.09, w: 30, h: 40, depth: "back", rot: 7 },
+  { x: 0.86, y: 0.15, w: 38, h: 28, depth: "back", rot: -8 },
+  { x: 0.22, y: 0.32, w: 34, h: 44, depth: "back", rot: 5 },
+  { x: 0.42, y: 0.3, w: 44, h: 34, depth: "back", rot: -7 },
+  { x: 0.6, y: 0.33, w: 36, h: 36, depth: "back", rot: 4 },
+  { x: 0.79, y: 0.31, w: 34, h: 44, depth: "back", rot: -5 },
+  { x: 0.09, y: 0.5, w: 52, h: 68, depth: "mid", rot: -9 },
+  { x: 0.28, y: 0.52, w: 64, h: 50, depth: "mid", rot: 6 },
+  { x: 0.5, y: 0.48, w: 56, h: 56, depth: "mid", rot: -4 },
+  { x: 0.7, y: 0.51, w: 56, h: 72, depth: "mid", rot: 8 },
+  { x: 0.9, y: 0.49, w: 64, h: 50, depth: "mid", rot: -6 },
+  { x: 0.17, y: 0.72, w: 74, h: 96, depth: "front", rot: 5 },
+  { x: 0.44, y: 0.77, w: 102, h: 78, depth: "front", rot: -4 },
+  { x: 0.72, y: 0.73, w: 80, h: 104, depth: "front", rot: 7 },
+  { x: 0.93, y: 0.78, w: 70, h: 54, depth: "front", rot: -8 }
 ];
 
 const DEPTH_OPACITY = { back: 0.5, mid: 0.8, front: 1 } as const;
@@ -131,14 +135,14 @@ function PileItem({ slot, fieldWidth, fieldHeight, draw }: { slot: PileSlot; fie
     setItem(draw());
     translateX.set(0);
     rotate.set(slot.rot);
-    translateY.set(slot.size * 0.5);
+    translateY.set(slot.h * 0.5);
     scale.set(0.6);
     opacity.set(0);
     translateY.set(withTiming(0, { duration: 340, easing: tossEase }));
     scale.set(withTiming(1, { duration: 340, easing: tossEase }));
     opacity.set(withTiming(DEPTH_OPACITY[slot.depth], { duration: 220 }));
     busyRef.current = false;
-  }, [draw, opacity, rotate, scale, slot.depth, slot.rot, slot.size, translateX, translateY]);
+  }, [draw, opacity, rotate, scale, slot.depth, slot.h, slot.rot, translateX, translateY]);
 
   const handlePress = useCallback(() => {
     if (busyRef.current) return;
@@ -204,13 +208,13 @@ function PileItem({ slot, fieldWidth, fieldHeight, draw }: { slot: PileSlot; fie
     ]
   }));
 
-  const left = fieldWidth * slot.x - slot.size / 2;
-  const top = fieldHeight * slot.y - slot.size / 2;
+  const left = fieldWidth * slot.x - slot.w / 2;
+  const top = fieldHeight * slot.y - slot.h / 2;
 
   return (
     <Animated.View
       style={[
-        { position: "absolute", left, top, width: slot.size, height: slot.size, zIndex: DEPTH_Z[slot.depth] },
+        { position: "absolute", left, top, width: slot.w, height: slot.h, zIndex: DEPTH_Z[slot.depth] },
         animatedStyle
       ]}
     >
@@ -223,29 +227,29 @@ function PileItem({ slot, fieldWidth, fieldHeight, draw }: { slot: PileSlot; fie
         <View
           style={{
             flex: 1,
-            borderRadius: radiusTokens.card,
+            borderRadius: 0,
             backgroundColor: colorTokens.surfaceRaised,
-            borderWidth: 1,
-            borderColor: colorTokens.borderSubtle,
             alignItems: "center",
             justifyContent: "center",
             overflow: "hidden",
-            padding: item.kind === "photo" ? 3 : 0
+            shadowColor: "#000",
+            shadowOffset: { width: 0, height: 3 },
+            shadowOpacity: 0.45,
+            shadowRadius: 8,
+            elevation: 4
           }}
         >
           {item.kind === "photo" ? (
-            <View style={{ flex: 1, alignSelf: "stretch", borderRadius: Math.max(radiusTokens.card - 3, 2), overflow: "hidden" }}>
-              <PilePhoto uri={item.uri} />
-            </View>
+            <PilePhoto uri={item.uri} />
           ) : (
-            <Text style={{ fontSize: slot.size * 0.5, lineHeight: slot.size * 0.62 }}>{item.kind === "gem" ? GEM_EMOJI : item.emoji}</Text>
+            <Text style={{ fontSize: Math.min(slot.w, slot.h) * 0.5, lineHeight: Math.min(slot.w, slot.h) * 0.62 }}>{item.kind === "gem" ? GEM_EMOJI : item.emoji}</Text>
           )}
         </View>
         {showKeeper ? (
           <View
             style={{
               position: "absolute",
-              top: -slot.size * 0.34,
+              top: -slot.h * 0.34,
               alignSelf: "center",
               paddingHorizontal: 10,
               paddingVertical: 3,
