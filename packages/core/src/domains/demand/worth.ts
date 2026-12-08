@@ -108,6 +108,8 @@ export type WorthInput = {
   semanticSimilarity?: number | null | undefined;
   distanceMeters?: number | null | undefined;
   policyThreshold?: number | null | undefined;
+  /** FulfillmentPort result — bounded effort penalty + audit fields. */
+  fulfillment?: FulfillmentFit | undefined;
 };
 
 export type WorthAssessment = {
@@ -130,6 +132,14 @@ export type WorthAssessment = {
 function money(cents: number): string {
   return `$${(cents / 100).toFixed(cents % 100 === 0 ? 0 : 2)}`;
 }
+
+export type FulfillmentFit = {
+  feasible: boolean;
+  blockers: string[];
+  userEffortScore: number;
+  totalFeeCents: number;
+  summary: string;
+};
 
 export function assessWorth(input: WorthInput): WorthAssessment | undefined {
   const keyword = keywordFit(input.want, input.listing);
@@ -171,7 +181,8 @@ export function assessWorth(input: WorthInput): WorthAssessment | undefined {
       : roundScore(clamp01(0.25 + dealMarginCents / Math.max(compValueCents, 1)))
     : askPriceCents === 0 ? 0.5 : 0.25;
 
-  const score = roundScore(clamp01(fitScore * 0.7 + distanceScore * 0.15 + valueScore * 0.15));
+  const fulfillmentPenalty = input.fulfillment ? roundScore(input.fulfillment.userEffortScore * 0.1) : 0;
+  const score = roundScore(clamp01(fitScore * 0.7 + distanceScore * 0.15 + valueScore * 0.15 - fulfillmentPenalty));
   const strictnessThreshold = strictnessThresholdFor(input.want.strictnessTier, input.policyThreshold);
   if (score < strictnessThreshold) return undefined;
 
@@ -219,7 +230,14 @@ export function assessWorth(input: WorthInput): WorthAssessment | undefined {
       valueScore,
       strictnessThreshold,
       firstParty,
-      sourceKind: input.listing.sourceKind ?? null
+      sourceKind: input.listing.sourceKind ?? null,
+      ...(input.fulfillment ? {
+        fulfillmentFeasible: input.fulfillment.feasible,
+        fulfillmentEffort: input.fulfillment.userEffortScore,
+        fulfillmentFeeCents: input.fulfillment.totalFeeCents,
+        fulfillmentSummary: input.fulfillment.summary,
+        fulfillmentBlockers: input.fulfillment.blockers
+      } : {})
     }
   };
 }

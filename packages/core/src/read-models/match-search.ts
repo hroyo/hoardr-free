@@ -30,6 +30,7 @@ export type MatchSearchCandidate = {
   latitude: number | null;
   longitude: number | null;
   attributesJson: Record<string, unknown>;
+  catalogAttrs: Record<string, unknown> | null;
   digital: boolean;
   firstParty: boolean;
   verdictConfidence: number;
@@ -56,6 +57,7 @@ type MatchSearchRow = {
   latitude: number | null;
   longitude: number | null;
   attributes_json: Record<string, unknown> | string;
+  catalog_attrs: Record<string, unknown> | string | null;
   digital: boolean;
   first_party: boolean;
   verdict_confidence: number;
@@ -91,6 +93,7 @@ function asCandidate(row: MatchSearchRow): MatchSearchCandidate {
     latitude: row.latitude,
     longitude: row.longitude,
     attributesJson: jsonObject(row.attributes_json),
+    catalogAttrs: row.catalog_attrs === null ? null : jsonObject(row.catalog_attrs),
     digital: row.digital,
     firstParty: row.first_party,
     verdictConfidence: row.verdict_confidence,
@@ -150,6 +153,7 @@ export async function searchMatchCandidates(
         l.latitude,
         l.longitude,
         l.attributes_json,
+        l.attrs as catalog_attrs,
         (
           coalesce(l.attributes_json->>'kind', l.attributes_json->>'listingKind', l.attributes_json->>'type', '') = 'digital'
           or lower(coalesce(l.category, '')) = 'digital'
@@ -278,13 +282,15 @@ export function listingContentHash(input: {
   category?: string | null | undefined;
   neighborhood?: string | null | undefined;
   attributesJson?: Record<string, unknown> | undefined;
+  catalogAttrs?: Record<string, unknown> | null | undefined;
 }): string {
   const canonical = JSON.stringify({
     title: input.title,
     description: input.description ?? "",
     category: input.category ?? null,
     neighborhood: input.neighborhood ?? null,
-    attributes: canonicalJsonValue(input.attributesJson ?? {})
+    attributes: canonicalJsonValue(input.attributesJson ?? {}),
+    catalogAttrs: canonicalJsonValue(input.catalogAttrs ?? {})
   });
   return createHash("sha256").update(canonical).digest("hex");
 }

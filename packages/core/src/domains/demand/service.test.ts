@@ -288,3 +288,69 @@ describe("taste ledger writes", () => {
     expect(profiles.get("usr_test")?.tagWeightsJson["canonical_category:furniture"]?.pos).toBe(2);
   });
 });
+
+describe("fulfillment facet scoring", () => {
+  const truckListing = (overrides: Partial<Listing> = {}) => listing({
+    attributesJson: { attrs: { sizeClass: "truck_required" } },
+    ...overrides
+  });
+
+  it("filters listings whose catalog facets violate declared user physics", async () => {
+    const { repository, profiles, matches } = memoryRepository([truckListing()]);
+    await repository.upsertTasteProfile({
+      userId: "usr_test",
+      physicsJson: { vehicle: "walk" },
+      tagWeightsJson: {},
+      constitutionJson: {},
+      signalsJson: [],
+      updatedSignalCursor: null,
+      updatedAt: new Date().toISOString()
+    });
+    const service = new DemandService(repository, { embeddingPort: null });
+    const declared = await service.declareWant("usr_test", { query: "bookshelf", category: "furniture" });
+    const created = await service.matchWantAgainstActiveListings(declared);
+    expect(created).toHaveLength(0);
+    expect(matches.size).toBe(0);
+    expect(profiles.size).toBe(1);
+  });
+
+  it("admits feasible listings and records fulfillment audit fields in worth components", async () => {
+    const easy = listing({ attributesJson: { attrs: { sizeClass: "hand_carry", stairs: "none" } } });
+    const { repository } = memoryRepository([easy]);
+    const service = new DemandService(repository, { embeddingPort: null });
+    const declared = await service.declareWant("usr_test", { query: "bookshelf", category: "furniture" });
+    const created = await service.matchWantAgainstActiveListings(declared);
+    expect(created).toHaveLength(1);
+    expect((created[0] as Match & { worthComponentsJson: Record<string, unknown> }).worthComponentsJson).toMatchObject({
+      fulfillmentFeasible: true,
+      fulfillmentEffort: expect.any(Number)
+    });
+  });
+
+  it("effort penalty lowers score vs an identical listing without facets", async () => {
+    const bare = listing({ attributesJson: {} });
+    const { repository: r1 } = memoryRepository([bare]);
+    const s1 = new DemandService(r1, { embeddingPort: null });
+    const w1 = await s1.declareWant("usr_test", { query: "bookshelf", category: "furniture" });
+    const m1 = await s1.matchWantAgainstActiveListings(w1);
+
+    const hard = listing({ attributesJson: { attrs: { sizeClass: "truck_required", carryCrew: "two_person", stairs: "up" } } });
+    const { repository: r2, profiles } = memoryRepository([hard]);
+    await r2.upsertTasteProfile({
+      userId: "usr_test",
+      physicsJson: { vehicle: "truck", carryCrew: "partner", stairsTolerance: "any" },
+      tagWeightsJson: {},
+      constitutionJson: {},
+      signalsJson: [],
+      updatedSignalCursor: null,
+      updatedAt: new Date().toISOString()
+    });
+    const s2 = new DemandService(r2, { embeddingPort: null });
+    const w2 = await s2.declareWant("usr_test", { query: "bookshelf", category: "furniture" });
+    const m2 = await s2.matchWantAgainstActiveListings(w2);
+    expect(m1).toHaveLength(1);
+    expect(m2).toHaveLength(1);
+    expect(m2[0]!.score).toBeLessThan(m1[0]!.score);
+    expect(profiles.size).toBe(1);
+  });
+});

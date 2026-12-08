@@ -29,6 +29,7 @@ import {
   type TasteTagWeight
 } from "./taste-ledger.js";
 import { sqlExecutorFromRepository, type SqlExecutor } from "../../read-models/sql-executor.js";
+import { createSelfAndGiverFulfillmentPort, type FulfillmentPort, type FulfillmentRequest } from "../../ports/fulfillment.js";
 import type { EmbeddingPort } from "./embedding.js";
 import {
   assessWorth,
@@ -106,6 +107,8 @@ export type DemandRepository = {
 export type DemandServiceOptions = {
   /** Pass null to force the deterministic keyword fallback (useful in tests). */
   embeddingPort?: EmbeddingPort | null | undefined;
+  /** Pass null to disable fulfillment feasibility/effort scoring. */
+  fulfillmentPort?: FulfillmentPort | null | undefined;
 };
 
 export type SearchJudgedSupplyInput = {
@@ -166,17 +169,52 @@ function compactUndefined<T extends Record<string, unknown>>(value: T): T {
   return Object.fromEntries(Object.entries(value).filter(([, entry]) => entry !== undefined)) as T;
 }
 
+/** Map catalog `attrs` to FulfillmentPort listingPhysicals — enum-validated, unknowns dropped. */
+function fulfillmentPhysicalsFromAttrs(attrs: Record<string, unknown>): FulfillmentRequest["listingPhysicals"] {
+  const pick = <T extends string>(key: string, allowed: readonly T[]): T | undefined => {
+    const value = attrs[key];
+    return typeof value === "string" && (allowed as readonly string[]).includes(value) ? value as T : undefined;
+  };
+  const sizeClass = pick("sizeClass", ["hand_carry", "car_fit", "truck_required", "unknown"]);
+  const carryCrew = pick("carryCrew", ["one_person", "two_person", "crew_or_movers", "unknown"]);
+  const stairs = pick("stairs", ["none", "up", "down", "up_and_down", "elevator_available", "unknown"]);
+  const cleanability = pick("cleanability", ["hard_to_sanitize", "spot_or_steam_clean", "machine_washable", "wipe_or_dishwasher", "unknown"]);
+  const renovationEffort = pick("renovationEffort", ["zero_work", "light_prep", "cosmetic_refresh", "functional_repair", "heavy_restoration_or_salvage", "unknown"]);
+  const disassembles = pick("disassembles", ["already_disassembled", "yes_easy", "no_rigid", "unknown"]);
+  const fragility = pick("fragility", ["rugged", "standard", "fragile_glass_ceramic", "unknown"]);
+  const loadingAccess = pick("loadingAccess", ["driveway_or_garage", "loading_dock_or_elevator", "street_parking", "narrow_access", "unknown"]);
+  const handoffSetting = pick("handoffSetting", ["curb_fcfs", "porch_held_contactless", "driveway_or_garage", "inside_home_entry", "public_meetup", "unknown"])
+    ?? pick("pickupStyle", ["curb_fcfs", "porch_held_contactless", "driveway_or_garage", "inside_home_entry", "public_meetup", "unknown"]);
+  const environmentExposure = pick("environmentExposure", ["pet_smoke_free_stated", "unknown", "pets_present", "smoke_or_odor", "outdoor_or_damp_stored"]);
+  return {
+    ...(sizeClass ? { sizeClass } : {}),
+    ...(carryCrew ? { carryCrew } : {}),
+    ...(stairs ? { stairs } : {}),
+    ...(cleanability ? { cleanability } : {}),
+    ...(renovationEffort ? { renovationEffort } : {}),
+    ...(disassembles ? { disassembles } : {}),
+    ...(fragility ? { fragility } : {}),
+    ...(loadingAccess ? { loadingAccess } : {}),
+    ...(handoffSetting ? { handoffSetting } : {}),
+    ...(environmentExposure ? { environmentExposure } : {}),
+    ...(typeof attrs.takeAllRequired === "boolean" ? { takeAllRequired: attrs.takeAllRequired } : {})
+  };
+}
+
 function listingTextInput(listing: {
   title: string;
   description?: string | undefined;
   category?: string | null | undefined;
   neighborhood?: string | null | undefined;
+  catalogAttrs?: Record<string, unknown> | null | undefined;
+  attributesJson?: Record<string, unknown> | undefined;
 }) {
   return {
     title: listing.title,
     ...(listing.description !== undefined ? { description: listing.description } : {}),
     ...(listing.category != null ? { category: listing.category } : {}),
-    ...(listing.neighborhood != null ? { neighborhood: listing.neighborhood } : {})
+    ...(listing.neighborhood != null ? { neighborhood: listing.neighborhood } : {}),
+    ...(listing.catalogAttrs !== undefined ? { catalogAttrs: listing.catalogAttrs } : {})
   };
 }
 
@@ -210,6 +248,7 @@ export function scoreWantAgainstListing(want: Want, listing: Listing): { score: 
 
 export class DemandService {
   private readonly embeddingPort: EmbeddingPort | undefined;
+  private readonly fulfillmentPort: FulfillmentPort | undefined;
 
   constructor(
     private readonly repository: DemandRepository,
@@ -218,6 +257,9 @@ export class DemandService {
     this.embeddingPort = options.embeddingPort === null
       ? undefined
       : options.embeddingPort ?? createGatewayEmbeddingPort();
+    this.fulfillmentPort = options.fulfillmentPort === null
+      ? undefined
+      : options.fulfillmentPort ?? createSelfAndGiverFulfillmentPort();
   }
 
   private sql(): SqlExecutor | undefined {
@@ -508,9 +550,53 @@ export class DemandService {
     };
   }
 
-  private rankCandidates(want: Want & DemandWantDetails, candidates: MatchSearchCandidate[]): RankedCandidate[] {
+  private async userPhysicsFor(want: Want): Promise<FulfillmentRequest["userPhysics"]> {
+    const profile = await this.repository.getTasteProfile(want.userId).catch(() => undefined);
+    const declared = (profile?.physicsJson ?? {}) as Record<string, unknown>;
+    const override = (want.mandateJson as Record<string, unknown> | undefined)?.["physics"] as Record<string, unknown> | undefined;
+    const merged = { ...declared, ...override };
+    const pick = <T extends string>(key: string, allowed: readonly T[]): T | undefined => {
+      const value = merged[key];
+      return typeof value === "string" && (allowed as readonly string[]).includes(value) ? value as T : undefined;
+    };
+    const vehicle = pick("vehicle", ["walk", "bike", "compact_car", "suv", "truck"]);
+    const carryCrew = pick("carryCrew", ["solo", "partner", "helpers"]);
+    const stairsTolerance = pick("stairsTolerance", ["none", "few_flights", "any"]);
+    const minCleanability = pick("minCleanability", ["wipe_or_dishwasher", "machine_washable", "spot_or_steam_clean", "any"]);
+    const maxRenovationEffort = pick("maxRenovationEffort", ["zero_work", "light_prep", "cosmetic_refresh", "functional_repair", "any"]);
+    const allowInsideHomeEntry = typeof merged.allowInsideHomeEntry === "boolean" ? merged.allowInsideHomeEntry : undefined;
+    return {
+      ...(vehicle ? { vehicle } : {}),
+      ...(carryCrew ? { carryCrew } : {}),
+      ...(stairsTolerance ? { stairsTolerance } : {}),
+      ...(minCleanability ? { minCleanability } : {}),
+      ...(maxRenovationEffort ? { maxRenovationEffort } : {}),
+      ...(allowInsideHomeEntry !== undefined ? { allowInsideHomeEntry } : {})
+    };
+  }
+
+  private async rankCandidates(want: Want & DemandWantDetails, candidates: MatchSearchCandidate[]): Promise<RankedCandidate[]> {
+    const port = this.fulfillmentPort;
+    const userPhysics = port && candidates.some((candidate) => candidate.catalogAttrs)
+      ? await this.userPhysicsFor(want)
+      : {};
     const ranked: RankedCandidate[] = [];
     for (const candidate of candidates) {
+      let fulfillment;
+      if (port && candidate.catalogAttrs) {
+        const plan = port.estimateBestPlan({
+          listingPhysicals: fulfillmentPhysicalsFromAttrs(candidate.catalogAttrs),
+          origin: {
+            ...(candidate.latitude !== null ? { lat: candidate.latitude } : {}),
+            ...(candidate.longitude !== null ? { lng: candidate.longitude } : {}),
+            ...(candidate.neighborhood !== null ? { neighborhood: candidate.neighborhood } : {})
+          },
+          distanceMeters: candidate.distanceMeters,
+          userPhysics
+        });
+        if (!plan.feasible) continue;
+        fulfillment = { feasible: plan.feasible, blockers: plan.blockers, userEffortScore: plan.userEffortScore, totalFeeCents: plan.totalFeeCents, summary: plan.summary };
+      }
       const assessment = assessWorth({
         want: {
           query: want.query,
@@ -539,7 +625,8 @@ export class DemandService {
         },
         semanticSimilarity: candidate.semanticSimilarity,
         distanceMeters: candidate.distanceMeters,
-        policyThreshold: candidate.policyThreshold
+        policyThreshold: candidate.policyThreshold,
+        ...(fulfillment ? { fulfillment } : {})
       });
       if (assessment) ranked.push({ candidate, assessment });
     }
@@ -572,11 +659,12 @@ export class DemandService {
 
   private async ensureListingEmbedding(sql: SqlExecutor, listing: Listing): Promise<void> {
     if (!this.embeddingPort) return;
-    const contentHash = listingContentHash(listing);
+    const catalogAttrs = (await listingAttrsForListings(sql, [listing.id as string]).catch(() => new Map())).get(listing.id as string) ?? null;
+    const contentHash = listingContentHash({ ...listing, catalogAttrs });
     try {
       const existing = await getListingEmbeddingState(sql, listing.id);
       if (existing?.contentHash === contentHash && existing.model === this.embeddingPort.model) return;
-      const embedding = await this.embedText(embeddingTextForListing(listingTextInput(listing)));
+      const embedding = await this.embedText(embeddingTextForListing({ ...listingTextInput(listing), catalogAttrs }));
       if (!embedding) return;
       await upsertListingEmbedding(sql, {
         listingId: listing.id,
@@ -631,7 +719,7 @@ export class DemandService {
     return created;
   }
 
-  private legacyRankedCandidates(want: Want & DemandWantDetails, listings: Listing[]): RankedCandidate[] {
+  private async legacyRankedCandidates(want: Want & DemandWantDetails, listings: Listing[]): Promise<RankedCandidate[]> {
     const candidates: MatchSearchCandidate[] = [];
     for (const listing of listings) {
       if (!geoEligible(want, listing)) continue;
@@ -654,6 +742,7 @@ export class DemandService {
         latitude: listing.latitude ?? null,
         longitude: listing.longitude ?? null,
         attributesJson: listing.attributesJson,
+        catalogAttrs: (listing.attributesJson?.["attrs"] as Record<string, unknown> | undefined) ?? null,
         digital: listingIsDigital(listing),
         firstParty: listingIsFirstParty(listing),
         verdictConfidence: 1,
@@ -678,11 +767,11 @@ export class DemandService {
       if (embeddingsChanged && want.embedding) {
         candidates = await searchMatchCandidates(sql, this.toSearchWant(want), 75);
       }
-      return this.insertScoredMatches(want, this.rankCandidates(want, candidates));
+      return this.insertScoredMatches(want, await this.rankCandidates(want, candidates));
     }
 
     const listings = await this.repository.listActiveListings(100);
-    return this.insertScoredMatches(want, this.legacyRankedCandidates(want, listings));
+    return this.insertScoredMatches(want, await this.legacyRankedCandidates(want, listings));
   }
 
   async matchListingAgainstWants(listing: Listing): Promise<Match[]> {
@@ -695,9 +784,9 @@ export class DemandService {
       let ranked: RankedCandidate[];
       if (sql) {
         const candidates = await searchMatchCandidates(sql, this.toSearchWant(want), 75);
-        ranked = this.rankCandidates(want, candidates.filter((candidate) => candidate.listingId === listing.id));
+        ranked = await this.rankCandidates(want, candidates.filter((candidate) => candidate.listingId === listing.id));
       } else {
-        ranked = this.legacyRankedCandidates(want, [listing]);
+        ranked = await this.legacyRankedCandidates(want, [listing]);
       }
       created.push(...await this.insertScoredMatches(want, ranked));
     }
@@ -733,8 +822,8 @@ export class DemandService {
 
     const sql = this.sql();
     const ranked = sql
-      ? this.rankCandidates(want, await searchMatchCandidates(sql, this.toSearchWant(want), Math.min(100, Math.max(50, limit))))
-      : this.legacyRankedCandidates(want, await this.repository.listActiveListings(100));
+      ? await this.rankCandidates(want, await searchMatchCandidates(sql, this.toSearchWant(want), Math.min(100, Math.max(50, limit))))
+      : await this.legacyRankedCandidates(want, await this.repository.listActiveListings(100));
     return ranked.slice(0, limit).map(({ candidate, assessment }) => ({
       listingId: candidate.listingId,
       clusterId: candidate.clusterId,

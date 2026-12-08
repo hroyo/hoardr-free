@@ -8,4 +8,6 @@ export * from "./domains/transactions/service.js";
 export { createGatewayEmbeddingPort } from "./read-models/demand-embeddings.js";
 export { browseLocalInventory } from "./read-models/match-search.js";
 export type { LocalInventoryInput, LocalInventoryItem } from "./read-models/match-search.js";
+export { createSelfAndGiverFulfillmentPort } from "./ports/fulfillment.js";
+export type { FulfillmentPort, FulfillmentPlan, FulfillmentRequest, FulfillmentLeg } from "./ports/fulfillment.js";
 export { sqlExecutorFromRepository } from "./read-models/sql-executor.js";

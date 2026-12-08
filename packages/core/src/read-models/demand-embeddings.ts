@@ -79,6 +79,10 @@ export function embeddingTextForListing(input: {
   description?: string | undefined;
   category?: string | undefined;
   neighborhood?: string | undefined;
+  catalogAttrs?: Record<string, unknown> | null | undefined;
 }): string {
-  return [input.title, input.description, input.category, input.neighborhood].filter(Boolean).join("\n").slice(0, 8_000);
+  const attrs = input.catalogAttrs ?? {};
+  const facet = (key: string) => (typeof attrs[key] === "string" && attrs[key] !== "unknown" ? attrs[key] as string : undefined);
+  return [input.title, input.description, input.category, input.neighborhood, facet("itemType"), facet("subcategory"), facet("brand"), facet("eraStyle"), facet("material")]
+    .filter(Boolean).join("\n").slice(0, 8_000);
 }
