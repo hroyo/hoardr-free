@@ -82,7 +82,7 @@ export function supplyAutomationConfigFromEnv(env: NodeJS.ProcessEnv = process.e
     },
     defaultIngestMaxPerHour: positiveInt(env, "SUPPLY_INGEST_MAX_PER_HOUR", 500, 100_000),
     image: {
-      maxPhotos: positiveInt(env, "SUPPLY_IMAGE_MAX_PHOTOS", 4, 4),
+      maxPhotos: positiveInt(env, "SUPPLY_IMAGE_MAX_PHOTOS", 8, 8),
       maxBytes: positiveInt(env, "SUPPLY_IMAGE_MAX_BYTES", 8 * 1024 * 1024, 8 * 1024 * 1024),
       timeoutMs: positiveInt(env, "SUPPLY_IMAGE_TIMEOUT_MS", 5_000, 20_000),
       maxRedirects: positiveInt(env, "SUPPLY_IMAGE_MAX_REDIRECTS", 2, 5),
