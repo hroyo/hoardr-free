@@ -130,6 +130,12 @@ export async function signInGoogle(): Promise<void> {
   window.location.assign(data.url);
 }
 
+export async function signInApple(): Promise<void> {
+  // Apple web sign-in needs a Services ID + verified return URL; native is the
+  // shipped path for now, so this stays a stub rather than a dead redirect.
+  throw new Error("Apple sign-in is not available on the web yet.");
+}
+
 export async function sendPhoneOtp(input: { phoneNumber: string }): Promise<void> {
   await authRequest("/v1/identity/auth/phone-number/send-otp", { phoneNumber: input.phoneNumber });
 }

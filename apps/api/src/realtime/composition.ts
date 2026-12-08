@@ -79,6 +79,15 @@ export function getApiServices(): ApiServices {
   const outboxDelivery = new OutboxDeliveryService(ledger, queue, realtime);
   const apiBaseUrl = required("API_BASE_URL");
   const phoneVerificationProvider = twilioVerifyProviderFromEnv(process.env);
+  const appleAuth = ["APPLE_CLIENT_ID", "APPLE_TEAM_ID", "APPLE_KEY_ID", "APPLE_PRIVATE_KEY", "APPLE_APP_BUNDLE_IDENTIFIER"].every((key) => process.env[key])
+    ? {
+      clientId: required("APPLE_CLIENT_ID"),
+      teamId: required("APPLE_TEAM_ID"),
+      keyId: required("APPLE_KEY_ID"),
+      privateKey: required("APPLE_PRIVATE_KEY"),
+      appBundleIdentifier: required("APPLE_APP_BUNDLE_IDENTIFIER")
+    }
+    : undefined;
   const betterAuth = createBetterAuth({
     baseURL: apiBaseUrl,
     basePath: "/v1/identity/auth",
@@ -92,6 +101,7 @@ export function getApiServices(): ApiServices {
     mcpResource: `${apiBaseUrl}/mcp`,
     googleClientId: process.env.GOOGLE_CLIENT_ID,
     googleClientSecret: process.env.GOOGLE_CLIENT_SECRET,
+    apple: appleAuth,
     phoneVerificationProvider
   });
   const verifyBearer = async (token: string): Promise<Record<string, unknown> | undefined> => {
@@ -100,9 +110,9 @@ export function getApiServices(): ApiServices {
       const localJwks = getLocalJwksSource(context as never);
       const keySource = localJwks
         ? {
-            jwksFetch: localJwks.jwksFetch,
-            ...(localJwks.jwksCacheKey ? { jwksCacheKey: localJwks.jwksCacheKey } : {})
-          }
+          jwksFetch: localJwks.jwksFetch,
+          ...(localJwks.jwksCacheKey ? { jwksCacheKey: localJwks.jwksCacheKey } : {})
+        }
         : { jwksUrl: `${apiBaseUrl}/v1/identity/auth/jwks` };
       const claims = await verifyBearerToken(token, {
         ...keySource,

@@ -1,3 +1,4 @@
+import * as AppleAuthentication from "expo-apple-authentication";
 import { authClient } from "./auth-client";
 import { resetPreloadForSignOut } from "./preload";
 import { resetPostOnboardingState } from "./onboarding";
@@ -42,6 +43,38 @@ export async function signUpEmail(input: { email: string; password: string; name
 export async function signInGoogle(): Promise<void> {
   const result = await authClient.signIn.social({ provider: "google", callbackURL: "/" });
   throwIfAuthError(result, "Google sign-in failed.");
+}
+
+/** Native Sign in with Apple: the system sheet mints an identity token that
+ *  Better Auth verifies directly (no browser redirect). Apple only returns
+ *  email/fullName on the very first authorization, so persist the name as
+ *  soon as it arrives. */
+export async function signInApple(): Promise<void> {
+  const credential = await AppleAuthentication.signInAsync({
+    requestedScopes: [
+      AppleAuthentication.AppleAuthenticationScope.FULL_NAME,
+      AppleAuthentication.AppleAuthenticationScope.EMAIL
+    ]
+  });
+  if (!credential.identityToken) {
+    throw new Error("Apple sign-in did not return an identity token.");
+  }
+  const result = await authClient.signIn.social({
+    provider: "apple",
+    idToken: { token: credential.identityToken }
+  });
+  throwIfAuthError(result, "Apple sign-in failed.");
+  const name = [credential.fullName?.givenName, credential.fullName?.familyName]
+    .filter(Boolean)
+    .join(" ")
+    .trim();
+  if (name) {
+    try {
+      await authClient.updateUser({ name });
+    } catch {
+      // The one-shot name is cosmetic; never fail the completed sign-in over it.
+    }
+  }
 }
 
 export async function sendPhoneOtp(input: { phoneNumber: string }): Promise<void> {
