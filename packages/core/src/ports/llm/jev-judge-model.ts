@@ -39,7 +39,6 @@ export type JevAnswer =
   | { type: "boolean"; probability: number; confidence?: number }
   | { type: "choice"; choice: string; probabilities?: Record<string, number>; confidence?: number }
   | { type: "score"; score: number; probabilities?: Record<string, number>; confidence?: number }
-  | { type: "box"; box: { top: number; bottom: number; left: number; right: number }; confidence?: number }
   | { type: "refusal"; confidence?: number };
 
 /** Below this the model's own confidence marks the answer a coin flip —
@@ -231,16 +230,6 @@ export const TIER1_JEV_IMAGE_QUESTIONS = {
   } satisfies Experimental_DecisionQuestion
 } satisfies Record<string, Experimental_DecisionQuestion>;
 
-/**
- * Box questions (dreamer-tier, docs.typesafe.ai/primitives/box) — the gateway
- * adapter blocks `type:"box"` client-side, so these run through a raw POST to
- * the same gateway /decision-model endpoint. Per docs: no criteria field, one
- * box per target, and photo_item_present is the presence gate for the edges.
- */
-export const TIER1_JEV_IMAGE_BOX_QUESTIONS = {
-  photo_primary_item: { type: "box", instructions: "the main item being offered in `photo`" }
-} satisfies Record<string, Experimental_DecisionQuestion>;
-
 const CONDITION_LEVEL_TO_GRADE: Record<number, Tier1BatteryAnswers["conditionGrade"]> = {
   0: "poor",
   1: "poor",
@@ -386,27 +375,24 @@ export class JevJudgeModelPort implements JudgeModelPort {
       outputTokens: first.usage?.outputTokens ?? 0
     };
 
-    // Image slice: supported types through the adapter, box questions through a
-    // raw gateway POST (the adapter blocks "box" client-side only). Either leg
-    // failing degrades to imageError — the text battery still lands.
+    // Image slice: supported types through the adapter. A failure degrades
+    // to imageError — the text battery still lands.
     let imageAnswers: Record<string, JevAnswer> | undefined;
     let imageError: string | undefined;
     if (input.modelImage) {
-      const [supported, boxed] = await Promise.all([
-        this.decide({
-          model: this.model as never,
-          state: imageState as never,
-          questions: TIER1_JEV_IMAGE_QUESTIONS as never,
-          headers: { "TypeSafe-Danger-Zone-Images": "true" }
-        } as never).then((result) => ({ answers: withConfidence(result.answers as Record<string, JevAnswer>, result.providerMetadata), usage: result.usage }), (error: unknown) => ({ error: error instanceof Error ? error.message : String(error) })),
-        this.decideBoxQuestions(imageState as never).then((result) => result, (error: unknown) => ({ error: error instanceof Error ? error.message : String(error) }))
-      ]);
-      const merged = { ...("answers" in supported ? supported.answers : {}), ...("answers" in boxed ? boxed.answers : {}) };
-      imageAnswers = Object.keys(merged).length > 0 ? merged : undefined;
-      const errors = [supported, boxed].flatMap((result) => "error" in result ? [result.error] : []);
-      if (errors.length > 0) imageError = errors.join(" | ");
-      usage.inputTokens += ("usage" in supported ? supported.usage?.inputTokens ?? 0 : 0) + ("usage" in boxed ? boxed.usage?.inputTokens ?? 0 : 0);
-      usage.outputTokens += ("usage" in supported ? supported.usage?.outputTokens ?? 0 : 0) + ("usage" in boxed ? boxed.usage?.outputTokens ?? 0 : 0);
+      const supported = await this.decide({
+        model: this.model as never,
+        state: imageState as never,
+        questions: TIER1_JEV_IMAGE_QUESTIONS as never,
+        headers: { "TypeSafe-Danger-Zone-Images": "true" }
+      } as never).then((result) => ({ answers: withConfidence(result.answers as Record<string, JevAnswer>, result.providerMetadata), usage: result.usage }), (error: unknown) => ({ error: error instanceof Error ? error.message : String(error) }));
+      if ("answers" in supported) {
+        imageAnswers = Object.keys(supported.answers).length > 0 ? supported.answers : undefined;
+        usage.inputTokens += supported.usage?.inputTokens ?? 0;
+        usage.outputTokens += supported.usage?.outputTokens ?? 0;
+      } else {
+        imageError = supported.error;
+      }
     }
 
     // Hierarchical itemType — the narrow question only makes sense scoped to
@@ -446,54 +432,6 @@ export class JevJudgeModelPort implements JudgeModelPort {
       itemType,
       usage: this.usage(started, usage)
     };
-  }
-
-  /**
-   * Raw POST to the gateway `/decision-model` endpoint for box questions —
-   * same request shape GatewayDecisionModel.doDecide sends, bypassing the
-   * adapter's client-side supportedQuestionTypes + response-schema walls.
-   * Worksheet/dreamer scope per the box primitive's status.
-   */
-  private async decideBoxQuestions(state: readonly unknown[]): Promise<{ answers: Record<string, JevAnswer>; usage?: { inputTokens?: number; outputTokens?: number } }> {
-    const apiKey = process.env.AI_GATEWAY_API_KEY;
-    if (!apiKey) throw new Error("AI_GATEWAY_API_KEY required for the box path");
-    const stateParts = state.map((part) => {
-      const file = part as { type: string; data?: { type: string; data: unknown } };
-      if (file.type !== "file" || !file.data || file.data.type !== "data") return part;
-      const bytes = file.data.data;
-      return {
-        ...(part as object),
-        data: { type: "data", data: typeof bytes === "string" ? bytes : Buffer.from(bytes as Uint8Array).toString("base64") }
-      };
-    });
-    const response = await fetch("https://ai-gateway.vercel.sh/v4/ai/decision-model", {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        authorization: `Bearer ${apiKey}`,
-        "ai-gateway-protocol-version": "0.0.1",
-        "ai-gateway-auth-method": "api-key",
-        "ai-decision-model-specification-version": "4",
-        "ai-model-id": this.model,
-        "TypeSafe-Danger-Zone-Images": "true"
-      },
-      body: JSON.stringify({ stateParts, questions: TIER1_JEV_IMAGE_BOX_QUESTIONS })
-    });
-    const body = await response.json() as {
-      answers?: Record<string, JevAnswer>;
-      usage?: { inputTokens?: number; outputTokens?: number };
-      providerMetadata?: { typesafe?: { confidence?: Record<string, number> } };
-      error?: unknown;
-    };
-    if (!response.ok) throw new Error(`gateway /decision-model ${response.status}: ${JSON.stringify(body).slice(0, 300)}`);
-    // Per docs: confidence travels on the box answer — the gateway returns it
-    // under providerMetadata.typesafe.confidence keyed by question id.
-    const confidence = body.providerMetadata?.typesafe?.confidence ?? {};
-    const answers = Object.fromEntries(Object.entries(body.answers ?? {}).map(([key, answer]) => [
-      key,
-      answer.type === "box" && confidence[key] !== undefined ? { ...answer, confidence: confidence[key] } : answer
-    ]));
-    return { answers, ...(body.usage ? { usage: body.usage } : {}) };
   }
 
   async runTier1Battery(input: Tier1BatteryInput): Promise<Tier1BatteryResult> {

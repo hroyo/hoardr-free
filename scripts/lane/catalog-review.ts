@@ -5,7 +5,7 @@ import postgres from "postgres";
 import { decideJudgeVerdict, evaluatePreFilterGates, deterministicTypedAnswers, JudgePolicyConfigJsonSchema, mergeTier1Answers, type JudgePolicyConfig, type DeterministicGate } from "../../packages/core/src/domains/judge/service.js";
 import { buildListingState, listingStateForPrompt } from "../../packages/core/src/domains/judge/listing-state.js";
 import { redactPii } from "../../packages/core/src/domains/supply/pii.js";
-import { JevJudgeModelPort, TIER1_JEV_IMAGE_BOX_QUESTIONS, TIER1_JEV_IMAGE_QUESTIONS, TIER1_JEV_QUESTIONS, type JevAnswer, type JevRawBattery } from "../../packages/core/src/ports/llm/jev-judge-model.js";
+import { JevJudgeModelPort, TIER1_JEV_IMAGE_QUESTIONS, TIER1_JEV_QUESTIONS, type JevAnswer, type JevRawBattery } from "../../packages/core/src/ports/llm/jev-judge-model.js";
 import type { Tier1BatteryAnswers, Tier1BatteryInput } from "../../packages/core/src/ports/llm/judge-model-port.js";
 import { R2StoragePort } from "../../packages/core/src/ports/storage/r2.js";
 import { resolveAdminScriptLane } from "./script-lane.js";
@@ -612,17 +612,12 @@ function anatomyPanelHtml(row: ReviewRow, battery: BatteryView, description: str
     const raw = live.battery;
     const u = raw.usage;
     const mapped = live.mapped;
-    const boxAnswer = raw.imageAnswers?.["photo_primary_item"];
-    const boxOverlay = boxAnswer?.type === "box" && photos.length > 0
-      ? `<div class="photobox-wrap"><img src="${escapeHtml(photos[0]!.url)}" alt="model.jpg with detected item box" /><div class="photobox" style="left:${(boxAnswer.box.left * 100).toFixed(1)}%;top:${(boxAnswer.box.top * 100).toFixed(1)}%;width:${((boxAnswer.box.right - boxAnswer.box.left) * 100).toFixed(1)}%;height:${((boxAnswer.box.bottom - boxAnswer.box.top) * 100).toFixed(1)}%"></div><div class="qsub">cyan box = photo_primary_item answer</div></div>`
-      : "";
     return `<div class="kv"><span>jev call</span><strong>${escapeHtml(u.model)} · ${compact(u.inputTokens)}+${compact(u.outputTokens)} tok · ${compact(u.latencyMs)}ms · ${compact(u.costMicros)}µ · ${Object.keys(raw.answers).length + Object.keys(raw.imageAnswers ?? {}).length} questions</strong></div>
       ${live.listingState ? `<details><summary>model state — the listingState json Jev read (untrusted text omitted)</summary><pre class="statejson">${escapeHtml(JSON.stringify(live.listingState, null, 1))}</pre></details>` : ""}
       ${QUESTION_GROUPS.map(([label, keys]) => `<h4>${escapeHtml(label)}</h4>${questionRows(keys, raw.answers)}`).join("")}
       <h4>image slice — model.jpg${raw.imageAnswers ? "" : " (not attached — no jpeg rendition)"}</h4>
-      ${boxOverlay}
       ${raw.imageError ? `<div class="qsub"><strong>image error:</strong> ${escapeHtml(raw.imageError)}</div>` : ""}
-      ${raw.imageAnswers ? questionRows([...Object.keys(TIER1_JEV_IMAGE_QUESTIONS), ...Object.keys(TIER1_JEV_IMAGE_BOX_QUESTIONS)], raw.imageAnswers, { ...TIER1_JEV_IMAGE_QUESTIONS, ...TIER1_JEV_IMAGE_BOX_QUESTIONS } as unknown as Record<string, unknown>) : `<div class="qsub">image-axis questions skipped — this row has no stored model.jpg rendition (pre-rendition listing or no photo)</div>`}
+      ${raw.imageAnswers ? questionRows(Object.keys(TIER1_JEV_IMAGE_QUESTIONS), raw.imageAnswers, TIER1_JEV_IMAGE_QUESTIONS as unknown as Record<string, unknown>) : `<div class="qsub">image-axis questions skipped — this row has no stored model.jpg rendition (pre-rendition listing or no photo)</div>`}
       ${raw.subcategoryAnswers ? `<h4>hierarchical subtype (second scoped call)</h4>${questionRows(["item_subtype"], raw.subcategoryAnswers)}` : ""}
       ${mapped ? `<h4>mapped answers — what decideJudgeVerdict consumed</h4>
         <div class="kv"><span>composite confidence</span><strong>${escapeHtml(compact(mapped.confidence))}</strong></div>
@@ -839,9 +834,6 @@ button { border:1px solid #42633f; background:#1f351f; color:var(--green); paddi
 .pbar.hit > i { background:var(--red); }
 .qverdict { font-size:12px; color:var(--muted); }
 .qpick { color:var(--green); font-weight:650; }
-.photobox-wrap { position:relative; display:inline-block; margin:6px 0; }
-.photobox-wrap img { display:block; max-width:340px; border-radius:10px; border:1px solid var(--line); }
-.photobox { position:absolute; border:2px solid var(--cyan); border-radius:4px; box-shadow:0 0 0 1px rgb(0 0 0 / .5), 0 0 12px rgb(125 215 232 / .35); pointer-events:none; }
 .qflag { font:600 9px/1.6 ui-monospace,SFMono-Regular,monospace; text-transform:uppercase; letter-spacing:.07em; color:var(--warn,#e0a43c); background:rgb(224 164 60 / .14); border:1px solid rgb(224 164 60 / .4); border-radius:4px; padding:1px 5px; }
 .qflag.dim { color:var(--dim); background:rgb(140 140 140 / .1); border-color:var(--line); }
 .qrow.flagged { border-left:2px solid rgb(224 164 60 / .55); padding-left:7px; margin-left:-9px; }
