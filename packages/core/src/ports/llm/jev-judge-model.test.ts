@@ -61,7 +61,7 @@ describe("JevJudgeModelPort", () => {
   it("produces schema-valid Tier1BatteryAnswers from measured distributions", async () => {
     const port = new JevJudgeModelPort({
       decide: stubDecide(strongKeeperAnswers, { item_subtype: { type: "choice", choice: "dresser" } }),
-      now: (() => { let t = 0; return () => (t += 10); })
+      now: (() => { let t = 0; return () => (t += 10); })()
     });
     const result = await port.runTier1Battery(baseInput);
     // The whole point of the port contract — the mapped answers pass the same

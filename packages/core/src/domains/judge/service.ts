@@ -736,16 +736,8 @@ export class JudgeService {
 
   private modelPort(): JudgeModelPort {
     if (this.modelPortOverride) return this.modelPortOverride;
-    this.lazyModelPort ??= this.defaultModelPort();
+    this.lazyModelPort ??= new GatewayJudgeModelPort();
     return this.lazyModelPort;
-  }
-
-  private defaultModelPort(): JudgeModelPort {
-    // Plan 17 renderer switch: `JUDGE_RENDERER=jev` routes the Tier-1 battery
-    // through the decision model (typesafe-ai/jev); anything else keeps the
-    // incumbent chat battery, which stays the Tier-2/degraded renderer.
-    if (process.env.JUDGE_RENDERER === "jev") return new JevJudgeModelPort();
-    return new GatewayJudgeModelPort();
   }
 
   /**
