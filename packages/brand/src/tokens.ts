@@ -158,6 +158,7 @@ export const spacingTokens = {
 } as const;
 
 export const radiusTokens = {
+  sharp: 0,
   chip: 999,
   control: 2,
   card: 8,
@@ -189,12 +190,16 @@ export const textureTokens = {
   grainOpacity: 0.06
 } as const;
 
+// Fixed elevation shadow ink — pure black at low opacity, independent of
+// scheme. Shadows are not brand color; they are the absence of light.
+export const shadowInkToken = "#000000";
+
 export const typeScaleTokens = {
   display: { size: 40, lineHeight: 44, mobileSize: 34, mobileLineHeight: 40, weight: 800, tracking: "-0.015em", fluidSize: "clamp(2.125rem, 1.969rem + 0.66vw, 2.5rem)" },
-  title: { size: 28, lineHeight: 34, weight: 600, tracking: "-0.015em" },
-  headline: { size: 22, lineHeight: 28, weight: 600, tracking: "0" },
+  title: { size: 28, lineHeight: 34, weight: 800, tracking: "-0.015em" },
+  headline: { size: 20, lineHeight: 26, weight: 700, tracking: "0" },
   body: { size: 17, lineHeight: 24, weight: 400, tracking: "0" },
-  label: { size: 15, lineHeight: 20, weight: 600, tracking: "0" },
+  label: { size: 15, lineHeight: 20, weight: 700, tracking: "0" },
   caption: { size: 13, lineHeight: 18, weight: 400, tracking: "0" },
   pixelMinimumSize: 18
 } as const;
@@ -212,6 +217,7 @@ export const brandTokens = {
   colorSchemes: colorTokensByScheme,
   spacing: spacingTokens,
   radii: radiusTokens,
+  shadowInk: shadowInkToken,
   motion: motionTokens,
   easing: easingTokens,
   texture: textureTokens,

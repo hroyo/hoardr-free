@@ -273,12 +273,14 @@ Pairing discipline — single-voice system:
 
 | Style | Size / line | Weight | Use |
 |---|---:|---:|---|
-| Display | 40 / 44 max on web hero; 34 / 40 mobile | 800–900 (Onest Black/ExtraBold for marketing display) | Marketing promise, major empty states |
-| Title | 28 / 34 | 600 | Screen titles |
-| Headline | 22 / 28 | 600 | Card groups, drawer titles |
-| Body | 17 / 24 | 400–500 | Default reading text |
-| Label | 15 / 20 | 600 | Buttons, chips, metadata labels |
-| Caption | 13 / 18 | 400–500 | Timestamps, provenance, helper copy |
+| Display | 40 / 44 max on web hero; 34 / 40 mobile | 800 | Marketing promise, major empty states |
+| Title | 28 / 34 | 800 | Screen titles |
+| Headline | 20 / 26 | 700 | Card titles, section headers, drawer titles |
+| Body | 17 / 24 | 400 | Default reading text |
+| Label | 15 / 20 | 700 | Buttons, chips, interactive labels |
+| Caption | 13 / 18 | 400 | Timestamps, provenance, helper copy, machine annotations |
+
+**Scale logic (locked, evidence-based 2026-12):** the scale is a usage-verified inventory — every stop exists because product screens already reached for it, and every weight is the weight those screens actually rendered. High contrast comes from the **missing middle**: nothing exists between headline 20 and title 28, or between title 28 and display 40. The mush steps (18, 22, 24) are banned — sizes that close read as accidents, not hierarchy. The small end (13/15/17) is deliberately dense: those voices separate through weight, color, and the mono/pixel families rather than size. Three weights only — **400 quiet reading, 700 interactive/evidence, 800 titles and display** — because weight is a hierarchy channel, and if everything is bold nothing is. Never invent in-between sizes or weights at the usage site: if the scale feels wrong for a surface, the scale is wrong — change it in `@hoardr/brand`, not locally.
 
 Rules:
 
