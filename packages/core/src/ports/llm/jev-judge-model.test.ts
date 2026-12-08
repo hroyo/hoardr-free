@@ -30,25 +30,27 @@ function stubDecide(first: JevAnswers, second?: JevAnswers, calls: Array<{ quest
 const strongKeeperAnswers: JevAnswers = {
   scam_or_commercial: { type: "boolean", probability: 0.04 },
   offers_live_animal: { type: "boolean", probability: 0.02 },
-  evidence_sufficient: { type: "boolean", probability: 0.9 },
   deadline_beyond_claims: { type: "boolean", probability: 0.2 },
   scam_wire_transfer: { type: "boolean", probability: 0.01 },
   scam_shipping_or_delivery_fee: { type: "boolean", probability: 0.01 },
   scam_contact_off_platform: { type: "boolean", probability: 0.02 },
   junk_broken_unusable: { type: "boolean", probability: 0.02 },
   junk_trash_only: { type: "boolean", probability: 0.01 },
-  item_kind: { type: "choice", choice: "furniture.storage", probabilities: { "furniture.storage": 0.9 } },
-  size_class: { type: "choice", choice: "car_fit" },
-  material: { type: "choice", choice: "solid_wood" },
+  item_kind: { type: "choice", choice: "furniture.storage", probabilities: { "furniture.storage": 0.9 }, confidence: 0.9 },
+  size_class: { type: "choice", choice: "car_fit", confidence: 0.9 },
+  material: { type: "choice", choice: "solid_wood", confidence: 0.9 },
   completeness: { type: "choice", choice: "complete" },
   quantity_shape: { type: "choice", choice: "single_item" },
-  carry_crew: { type: "choice", choice: "one_person" },
+  carry_crew: { type: "choice", choice: "one_person", confidence: 0.9 },
   stairs: { type: "choice", choice: "unknown" },
-  pickup_style: { type: "choice", choice: "porch_pickup" },
+  pickup_style: { type: "choice", choice: "porch_pickup", confidence: 0.9 },
   urgency: { type: "choice", choice: "deadline" },
   era_style: { type: "choice", choice: "mid_century" },
-  item_condition: { type: "score", score: 3.1, probabilities: { "3": 0.7, "4": 0.3 } },
-  value_band: { type: "choice", choice: "fifty_to_200" }
+  item_condition: { type: "score", score: 3.1, probabilities: { "3": 0.7, "4": 0.3 }, confidence: 0.9 },
+  value_band: { type: "choice", choice: "fifty_to_200", confidence: 0.9 },
+  cleanability: { type: "score", score: 2.8, confidence: 0.9 },
+  renovation_effort: { type: "score", score: 0.5, confidence: 0.9 },
+  environment_exposure: { type: "choice", choice: "unknown", confidence: 0.9 }
 };
 
 describe("JevJudgeModelPort", () => {
@@ -88,7 +90,7 @@ describe("JevJudgeModelPort", () => {
   it("computes confidence from measured probabilities, not a written scalar", async () => {
     const port = new JevJudgeModelPort({ decide: stubDecide(strongKeeperAnswers) });
     const result = await port.runTier1Battery(baseInput);
-    // evidence 0.90 * (1 - 0.04) = 0.864 (actionable removed — composite is evidence-modulated-by-scam)
+    // Derived evidence = mean spine confidence 0.90; composite = 0.90 * (1 - 0.04)
     expect(result.answers.confidence).toBeCloseTo(0.864, 2);
     expect(result.answers.evidenceSufficient).toBe(true);
     expect(result.answers.offersLiveAnimal).toBe(false);

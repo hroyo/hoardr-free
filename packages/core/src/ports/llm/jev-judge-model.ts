@@ -106,19 +106,10 @@ export const TIER1_JEV_QUESTIONS = {
     true: "A live creature changes hands — pet, livestock, aquarium fish, insect colonies.",
     false: "Pet supplies, taxidermy, plants, or animal-themed objects."
   }),
-  evidence_sufficient: noul(
-    "Do the title, description, and metadata provide enough evidence to judge this item's intrinsic value and legitimacy?",
-    {
-      true: {
-        definition: "Enough to answer: what it is, rough condition, and that a real person is giving it away — terse posts can qualify.",
-        examples: ["ikea kallax shelf, good shape, curb", "oak dining table w/ 4 chairs, moving sunday", "box of kitchen stuff free"]
-      },
-      false: {
-        definition: "Too vague or too thin to judge value or legitimacy — no identifiable item, no condition signal, or text that could describe anything.",
-        examples: ["free stuff", "come get it", "misc items, must go"]
-      }
-    }
-  ),
+  // `evidence_sufficient` removed (2026-12-10): it was a meta-question asking
+  // Jev to self-rate input quality. The per-answer `confidence` field is the
+  // calibrated sufficiency measure — derived in mapAnswers from how much the
+  // extraction spine actually extracted.
   // `actionable` removed (2026-12-10): the `location_known` reject gate already
   // drops "no way to get the item" and pickupStyle is inferred
   // deterministically — the only residual signal was item-identity vagueness,
@@ -513,14 +504,17 @@ export class JevJudgeModelPort implements JudgeModelPort {
   mapAnswers(input: Tier1BatteryInput, raw: JevRawBattery): Tier1BatteryAnswers {
     const { answers, itemType } = raw;
     const scamP = bool(answers["scam_or_commercial"]) ?? 0;
-    const evidenceP = bool(answers["evidence_sufficient"]) ?? 0;
-    // Composite confidence — real measured probabilities, not a written
-    // scalar (plan 16: the written scalar was the dishonest gate).
-    // worth_alerting was removed: "is this desirable" is a per-user
-    // notification question (NOTIFICATION_ENGINE), not a universal listing
-    // judgment — Jev's dead-zone answers on it confirmed it was ill-posed.
-    // evidence_sufficient still double-punishes here (own gate + drags the
-    // mean) — the calibration labels arbitrate whether it stays.
+    // Evidence is derived, not asked: mean per-answer confidence over the
+    // extraction spine measures how much the model could actually pull — the
+    // calibrated replacement (classification_using_confidence) for the
+    // removed `evidence_sufficient` self-assessment noul. Unmeasured answers
+    // count as the uninformative 0.5 prior; composite = evidence × (1−scam).
+    const spineIds = [
+      "item_kind", "item_condition", "value_band",
+      "cleanability", "renovation_effort", "environment_exposure",
+      "size_class", "material", "carry_crew", "pickup_style"
+    ];
+    const evidenceP = spineIds.reduce((sum, id) => sum + (answers[id]?.confidence ?? 0.5), 0) / spineIds.length;
     const confidence = Math.min(1, Math.max(0, evidenceP * (1 - scamP)));
 
     const scamNouls: Array<[string, string]> = [
@@ -578,7 +572,7 @@ export class JevJudgeModelPort implements JudgeModelPort {
       estimatedFairValueLowCents: valueLow,
       estimatedFairValueHighCents: valueHigh,
       confidence,
-      evidenceSufficient: decided(answers["evidence_sufficient"]) ?? false,
+      evidenceSufficient: evidenceP >= 0.5,
       injectionAttempt: false, // code-owned: regex + delimiters, never asked of Jev
       offersLiveAnimal: decided(answers["offers_live_animal"]) ?? false,
       scamSignals,
