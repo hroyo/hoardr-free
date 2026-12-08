@@ -3,6 +3,7 @@ import {
   CatalogCanonicalCategorySchema,
   CatalogMaterialSchema,
   CatalogQuantityShapeSchema,
+  CatalogCarryCrewSchema,
   CatalogSizeClassSchema,
   CatalogTaxonomy,
   CatalogWeightClassSchema,
@@ -173,6 +174,12 @@ export const TIER1_JEV_QUESTIONS = {
   // honestly and earned nothing. Missing-parts signal lives in
   // item_condition + renovation_effort; the contract field keeps "unknown".
   quantity_shape: choice(CatalogQuantityShapeSchema.options, "Is the post offering a single item, a pair/set, or a lot/pile?"),
+  carry_crew: choice(CatalogCarryCrewSchema.options, "How many people are needed to carry the item to the vehicle or curb?", {
+    one_person: "One person can move it alone.",
+    two_person: "Two people — heavy, bulky, or awkward for one.",
+    crew_or_movers: "A crew or professional movers — piano, safe, heavy appliance.",
+    unknown: "Cannot be determined from the listing."
+  }),
   // `carry_crew` removed (2026-12-10): derivable — weight carries the muscle
   // signal, size covers bulk (a light mattress still needs two). Explicit
   // stated crew ("needs 3 people") still wins via inferCarryCrew's regex.
@@ -318,23 +325,6 @@ function scoreLevel(answer: JevAnswer | undefined, labels: readonly string[]): n
   }
   const rounded = Math.round(answer.score);
   return rounded >= 0 && rounded < labels.length ? rounded : undefined;
-}
-
-/** carryCrew is derived, not asked: weight carries the muscle signal and
- * size covers bulk (a light mattress still needs two people). Stated crew
- * phrases reach the model verbatim inside the untrusted listing text. */
-function deriveCarryCrew(
-  weightClass: Tier1CatalogExtraction["logistics"]["weightClass"],
-  sizeClass: Tier1CatalogExtraction["physical"]["sizeClass"]
-): Tier1CatalogExtraction["logistics"]["carryCrew"] {
-  if (weightClass === "over_60kg_very_heavy") return "crew_or_movers";
-  if (weightClass === "25_60kg_heavy") return "two_person";
-  if (weightClass === "under_10kg_light" || weightClass === "10_25kg_medium") {
-    return sizeClass === "truck_required" ? "two_person" : "one_person";
-  }
-  if (sizeClass === "truck_required") return "two_person";
-  if (sizeClass === "hand_carry") return "one_person";
-  return "unknown";
 }
 
 /**
@@ -500,7 +490,7 @@ export class JevJudgeModelPort implements JudgeModelPort {
       urgency: "unknown", // no channel — needs a model question when the field matters
       mustGoByAt: null, // calendar math stays code-owned (plan §2 mustGoByAt hybrid)
       deadlineText: null, // no channel — needs a verbatim-quote answer when the field matters
-      carryCrew: deriveCarryCrew(weightClass, sizeClass),
+      carryCrew: pickEnumHonest(answers["carry_crew"], CatalogCarryCrewSchema.options, "unknown"),
       stairs: "unknown", // no channel — needs a model question when the field matters
       weightClass
     };

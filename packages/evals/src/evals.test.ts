@@ -108,7 +108,10 @@ describe("golden fixture corpus", () => {
     // Re-pinned: dedupe.clustered now reads attributesJson.dedupe (repost-
     // matched), not clusterId — every listing gets a fresh cluster id at
     // ingest, so the column alone proved nothing. Zero verdict flips.
-    expect(createHash("sha256").update(serialized).digest("hex")).toBe("0bd79574075ef2d8deeece43cfdd79d927c94ac498b00aa714a67cbf24674bc8");
+    // Re-pinned: claims namespace cut (model reads listing text verbatim) +
+    // deterministic normalizedCategory no longer inherits the declared
+    // source category. Zero verdict flips.
+    expect(createHash("sha256").update(serialized).digest("hex")).toBe("0e0485432a0faf7abbbb91d7c27b7c597c69dde704f5f925904a4e24e82116c3");
   }, 30_000);
 
   it("every canned Tier-1 response passes the strict output schema", () => {

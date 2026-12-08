@@ -393,7 +393,11 @@ export function deterministicTypedAnswers(listing: Listing): TypedJudgeAnswers &
   const catalogExtraction = deterministicCatalogExtraction(text, { injectionAttempt, scamSignals: [], hazardSignals, junkSignals });
   const sourceKind = typeof listing.attributesJson.sourceKind === "string" ? listing.attributesJson.sourceKind : undefined;
   return {
-    normalizedCategory: listing.category?.toLowerCase() ?? "miscellaneous",
+    // The declared source category is a claim, not our judgment — it reaches
+    // the model as listingState.listing.declared_category. The normalized
+    // category is Jev's itemType; without a model answer it honestly stays
+    // miscellaneous rather than inheriting the poster's word.
+    normalizedCategory: "miscellaneous",
     // Condition is a judgment, not a stated fact — no keyword table; the
     // model channel (item_condition) owns it. Deterministic-only verdicts
     // stay honest rather than storing a regex guess.

@@ -298,7 +298,7 @@ async function runLivePipeline(row: ReviewRow, config: JudgePolicyConfig, port: 
 const QUESTION_GROUPS: Array<[string, string[]]> = [
   ["integrity & judgment", ["scam_or_commercial", "offers_live_animal"]],
   ["signal nouls", ["scam_wire_transfer", "scam_shipping_or_delivery_fee"]],
-  ["catalog & extraction", ["item_kind", "size_class", "material", "quantity_shape", "weight_class", "item_condition"]],
+  ["catalog & extraction", ["item_kind", "size_class", "material", "quantity_shape", "weight_class", "carry_crew", "item_condition"]],
   ["friction & livability", ["cleanability", "renovation_effort"]]
 ];
 
@@ -538,7 +538,7 @@ const FIELD_SOURCE: Record<string, string> = {
   "physical.sizeClass": "jev", "physical.dimensionsCm": "literal", "physical.material": "jev",
   "physical.completeness": "no channel", "physical.quantityShape": "jev",
   "logistics.pickupStyle": "no channel", "logistics.urgency": "no channel", "logistics.mustGoByAt": "no channel",
-  "logistics.deadlineText": "no channel", "logistics.carryCrew": "derived", "logistics.stairs": "no channel",
+  "logistics.deadlineText": "no channel", "logistics.carryCrew": "jev", "logistics.stairs": "no channel",
   "logistics.weightClass": "jev", "provenance.brand": "literal", "provenance.eraStyle": "no channel",
   "provenance.originalPriceCents": "no channel",
   "friction.cleanability": "jev", "friction.renovationEffort": "jev", "friction.environmentExposure": "no channel"
