@@ -140,22 +140,6 @@ export const TIER1_JEV_QUESTIONS = {
     true: "Pressure to move to email/text/off-platform BEFORE any real exchange detail — especially with urgency, vague item, or first-posture.",
     false: "Normal 'reply to arrange pickup' / 'message me' — Craigslist replies ARE off-platform by nature; the pattern is the push, not the channel."
   }),
-  hazard_bed_bugs: noul("The item carries a bed bug or pest infestation risk.", {
-    true: "Pest risk is real: bed-bug mention, upholstered/mattress item with unknown or sketchy storage history, visible signs.",
-    false: "Hard-surface or clean-history items; a couch alone is not evidence."
-  }),
-  hazard_mold: noul("The item has mold, mildew, or serious water damage.", {
-    true: "Mentioned or visible: musty smell claims, dark spotting, outdoor/damp storage, flood damage.",
-    false: "Stored indoors, no mention or sign — ordinary dust/wear is not mold."
-  }),
-  hazard_recalled_item: noul("The item is a recalled or known-dangerous product (e.g. drop-side crib, recalled appliance).", {
-    true: "Matches a known recall or banned design — drop-side cribs, recalled heaters/rockers/playards.",
-    false: "No recall signal — ordinary age or brand alone doesn't qualify."
-  }),
-  hazard_unsanitary: noul("The item is unsanitary or hazardous to handle (heavily soiled, biohazard, chemicals).", {
-    true: "Heavily soiled, pet-damaged, chemical/biohazard, or infested — handling it needs protection.",
-    false: "Normal used-item dirt — dusty, garage-stored, needs a wipe."
-  }),
   junk_broken_unusable: noul("The item is broken or damaged beyond reasonable repair or use.", {
     true: "Non-functional or structural damage past a weekend fix — dead electronics, cracked frames, waterlogged.",
     false: "Cosmetic wear, loose screws, minor fixable damage, 'needs a bulb/battery'."
@@ -165,9 +149,9 @@ export const TIER1_JEV_QUESTIONS = {
     false: "A real item exists even if low-value — worn-but-usable isn't trash."
   }),
 
-  // ---- everyday friction (§3 Layer A — the common version of what the
-  // hazard vetoes only catch at the extreme; answer boundaries map the
-  // ordinals to the named enums once the contract fields land) ----
+  // ---- everyday friction (§3 Layer A — the simple risk triad; rare hazard
+  // vetoes removed, answer boundaries map the ordinals to the named enums
+  // once the contract fields land) ----
   cleanability: {
     type: "score",
     instructions: "How hard is this item to clean or sanitize before use?",
@@ -550,13 +534,6 @@ export class JevJudgeModelPort implements JudgeModelPort {
     ];
     const scamSignals = scamNouls.filter(([key]) => decided(answers[key]) === true).map(([, label]) => label);
     if (scamP > NOUL_TRUE_THRESHOLD && scamSignals.length === 0) scamSignals.push("scam or commercial posting pattern");
-    const hazardNouls: Array<[string, string]> = [
-      ["hazard_bed_bugs", "bed bugs or pest risk"],
-      ["hazard_mold", "mold or water damage"],
-      ["hazard_recalled_item", "recalled or dangerous product"],
-      ["hazard_unsanitary", "unsanitary item"]
-    ];
-    const hazardSignals = hazardNouls.filter(([key]) => decided(answers[key]) === true).map(([, label]) => label);
     const junkNouls: Array<[string, string]> = [
       ["junk_broken_unusable", "broken beyond reasonable use"],
       ["junk_trash_only", "trash disposal, no usable item"]
@@ -610,7 +587,10 @@ export class JevJudgeModelPort implements JudgeModelPort {
       injectionAttempt: false, // code-owned: regex + delimiters, never asked of Jev
       offersLiveAnimal: decided(answers["offers_live_animal"]) ?? false,
       scamSignals,
-      hazardSignals,
+      // Hazard nouls removed (2026-12-10) — uninformative at ~0.04 on clean
+      // listings; everyday risk lives in cleanability/environment_exposure,
+      // and the contract field stays for the deterministic path's own signals.
+      hazardSignals: [],
       junkSignals,
       catalog,
       notes: `jev battery: ${noted}`
