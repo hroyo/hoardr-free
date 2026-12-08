@@ -233,6 +233,7 @@ type LivePipeline = {
   battery?: JevRawBattery;
   batteryError?: string;
   mapped?: Tier1BatteryAnswers;
+  merged?: ReturnType<typeof mergeTier1Answers>;
   listingState?: Record<string, unknown>;
   verdict?: { verdict: string; confidence: number; checks: CheckRow[]; explanation: string; vetoReasons: string[] };
 };
@@ -240,8 +241,10 @@ type LivePipeline = {
 function modelVariantKeys(photoRows: PhotoRow[] | undefined): string[] {
   return (photoRows ?? []).flatMap((row) => {
     const model = jsonObject(row.variants_json)["model"];
-    const key = typeof model === "object" && model !== null ? (model as Record<string, unknown>).key : undefined;
-    return typeof key === "string" && key.length > 0 ? [key] : [];
+    if (typeof model !== "object" || model === null) return [];
+    const { key, width, height } = model as Record<string, unknown>;
+    // The decision model rejects degenerate shapes — skip them up front.
+    return typeof key === "string" && key.length > 0 && Number(width) >= 256 && Number(height) >= 256 ? [key] : [];
   }).slice(0, 4);
 }
 
@@ -279,6 +282,7 @@ async function runLivePipeline(row: ReviewRow, config: JudgePolicyConfig, port: 
     const decision = decideJudgeVerdict(merged, config);
     live.battery = raw;
     live.mapped = mapped;
+    live.merged = merged;
     live.verdict = {
       verdict: decision.verdict,
       confidence: decision.confidence,
@@ -620,7 +624,7 @@ function anatomyPanelHtml(row: ReviewRow, battery: BatteryView, description: str
       ${mapped ? `<h4>mapped answers — what decideJudgeVerdict consumed</h4>
         <div class="kv"><span>composite confidence</span><strong>${escapeHtml(compact(mapped.confidence))}</strong></div>
         <div class="kv"><span>condition</span><strong>${escapeHtml(compact(mapped.conditionGrade))}</strong></div>
-        <div class="kv"><span>fair value</span><strong>${money(mapped.estimatedFairValueLowCents)}–${money(mapped.estimatedFairValueHighCents)}</strong></div>
+        <div class="kv"><span>fair value</span><strong>${(live.merged?.estimatedFairValueHighCents ?? 0) > 0 ? `${money(live.merged!.estimatedFairValueLowCents)}–${money(live.merged!.estimatedFairValueHighCents)}` : "—"}</strong></div>
         <div class="kv"><span>evidence sufficient</span><strong>${escapeHtml(compact(mapped.evidenceSufficient))}</strong></div>
         <div class="kv"><span>scam / hazard / junk</span><strong>${renderList(mapped.scamSignals)} ${renderList(mapped.hazardSignals)} ${renderList(mapped.junkSignals)}</strong></div>
         <div class="kv"><span>itemType</span><strong>${escapeHtml(mapped.catalog.itemType)}</strong></div>

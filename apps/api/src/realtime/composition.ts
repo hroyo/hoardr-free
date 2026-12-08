@@ -63,7 +63,9 @@ export function modelImagesProviderFor(repo: SqlSupplyRepository, storage: Stora
     const photos = await repo.listPhotosForListings([listing.id]);
     const keys = photos.flatMap((photo) => {
       const model = photo.variants["model"];
-      return model ? [model.key] : [];
+      // The decision model rejects degenerate shapes (banner crops, thumbnails
+      // < ~256px on a side) — skip them instead of failing the whole slice.
+      return model && Math.min(model.width, model.height) >= 256 ? [model.key] : [];
     }).slice(0, 4);
     if (keys.length === 0) return undefined;
     const fetched = await Promise.all(keys.map(async (key) => {
