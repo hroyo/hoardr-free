@@ -171,7 +171,7 @@ describe("live ephemeral Neon dev branch", () => {
           client_name: "Contract OAuth Client",
           token_endpoint_auth_method: "client_secret_basic",
           grant_types: ["client_credentials"],
-          client_credentials_scopes: ["mcp:smoke"],
+          client_credentials_scopes: ["mcp:read", "mcp:write"],
           resources: ["http://localhost:8787/mcp"],
           metadata: { hoardrAgentId: agent.id }
         }
@@ -187,7 +187,7 @@ describe("live ephemeral Neon dev branch", () => {
         },
         body: new URLSearchParams({
           grant_type: "client_credentials",
-          scope: "mcp:smoke",
+          scope: "mcp:read mcp:write",
           resource: "http://localhost:8787/mcp"
         }).toString()
       }));
@@ -198,7 +198,7 @@ describe("live ephemeral Neon dev branch", () => {
       const tokenPayload = JSON.parse(Buffer.from(tokenBody.access_token.split(".")[1]!, "base64url").toString("utf8")) as Record<string, unknown>;
       expect(tokenPayload).toMatchObject({ aud: "http://localhost:8787/mcp", azp: oauthClient.client_id, "hoardr:agent_id": agent.id });
       const oauthPrincipal = await identity.resolveOAuthClaimsPrincipal(tokenPayload);
-      expect(oauthPrincipal).toMatchObject({ actorId: agent.id, actorType: "agent", scopes: ["mcp:smoke"] });
+      expect(oauthPrincipal).toMatchObject({ actorId: agent.id, actorType: "agent", scopes: ["mcp:read", "mcp:write"] });
 
       await identity.registerPushToken({ userId: user.id, token: `ExponentPushToken[contract-${Date.now()}]`, platform: "ios" });
       await expect(identity.activePushTokens(user.id)).resolves.toHaveLength(1);
