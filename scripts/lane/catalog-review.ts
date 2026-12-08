@@ -539,7 +539,7 @@ const FIELD_SOURCE: Record<string, string> = {
   "physical.sizeClass": "jev", "physical.dimensionsCm": "literal", "physical.material": "jev",
   "physical.quantityShape": "jev",
   "logistics.carryCrew": "jev", "logistics.weightClass": "jev",
-  "provenance.brand": "literal",
+  "provenance.brand": "jev",
   "friction.cleanability": "jev", "friction.renovationEffort": "jev"
 };
 
@@ -643,6 +643,7 @@ function anatomyPanelHtml(row: ReviewRow, battery: BatteryView, description: str
       ${raw.imageError ? `<div class="qsub"><strong>image error:</strong> ${escapeHtml(raw.imageError)}</div>` : ""}
       ${raw.imageAnswers ? questionRows(Object.keys(TIER1_JEV_IMAGE_QUESTIONS), raw.imageAnswers, TIER1_JEV_IMAGE_QUESTIONS as unknown as Record<string, unknown>) : `<div class="qsub">image-axis questions skipped — this row has no stored model.jpg rendition (pre-rendition listing or no photo)</div>`}
       ${raw.subcategoryAnswers ? `<h4>hierarchical subtype (beam-scoped call)</h4>${questionRows(Object.keys(raw.subcategoryAnswers), raw.subcategoryAnswers, Object.fromEntries(Object.keys(raw.subcategoryAnswers).map((k) => [k, { type: "choice", instructions: `Within the winning canonical branch, which subcategory best describes the item?` }])))}` : ""}
+      ${raw.brandCandidates ? `<h4>verbatim pick — brand (regex candidates → Jev chooses)</h4>${questionRows(["brand_stated", "brand"].filter((k) => raw.answers[k]), raw.answers, { brand_stated: { type: "boolean", instructions: "Does the listing name a specific brand or maker for the item itself?" }, brand: { type: "choice", instructions: `Which span is the item's brand or maker name? Candidates: ${raw.brandCandidates.join(", ")}` } })}` : ""}
       ${mapped ? `<h4>mapped answers — what decideJudgeVerdict consumed</h4>
         <div class="kv"><span>composite confidence</span><strong>${escapeHtml(compact(mapped.confidence))}</strong></div>
         <div class="kv"><span>condition</span><strong>${escapeHtml(compact(mapped.conditionGrade))}</strong></div>

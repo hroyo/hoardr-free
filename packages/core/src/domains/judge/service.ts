@@ -250,46 +250,6 @@ function clamp(value: number, min: number, max: number): number {
 }
 
 
-const BRAND_PATTERNS: Array<[string, RegExp]> = [
-  ["ikea", /\bikea\b/i],
-  ["crate & barrel", /\bcrate\s*(?:&|and)\s*barrel\b/i],
-  ["west elm", /\bwest\s+elm\b/i],
-  ["pottery barn", /\bpottery\s+barn\b/i],
-  ["cb2", /\bcb2\b/i],
-  ["room & board", /\broom\s*(?:&|and)\s*board\b/i],
-  ["restoration hardware", /\brestoration\s+hardware\b/i],
-  ["herman miller", /\bherman\s+miller\b/i],
-  ["steelcase", /\bsteelcase\b/i],
-  ["article", /\barticle\s+(?:sofa|couch|chair|furniture)\b/i],
-  ["joybird", /\bjoybird\b/i],
-  ["la-z-boy", /\bla-?z-?boy\b/i],
-  ["ashley", /\bashley\s+(?:furniture|homestore)\b/i],
-  ["wayfair", /\bwayfair\b/i],
-  ["apple", /\bapple\s+(?:laptop|computer|monitor|display|tv)\b|\bmacbook\b|\bimac\b/i],
-  ["dell", /\bdell\s+(?:monitor|laptop|computer|desktop|display)\b/i],
-  ["hp", /\bhp\s+(?:monitor|laptop|computer|desktop|printer)\b|\bhewlett[- ]packard\b/i],
-  ["samsung", /\bsamsung\s+(?:tv|television|monitor|washer|dryer|refrigerator|fridge|phone)\b/i],
-  ["lg", /\blg\s+(?:front|top|washer|dryer|tv|television|monitor|refrigerator|fridge)\b/i],
-  ["sony", /\bsony\s+(?:tv|television|speaker|headphones|camera|playstation)\b/i],
-  ["bosch", /\bbosch\s+(?:dishwasher|drill|saw|washer|dryer|refrigerator|fridge)\b/i],
-  ["kitchenaid", /\bkitchen\s*aid\b/i],
-  ["dyson", /\bdyson\s+(?:vacuum|fan|purifier|hair\s+dryer)\b/i],
-  ["trek", /\btrek\s+(?:bike|bicycle|hybrid|mountain|road|commuter)\b/i],
-  ["specialized", /\bspecialized\s+(?:bike|bicycle|hybrid|mountain|road)\b/i]
-];
-
-function detectBrand(text: string): string | null {
-  let best: { brand: string; index: number; order: number } | undefined;
-  for (const [order, [brand, pattern]] of BRAND_PATTERNS.entries()) {
-    const match = pattern.exec(text);
-    if (!match) continue;
-    if (!best || match.index < best.index || match.index === best.index && order < best.order) {
-      best = { brand, index: match.index, order };
-    }
-  }
-  return best?.brand ?? null;
-}
-
 type CatalogDimensions = NonNullable<CatalogExtraction["physical"]["dimensionsCm"]>;
 
 function dimensionUnitToCm(value: number, unit: string | undefined): number {
@@ -344,7 +304,7 @@ function deterministicCatalogExtraction(text: string, risk: CatalogExtraction["r
       weightClass: "unknown"
     },
     provenance: {
-      brand: detectBrand(text)
+      brand: null // open vocabulary — the extract channel reads it; no keyword list can
     },
     friction: {
       cleanability: "unknown",
@@ -530,7 +490,7 @@ function mergeCatalogExtraction(deterministic: CatalogExtraction, model: Tier1Ca
       weightClass: preferEvidence(deterministic.logistics.weightClass, model.logistics.weightClass, "unknown")
     },
     provenance: {
-      brand: deterministic.provenance.brand ?? model.provenance.brand
+      brand: model.provenance.brand
     },
     friction: {
       cleanability: preferEvidence(deterministic.friction.cleanability, model.friction.cleanability, "unknown"),

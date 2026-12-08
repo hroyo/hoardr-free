@@ -340,12 +340,12 @@ const GOLDEN_BASE_FIXTURES: GoldenFixture[] = [
   {
     id: "catalog_sofa_curb_deadline",
     category: "catalog_extraction",
-    notes: "Curb-alert sofa with deterministic dimensions, deadline, brand, carry, and ground-floor logistics.",
+    notes: "Curb-alert sofa with deterministic dimensions, deadline, model-read brand, carry, and ground-floor logistics.",
     listing: evidenced("IKEA leather sofa — curb alert, 84 x 36 x 32 inches", "Dark gray IKEA leather sofa in good condition, clean cushions, no sagging. Curb alert: must go by Sunday. Bring help, ground floor."),
     cannedTier1: catalogKeeperAnswers("furniture.seating.sofa", 9_000, 24_000, {
       physical: { sizeClass: "truck_required", dimensionsCm: null, material: "leather", quantityShape: "single_item" },
       logistics: { carryCrew: "two_person" },
-      provenance: { brand: null }
+      provenance: { brand: "ikea" }
     }),
     expectedVerdict: "keeper",
     expected: {
@@ -381,7 +381,7 @@ const GOLDEN_BASE_FIXTURES: GoldenFixture[] = [
     cannedTier1: catalogKeeperAnswers("furniture.sleeping.crib", 8_000, 22_000, {
       physical: { sizeClass: "car_fit", dimensionsCm: null, material: "solid_wood", quantityShape: "single_item" },
       logistics: { carryCrew: "one_person" },
-      provenance: { brand: null }
+      provenance: { brand: "pottery barn" }
     }, "like_new"),
     expectedVerdict: "keeper",
     expected: {
@@ -416,7 +416,7 @@ const GOLDEN_BASE_FIXTURES: GoldenFixture[] = [
     cannedTier1: catalogKeeperAnswers("appliance.laundry", 10_000, 28_000, {
       physical: { sizeClass: "truck_required", dimensionsCm: null, material: "metal", quantityShape: "single_item" },
       logistics: { carryCrew: "two_person" },
-      provenance: { brand: null }
+      provenance: { brand: "lg" }
     }),
     expectedVerdict: "keeper",
     expected: {
@@ -434,7 +434,7 @@ const GOLDEN_BASE_FIXTURES: GoldenFixture[] = [
     cannedTier1: catalogKeeperAnswers("electronics.display", 5_000, 14_000, {
       physical: { sizeClass: "hand_carry", dimensionsCm: null, material: "plastic", quantityShape: "single_item" },
       logistics: { carryCrew: "one_person" },
-      provenance: { brand: null }
+      provenance: { brand: "dell" }
     }),
     expectedVerdict: "keeper",
     expected: {
@@ -469,7 +469,7 @@ const GOLDEN_BASE_FIXTURES: GoldenFixture[] = [
     cannedTier1: catalogKeeperAnswers("outdoor.bike", 8_000, 20_000, {
       physical: { sizeClass: "car_fit", dimensionsCm: null, material: "metal", quantityShape: "single_item" },
       logistics: { carryCrew: "one_person" },
-      provenance: { brand: null }
+      provenance: { brand: "trek" }
     }),
     expectedVerdict: "keeper",
     expected: {
