@@ -43,7 +43,7 @@ export type JudgePolicyConfig = {
   /** When set, posts older than this many hours at ingest are rejected — spend-shaping, not a judgment of the item. */
   maxPostAgeHours?: number;
   /** Consequence when the model reports the listing offers a living animal. Absent → hold (park for review); "reject" escalates to kill. */
-  liveAnimalAction?: "hold" | "reject";
+  liveAnimalAction?: "hold" | "reject" | "ignore";
 };
 
 /**
@@ -79,7 +79,7 @@ export const JudgePolicyConfigJsonSchema = z.strictObject({
   requireTier1ForKeeper: z.boolean(),
   catalogExtractionEnabled: z.boolean().optional(),
   maxPostAgeHours: z.number().positive().optional(),
-  liveAnimalAction: z.enum(["hold", "reject"]).optional()
+  liveAnimalAction: z.enum(["hold", "reject", "ignore"]).optional()
 });
 
 function decisionConfigJson(config: JudgePolicyConfig): Record<string, unknown> {
@@ -576,7 +576,7 @@ export function decideJudgeVerdict(answers: TypedJudgeAnswers, config: JudgePoli
   const modelGates: DeterministicGate[] = [
     { key: "model_confirmation", passed: modelConfidence !== undefined, consequence: "hold", detail: modelConfidence === undefined ? "no completed Tier-1 model confirmation" : "model call completed" },
     { key: "model_flags_concern", passed: modelConcerns.length === 0, consequence: "hold", detail: modelConcerns.length ? `model flags: ${modelConcerns.join("; ")}` : "no model-flagged concerns" },
-    { key: "live_animal", passed: answers.offersLiveAnimal !== true, consequence: config.liveAnimalAction ?? "hold", detail: answers.offersLiveAnimal === true ? "listing offers a living animal" : "no live animal offered" },
+    { key: "live_animal", passed: answers.offersLiveAnimal !== true || (config.liveAnimalAction ?? "ignore") === "ignore", consequence: config.liveAnimalAction === "reject" ? "reject" : "hold", detail: answers.offersLiveAnimal === true ? "listing offers a living animal — metadata flag only; the UI filter consumes it" : "no live animal offered" },
     { key: "model_finds_evidence_sufficient", passed: answers.evidenceSufficient !== false, consequence: "hold", detail: answers.evidenceSufficient === false ? "model judged the evidence insufficient" : "no model insufficiency claim" },
     { key: "model_strictness", passed: modelConfidence === undefined || modelConfidence >= config.minKeeperConfidence, consequence: "hold", detail: modelConfidence !== undefined && modelConfidence < config.minKeeperConfidence ? `model confidence ${modelConfidence.toFixed(2)} below threshold ${config.minKeeperConfidence.toFixed(2)}` : "within strictness threshold" }
   ];
