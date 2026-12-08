@@ -95,11 +95,11 @@ export type Tier1BatteryInput = {
   hasPhotoEvidence: boolean;
   photoCount: number;
   /**
-   * The model-ready jpeg rendition (`variants.model`, max 768px) of the first
-   * photo — decision models read jpeg, not webp. When present, renderers may
-   * attach it as a file state part for image-axis questions.
+   * Model-ready jpeg renditions (`variants.model`, max 768px) of the listing
+   * photos — decision models read jpeg, not webp. Renderers attach each as a
+   * file state part (`photo_1`…`photo_N`) for image-axis questions.
    */
-  modelImage?: { bytes: Uint8Array; mediaType: string };
+  modelImages?: { bytes: Uint8Array; mediaType: string }[];
   catalogExtractionEnabled?: boolean;
 };
 

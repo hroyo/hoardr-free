@@ -52,7 +52,7 @@ const LOW_CONFIDENCE = 0.5;
  * consume this shape. */
 export type JevRawBattery = {
   answers: Record<string, JevAnswer>;
-  /** Answers from the image-axis battery — present only when modelImage was attached. */
+  /** Answers from the image-axis battery — present only when modelImages were attached. */
   imageAnswers?: Record<string, JevAnswer>;
   /** Image battery failure (adapter or raw box path) — the text battery still landed. */
   imageError?: string;
@@ -202,24 +202,24 @@ export const TIER1_JEV_QUESTIONS = {
 } satisfies Record<string, Experimental_DecisionQuestion>;
 
 /**
- * Image-axis battery (TASTE_MATCH_ENGINE §8 step 4.5) — asked only when the
- * model.jpg file part is attached. Per the box primitive: a Box answer always
- * returns edges (no "not found"), so photo_item_present is the presence gate
- * and photo_item_count tells a pile from a single item. One box per target —
- * the offered item only; multi-item decomposition is deferred.
+ * Image-axis battery (TASTE_MATCH_ENGINE §8 step 4.5) — asked only when
+ * model.jpg file parts are attached (one part per listing photo, `photo_1`…).
+ * photo_item_present is the presence gate and photo_item_count tells a pile
+ * from a single item.
  */
+const MAX_IMAGES = 4;
 export const TIER1_JEV_IMAGE_QUESTIONS = {
-  photo_item_present: noul("The image `photo` shows a clearly identifiable item being offered — not just a bare room, street, or pile where nothing stands out."),
-  photo_item_count: choice(["none", "one", "several", "unclear"], "How many distinct items in `photo` appear to be the offered goods?", {
+  photo_item_present: noul("The listing photos show a clearly identifiable item being offered — not just bare rooms, street scenes, or a pile where nothing stands out."),
+  photo_item_count: choice(["none", "one", "several", "unclear"], "Across the listing photos, how many distinct items appear to be the offered goods?", {
     none: "No identifiable offered item.",
     one: "A single offered item.",
     several: "A curb pile / lot / multiple distinct offered items.",
     unclear: "Cannot tell."
   }),
-  photo_item_kind: choice(CatalogCanonicalCategorySchema.options, "From `photo` alone, which canonical category best describes the offered item?"),
+  photo_item_kind: choice(CatalogCanonicalCategorySchema.options, "From the listing photos alone, which canonical category best describes the offered item?"),
   photo_item_condition: {
     type: "score",
-    instructions: "Rate the offered item's condition from what is VISIBLE in the photo.",
+    instructions: "Rate the offered item's condition from what is VISIBLE in the listing photos.",
     criteria: [
       "trash — damaged, incomplete, or not worth taking",
       "rough — heavy wear, stains, missing parts; usable with effort",
@@ -349,7 +349,7 @@ export class JevJudgeModelPort implements JudgeModelPort {
   }
 
   /** Run the question battery and return the raw per-question answers —
-   * nothing mapped, nothing thresholded. When `modelImage` is attached the
+   * nothing mapped, nothing thresholded. When `modelImages` are attached the
    * image-axis battery runs in parallel over the same state + the file part,
    * and its item-kind/condition answers take precedence over the text-only
    * ones (plan step 4.5: item-axis questions get the pixels). */
@@ -359,13 +359,13 @@ export class JevJudgeModelPort implements JudgeModelPort {
       ...(input.listingState ? [{ type: "json" as const, value: input.listingState }] : []),
       { type: "text" as const, text: wrapUntrusted(`title: ${input.title}\n\ndescription: ${input.description}`) }
     ];
-    const imageState = input.modelImage
-      ? [...state, {
+    const imageState = input.modelImages?.length
+      ? [...state, ...input.modelImages.slice(0, MAX_IMAGES).map((image, index) => ({
         type: "file" as const,
-        filename: "photo",
-        mediaType: input.modelImage.mediaType,
-        data: { type: "data" as const, data: input.modelImage.bytes }
-      }]
+        filename: `photo_${index + 1}`,
+        mediaType: image.mediaType,
+        data: { type: "data" as const, data: image.bytes }
+      }))]
       : state;
 
     const first = await this.decide({ model: this.model as never, state: state as never, questions: TIER1_JEV_QUESTIONS as never });
@@ -379,7 +379,7 @@ export class JevJudgeModelPort implements JudgeModelPort {
     // to imageError — the text battery still lands.
     let imageAnswers: Record<string, JevAnswer> | undefined;
     let imageError: string | undefined;
-    if (input.modelImage) {
+    if (input.modelImages?.length) {
       const supported = await this.decide({
         model: this.model as never,
         state: imageState as never,

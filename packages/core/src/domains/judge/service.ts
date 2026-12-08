@@ -752,6 +752,12 @@ export type JudgeServiceOptions = {
   /** Test seam for the cost-breaker clock. */
   now?: () => Date;
   logger?: (level: "warn", message: string, context: Record<string, unknown>) => void;
+  /**
+   * Model-image provider — returns jpeg bytes for the listing's photos
+   * (`variants.model` renditions). When omitted or when it fails, the Tier-1
+   * battery runs text-only (image slice is best-effort, never blocking).
+   */
+  modelImages?: (listing: Listing) => Promise<{ bytes: Uint8Array; mediaType: string }[] | undefined>;
 };
 
 export class JudgeService {
@@ -759,11 +765,14 @@ export class JudgeService {
   private lazyModelPort?: JudgeModelPort;
   private readonly now: () => Date;
   private readonly logger: (level: "warn", message: string, context: Record<string, unknown>) => void;
+  private readonly modelImagesProvider: ((listing: Listing) => Promise<{ bytes: Uint8Array; mediaType: string }[] | undefined>) | undefined;
 
   constructor(private readonly repository: JudgeRepository, options: JudgeServiceOptions = {}) {
     this.modelPortOverride = options.modelPort;
     this.now = options.now ?? (() => new Date());
     this.logger = options.logger ?? ((level, message, context) => console[level](`[judge] ${message}`, context));
+    this.modelImagesProvider = options.modelImages;
+    this.modelImagesProvider = options.modelImages;
   }
 
   private modelPort(): JudgeModelPort {
@@ -872,6 +881,7 @@ export class JudgeService {
         this.logger("warn", "daily judge spend cap reached; skipping Tier-1 model call", { spentMicros: spent, capMicros: config.maxModelCostMicrosPerDay, listingId: listing.id });
       } else {
         try {
+          const modelImages = await this.modelImagesProvider?.(listing).catch(() => undefined);
           const result = await this.modelPort().runTier1Battery({
             listingId: listing.id,
             title: listing.title,
@@ -882,6 +892,7 @@ export class JudgeService {
             askPriceCents: listing.askPriceCents,
             hasPhotoEvidence: answers.hasPhotoEvidence,
             photoCount: listing.imageKeys.length,
+            ...(modelImages?.length ? { modelImages } : {}),
             // Untrusted text stays out of the state JSON — it travels in the
             // wrapped block; the state carries declared_category only.
             listingState: listingStateForPrompt(buildListingState(listing, answers)),

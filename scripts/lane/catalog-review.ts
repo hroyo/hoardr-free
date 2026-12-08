@@ -237,17 +237,15 @@ type LivePipeline = {
   verdict?: { verdict: string; confidence: number; checks: CheckRow[]; explanation: string; vetoReasons: string[] };
 };
 
-function modelVariantKey(photoRows: PhotoRow[] | undefined): string | undefined {
-  const first = photoRows?.find((row) => row.position === 0) ?? photoRows?.[0];
-  if (!first) return undefined;
-  const variants = jsonObject(first.variants_json);
-  const model = variants["model"];
-  if (typeof model !== "object" || model === null) return undefined;
-  const key = (model as Record<string, unknown>).key;
-  return typeof key === "string" && key.length > 0 ? key : undefined;
+function modelVariantKeys(photoRows: PhotoRow[] | undefined): string[] {
+  return (photoRows ?? []).flatMap((row) => {
+    const model = jsonObject(row.variants_json)["model"];
+    const key = typeof model === "object" && model !== null ? (model as Record<string, unknown>).key : undefined;
+    return typeof key === "string" && key.length > 0 ? [key] : [];
+  }).slice(0, 4);
 }
 
-async function runLivePipeline(row: ReviewRow, config: JudgePolicyConfig, port: JevJudgeModelPort, modelImage: { bytes: Uint8Array; mediaType: string } | undefined): Promise<LivePipeline> {
+async function runLivePipeline(row: ReviewRow, config: JudgePolicyConfig, port: JevJudgeModelPort, modelImages: { bytes: Uint8Array; mediaType: string }[] | undefined): Promise<LivePipeline> {
   const listing = rowToListing(row);
   const deterministic = deterministicTypedAnswers(listing as never);
   const { gates, outcome } = evaluatePreFilterGates(deterministic, config);
@@ -271,7 +269,7 @@ async function runLivePipeline(row: ReviewRow, config: JudgePolicyConfig, port: 
     photoCount: listing.imageKeys.length,
     catalogExtractionEnabled: true,
     listingState,
-    ...(modelImage ? { modelImage } : {})
+    ...(modelImages?.length ? { modelImages } : {})
   };
   live.listingState = listingState;
   try {
@@ -1089,15 +1087,15 @@ try {
         for (; ;) {
           const row = queue.shift();
           if (!row) return;
-          const modelKey = modelVariantKey(byListing.get(row.id));
-          let modelImage: { bytes: Uint8Array; mediaType: string } | undefined;
-          if (modelKey) {
+          const modelKeys = modelVariantKeys(byListing.get(row.id));
+          const modelImages: { bytes: Uint8Array; mediaType: string }[] = [];
+          for (const key of modelKeys) {
             try {
-              const bytes = await storage.getObject(modelKey);
-              if (bytes) { modelImage = { bytes, mediaType: "image/jpeg" }; images += 1; }
+              const bytes = await storage.getObject(key);
+              if (bytes) { modelImages.push({ bytes, mediaType: "image/jpeg" }); images += 1; }
             } catch { /* image slice is best-effort — the battery still runs text-only */ }
           }
-          liveMap!.set(row.id, await runLivePipeline(row, promotedConfig, port, modelImage));
+          liveMap!.set(row.id, await runLivePipeline(row, promotedConfig, port, modelImages.length > 0 ? modelImages : undefined));
         }
       }));
       const called = [...liveMap.values()].filter((live) => live.battery).length;

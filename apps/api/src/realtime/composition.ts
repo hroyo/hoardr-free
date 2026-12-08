@@ -55,13 +55,35 @@ function required(name: string): string {
   return value;
 }
 
+/** Jpeg bytes for the listing's `variants.model` renditions — the Tier-1
+ * image slice's input. Missing photos or storage failures yield undefined so
+ * the battery degrades to text-only rather than failing. */
+export function modelImagesProviderFor(repo: SqlSupplyRepository, storage: StoragePort) {
+  return async (listing: { id: string }): Promise<{ bytes: Uint8Array; mediaType: string }[] | undefined> => {
+    const photos = await repo.listPhotosForListings([listing.id]);
+    const keys = photos.flatMap((photo) => {
+      const model = photo.variants["model"];
+      return model ? [model.key] : [];
+    }).slice(0, 4);
+    if (keys.length === 0) return undefined;
+    const fetched = await Promise.all(keys.map(async (key) => {
+      const bytes = await storage.getObject(key).catch(() => undefined);
+      return bytes ? { bytes, mediaType: "image/jpeg" as const } : undefined;
+    }));
+    const images = fetched.filter((image) => image !== undefined);
+    return images.length > 0 ? images : undefined;
+  };
+}
+
 export function getApiServices(): ApiServices {
   if (services) return services;
   const client = createDbClient(required("DATABASE_URL"));
   const identity = new IdentityService(new SqlIdentityRepository(client), required("WEBHOOK_SIGNING_SECRET"));
   const ledger = new LedgerService(new SqlLedgerRepository(client));
   const supply = new SupplyService(new SqlSupplyRepository(client));
-  const judge = new JudgeService(new SqlJudgeRepository(client));
+  const judge = new JudgeService(new SqlJudgeRepository(client), {
+    modelImages: (listing) => modelImagesProviderFor(new SqlSupplyRepository(client), storage)(listing)
+  });
   const demand = new DemandService(new SqlDemandRepository(client));
   const transactions = new TransactionsService(new SqlTransactionsRepository(client));
   let storageBacking: StoragePort | undefined;
@@ -133,7 +155,9 @@ export function getApiServices(): ApiServices {
     const txIdentity = new IdentityService(new SqlIdentityRepository({ sql: sql as never }), required("WEBHOOK_SIGNING_SECRET"));
     const txLedger = new LedgerService(new SqlLedgerRepository({ sql: sql as never }));
     const txSupply = new SupplyService(new SqlSupplyRepository({ sql: sql as never }));
-    const txJudge = new JudgeService(new SqlJudgeRepository({ sql: sql as never }));
+    const txJudge = new JudgeService(new SqlJudgeRepository({ sql: sql as never }), {
+      modelImages: modelImagesProviderFor(new SqlSupplyRepository({ sql: sql as never }), storage)
+    });
     const txDemand = new DemandService(new SqlDemandRepository({ sql: sql as never }));
     const txTransactions = new TransactionsService(new SqlTransactionsRepository({ sql: sql as never }));
     return txLedger.executeIdempotentWithOutbox({

@@ -2,7 +2,7 @@ import { Hono, type Context } from "hono";
 import { z, ZodError } from "zod";
 import type { AuthVariables } from "../middleware/auth.js";
 import type { TraceVariables } from "../middleware/trace.js";
-import { getApiServices } from "../realtime/composition.js";
+import { getApiServices, modelImagesProviderFor } from "../realtime/composition.js";
 import {
   buildJudgeRegressionAlarmCommand,
   catalogProjectionFromVerdict,
@@ -22,6 +22,7 @@ import {
   type JudgePolicyRegressionRow
 } from "@hoardr/core";
 import { SqlJudgeRepository } from "../realtime/sql-judge-repository.js";
+import { SqlSupplyRepository } from "../realtime/sql-supply-repository.js";
 import type { PolicyVersion } from "@hoardr/contracts";
 
 type Variables = AuthVariables & TraceVariables;
@@ -288,7 +289,9 @@ async function executeShadowSweep(c: ApiContext): Promise<Record<string, unknown
         continue;
       }
       const result = await services.client.sql.begin(async (sql) => {
-        const shadowJudge = new JudgeService(new SqlJudgeRepository({ sql: sql as never }));
+        const shadowJudge = new JudgeService(new SqlJudgeRepository({ sql: sql as never }), {
+          modelImages: modelImagesProviderFor(new SqlSupplyRepository({ sql: sql as never }), services.storage)
+        });
         return shadowJudge.judgeListingUnderPolicy(listing, candidate, { yieldOnCostBreaker: true });
       });
       totalSpentMicros += result.verdict.modelCostMicros;
