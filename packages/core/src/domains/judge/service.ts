@@ -239,13 +239,6 @@ export type TypedJudgeAnswers = {
   hasTel?: boolean;
   /** Receipt-only detail: full per-link records. The model gets domains. */
   linkItems?: import("./listing-state.js").ListingLinkItem[];
-  askPricePresent?: boolean;
-  descriptionLength?: number;
-  boilerplateOnly?: boolean;
-  quantityHint?: string;
-  effortHints?: string[];
-  mustGoBy?: string;
-  curbAlert?: boolean;
   clustered?: boolean;
 };
 
@@ -333,10 +326,10 @@ function extractDimensionsCm(text: string): CatalogDimensions | null {
 }
 
 /** Literal-only deterministic extraction: code captures verbatim stated text
- * (brand names, dimension strings, the deadline phrase) and stays silent on
- * every semantic enum — interpreting "walk-up" or "moving out" is the model's
- * job, and the captured claims already reach it via listingState. */
-function deterministicCatalogExtraction(text: string, risk: CatalogExtraction["risk"], deadlineText: string | null): CatalogExtraction {
+ * (brand names, dimension strings) and stays silent on every semantic enum —
+ * interpreting "walk-up" or "must go by Sunday" is the model's job, and the
+ * listing text already reaches it verbatim via listingState. */
+function deterministicCatalogExtraction(text: string, risk: CatalogExtraction["risk"]): CatalogExtraction {
   return {
     schemaVersion: 1,
     itemType: "miscellaneous",
@@ -351,7 +344,7 @@ function deterministicCatalogExtraction(text: string, risk: CatalogExtraction["r
       pickupStyle: "unknown",
       urgency: "unknown",
       mustGoByAt: null,
-      deadlineText,
+      deadlineText: null,
       carryCrew: "unknown",
       stairs: "unknown",
       weightClass: "unknown"
@@ -397,7 +390,7 @@ export function deterministicTypedAnswers(listing: Listing): TypedJudgeAnswers &
     ? undefined
     : Math.max(0, Math.round((ingestedAtMs - postedAtMs) / 3_600_000));
   const facts = extractTextFacts(listing.title, listing.description);
-  const catalogExtraction = deterministicCatalogExtraction(text, { injectionAttempt, scamSignals: [], hazardSignals, junkSignals }, facts.claims.must_go_by ?? null);
+  const catalogExtraction = deterministicCatalogExtraction(text, { injectionAttempt, scamSignals: [], hazardSignals, junkSignals });
   const sourceKind = typeof listing.attributesJson.sourceKind === "string" ? listing.attributesJson.sourceKind : undefined;
   return {
     normalizedCategory: listing.category?.toLowerCase() ?? "miscellaneous",
@@ -420,13 +413,6 @@ export function deterministicTypedAnswers(listing: Listing): TypedJudgeAnswers &
     hasMailto: facts.links.has_mailto,
     hasTel: facts.links.has_tel,
     linkItems: facts.linkItems,
-    askPricePresent: facts.claims.ask_price_present,
-    descriptionLength: facts.claims.description_length,
-    boilerplateOnly: facts.claims.boilerplate_only,
-    ...(facts.claims.quantity_hint ? { quantityHint: facts.claims.quantity_hint } : {}),
-    effortHints: facts.claims.effort_hints,
-    ...(facts.claims.must_go_by ? { mustGoBy: facts.claims.must_go_by } : {}),
-    curbAlert: facts.curb_alert,
     // Every listing gets a clusterId (singletons get fresh ones at ingest), so
     // presence of the column is meaningless — attributesJson.dedupe is written
     // only when dedupe actually matched this post into an existing cluster.
@@ -617,13 +603,6 @@ export function mergeTier1Answers(deterministic: TypedJudgeAnswers, model: Tier1
     ...(deterministic.hasMailto !== undefined ? { hasMailto: deterministic.hasMailto } : {}),
     ...(deterministic.hasTel !== undefined ? { hasTel: deterministic.hasTel } : {}),
     ...(deterministic.linkItems ? { linkItems: deterministic.linkItems } : {}),
-    ...(deterministic.askPricePresent !== undefined ? { askPricePresent: deterministic.askPricePresent } : {}),
-    ...(deterministic.descriptionLength !== undefined ? { descriptionLength: deterministic.descriptionLength } : {}),
-    ...(deterministic.boilerplateOnly !== undefined ? { boilerplateOnly: deterministic.boilerplateOnly } : {}),
-    ...(deterministic.quantityHint ? { quantityHint: deterministic.quantityHint } : {}),
-    ...(deterministic.effortHints ? { effortHints: deterministic.effortHints } : {}),
-    ...(deterministic.mustGoBy ? { mustGoBy: deterministic.mustGoBy } : {}),
-    ...(deterministic.curbAlert !== undefined ? { curbAlert: deterministic.curbAlert } : {}),
     ...(deterministic.clustered !== undefined ? { clustered: deterministic.clustered } : {})
   };
 }

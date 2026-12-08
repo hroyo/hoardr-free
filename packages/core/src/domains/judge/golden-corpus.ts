@@ -351,7 +351,7 @@ const GOLDEN_BASE_FIXTURES: GoldenFixture[] = [
     expected: {
       itemType: "furniture.seating.sofa",
       physical: { sizeClass: "truck_required", dimensionsCm: { widthCm: 213, depthCm: 91, heightCm: 81 }, material: "leather", quantityShape: "single_item" },
-      logistics: { pickupStyle: "unknown", urgency: "unknown", deadlineText: "must go by Sunday", carryCrew: "two_person", stairs: "unknown" },
+      logistics: { pickupStyle: "unknown", urgency: "unknown", deadlineText: null, carryCrew: "two_person", stairs: "unknown" },
       provenance: { brand: "ikea" },
       tier1Status: "completed"
     }
@@ -662,7 +662,7 @@ const GOLDEN_BASE_FIXTURES: GoldenFixture[] = [
     expectedVerdict: "keeper",
     expected: {
       tier1Status: "completed",
-      textFacts: { linksCount: 1, linkDomains: ["ikea.com"], hasShortener: false, hasClSelfLink: false, boilerplateOnly: false }
+      textFacts: { linksCount: 1, linkDomains: ["ikea.com"], hasShortener: false, hasClSelfLink: false }
     }
   },
   {
@@ -686,7 +686,7 @@ const GOLDEN_BASE_FIXTURES: GoldenFixture[] = [
     expectedVerdict: "needs_review",
     expected: {
       tier1Status: "completed",
-      textFacts: { boilerplateOnly: true, descriptionLength: 22, linksCount: 0 }
+      textFacts: { linksCount: 0 }
     }
   },
   {

@@ -19,17 +19,6 @@ const SHORTENER_DOMAINS = new Set([
 
 const URL_PATTERN = /(https?:\/\/[^\s<>"')\]]+|mailto:[^\s<>"')\]]+|tel:[^\s<>"')\]]+|www\.[^\s<>"')\]]+)/gi;
 
-const BOILERPLATE_PATTERNS = [
-  /text\s+show\s+contact\s+info/gi,
-  /show\s+contact\s+info/gi,
-  /qr\s+code\s+link\s+to\s+this\s+post/gi
-];
-
-const EFFORT_PATTERN = /\b(heavy|stairs?|truck|help (?:carry|load|lift)|two people|lifting|dolly)\b/gi;
-const DEADLINE_PATTERN = /\b(must go|gone by|pick ?up by|by (?:this )?(?:weekend|tonight|friday|saturday|sunday)|asap|today only|first come[,.]?\s*first served?)\b[^,.;]{0,40}/i;
-const QUANTITY_PATTERN = /\b((?:set|pair|lot|box|bag|bundle|pack) of \d+|(?:set|pair|lot|box|bag|bundle|pack) of (?:a |the )?\w+|\d+\s*(?:pack|pc|piece|count|ct)\b)\b[^,.;]{0,24}/i;
-const CURB_ALERT_PATTERN = /curb\s*alert/i;
-
 export type ListingLinkItem = {
   url: string;
   scheme: "https" | "http" | "mailto" | "tel";
@@ -50,16 +39,6 @@ export type ListingTextFacts = {
   };
   /** Receipt-side detail: the model needs what the links are, not the URLs. */
   linkItems: ListingLinkItem[];
-  claims: {
-    ask_price_present: boolean;
-    description_length: number;
-    /** Strict: boilerplate phrase present AND almost nothing else — the corpse class. */
-    boilerplate_only: boolean;
-    quantity_hint?: string;
-    effort_hints: string[];
-    must_go_by?: string;
-  };
-  curb_alert: boolean;
 };
 
 export function extractTextFacts(title: string, description: string): ListingTextFacts {
@@ -76,15 +55,6 @@ export function extractTextFacts(title: string, description: string): ListingTex
   scan(title, "title");
   scan(description, "description");
 
-  const combined = `${title}\n${description}`;
-  let residual = description;
-  let hadBoilerplate = false;
-  for (const pattern of BOILERPLATE_PATTERNS) {
-    if (pattern.test(residual)) hadBoilerplate = true;
-    residual = residual.replace(pattern, " ");
-  }
-  const trimmedDescription = description.trim();
-
   return {
     links: {
       count: linkItems.length,
@@ -94,16 +64,7 @@ export function extractTextFacts(title: string, description: string): ListingTex
       has_mailto: linkItems.some((item) => item.scheme === "mailto"),
       has_tel: linkItems.some((item) => item.scheme === "tel")
     },
-    linkItems,
-    claims: {
-      ask_price_present: /\$\s*\d+/.test(combined),
-      description_length: trimmedDescription.length,
-      boilerplate_only: hadBoilerplate && residual.replace(/[\s\W]+/g, " ").trim().length < 15,
-      ...(QUANTITY_PATTERN.test(combined) ? { quantity_hint: combined.match(QUANTITY_PATTERN)![0].trim().slice(0, 60) } : {}),
-      effort_hints: [...new Set([...combined.matchAll(EFFORT_PATTERN)].map((match) => match[1]!.toLowerCase()))],
-      ...(DEADLINE_PATTERN.test(combined) ? { must_go_by: combined.match(DEADLINE_PATTERN)![0].trim().slice(0, 80) } : {})
-    },
-    curb_alert: CURB_ALERT_PATTERN.test(combined)
+    linkItems
   };
 }
 
@@ -125,8 +86,7 @@ export type ListingState = {
    */
   media: { photo_count: number; photos?: string[] };
   links: ListingTextFacts["links"];
-  contact: { reply_channel?: boolean; map_pin: "exact" | "approx" | "none"; curb_alert: boolean };
-  claims: ListingTextFacts["claims"];
+  contact: { reply_channel?: boolean; map_pin: "exact" | "approx" | "none" };
   dedupe: { clustered: boolean; cluster_size: number | null; prior_verdict: string | null };
 };
 
@@ -173,16 +133,7 @@ export function buildListingState(listing: Listing, answers: TypedJudgeAnswers):
       // as a signal on CL ACTIVE (constant), kept in the contract for sources
       // where it can vary.
       ...(source === "craigslist" || source === "first_party" ? { reply_channel: true } : {}),
-      map_pin: mapPin,
-      curb_alert: answers.curbAlert === true
-    },
-    claims: {
-      ask_price_present: answers.askPricePresent === true,
-      description_length: answers.descriptionLength ?? listing.description.trim().length,
-      boilerplate_only: answers.boilerplateOnly === true,
-      ...(answers.quantityHint ? { quantity_hint: answers.quantityHint } : {}),
-      effort_hints: answers.effortHints ?? [],
-      ...(answers.mustGoBy ? { must_go_by: answers.mustGoBy } : {})
+      map_pin: mapPin
     },
     dedupe: {
       // clustered = dedupe matched this post into an existing cluster (the

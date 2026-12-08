@@ -456,14 +456,14 @@ describe("C2 catalog extraction", () => {
     expect(Tier1BatteryAnswersSchema.safeParse(invalid).success).toBe(false);
   });
 
-  it("extracts verbatim brand, dimension, and deadline-phrase facts for free — semantic enums stay unknown", () => {
+  it("extracts verbatim brand and dimension facts for free — semantic enums stay unknown", () => {
     const deterministic = deterministicTypedAnswers(listing({
       title: "IKEA Malm dresser — 72 x 36 x 30 inches",
       description: "Curb alert: must go by Sunday. Bring help, down 2 flights."
     }));
     expect(deterministic.catalogExtraction.provenance.brand).toBe("ikea");
     expect(deterministic.catalogExtraction.physical.dimensionsCm).toEqual({ widthCm: 183, depthCm: 91, heightCm: 76 });
-    expect(deterministic.catalogExtraction.logistics.deadlineText).toBe("must go by Sunday");
+    expect(deterministic.catalogExtraction.logistics.deadlineText).toBeNull();
     expect(deterministic.catalogExtraction.logistics.pickupStyle).toBe("unknown");
     expect(deterministic.catalogExtraction.logistics.urgency).toBe("unknown");
     expect(deterministic.catalogExtraction.logistics.carryCrew).toBe("unknown");
@@ -518,7 +518,7 @@ describe("C2 catalog extraction", () => {
     expect(merged.catalogExtraction!.provenance.brand).toBe("ikea");
     expect(merged.catalogExtraction!.provenance.eraStyle).toBe("modern");
     expect(merged.catalogExtraction!.logistics.pickupStyle).toBe("unknown");
-    expect(merged.catalogExtraction!.logistics.deadlineText).toBe("must go by Sunday");
+    expect(merged.catalogExtraction!.logistics.deadlineText).toBeNull();
   });
 
   it("merges dimensions field-wise so partial deterministic evidence does not discard complementary model facts", () => {

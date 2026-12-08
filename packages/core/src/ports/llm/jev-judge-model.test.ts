@@ -14,8 +14,7 @@ const baseInput: Tier1BatteryInput = {
   askPriceCents: 0,
   hasPhotoEvidence: true,
   photoCount: 3,
-  catalogExtractionEnabled: true,
-  listingState: { claims: { must_go_by: "this weekend" } }
+  catalogExtractionEnabled: true
 };
 
 function stubDecide(first: JevAnswers, second?: JevAnswers, calls: Array<{ questions: Record<string, unknown> }> = []) {
@@ -30,7 +29,6 @@ function stubDecide(first: JevAnswers, second?: JevAnswers, calls: Array<{ quest
 const strongKeeperAnswers: JevAnswers = {
   scam_or_commercial: { type: "boolean", probability: 0.04 },
   offers_live_animal: { type: "boolean", probability: 0.02 },
-  deadline_beyond_claims: { type: "boolean", probability: 0.2 },
   scam_wire_transfer: { type: "boolean", probability: 0.01 },
   scam_shipping_or_delivery_fee: { type: "boolean", probability: 0.01 },
   item_kind: { type: "choice", choice: "furniture.storage", probabilities: { "furniture.storage": 0.9 }, confidence: 0.9 },

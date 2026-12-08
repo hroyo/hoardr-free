@@ -296,7 +296,7 @@ async function runLivePipeline(row: ReviewRow, config: JudgePolicyConfig, port: 
 
 /** Question display groupings — same order TIER1_JEV_QUESTIONS declares them. */
 const QUESTION_GROUPS: Array<[string, string[]]> = [
-  ["integrity & judgment", ["scam_or_commercial", "offers_live_animal", "deadline_beyond_claims"]],
+  ["integrity & judgment", ["scam_or_commercial", "offers_live_animal"]],
   ["signal nouls", ["scam_wire_transfer", "scam_shipping_or_delivery_fee"]],
   ["catalog & extraction", ["item_kind", "size_class", "material", "quantity_shape", "weight_class", "item_condition"]],
   ["friction & livability", ["cleanability", "renovation_effort"]]
@@ -535,13 +535,13 @@ function photoVariant(variants: Record<string, unknown>): { key: string; label: 
 /** Which channel can populate each extraction field — the mapped-answers
  * panel tags rows with it and omits fields nothing can fill. */
 const FIELD_SOURCE: Record<string, string> = {
-  "physical.sizeClass": "jev", "physical.dimensionsCm": "regex", "physical.material": "jev",
+  "physical.sizeClass": "jev", "physical.dimensionsCm": "literal", "physical.material": "jev",
   "physical.completeness": "no channel", "physical.quantityShape": "jev",
-  "logistics.pickupStyle": "regex", "logistics.urgency": "regex", "logistics.mustGoByAt": "derived",
-  "logistics.deadlineText": "regex", "logistics.carryCrew": "derived", "logistics.stairs": "regex",
-  "logistics.weightClass": "jev", "provenance.brand": "regex", "provenance.eraStyle": "no channel",
+  "logistics.pickupStyle": "no channel", "logistics.urgency": "no channel", "logistics.mustGoByAt": "no channel",
+  "logistics.deadlineText": "no channel", "logistics.carryCrew": "derived", "logistics.stairs": "no channel",
+  "logistics.weightClass": "jev", "provenance.brand": "literal", "provenance.eraStyle": "no channel",
   "provenance.originalPriceCents": "no channel",
-  "friction.cleanability": "jev", "friction.renovationEffort": "jev", "friction.environmentExposure": "regex"
+  "friction.cleanability": "jev", "friction.renovationEffort": "jev", "friction.environmentExposure": "no channel"
 };
 
 function renderExtractionRows(catalog: { physical: Record<string, unknown>; logistics: Record<string, unknown>; provenance: Record<string, unknown>; friction: Record<string, unknown> }): string {

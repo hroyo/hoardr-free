@@ -109,7 +109,11 @@ export const TIER1_JEV_QUESTIONS = {
   // drops "no way to get the item" and pickupStyle is inferred
   // deterministically — the only residual signal was item-identity vagueness,
   // which is evidence_sufficient's job.
-  deadline_beyond_claims: noul("The listing states a pickup deadline (e.g. 'must go by Sunday', 'gone this weekend') beyond what the claims.must_go_by fact already captured."),
+  // `deadline_beyond_claims` removed (2026-12-10): its only consumer was the
+  // claims.must_go_by verbatim-capture channel for deadlineText. With the
+  // claims namespace cut (model reads the listing text itself), the question
+  // fed a synthetic placeholder, not a source phrase — deadlineText now stays
+  // null until a real channel exists.
   // ---- fixed-vocabulary signal nouls (labels become enumerable policy) ----
   scam_wire_transfer: noul("The listing asks for payment via wire transfer, gift cards, crypto, or money order.", {
     true: "Any advance-payment channel is named — wire, gift card, crypto, money order, 'small deposit'.",
@@ -318,7 +322,7 @@ function scoreLevel(answer: JevAnswer | undefined, labels: readonly string[]): n
 
 /** carryCrew is derived, not asked: weight carries the muscle signal and
  * size covers bulk (a light mattress still needs two people). Stated crew
- * phrases are capture evidence in listingState.claims for the model. */
+ * phrases reach the model verbatim inside the untrusted listing text. */
 function deriveCarryCrew(
   weightClass: Tier1CatalogExtraction["logistics"]["weightClass"],
   sizeClass: Tier1CatalogExtraction["physical"]["sizeClass"]
@@ -331,13 +335,6 @@ function deriveCarryCrew(
   if (sizeClass === "truck_required") return "two_person";
   if (sizeClass === "hand_carry") return "one_person";
   return "unknown";
-}
-
-function listingStateClaimsDeadlineText(listingState: Record<string, unknown> | undefined): string | null {
-  const claims = listingState?.["claims"];
-  if (typeof claims !== "object" || claims === null) return null;
-  const mustGoBy = (claims as Record<string, unknown>)["must_go_by"];
-  return typeof mustGoBy === "string" && mustGoBy.length > 0 ? mustGoBy.slice(0, 120) : null;
 }
 
 /**
@@ -487,8 +484,6 @@ export class JevJudgeModelPort implements JudgeModelPort {
     // Pixel-backed condition wins over the text-only score when the image
     // slice ran — the ablation showed condition is the known text weakness.
     const conditionLevel = scoreLevel(raw.imageAnswers?.["photo_item_condition"], CONDITION_LABELS) ?? scoreLevel(answers["item_condition"], CONDITION_LABELS);
-    const deadlineText = listingStateClaimsDeadlineText(input.listingState)
-      ?? (decided(answers["deadline_beyond_claims"]) === true ? "deadline stated (unresolved text)" : null);
 
     const catalog = emptyTier1CatalogExtraction(itemType);
     const sizeClass = pickEnumHonest(answers["size_class"], CatalogSizeClassSchema.options, "unknown");
@@ -502,9 +497,9 @@ export class JevJudgeModelPort implements JudgeModelPort {
     };
     catalog.logistics = {
       pickupStyle: "unknown", // no channel — needs a model question when the field matters
-      urgency: "unknown", // no channel — deadlineText carries the verbatim phrase meanwhile
+      urgency: "unknown", // no channel — needs a model question when the field matters
       mustGoByAt: null, // calendar math stays code-owned (plan §2 mustGoByAt hybrid)
-      deadlineText,
+      deadlineText: null, // no channel — needs a verbatim-quote answer when the field matters
       carryCrew: deriveCarryCrew(weightClass, sizeClass),
       stairs: "unknown", // no channel — needs a model question when the field matters
       weightClass
