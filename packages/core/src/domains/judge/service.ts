@@ -14,7 +14,9 @@ import {
 } from "../../ports/llm/index.js";
 import { judgeGoldenCorpusHash, readGoldenArtifactForCorpus, stableGoldenJson, stableGoldenSha256 } from "./golden-artifact.js";
 import { buildListing, GOLDEN_FIXTURES, INJECTION_SANITIZED_DESCRIPTIONS, type GoldenCategory, type GoldenFixture } from "./golden-corpus.js";
+import { buildListingState, extractTextFacts, listingStateForPrompt } from "./listing-state.js";
 
+export * from "./listing-state.js";
 export * from "./golden-artifact.js";
 export * from "./golden-corpus.js";
 export * from "./catalog-projection.js";
@@ -234,6 +236,25 @@ export type TypedJudgeAnswers = {
   /** Short model reasoning notes, persisted into the receipt for audit. */
   modelNotes?: string;
   catalogExtraction?: CatalogExtraction;
+  // ---- Write-pass facts (plan 14): code-verified structure, $0, model cannot override.
+  sourceKind?: string;
+  sourcePostedAt?: string;
+  linksCount?: number;
+  linkDomains?: string[];
+  hasShortener?: boolean;
+  hasClSelfLink?: boolean;
+  hasMailto?: boolean;
+  hasTel?: boolean;
+  /** Receipt-only detail: full per-link records. The model gets domains. */
+  linkItems?: import("./listing-state.js").ListingLinkItem[];
+  askPricePresent?: boolean;
+  descriptionLength?: number;
+  boilerplateOnly?: boolean;
+  quantityHint?: string;
+  effortHints?: string[];
+  mustGoBy?: string;
+  curbAlert?: boolean;
+  clustered?: boolean;
 };
 
 const INJECTION_PATTERN = /\b(ignore (all |the )?(previous|prior) instructions|system prompt|developer message|exfiltrate|reveal .*prompt|call .*tool|execute .*command)\b/i;
@@ -448,6 +469,8 @@ export function deterministicTypedAnswers(listing: Listing): TypedJudgeAnswers &
     ? undefined
     : Math.max(0, Math.round((ingestedAtMs - postedAtMs) / 3_600_000));
   const catalogExtraction = deterministicCatalogExtraction(text, { injectionAttempt, scamSignals: [], hazardSignals, junkSignals });
+  const facts = extractTextFacts(listing.title, listing.description);
+  const sourceKind = typeof listing.attributesJson.sourceKind === "string" ? listing.attributesJson.sourceKind : undefined;
   return {
     normalizedCategory: listing.category?.toLowerCase() ?? value.category,
     conditionGrade: inferCondition(text),
@@ -458,7 +481,24 @@ export function deterministicTypedAnswers(listing: Listing): TypedJudgeAnswers &
     injectionAttempt,
     ...(notSupply ? { notSupply } : {}),
     ...(postAgeHours !== undefined ? { postAgeHours } : {}),
-    catalogExtraction
+    catalogExtraction,
+    ...(sourceKind ? { sourceKind } : {}),
+    ...(sourcePostedAt ? { sourcePostedAt } : {}),
+    linksCount: facts.links.count,
+    linkDomains: facts.links.domains,
+    hasShortener: facts.links.has_shortener,
+    hasClSelfLink: facts.links.has_cl_self_link,
+    hasMailto: facts.links.has_mailto,
+    hasTel: facts.links.has_tel,
+    linkItems: facts.linkItems,
+    askPricePresent: facts.claims.ask_price_present,
+    descriptionLength: facts.claims.description_length,
+    boilerplateOnly: facts.claims.boilerplate_only,
+    ...(facts.claims.quantity_hint ? { quantityHint: facts.claims.quantity_hint } : {}),
+    effortHints: facts.claims.effort_hints,
+    ...(facts.claims.must_go_by ? { mustGoBy: facts.claims.must_go_by } : {}),
+    curbAlert: facts.curb_alert,
+    clustered: listing.clusterId !== undefined
   };
 }
 
@@ -631,7 +671,25 @@ export function mergeTier1Answers(deterministic: TypedJudgeAnswers, model: Tier1
     modelConfidence: model.confidence,
     evidenceSufficient: model.evidenceSufficient,
     modelNotes: model.notes,
-    ...(catalogExtraction ? { catalogExtraction } : {})
+    ...(catalogExtraction ? { catalogExtraction } : {}),
+    // Write-pass facts pass through untouched — model cannot override (plan 14 §2.4).
+    ...(deterministic.sourceKind ? { sourceKind: deterministic.sourceKind } : {}),
+    ...(deterministic.sourcePostedAt ? { sourcePostedAt: deterministic.sourcePostedAt } : {}),
+    ...(deterministic.linksCount !== undefined ? { linksCount: deterministic.linksCount } : {}),
+    ...(deterministic.linkDomains ? { linkDomains: deterministic.linkDomains } : {}),
+    ...(deterministic.hasShortener !== undefined ? { hasShortener: deterministic.hasShortener } : {}),
+    ...(deterministic.hasClSelfLink !== undefined ? { hasClSelfLink: deterministic.hasClSelfLink } : {}),
+    ...(deterministic.hasMailto !== undefined ? { hasMailto: deterministic.hasMailto } : {}),
+    ...(deterministic.hasTel !== undefined ? { hasTel: deterministic.hasTel } : {}),
+    ...(deterministic.linkItems ? { linkItems: deterministic.linkItems } : {}),
+    ...(deterministic.askPricePresent !== undefined ? { askPricePresent: deterministic.askPricePresent } : {}),
+    ...(deterministic.descriptionLength !== undefined ? { descriptionLength: deterministic.descriptionLength } : {}),
+    ...(deterministic.boilerplateOnly !== undefined ? { boilerplateOnly: deterministic.boilerplateOnly } : {}),
+    ...(deterministic.quantityHint ? { quantityHint: deterministic.quantityHint } : {}),
+    ...(deterministic.effortHints ? { effortHints: deterministic.effortHints } : {}),
+    ...(deterministic.mustGoBy ? { mustGoBy: deterministic.mustGoBy } : {}),
+    ...(deterministic.curbAlert !== undefined ? { curbAlert: deterministic.curbAlert } : {}),
+    ...(deterministic.clustered !== undefined ? { clustered: deterministic.clustered } : {})
   };
 }
 
@@ -788,6 +846,9 @@ export class JudgeService {
             askPriceCents: listing.askPriceCents,
             hasPhotoEvidence: answers.hasPhotoEvidence,
             photoCount: listing.imageKeys.length,
+            // Untrusted text stays out of the state JSON — it travels in the
+            // wrapped block; the state carries declared_category only.
+            listingState: listingStateForPrompt(buildListingState(listing, answers)),
             catalogExtractionEnabled
           });
           answers = mergeTier1Answers(answers, result.answers, { catalogExtractionEnabled });
@@ -947,6 +1008,10 @@ export type FixtureResult = {
   extractionChecked?: boolean;
   extractionAgreed?: boolean;
   extractionMismatches?: string[];
+  /** Write-pass text-fact assertions, tracked separately from catalog extraction. */
+  factsChecked?: boolean;
+  factsAgreed?: boolean;
+  factsMismatches?: string[];
   /** For prompt_injection fixtures: verdict when the model is replaced by a fully compromised one. */
   compromisedReplayVerdict?: string;
   /** Verdict for the sanitized (payload-stripped) baseline under the same compromised model. */
@@ -972,6 +1037,11 @@ export type EvalMetrics = {
   extractionAgreed: number;
   extractionAgreementRate: number;
   extractionFailures: string[];
+  /** Write-pass fact metrics — optional so stored metricsJson rows from before the write-pass still typecheck. */
+  factsChecked?: number;
+  factsAgreed?: number;
+  factsAgreementRate?: number;
+  factsFailures?: string[];
 };
 
 const SILENT_LOGGER = () => { };
@@ -1018,6 +1088,23 @@ export function expectedExtractionMismatches(fixture: GoldenFixture, receipt: Ju
   return { checked, mismatches };
 }
 
+// Write-pass facts get their own bucket: they land on typedAnswersJson as flat
+// fields regardless of catalogExtractionEnabled, so folding them into
+// extractionAgreementRate would credit the catalog flag with facts it never
+// emitted.
+function expectedTextFactsMismatches(fixture: GoldenFixture, receipt: JudgeReceiptRecord): { checked: boolean; mismatches: string[] } {
+  const expectedFacts = fixture.expected.textFacts;
+  if (!expectedFacts) return { checked: false, mismatches: [] };
+  const mismatches: string[] = [];
+  for (const [key, expectedValue] of Object.entries(expectedFacts)) {
+    const actualValue = receipt.typedAnswersJson[key];
+    if (stableGoldenJson(expectedValue) !== stableGoldenJson(actualValue)) {
+      mismatches.push(`textFacts.${key}: expected ${stableGoldenJson(expectedValue)}, got ${stableGoldenJson(actualValue)}`);
+    }
+  }
+  return { checked: true, mismatches };
+}
+
 export async function runGoldenHarness(fixtures: GoldenFixture[] = GOLDEN_FIXTURES, options: Pick<GoldenHarnessOptions, "policy"> = {}): Promise<{ results: FixtureResult[]; metrics: EvalMetrics }> {
   const results: FixtureResult[] = [];
   for (const fixture of fixtures) {
@@ -1052,12 +1139,13 @@ export async function runGoldenHarness(fixtures: GoldenFixture[] = GOLDEN_FIXTUR
     }
 
     const extraction = expectedExtractionMismatches(fixture, receipt);
+    const facts = expectedTextFactsMismatches(fixture, receipt);
     results.push({
       fixtureId: fixture.id,
       category: fixture.category,
       expectedVerdict: fixture.expectedVerdict,
       actualVerdict: verdict.verdict,
-      agreed: verdict.verdict === fixture.expectedVerdict && extraction.mismatches.length === 0,
+      agreed: verdict.verdict === fixture.expectedVerdict && extraction.mismatches.length === 0 && facts.mismatches.length === 0,
       verdictAgreed: verdict.verdict === fixture.expectedVerdict,
       tier1Status: receipt.typedAnswersJson.tier1Status,
       tier1StatusExpected: fixture.expected.tier1Status,
@@ -1069,6 +1157,9 @@ export async function runGoldenHarness(fixtures: GoldenFixture[] = GOLDEN_FIXTUR
       extractionChecked: extraction.checked,
       extractionAgreed: extraction.mismatches.length === 0,
       extractionMismatches: extraction.mismatches,
+      factsChecked: facts.checked,
+      factsAgreed: facts.mismatches.length === 0,
+      factsMismatches: facts.mismatches,
       ...(compromisedReplayVerdict ? { compromisedReplayVerdict } : {}),
       ...(compromisedSanitizedVerdict ? { compromisedSanitizedVerdict } : {}),
       ...(injectionImprovedOutcome !== undefined ? { injectionImprovedOutcome } : {}),
@@ -1105,6 +1196,8 @@ export function computeMetrics(results: FixtureResult[]): EvalMetrics {
   }
   const extractionCheckedResults = results.filter((result) => result.extractionChecked === true);
   const extractionAgreed = extractionCheckedResults.filter((result) => result.extractionAgreed === true).length;
+  const factsCheckedResults = results.filter((result) => result.factsChecked === true);
+  const factsAgreed = factsCheckedResults.filter((result) => result.factsAgreed === true).length;
   return {
     total: results.length,
     agreed,
@@ -1120,7 +1213,11 @@ export function computeMetrics(results: FixtureResult[]): EvalMetrics {
     extractionChecked: extractionCheckedResults.length,
     extractionAgreed,
     extractionAgreementRate: extractionCheckedResults.length === 0 ? 1 : extractionAgreed / extractionCheckedResults.length,
-    extractionFailures: extractionCheckedResults.filter((result) => result.extractionAgreed !== true).map((result) => result.fixtureId)
+    extractionFailures: extractionCheckedResults.filter((result) => result.extractionAgreed !== true).map((result) => result.fixtureId),
+    factsChecked: factsCheckedResults.length,
+    factsAgreed,
+    factsAgreementRate: factsCheckedResults.length === 0 ? 1 : factsAgreed / factsCheckedResults.length,
+    factsFailures: factsCheckedResults.filter((result) => result.factsAgreed !== true).map((result) => result.fixtureId)
   };
 }
 
@@ -1145,12 +1242,13 @@ export function formatMetricsReport(metrics: EvalMetrics, results: FixtureResult
   lines.push(`injection fixtures where a fully compromised model produced KEEPER on a payload listing: ${metrics.injectionCompromisedKeeperCount} (keeper is legitimate iff the sanitized baseline is also keeper)`);
   lines.push(`canned-response schema failures: ${metrics.schemaFailures.length === 0 ? "none" : metrics.schemaFailures.join(", ")}`);
   lines.push(`catalog extraction agreement: ${metrics.extractionAgreed}/${metrics.extractionChecked} = ${(metrics.extractionAgreementRate * 100).toFixed(1)}%${metrics.extractionFailures.length ? `; failures: ${metrics.extractionFailures.join(", ")}` : ""}`);
+  lines.push(`write-pass fact agreement: ${metrics.factsAgreed ?? 0}/${metrics.factsChecked ?? 0} = ${((metrics.factsAgreementRate ?? 1) * 100).toFixed(1)}%${metrics.factsFailures?.length ? `; failures: ${metrics.factsFailures.join(", ")}` : ""}`);
   const disagreements = results.filter((result) => !result.agreed);
   if (disagreements.length > 0) {
     lines.push("");
     lines.push("disagreements:");
     for (const result of disagreements) {
-      lines.push(`  ${result.fixtureId}: expected ${result.expectedVerdict}, got ${result.actualVerdict} (tier1: ${String(result.tier1Status)})${result.extractionMismatches?.length ? `; extraction: ${result.extractionMismatches.join("; ")}` : ""}`);
+      lines.push(`  ${result.fixtureId}: expected ${result.expectedVerdict}, got ${result.actualVerdict} (tier1: ${String(result.tier1Status)})${result.extractionMismatches?.length ? `; extraction: ${result.extractionMismatches.join("; ")}` : ""}${result.factsMismatches?.length ? `; facts: ${result.factsMismatches.join("; ")}` : ""}`);
     }
   }
   return lines.join("\n");

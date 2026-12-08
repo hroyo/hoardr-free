@@ -41,7 +41,7 @@ describe("golden fixture corpus", () => {
 
   it("preserves the canonical M1 bit-identical baseline for the original 35 fixtures", async () => {
     const originalFixtures = GOLDEN_FIXTURES.filter((fixture) => fixture.category !== "catalog_extraction");
-    expect(originalFixtures).toHaveLength(37);
+    expect(originalFixtures).toHaveLength(41);
     const legacySeededPolicy = {
       id: "pol_eval",
       domain: "judge",
@@ -101,7 +101,11 @@ describe("golden fixture corpus", () => {
     // Re-pinned: live_animal gate added — model extracts offersLiveAnimal,
     // consequence from liveAnimalAction knob (default hold); zero verdict
     // flips, all fixtures emit offersLiveAnimal: false.
-    expect(createHash("sha256").update(serialized).digest("hex")).toBe("bd5ea7b0d2630e4124dffa48cc3453a3ade7922bac956d0465ef5e46c2a87824");
+    // Re-pinned: plan-14 write-pass — typedAnswersJson now carries flat fact
+    // fields (links/description/boilerplate/contact/effort) plus the
+    // listingState document, and four write-pass fixtures joined the corpus.
+    // Zero verdict flips; the receipt shape changed on every fixture.
+    expect(createHash("sha256").update(serialized).digest("hex")).toBe("bb039db60648e64a1147b28fa2f63175d24c56c828943b0308da2f841999cec7");
   }, 30_000);
 
   it("every canned Tier-1 response passes the strict output schema", () => {

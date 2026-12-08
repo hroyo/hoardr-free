@@ -16,6 +16,8 @@ export type CraigslistDetail = {
   postedAt?: string;
   description?: string;
   imageUrls: string[];
+  /** Photos declared on the page (imgList length) — uncapped, unlike imageUrls. */
+  photoCount?: number;
   latitude?: number;
   longitude?: number;
   mapAddress?: string;
@@ -80,15 +82,24 @@ export function parseCraigslistDetailHtml(html: string): CraigslistDetail {
   const withoutQr = bodyHtml.replace(/<div class="print-information print-qrcode-container">[\s\S]*?<\/div>\s*<\/div>/i, " ");
   const description = stripTags(withoutQr);
   let imageUrls: string[] = [];
+  let photoCount: number | undefined;
   const imageListJson = html.match(/var imgList = (\[[\s\S]*?\]);/i)?.[1];
   if (imageListJson) {
     try {
-      imageUrls = (JSON.parse(imageListJson) as Array<{ url?: unknown }>).map((image) => image.url).filter((url): url is string => typeof url === "string");
+      const images = JSON.parse(imageListJson) as Array<{ url?: unknown }>;
+      photoCount = images.length;
+      imageUrls = images.map((image) => image.url).filter((url): url is string => typeof url === "string");
     } catch {
       imageUrls = [];
     }
   }
-  if (imageUrls.length === 0) imageUrls = [...html.matchAll(/https:\/\/images\.craigslist\.org\/[^"'\s<>]+/g)].map((match) => match[0]);
+  // The raw-HTML fallback runs only when imgList did not parse — an explicitly
+  // empty imgList means zero photos, not "look harder". Photo count from the
+  // fallback dedupes size variants (…_300x300.jpg / …_600x450.jpg are one photo).
+  if (imageUrls.length === 0 && photoCount === undefined) {
+    imageUrls = [...html.matchAll(/https:\/\/images\.craigslist\.org\/[^"'\s<>]+/g)].map((match) => match[0]);
+    photoCount = new Set(imageUrls.map((url) => url.replace(/_\d+x\d+(?=\.[a-z]+$)/i, ""))).size;
+  }
   const mapTag = html.match(/<div id="map"[^>]*>/i)?.[0] ?? "";
   const latitude = Number.parseFloat(mapTag.match(/data-latitude="([^"]+)"/i)?.[1] ?? "");
   const longitude = Number.parseFloat(mapTag.match(/data-longitude="([^"]+)"/i)?.[1] ?? "");
@@ -98,6 +109,7 @@ export function parseCraigslistDetailHtml(html: string): CraigslistDetail {
     ...(postedAt ? { postedAt } : {}),
     ...(description ? { description: description.slice(0, 3_500) } : {}),
     imageUrls: [...new Set(imageUrls)].slice(0, 8),
+    ...(photoCount !== undefined ? { photoCount } : {}),
     ...(Number.isFinite(latitude) ? { latitude } : {}),
     ...(Number.isFinite(longitude) ? { longitude } : {}),
     ...(mapAddress ? { mapAddress } : {})

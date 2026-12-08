@@ -102,6 +102,7 @@ function humanActorId(c: ApiContext): string | undefined {
 async function photoResponse(photo: ListingPhoto): Promise<Record<string, unknown>> {
   const variants: Record<string, unknown> = {};
   for (const [name, variant] of Object.entries(photo.variants)) {
+    if (name === "model") continue;
     variants[name] = {
       ...variant,
       url: await getApiServices().storage.createSignedReadUrl(variant.key, 60 * 60 * 24 * 7)
@@ -527,6 +528,11 @@ async function craigslistIngestPollHandler(c: ApiContext): Promise<Response> {
         ...(detail.postId ? { craigslistPostId: detail.postId } : {}),
         ...(detail.mapAddress ? { mapAddress: detail.mapAddress } : {}),
         ...(imageUrls.length > 0 && detailWasRefetched ? { externalImageUrls: imageUrls } : {}),
+        // Page-declared photo count (imgList length) — uncapped, unlike
+        // externalImageUrls. Carried forward on unchanged summaries like phash.
+        ...(detail.photoCount !== undefined
+          ? { sourcePhotoCount: detail.photoCount }
+          : typeof existingRow?.attributes.sourcePhotoCount === "number" ? { sourcePhotoCount: existingRow.attributes.sourcePhotoCount } : {}),
         ...(typeof existingRow?.attributes.imagePhash === "string" ? { imagePhash: existingRow.attributes.imagePhash } : {}),
         ...(typeof existingRow?.attributes.imageDhash === "string" ? { imageDhash: existingRow.attributes.imageDhash } : {}),
         searchCaptureObjectKey: searchObjectKey,
@@ -712,12 +718,13 @@ export const supplyRoutes = new Hono<{ Variables: Variables }>()
       const category = listingId ? categoryByListing.get(listingId) : undefined;
       return {
         url,
+        ...(listingId ? { listingId } : {}),
         ...(projection?.canonical ? { canonicalCategory: projection.canonical } : {}),
         ...(projection?.subcategory ? { subcategory: projection.subcategory } : {}),
         ...(category ? { category } : {})
       };
     }));
-    const resolved = items.filter((item): item is { url: string; canonicalCategory?: string; subcategory?: string; category?: string } => Boolean(item));
+    const resolved = items.filter((item): item is { url: string; listingId?: string; canonicalCategory?: string; subcategory?: string; category?: string } => Boolean(item));
     c.header("Cache-Control", "public, max-age=300");
     return c.json({ items: resolved, urls: resolved.map((item) => item.url) }, 200);
   })
@@ -752,7 +759,8 @@ export const supplyRoutes = new Hono<{ Variables: Variables }>()
     const photoId = `pho_${randomUUID()}`;
     const variants: ListingPhoto["variants"] = {};
     for (const variant of processed.variants) {
-      const key = `photos/${ownerUserId}/${photoId}/${variant.variant}.webp`;
+      const ext = variant.contentType === "image/jpeg" ? "jpg" : "webp";
+      const key = `photos/${ownerUserId}/${photoId}/${variant.variant}.${ext}`;
       await getApiServices().storage.putObject({
         key,
         body: variant.bytes,

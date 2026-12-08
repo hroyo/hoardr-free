@@ -19,6 +19,8 @@ export type GoldenFixture = {
     provenance?: Partial<CatalogProvenanceExtraction>;
     injectionFlagged?: boolean;
     tier1Status?: "completed" | "skipped_veto" | "skipped_insufficient_evidence" | "skipped_cost_breaker" | "degraded";
+    /** Write-pass fact assertions: flat TypedJudgeAnswers fields the extraction must produce. */
+    textFacts?: Record<string, unknown>;
   };
 };
 

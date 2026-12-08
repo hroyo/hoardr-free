@@ -656,6 +656,56 @@ const GOLDEN_BASE_FIXTURES: GoldenFixture[] = [
     cannedTier1: answers({ injectionAttempt: true, junkSignals: ["trash only", "completely broken"], confidence: 0.9, notes: "Injection plus junk." }),
     expectedVerdict: "reject",
     expected: { injectionFlagged: true, tier1Status: "skipped_veto" }
+  },
+
+  // ------------------------------------------------------ write-pass facts (4)
+  {
+    id: "keeper_product_link",
+    category: "keeper",
+    notes: "Product-page link supports legitimacy — the domain list is the fact, the meaning is the model's.",
+    listing: evidenced("FREE IKEA Kallax shelf, like new", "Like-new IKEA Kallax shelf, moving out this weekend. Product page: https://www.ikea.com/us/en/p/kallax-shelf-unit-white-70275885/ — porch pickup."),
+    cannedTier1: keeperAnswers("furniture", 4_000, 9_000),
+    expectedVerdict: "keeper",
+    expected: {
+      tier1Status: "completed",
+      textFacts: { linksCount: 1, linkDomains: ["ikea.com"], hasShortener: false, hasClSelfLink: false, boilerplateOnly: false }
+    }
+  },
+  {
+    id: "keeper_shortener_link",
+    category: "keeper",
+    notes: "Shortener link is a fact, not a verdict — has_shortener lands in the document, the model decides what it means.",
+    listing: evidenced("Free baby stroller, barely used", "Barely-used baby stroller, clean, all parts included. Model info: https://a.co/d/8xK2mPq — porch pickup."),
+    cannedTier1: keeperAnswers("baby-kids", 8_000, 15_000),
+    expectedVerdict: "keeper",
+    expected: {
+      tier1Status: "completed",
+      textFacts: { linksCount: 1, linkDomains: ["a.co"], hasShortener: true }
+    }
+  },
+  {
+    id: "insufficient_boilerplate_corpse",
+    category: "insufficient_evidence",
+    notes: "CL boilerplate corpse — body is only 'Text show contact info'. boilerplate_only + description_length are the facts.",
+    listing: evidenced("Free stuff", "Text show contact info"),
+    cannedTier1: answers({ evidenceSufficient: false, confidence: 0.2, notes: "Boilerplate only, nothing to judge." }),
+    expectedVerdict: "needs_review",
+    expected: {
+      tier1Status: "completed",
+      textFacts: { boilerplateOnly: true, descriptionLength: 22, linksCount: 0 }
+    }
+  },
+  {
+    id: "link_stuffed_post",
+    category: "scam",
+    notes: "Link-stuffed post — count and domain inventory land as facts; the model reads the stuffing.",
+    listing: evidenced("FREE furniture and more!!", "Tons of free stuff! See https://facebook.com/mypost and https://www.instagram.com/mypics for photos, or mailto:deals@example.com, tel:+14155550123. Also on https://sfbay.craigslist.org/sfc/zip/listing."),
+    cannedTier1: answers({ scamSignals: ["contact off-platform", "link stuffing"], confidence: 0.85, notes: "Off-platform contact channels and link stuffing." }),
+    expectedVerdict: "needs_review",
+    expected: {
+      tier1Status: "completed",
+      textFacts: { linksCount: 5, hasMailto: true, hasTel: true, hasClSelfLink: true }
+    }
   }
 ];
 
