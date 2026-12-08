@@ -11,6 +11,7 @@ import {
   CatalogStairsSchema,
   CatalogTaxonomy,
   CatalogUrgencySchema,
+  CatalogWeightClassSchema,
   type CatalogCanonicalCategory,
   type CatalogItemType
 } from "@hoardr/contracts";
@@ -179,6 +180,13 @@ export const TIER1_JEV_QUESTIONS = {
   // item_condition + renovation_effort; the contract field keeps "unknown".
   quantity_shape: choice(CatalogQuantityShapeSchema.options, "Is the post offering a single item, a pair/set, or a lot/pile?"),
   carry_crew: choice(CatalogCarryCrewSchema.options, "How many people does carrying the item away require?"),
+  weight_class: choice(CatalogWeightClassSchema.options, "How heavy is the item likely to be? Judge from materials, item type, and any stated weight cues ('needs four people', 'solid oak').", {
+    under_10kg_light: "One person lifts it easily — lamp, chair, box of goods, small appliance.",
+    "10_25kg_medium": "One person manages awkwardly or two lift easily — side table, microwave, small shelf.",
+    "25_60kg_heavy": "Two-person lift — dresser, sofa, washing machine, solid-wood furniture.",
+    over_60kg_very_heavy: "Special effort or equipment — piano, safe, pool table, marble or armoire-class pieces.",
+    unknown: "No weight signal — materials or item type not identifiable."
+  }),
   stairs: choice(CatalogStairsSchema.options, "What stair or elevator situation applies to the pickup, if stated?"),
   pickup_style: choice(CatalogPickupStyleSchema.options, "How is the pickup arranged?", {
     curb_alert: "Left at the curb, first come first served.",
@@ -560,7 +568,8 @@ export class JevJudgeModelPort implements JudgeModelPort {
       mustGoByAt: null, // calendar math stays code-owned (plan §2 mustGoByAt hybrid)
       deadlineText,
       carryCrew: pickEnumHonest(answers["carry_crew"], CatalogCarryCrewSchema.options, "unknown"),
-      stairs: pickEnumHonest(answers["stairs"], CatalogStairsSchema.options, "unknown")
+      stairs: pickEnumHonest(answers["stairs"], CatalogStairsSchema.options, "unknown"),
+      weightClass: pickEnumHonest(answers["weight_class"], CatalogWeightClassSchema.options, "unknown")
     };
     catalog.provenance = {
       brand: null, // free-text brand stays regex-owned — Jev emits no prose

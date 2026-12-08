@@ -32,6 +32,7 @@ function projectionAttributes(extraction: CatalogExtraction): CatalogProjectionA
     ...(extraction.logistics.deadlineText ? { deadlineText: extraction.logistics.deadlineText } : {}),
     ...(present(extraction.logistics.carryCrew, "unknown") ? { carryCrew: extraction.logistics.carryCrew } : {}),
     ...(present(extraction.logistics.stairs, "unknown") ? { stairs: extraction.logistics.stairs } : {}),
+    ...(present(extraction.logistics.weightClass, "unknown") ? { weightClass: extraction.logistics.weightClass } : {}),
     ...(extraction.provenance.brand ? { brand: extraction.provenance.brand } : {}),
     ...(present(extraction.provenance.eraStyle, "unknown") ? { eraStyle: extraction.provenance.eraStyle } : {}),
     ...(extraction.provenance.originalPriceCents !== null ? { originalPriceCents: extraction.provenance.originalPriceCents } : {}),

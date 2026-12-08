@@ -237,13 +237,23 @@ export const CatalogStairsSchema = z.enum([
 ]);
 export type CatalogStairs = z.infer<typeof CatalogStairsSchema>;
 
+export const CatalogWeightClassSchema = z.enum([
+  "under_10kg_light",
+  "10_25kg_medium",
+  "25_60kg_heavy",
+  "over_60kg_very_heavy",
+  "unknown"
+]);
+export type CatalogWeightClass = z.infer<typeof CatalogWeightClassSchema>;
+
 export const CatalogLogisticsExtractionSchema = z.strictObject({
   pickupStyle: CatalogPickupStyleSchema,
   urgency: CatalogUrgencySchema.describe("deadline only when the post states or clearly implies a must-go-by time."),
   mustGoByAt: z.iso.datetime().nullable().describe("Absolute pickup deadline only when it can be resolved unambiguously; null otherwise."),
   deadlineText: z.string().min(1).max(120).nullable().describe("Short source phrase for a deadline, such as 'must go by Sunday'; null when absent."),
   carryCrew: CatalogCarryCrewSchema,
-  stairs: CatalogStairsSchema
+  stairs: CatalogStairsSchema,
+  weightClass: CatalogWeightClassSchema
 });
 export type CatalogLogisticsExtraction = z.infer<typeof CatalogLogisticsExtractionSchema>;
 
@@ -334,6 +344,7 @@ export const CatalogProjectionAttributesSchema = z.strictObject({
   deadlineText: z.string().min(1).max(120).optional(),
   carryCrew: CatalogCarryCrewSchema.optional(),
   stairs: CatalogStairsSchema.optional(),
+  weightClass: CatalogWeightClassSchema.optional(),
   brand: z.string().min(1).max(80).optional(),
   eraStyle: CatalogEraStyleSchema.optional(),
   originalPriceCents: z.number().int().nonnegative().max(100_000_000).optional(),

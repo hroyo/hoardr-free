@@ -430,7 +430,8 @@ function deterministicCatalogExtraction(text: string, risk: CatalogExtraction["r
       mustGoByAt: null,
       deadlineText: deadline.deadlineText,
       carryCrew: inferCarryCrew(text),
-      stairs: inferStairs(text)
+      stairs: inferStairs(text),
+      weightClass: "unknown"
     },
     provenance: {
       brand: detectBrand(text),
@@ -631,7 +632,8 @@ function mergeCatalogExtraction(deterministic: CatalogExtraction, model: Tier1Ca
       mustGoByAt: deterministic.logistics.mustGoByAt ?? model.logistics.mustGoByAt,
       deadlineText: deterministic.logistics.deadlineText ?? model.logistics.deadlineText,
       carryCrew: preferEvidence(deterministic.logistics.carryCrew, model.logistics.carryCrew, "unknown"),
-      stairs: preferEvidence(deterministic.logistics.stairs, model.logistics.stairs, "unknown")
+      stairs: preferEvidence(deterministic.logistics.stairs, model.logistics.stairs, "unknown"),
+      weightClass: preferEvidence(deterministic.logistics.weightClass, model.logistics.weightClass, "unknown")
     },
     provenance: {
       brand: deterministic.provenance.brand ?? model.provenance.brand,

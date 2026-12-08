@@ -32,7 +32,8 @@ export function emptyTier1CatalogExtraction(itemType: CatalogItemType = "miscell
       mustGoByAt: null,
       deadlineText: null,
       carryCrew: "unknown",
-      stairs: "unknown"
+      stairs: "unknown",
+      weightClass: "unknown"
     },
     provenance: {
       brand: null,
