@@ -70,7 +70,9 @@ function memoryRepository(seedListings: Listing[]): { repository: DemandReposito
     },
     async listMatchesForUser(userId, limit) {
       return [...contexts.values()].filter((context) => context.want.userId === userId).slice(0, limit);
-    }
+    },
+    async getTasteProfile() { return undefined; },
+    async upsertTasteProfile() { /* eval path — profile writes inert */ }
   };
   return { repository, wants, matches };
 }

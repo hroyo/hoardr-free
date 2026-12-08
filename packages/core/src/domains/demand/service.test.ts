@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Listing, Match, Want } from "@hoardr/contracts";
 import { createDeterministicEmbeddingPort, createGatewayEmbeddingPort } from "../../read-models/demand-embeddings.js";
 import { listingContentHash } from "../../read-models/match-search.js";
-import { DemandService, type DemandRepository, type MatchWithContext } from "./service.js";
+import { DemandService, type DemandRepository, type MatchWithContext, type TasteProfileRow } from "./service.js";
 import { assessWorth, geoEligible, haversineMeters } from "./worth.js";
 
 function want(overrides: Partial<Want> = {}): Want {
@@ -52,6 +52,7 @@ function memoryRepository(seedListings: Listing[] = []) {
   const wants = new Map<string, Want>();
   const matches = new Map<string, Match>();
   const contexts = new Map<string, MatchWithContext>();
+  const profiles = new Map<string, TasteProfileRow>();
   const repository: DemandRepository = {
     async insertWant(value) { wants.set(value.id, value); },
     async findWant(id) { return wants.get(id); },
@@ -82,9 +83,11 @@ function memoryRepository(seedListings: Listing[] = []) {
     },
     async listMatchesForUser(userId, limit) {
       return [...contexts.values()].filter((context) => context.want.userId === userId).slice(0, limit);
-    }
+    },
+    async getTasteProfile(userId) { return profiles.get(userId); },
+    async upsertTasteProfile(profile) { profiles.set(profile.userId, profile); }
   };
-  return { repository, wants, matches, contexts };
+  return { repository, wants, matches, contexts, profiles };
 }
 
 
@@ -247,5 +250,41 @@ describe("DemandService deterministic fallback and dedupe", () => {
     await service.markMatchClaimPending(created!.id);
     expect(matches.get(created!.id)?.status).toBe("CLAIM_PENDING");
     await expect(service.passMatch("usr_test", created!.id)).rejects.toThrow("Invalid match status transition");
+  });
+});
+
+describe("taste ledger writes", () => {
+  it("folds pile taps into tag weights idempotently via the cursor", async () => {
+    const item = listing({ attributesJson: { attrs: { itemType: "furniture.storage", material: "solid_wood", eraStyle: "mid_century" } } });
+    const { repository, profiles } = memoryRepository([item]);
+    const service = new DemandService(repository, { embeddingPort: null });
+    const first = await service.flushTasteSignals("usr_test", [{ listingId: item.id as string, ts: 1000 }]);
+    expect(first.accepted).toBe(1);
+    const profile = profiles.get("usr_test")!;
+    expect(profile.tagWeightsJson["era_style:mid_century"]?.pos).toBe(1);
+    expect(profile.tagWeightsJson["material:solid_wood"]?.pos).toBe(1);
+    const replay = await service.flushTasteSignals("usr_test", [{ listingId: item.id as string, ts: 1000 }]);
+    expect(replay.skipped).toBe(1);
+    expect(profiles.get("usr_test")!.tagWeightsJson["era_style:mid_century"]?.pos).toBe(1);
+  });
+
+  it("threads reason through passMatch into the ledger — style hits style tags only", async () => {
+    const item = listing({ attributesJson: { attrs: { itemType: "furniture.storage", eraStyle: "mid_century" } } });
+    const { repository, profiles } = memoryRepository([item]);
+    const service = new DemandService(repository, { embeddingPort: null });
+    const declared = await service.declareWant("usr_test", { query: "bookshelf" });
+    const [created] = await service.matchWantAgainstActiveListings(declared);
+    expect(created).toBeTruthy();
+    await service.passMatch("usr_test", created!.id, "not_my_style");
+    const profile = profiles.get("usr_test")!;
+    expect(profile.tagWeightsJson["era_style:mid_century"]?.neg).toBe(3);
+    expect(profile.tagWeightsJson["canonical_category:furniture"]?.neg ?? 0).toBe(0);
+  });
+
+  it("seeds want-declared affinity on the taxonomy tag", async () => {
+    const { repository, profiles } = memoryRepository([]);
+    const service = new DemandService(repository, { embeddingPort: null });
+    await service.declareWant("usr_test", { query: "bookshelf", category: "furniture" });
+    expect(profiles.get("usr_test")?.tagWeightsJson["canonical_category:furniture"]?.pos).toBe(2);
   });
 });

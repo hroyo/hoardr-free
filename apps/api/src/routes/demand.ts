@@ -25,6 +25,15 @@ const updateWantStatusSchema = z.object({ wantId: z.string().min(1), status: z.e
 const passReasonSchema = z.enum(["not_my_style", "too_far_or_heavy", "bad_condition", "already_have", "other"]).optional();
 const passMatchSchema = z.object({ matchId: z.string().min(1), reason: passReasonSchema });
 const matchOutcomeSchema = z.object({ matchId: z.string().min(1), outcome: z.enum(["passed", "claimed", "dropped_stale"]), reason: passReasonSchema });
+const flushTasteSignalsSchema = z.object({
+  events: z.array(z.object({
+    listingId: z.string().min(1).optional(),
+    shownListingIds: z.array(z.string().min(1)).max(18).optional(),
+    category: z.string().min(1).max(80).optional(),
+    gem: z.boolean().optional(),
+    ts: z.number().int().positive()
+  })).max(120)
+});
 const searchQuerySchema = z.object({
   query: z.string().min(1).max(160),
   category: z.string().min(1).max(80).optional(),
@@ -218,6 +227,24 @@ export const demandRoutes = new Hono<{ Variables: Variables }>()
   .get("/internal/embed-probe", embedProbeHandler)
   .post("/commands/sweep-stale-matches", sweepStaleMatchesHandler)
   .get("/commands/sweep-stale-matches", sweepStaleMatchesHandler)
+  .post("/commands/flush-taste-signals", async (c) => {
+    if (!hasScope(c, "demand:write")) return forbidden(c, "demand:write");
+    const userId = demandUserId(c);
+    if (!userId) return c.json({ type: "untrusted_sender", message: "Taste signal flush requires a human session or delegated agent." }, 403);
+    const input = await parseBody(c, flushTasteSignalsSchema);
+    if (input instanceof Response) return input;
+    const idempotencyKey = c.req.header("idempotency-key")!;
+    const result = await getApiServices().runDomainCommand({
+      callerScope: userId,
+      commandName: "demand.flushTasteSignals",
+      idempotencyKey,
+      commandInput: input,
+      eventType: "demand.taste_signals_flushed",
+      eventPayload: (response) => ({ eventCount: input.events.length, accepted: (response as { accepted: number }).accepted, occurredAt: new Date().toISOString() }),
+      execute: async (tx) => ({ flush: await tx.demand.flushTasteSignals(userId, input.events) })
+    });
+    return c.json({ status: "completed", ...(result.response as Record<string, unknown>), verifiedAt: new Date().toISOString() }, 200);
+  })
   .post("/commands/record-match-outcome", async (c) => {
     if (!hasScope(c, "demand:write")) return forbidden(c, "demand:write");
     const userId = demandUserId(c);
@@ -233,7 +260,7 @@ export const demandRoutes = new Hono<{ Variables: Variables }>()
       eventType: `demand.match_${input.outcome}`,
       eventPayload: () => ({ matchId: input.matchId, outcome: input.outcome, ...(input.reason ? { reason: input.reason } : {}), occurredAt: new Date().toISOString() }),
       execute: async (tx) => {
-        const updated = await tx.demand.recordMatchOutcome(userId, input.matchId, input.outcome);
+        const updated = await tx.demand.recordMatchOutcome(userId, input.matchId, input.outcome, input.reason);
         if (input.outcome === "passed") {
           await tx.ledger.appendOutcomeEvent({
             eventType: "passed",
@@ -263,7 +290,7 @@ export const demandRoutes = new Hono<{ Variables: Variables }>()
       eventType: "demand.match_passed",
       eventPayload: () => ({ matchId: input.matchId, ...(input.reason ? { reason: input.reason } : {}), occurredAt: new Date().toISOString() }),
       execute: async (tx) => {
-        const passed = await tx.demand.passMatch(userId, input.matchId);
+        const passed = await tx.demand.passMatch(userId, input.matchId, input.reason);
         await tx.ledger.appendOutcomeEvent({
           eventType: "passed",
           subjectType: "match",

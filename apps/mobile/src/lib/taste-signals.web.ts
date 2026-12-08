@@ -39,6 +39,11 @@ export function recordPileGem(): void {
   writeEvents([...readEvents(), { gem: true, ts: Date.now() }]);
 }
 
+/** Raw log for the one-shot post-conversion flush — read, POST, then clear. */
+export function readTasteEvents(): TasteEvent[] {
+  return readEvents();
+}
+
 export function readTasteSummary(): TasteSummary {
   return summarizeTaste(readEvents());
 }

@@ -229,6 +229,21 @@ export async function passMatch(matchId: string, reason?: MatchPassReason): Prom
   });
 }
 
+export async function flushTasteSignals(events: Array<{
+  listingId?: string;
+  shownListingIds?: string[];
+  category?: string;
+  gem?: boolean;
+  ts: number;
+}>): Promise<{ accepted: number; skipped: number }> {
+  const result = await request<{ flush: { accepted: number; skipped: number } }>("/v1/demand/commands/flush-taste-signals", {
+    method: "POST",
+    idempotencyKey: `flush-taste-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+    body: { events }
+  });
+  return result.flush;
+}
+
 export async function updateWantStatus(wantId: string, status: "ACTIVE" | "PAUSED" | "FILLED" | "WITHDRAWN"): Promise<void> {
   await request("/v1/demand/commands/update-want-status", {
     method: "POST",

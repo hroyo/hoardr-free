@@ -4,11 +4,11 @@ import { useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { fontFamilyTokens, radiusTokens, typeScaleTokens } from "@hoardr/brand";
 import { KeeperCard, useColorTokens } from "@hoardr/ui";
-import { createWant } from "@/lib/api";
+import { createWant, flushTasteSignals } from "@/lib/api";
 import { updateCurrentUserName, useAuthSession } from "@/lib/auth-session";
 import { DeviceLocationError, openDeviceLocationSettings, readApproximateArea, type DeviceArea } from "@/lib/device-location";
 import { markPostOnboardingComplete } from "@/lib/onboarding";
-import { clearTasteSignals, readTasteSummary } from "@/lib/taste-signals";
+import { clearTasteSignals, readTasteEvents, readTasteSummary } from "@/lib/taste-signals";
 import { ActionButton, ErrorText, FormField } from "@/components/controls";
 
 const raccoonImage = require("../../../assets/images/raccoon-pawsup-520.webp");
@@ -84,6 +84,10 @@ export default function PostOnboardingScreen() {
         query: where ? `${what} near ${where}` : what,
         ...(detectedArea ? { latitude: detectedArea.latitude, longitude: detectedArea.longitude, radiusKm: 25 } : {})
       });
+      // Best-effort ledger seed: the anonymous pile log flushes once at
+      // conversion, then clears — a flush failure must never block onboarding.
+      const events = readTasteEvents();
+      if (events.length > 0) await flushTasteSignals(events).catch(() => undefined);
       clearTasteSignals();
       markPostOnboardingComplete(user.id);
       router.replace("/wants");

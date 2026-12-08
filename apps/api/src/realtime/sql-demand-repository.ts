@@ -1,6 +1,6 @@
 import type { Listing, Match, Want } from "@hoardr/contracts";
 import type { HoardrDbClient } from "@hoardr/db/client";
-import type { DemandRepository, MatchWithContext } from "@hoardr/core/domains/demand/service";
+import type { DemandRepository, MatchWithContext, TasteProfileRow } from "@hoardr/core/domains/demand/service";
 
 type WantRow = {
   id: string;
@@ -238,5 +238,47 @@ export class SqlDemandRepository implements DemandRepository {
     return output
       .sort((a, b) => b.match.score - a.match.score || b.match.createdAt.localeCompare(a.match.createdAt))
       .slice(0, limit);
+  }
+  async getTasteProfile(userId: string): Promise<TasteProfileRow | undefined> {
+    const rows = await this.sql<Array<{
+      user_id: string;
+      physics_jsonb: Record<string, unknown> | string;
+      tag_weights_jsonb: Record<string, TasteProfileRow["tagWeightsJson"][string]> | string;
+      constitution_jsonb: Record<string, unknown> | string;
+      signals_jsonb: Record<string, unknown>[] | string;
+      updated_signal_cursor: string | null;
+      updated_at: Date | string;
+    }>>`
+      select user_id, physics_jsonb, tag_weights_jsonb, constitution_jsonb, signals_jsonb, updated_signal_cursor, updated_at
+      from taste_profiles where user_id = ${userId} limit 1
+    `;
+    const row = rows[0];
+    if (!row) return undefined;
+    const json = (value: unknown) => (typeof value === "string" ? JSON.parse(value) : value);
+    return {
+      userId: row.user_id,
+      physicsJson: json(row.physics_jsonb) ?? {},
+      tagWeightsJson: json(row.tag_weights_jsonb) ?? {},
+      constitutionJson: json(row.constitution_jsonb) ?? {},
+      signalsJson: json(row.signals_jsonb) ?? [],
+      updatedSignalCursor: row.updated_signal_cursor,
+      updatedAt: row.updated_at instanceof Date ? row.updated_at.toISOString() : new Date(row.updated_at).toISOString()
+    };
+  }
+
+  async upsertTasteProfile(profile: TasteProfileRow): Promise<void> {
+    await this.sql`
+      insert into taste_profiles (user_id, physics_jsonb, tag_weights_jsonb, constitution_jsonb, signals_jsonb, updated_signal_cursor, updated_at)
+      values (${profile.userId}, ${JSON.stringify(profile.physicsJson)}::jsonb, ${JSON.stringify(profile.tagWeightsJson)}::jsonb,
+        ${JSON.stringify(profile.constitutionJson)}::jsonb, ${JSON.stringify(profile.signalsJson)}::jsonb,
+        ${profile.updatedSignalCursor}, ${profile.updatedAt})
+      on conflict (user_id) do update set
+        physics_jsonb = excluded.physics_jsonb,
+        tag_weights_jsonb = excluded.tag_weights_jsonb,
+        constitution_jsonb = excluded.constitution_jsonb,
+        signals_jsonb = excluded.signals_jsonb,
+        updated_signal_cursor = excluded.updated_signal_cursor,
+        updated_at = excluded.updated_at
+    `;
   }
 }

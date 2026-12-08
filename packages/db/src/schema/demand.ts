@@ -63,6 +63,11 @@ export const tasteProfiles = pgTable("taste_profiles", {
   userId: text("user_id").primaryKey().references(() => users.id, { onDelete: "cascade" }),
   strictnessPolicyId: text("strictness_policy_id").references(() => policyVersions.id, { onDelete: "set null" }),
   categoryWeightsJson: jsonb("category_weights_json").$type<Record<string, number>>().notNull().default({}),
+  physicsJson: jsonb("physics_jsonb").$type<Record<string, unknown>>().notNull().default({}),
+  tagWeightsJson: jsonb("tag_weights_jsonb").$type<Record<string, { pos: number; neg: number; lastSeenAt: string; exemplarListingIds: string[]; sat?: number }>>().notNull().default({}),
+  constitutionJson: jsonb("constitution_jsonb").$type<Record<string, unknown>>().notNull().default({}),
+  signalsJson: jsonb("signals_jsonb").$type<Record<string, unknown>[]>().notNull().default([]),
+  updatedSignalCursor: text("updated_signal_cursor"),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow()
 });
 

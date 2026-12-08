@@ -200,7 +200,9 @@ describe.skipIf(!RUN_CONTRACT)("demand matching ephemeral Neon contract", () => 
       async updateMatchStatus(matchId: string, status: Match["status"], updatedAt: string) {
         await sql`update matches set status = ${status}, updated_at = ${updatedAt} where id = ${matchId}`;
       },
-      async listMatchesForUser() { return [] as MatchWithContext[]; }
+      async listMatchesForUser() { return [] as MatchWithContext[]; },
+      async getTasteProfile() { return undefined; },
+      async upsertTasteProfile() { /* contract path — profile writes inert */ }
     } satisfies DemandRepository & { sql: typeof sql };
 
     const embeddingPort: EmbeddingPort = {

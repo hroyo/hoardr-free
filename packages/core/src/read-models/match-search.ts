@@ -619,3 +619,23 @@ export async function browseLocalInventory(
     worthExplanation: row.worth_explanation
   }));
 }
+
+/**
+ * Catalog `attrs` per listing — the slim GIN-indexed facet subset the taste
+ * ledger counts against. Read-only projection; one batched query.
+ */
+export async function listingAttrsForListings(
+  sql: SqlExecutor,
+  listingIds: string[]
+): Promise<Map<string, Record<string, unknown>>> {
+  const result = new Map<string, Record<string, unknown>>();
+  if (listingIds.length === 0) return result;
+  const rows = await sql<{ id: string; attrs: Record<string, unknown> | string | null }>`
+    select id, attrs from listings where id = any(${listingIds})
+  `;
+  for (const row of rows) {
+    if (!row.attrs) continue;
+    result.set(row.id, jsonObject(row.attrs));
+  }
+  return result;
+}

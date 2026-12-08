@@ -7,6 +7,7 @@ import {
   listingContentHash,
   readMatchMetadata,
   readWantMatchingMetadata,
+  listingAttrsForListings,
   searchMatchCandidates,
   sweepStaleMatches,
   updateWantMatchingMetadata,
@@ -14,6 +15,19 @@ import {
   type MatchSearchCandidate,
   type MatchSearchWantInput
 } from "../../read-models/match-search.js";
+import {
+  applyMatchOutcome,
+  applyPileSignal,
+  applyWantDeclared,
+  countableTags,
+  emptyTasteProfile,
+  type MatchOutcomeKind,
+  type PassReason,
+  type PileSignalInput,
+  type TasteProfileDocument,
+  type TasteSignal,
+  type TasteTagWeight
+} from "./taste-ledger.js";
 import { sqlExecutorFromRepository, type SqlExecutor } from "../../read-models/sql-executor.js";
 import type { EmbeddingPort } from "./embedding.js";
 import {
@@ -64,6 +78,16 @@ export type MatchWithContext = {
   listing: Listing;
 };
 
+export type TasteProfileRow = {
+  userId: string;
+  physicsJson: Record<string, unknown>;
+  tagWeightsJson: Record<string, TasteTagWeight>;
+  constitutionJson: Record<string, unknown>;
+  signalsJson: TasteSignal[];
+  updatedSignalCursor: string | null;
+  updatedAt: string;
+};
+
 export type DemandRepository = {
   insertWant(want: Want): Promise<void>;
   findWant(id: string): Promise<Want | undefined>;
@@ -75,6 +99,8 @@ export type DemandRepository = {
   updateWantStatus(wantId: string, status: Want["status"], updatedAt: string): Promise<void>;
   updateMatchStatus(matchId: string, status: Match["status"], updatedAt: string, input?: { alertedAt?: string }): Promise<void>;
   listMatchesForUser(userId: string, limit: number): Promise<MatchWithContext[]>;
+  getTasteProfile(userId: string): Promise<TasteProfileRow | undefined>;
+  upsertTasteProfile(profile: TasteProfileRow): Promise<void>;
 };
 
 export type DemandServiceOptions = {
@@ -234,6 +260,7 @@ export class DemandService {
       ...details
     } as unknown as Want;
     await this.repository.insertWant(want);
+    await this.foldWantDeclared(want, now).catch(() => { });
     const sql = this.sql();
     if (sql) {
       await updateWantMatchingMetadata(sql, {
@@ -356,21 +383,104 @@ export class DemandService {
     await this.repository.updateMatchStatus(matchId, status, new Date().toISOString(), input);
   }
 
-  async passMatch(userId: string, matchId: string): Promise<MatchWithContext> {
+  async passMatch(userId: string, matchId: string, reason?: PassReason): Promise<MatchWithContext> {
     const context = await this.repository.findMatch(matchId);
     if (!context || context.want.userId !== userId) throw new Error("Match not found.");
+    const alreadyPassed = context.match.status === "PASSED";
     await this.transitionMatch(matchId, "PASSED");
+    if (!alreadyPassed) await this.foldMatchOutcome(userId, matchId, "passed", reason, context.listing);
     return { ...context, match: { ...context.match, status: "PASSED", updatedAt: new Date().toISOString() } };
   }
 
-  async recordMatchOutcome(userId: string, matchId: string, outcome: "passed" | "claimed" | "dropped_stale"): Promise<MatchWithContext> {
+  async recordMatchOutcome(userId: string, matchId: string, outcome: "passed" | "claimed" | "dropped_stale", reason?: PassReason): Promise<MatchWithContext> {
     const context = await this.repository.findMatch(matchId);
     if (!context || context.want.userId !== userId) throw new Error("Match not found.");
-    if (outcome === "passed") return this.passMatch(userId, matchId);
+    if (outcome === "passed") return this.passMatch(userId, matchId, reason);
     if (outcome === "claimed") await this.transitionMatch(matchId, "CLAIM_PENDING");
     else await this.transitionMatch(matchId, "DROPPED_STALE");
     const status = outcome === "claimed" ? "CLAIM_PENDING" : "DROPPED_STALE";
+    await this.foldMatchOutcome(userId, matchId, outcome, reason, context.listing);
     return { ...context, match: { ...context.match, status, updatedAt: new Date().toISOString() } };
+  }
+
+  /**
+   * Pile flush — folds the device's anonymous taste log into the Countable
+   * Taste Ledger once, idempotently (events at/before updatedSignalCursor
+   * are skipped). Tags resolve from the listing's catalog `attrs` (SQL read
+   * model) or attributesJson.attrs on the in-memory path.
+   */
+  async flushTasteSignals(userId: string, events: PileSignalInput[]): Promise<{ accepted: number; skipped: number; tagCount: number }> {
+    const document = await this.tasteProfileDocument(userId);
+    const sorted = [...events].sort((left, right) => left.ts - right.ts);
+    const listingIds = [...new Set(sorted.map((event) => event.listingId).filter((id): id is string => Boolean(id)))];
+    const listings = await this.repository.listActiveListings(500);
+    const listingsById = new Map(listings.map((listing) => [listing.id as string, listing]));
+    const sql = this.sql();
+    const attrsMap = sql ? await listingAttrsForListings(sql, listingIds) : new Map<string, Record<string, unknown>>();
+    let accepted = 0;
+    let skipped = 0;
+    for (const event of sorted) {
+      const listing = event.listingId ? listingsById.get(event.listingId) : undefined;
+      const attrs = event.listingId
+        ? (attrsMap.get(event.listingId) ?? (listing?.attributesJson?.["attrs"] as Record<string, unknown> | undefined))
+        : undefined;
+      const tags = countableTags(attrs);
+      if (applyPileSignal(document, event, tags)) accepted += 1;
+      else skipped += 1;
+    }
+    await this.persistTasteProfile(userId, document);
+    return { accepted, skipped, tagCount: Object.keys(document.tagWeightsJson).length };
+  }
+
+  private async tasteProfileDocument(userId: string): Promise<TasteProfileDocument> {
+    const row = await this.repository.getTasteProfile(userId);
+    if (!row) return emptyTasteProfile();
+    return {
+      physicsJson: row.physicsJson ?? {},
+      tagWeightsJson: row.tagWeightsJson ?? {},
+      constitutionJson: row.constitutionJson ?? {},
+      signalsJson: (row.signalsJson ?? []) as TasteSignal[],
+      updatedSignalCursor: row.updatedSignalCursor ?? null
+    };
+  }
+
+  private async persistTasteProfile(userId: string, document: TasteProfileDocument): Promise<void> {
+    await this.repository.upsertTasteProfile({
+      userId,
+      physicsJson: document.physicsJson,
+      tagWeightsJson: document.tagWeightsJson,
+      constitutionJson: document.constitutionJson,
+      signalsJson: document.signalsJson,
+      updatedSignalCursor: document.updatedSignalCursor,
+      updatedAt: new Date().toISOString()
+    });
+  }
+
+  private async tagsForListing(listing: Listing): Promise<string[]> {
+    const sql = this.sql();
+    if (sql) {
+      const attrs = await listingAttrsForListings(sql, [listing.id as string]);
+      return countableTags(attrs.get(listing.id as string));
+    }
+    return countableTags(listing.attributesJson?.["attrs"] as Record<string, unknown> | undefined);
+  }
+
+  private async foldMatchOutcome(userId: string, matchId: string, outcome: MatchOutcomeKind, reason: PassReason | undefined, listing: Listing): Promise<void> {
+    try {
+      const document = await this.tasteProfileDocument(userId);
+      const tags = await this.tagsForListing(listing);
+      if (applyMatchOutcome(document, { matchId, outcome, reason, listingId: listing.id as string, tags, at: new Date().toISOString() })) {
+        await this.persistTasteProfile(userId, document);
+      }
+    } catch {
+      // Taste folding is strictly additive; outcomes never fail on it.
+    }
+  }
+
+  private async foldWantDeclared(want: Want, at: string): Promise<void> {
+    const document = await this.tasteProfileDocument(want.userId);
+    applyWantDeclared(document, { ...(want.category ? { category: want.category } : {}), at });
+    await this.persistTasteProfile(want.userId, document);
   }
 
   async markMatchClaimPending(matchId: string): Promise<void> {
