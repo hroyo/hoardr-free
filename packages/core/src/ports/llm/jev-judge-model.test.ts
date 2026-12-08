@@ -33,7 +33,6 @@ const strongKeeperAnswers: JevAnswers = {
   deadline_beyond_claims: { type: "boolean", probability: 0.2 },
   scam_wire_transfer: { type: "boolean", probability: 0.01 },
   scam_shipping_or_delivery_fee: { type: "boolean", probability: 0.01 },
-  scam_contact_off_platform: { type: "boolean", probability: 0.02 },
   junk_broken_unusable: { type: "boolean", probability: 0.02 },
   junk_trash_only: { type: "boolean", probability: 0.01 },
   item_kind: { type: "choice", choice: "furniture.storage", probabilities: { "furniture.storage": 0.9 }, confidence: 0.9 },

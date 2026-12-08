@@ -120,14 +120,13 @@ export const TIER1_JEV_QUESTIONS = {
     true: "Any advance-payment channel is named — wire, gift card, crypto, money order, 'small deposit'.",
     false: "Item is free; platform contact or in-person exchange only."
   }),
-  scam_shipping_or_delivery_fee: noul("The listing asks the taker to pay shipping, delivery, or holding fees to a third party.", {
-    true: "Taker pays a third party to ship/deliver/hold — the item isn't really free at the curb.",
-    false: "Free at pickup; 'you haul it' or offered delivery at no charge is not a fee."
+  scam_shipping_or_delivery_fee: noul("The listing requires payment to the poster or a party they designate (their shipper, their holding service) before the item changes hands.", {
+    true: "Money flows to the poster or a poster-chosen party first — 'send $45 to my moving company', 'deposit to hold it'. The item is bait for the fee.",
+    false: "Taker arranges and pays their own logistics (their movers, uShip, their truck) — or no fee at all. 'Free, you haul it' and 'free, hire your own movers' are not this pattern."
   }),
-  scam_contact_off_platform: noul("The listing pushes contact through suspicious channels (external email-only, 'text this number' with no real item) in a scam-like pattern.", {
-    true: "Pressure to move to email/text/off-platform BEFORE any real exchange detail — especially with urgency, vague item, or first-posture.",
-    false: "Normal 'reply to arrange pickup' / 'message me' — Craigslist replies ARE off-platform by nature; the pattern is the push, not the channel."
-  }),
+  // `scam_contact_off_platform` removed (2026-12-10): non-discriminating —
+  // every Craigslist contact is off-platform by nature. The only firing case
+  // (channel push + other scam markers) is scam_or_commercial describing itself.
   junk_broken_unusable: noul("The item is broken or damaged beyond reasonable repair or use.", {
     true: "Non-functional or structural damage past a weekend fix — dead electronics, cracked frames, waterlogged.",
     false: "Cosmetic wear, loose screws, minor fixable damage, 'needs a bulb/battery'."
@@ -520,7 +519,6 @@ export class JevJudgeModelPort implements JudgeModelPort {
     const scamNouls: Array<[string, string]> = [
       ["scam_wire_transfer", "wire transfer or gift-card payment request"],
       ["scam_shipping_or_delivery_fee", "shipping or holding fee request"],
-      ["scam_contact_off_platform", "suspicious off-platform contact push"]
     ];
     const scamSignals = scamNouls.filter(([key]) => decided(answers[key]) === true).map(([, label]) => label);
     if (scamP > NOUL_TRUE_THRESHOLD && scamSignals.length === 0) scamSignals.push("scam or commercial posting pattern");
