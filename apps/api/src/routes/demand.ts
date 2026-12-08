@@ -22,8 +22,9 @@ const declareWantSchema = z.object({
 });
 
 const updateWantStatusSchema = z.object({ wantId: z.string().min(1), status: z.enum(["ACTIVE", "PAUSED", "FILLED", "WITHDRAWN"]) });
-const passMatchSchema = z.object({ matchId: z.string().min(1) });
-const matchOutcomeSchema = z.object({ matchId: z.string().min(1), outcome: z.enum(["passed", "claimed", "dropped_stale"]) });
+const passReasonSchema = z.enum(["not_my_style", "too_far_or_heavy", "bad_condition", "already_have", "other"]).optional();
+const passMatchSchema = z.object({ matchId: z.string().min(1), reason: passReasonSchema });
+const matchOutcomeSchema = z.object({ matchId: z.string().min(1), outcome: z.enum(["passed", "claimed", "dropped_stale"]), reason: passReasonSchema });
 const searchQuerySchema = z.object({
   query: z.string().min(1).max(160),
   category: z.string().min(1).max(80).optional(),
@@ -230,8 +231,20 @@ export const demandRoutes = new Hono<{ Variables: Variables }>()
       idempotencyKey,
       commandInput: input,
       eventType: `demand.match_${input.outcome}`,
-      eventPayload: () => ({ matchId: input.matchId, outcome: input.outcome, occurredAt: new Date().toISOString() }),
-      execute: async (tx) => ({ match: (await tx.demand.recordMatchOutcome(userId, input.matchId, input.outcome)).match })
+      eventPayload: () => ({ matchId: input.matchId, outcome: input.outcome, ...(input.reason ? { reason: input.reason } : {}), occurredAt: new Date().toISOString() }),
+      execute: async (tx) => {
+        const updated = await tx.demand.recordMatchOutcome(userId, input.matchId, input.outcome);
+        if (input.outcome === "passed") {
+          await tx.ledger.appendOutcomeEvent({
+            eventType: "passed",
+            subjectType: "match",
+            subjectId: input.matchId,
+            traceId: c.get("traceId") ?? `trace_${randomUUID()}`,
+            payload: { listingId: updated.listing.id, ...(input.reason ? { reason: input.reason } : {}) }
+          });
+        }
+        return { match: updated.match };
+      }
     });
     return c.json({ status: "completed", ...(result.response as Record<string, unknown>), verifiedAt: new Date().toISOString() }, 200);
   })
@@ -248,10 +261,16 @@ export const demandRoutes = new Hono<{ Variables: Variables }>()
       idempotencyKey,
       commandInput: input,
       eventType: "demand.match_passed",
-      eventPayload: () => ({ matchId: input.matchId, occurredAt: new Date().toISOString() }),
+      eventPayload: () => ({ matchId: input.matchId, ...(input.reason ? { reason: input.reason } : {}), occurredAt: new Date().toISOString() }),
       execute: async (tx) => {
         const passed = await tx.demand.passMatch(userId, input.matchId);
-        await tx.ledger.appendOutcomeEvent({ eventType: "passed", subjectType: "match", subjectId: input.matchId, traceId: c.get("traceId") ?? `trace_${randomUUID()}`, payload: { listingId: passed.listing.id } });
+        await tx.ledger.appendOutcomeEvent({
+          eventType: "passed",
+          subjectType: "match",
+          subjectId: input.matchId,
+          traceId: c.get("traceId") ?? `trace_${randomUUID()}`,
+          payload: { listingId: passed.listing.id, ...(input.reason ? { reason: input.reason } : {}) }
+        });
         return { match: passed.match };
       }
     });

@@ -105,7 +105,7 @@ describe("demand worth explanations", () => {
       distanceMeters: 2_253
     });
     expect(result).toBeTruthy();
-    expect(result?.explanation).toBe("Matches your “bookshelf” want (0.91 fit), 1.4 mi away, ~$120 comp value, free.");
+    expect(result?.explanation).toBe("Matches your “bookshelf” want (0.92 fit), 1.4 mi away, ~$120 comp value, free.");
     expect(result?.components).toMatchObject({
       scoringMode: "semantic",
       semanticSimilarity: 0.91,
@@ -114,6 +114,38 @@ describe("demand worth explanations", () => {
       dealMarginCents: 12_000,
       strictnessThreshold: 0.55
     });
+  });
+
+  it("differentiates high-value free gems from low-value free items via log-scaled valueScore", () => {
+    const cheap = assessWorth({
+      want: want({ query: "chair" }),
+      listing: { ...listing({ title: "Plastic chair", description: "Basic chair" }), fairValueLowCents: 800, fairValueHighCents: 1_200 },
+      semanticSimilarity: 0.8
+    });
+    const gem = assessWorth({
+      want: want({ query: "chair" }),
+      listing: { ...listing({ title: "Walnut chair", description: "Solid walnut chair" }), fairValueLowCents: 45_000, fairValueHighCents: 55_000 },
+      semanticSimilarity: 0.8
+    });
+    expect(cheap).toBeTruthy();
+    expect(gem).toBeTruthy();
+    expect(gem!.valueScore).toBeGreaterThan(cheap!.valueScore);
+    expect(gem!.score).toBeGreaterThan(cheap!.score);
+  });
+
+  it("blends exact lexical matches upward without penalizing pure semantic synonyms", () => {
+    const synonym = assessWorth({
+      want: want({ query: "couch" }),
+      listing: listing({ title: "Mid-century sofa", description: "Clean velvet three-seater" }),
+      semanticSimilarity: 0.82
+    });
+    const exact = assessWorth({
+      want: want({ query: "Eames chair" }),
+      listing: listing({ title: "Eames chair", description: "Authentic lounge chair" }),
+      semanticSimilarity: 0.82
+    });
+    expect(synonym?.fitScore).toBe(0.82);
+    expect(exact?.fitScore).toBeGreaterThan(0.82);
   });
 
   it("suppresses listings below the want minimum intrinsic value", () => {

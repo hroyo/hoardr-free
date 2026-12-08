@@ -69,14 +69,17 @@ Forward:   11-mobile-native-app.md — ACTIVE forward plan: auth hardening colla
           16's calibration evidence. Backed by the live 4-condition
           ablation in packages/evals/jev-ablation.ts.
 
-           18-taste-profile-match-engine.md — DRAFT: the demand-side
-          half of the loop — persisted account-scoped taste profile
-          (pile-signal flush at conversion + match-outcome affinity
-          writes), catalog-facet-aware scoring (effort tolerance ×
-          stairs/carryCrew/sizeClass, condition floors, scarcity/
-          freshness urgency), enriched listing/want embeddings, and
-          rank-don't-gate profile bias behind a labeled want↔listing
-          eval corpus that lands before any scorer change. Resolves
+           18-taste-profile-match-engine.md — DRAFT (updated 2026-12-07; aligned
+          with docs/TASTE_MATCH_ENGINE.md + docs/FULFILLMENT_ENGINE.md): the
+          demand-side half of the loop — persisted account-scoped taste_profiles
+          (Person-level physics, dimension:value Countable Taste Ledger,
+          steerable Taste Constitution), pile-signal flush (listingId +
+          shownListingIds landed) + reasoned-pass routing (pass reason landed),
+          thin deterministic FulfillmentPort stub keeping fulfillment/services
+          decoupled from taste (worth.ts value/blend fixes + raw-category WHERE
+          removal landed), Agent Harness reranker tools (browse_local_inventory,
+          get/update_taste_profile, record_match_feedback) in /chat + MCP, and a
+          persona-divergent match + curation eval corpus. Resolves
           TODO_TASTE_PROFILE_MATCHING.md.
 ```
 

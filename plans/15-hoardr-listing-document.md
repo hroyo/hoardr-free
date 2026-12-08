@@ -30,6 +30,8 @@ The document's taxonomy is simultaneously:
 
 One vocabulary, three consumers. The giver never sees the taxonomy — they photograph a couch; we fill the document.
 
+**Downstream demand & fulfillment alignment (`docs/TASTE_MATCH_ENGINE.md`, `docs/FULFILLMENT_ENGINE.md`):** the Taste Ledger can only count what is countable, the Agent Harness reranker needs open aesthetic nuance (*"modern contrast to mid-century"*), and the separated Fulfillment Engine needs objective physical/origin facts. Accordingly, `HoardrListing` records **factual origin & physical conditions only** (never third-party routing or service logic; an optional giver delivery offer is stored strictly as a giver-declared fact). Downstream of `HoardrListing`, the vision extraction pass over `model.jpg` populates **two complementary tiers**: a **Closed Spine** of small countable enums (`aestheticStyle`, `craftTier`, `colorPalette`, `surfaceFinish`, `silhouette`, `roomContext`, `cleanability`, `renovationEffort`, `weightClass`, `disassembles`, `fragility`, `setupAndHiddenCost`, `handoffSetting`, `takeAllRequired`, `environmentExposure` — named level strings; Jev-native) plus **Open Descriptors** (`vibeTags[]` + a 15-word `visualSummary` — chat/vision LLM-authored). On the demand side, `UserTasteDocument` (`plans/18-taste-profile-match-engine.md`) mirrors `HoardrListing` as the canonical person contract.
+
 ## 3. Provenance — the axis the scrape-only design hides
 
 Every fact in the document carries a class of origin, because the same field arrives differently:
@@ -153,7 +155,7 @@ TypeSafe's disciplines, mapped onto the document:
 
 ## 6a. Image mechanics (measured + documented)
 
-- **Formats: `png`/`jpg`/`jpeg` only** — webp is rejected. Our R2 copies are webp → transcode at send (`sharp` is already an api dep) or keep a jpeg rendition for model-bound images. First-party uploads normalize to jpeg at capture.
+- **Formats: `png`/`jpg`/`jpeg` only** — webp is rejected. **Landed (2026-12-07):** `processListingImage` now emits a max-768px `model.jpg` (`image/jpeg`) rendition into `variantsJson` alongside WebP UI variants (excluded from client `photoResponse`), unblocking Jev image state parts and vision extraction without re-fetching source URLs. First-party uploads normalize through the same pipeline.
 - **"Dreamer-ready"** — TypeSafe flags images + Box as beta, not production-ready. Prototype freely; expect API/accuracy churn.
 - **Images work in `criteria`/`instructions`** — enables image-vs-image questions: "is `media.photos[0]` the same item as `dedupe.canonical_photo`?" — repost/scam verification beyond phash.
 - **Each reference re-adds the image** — one photo referenced in 5 questions multiplies expanded input. Reference sparingly; one question per image role.

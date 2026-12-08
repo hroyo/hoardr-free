@@ -1,20 +1,26 @@
-# Plan 17 — Jev as judge renderer: the battery remap and adoption path
+# Plan 17 — Jev as the Tier-1 decision renderer: battery remap and adoption path
 
 **Status:** DRAFT — design document; not approved for implementation.
-**Single source of truth:** this file specifies how `typesafe-ai/jev` becomes a `JudgeModelPort` renderer for the judge battery — the field remap from chat-model schema to decision primitives, what stays code-owned, and the adoption path through the plan-13 lifecycle machinery. Where silent: `plans/13-judge-catalog-machinery.md` (lifecycle/catalog machinery), `plans/14-deterministic-write-pass.md` (listingState write-pass), `plans/15-hoardr-listing-document.md` (the document contract Jev reads), `plans/16-judge-confidence-honesty.md` (calibration gate that must precede the swap) govern.
+**Single source of truth:** this file specifies how `typesafe-ai/jev` becomes the default `JudgeModelPort` renderer for the judge battery — the field remap from chat-model schema to decision primitives, what stays code-owned, what chat models permanently own, and the adoption path through the plan-13 lifecycle machinery. Where silent: `plans/13-judge-catalog-machinery.md` (lifecycle/catalog machinery), `plans/14-deterministic-write-pass.md` (listingState write-pass), `plans/15-hoardr-listing-document.md` (the document contract Jev reads), `plans/16-judge-confidence-honesty.md` (the measurement floor that gates promotion) govern.
 **Read-only evidence:** `packages/evals/jev-ablation.ts` — 13-listing × 4-condition live ablation (RAW / IMG / DOC / DOCIMG); TypeSafe docs (primitives, confidence, images, cookbooks `pre_parsed_value_extraction`, `sde_cascade`, `hierarchical_classification`, `llm_guardrails`).
 
 ---
 
 ## 1. The thesis
 
-**Jev is a different primitive, not a drop-in for the Gemini battery.** The current `Tier1BatteryAnswers` schema was designed for a chat model that writes prose into typed slots — including a self-reported `confidence` scalar we already proved dishonest (plan 16's AUROC question). Jev returns *measured* probability distributions per question. The swap is therefore not a prompt change — it is an answers-contract change: every field that was a written scalar becomes a measured distribution, and every free-text field dies.
+**The judge is two jobs, and they belong to different primitives.** Reading messy reality into structured claims needs a chat/vision model — free text, open-ended perception, OCR-ish reading. Judging those claims needs a decision model — typed questions with *measured* probability distributions. Today one Gemini battery does both, and its judgment half returns a self-reported `confidence` scalar we already proved dishonest (plan 16's AUROC question).
+
+**Jev-first means the judgment half defaults to Jev; the reading/writing half is permanently a chat model's.** Gemini is not a fallback — it does things Jev cannot: extraction (producer for `listingState`, the plan-15 giver photo→document pass, and open aesthetic descriptors `vibeTags[]` + 15-word `visualSummary` for the Agent Harness reranker per `docs/TASTE_MATCH_ENGINE.md`), free text (`worthExplanation`, listing cleanup), open-ended reasoning (Tier-2 escalation, relational pairing/contrast reranking in `/chat`, the weird-listing long tail), flexible vision (arbitrary photo description/OCR; Jev vision is only Box/Noul/Choice). The architecture is **producer → verifier**: the chat model turns reality into structured claims, Jev decides on them, code consumes the probabilities.
+
+**Objective vs. subjective boundary (`docs/TASTE_MATCH_ENGINE.md`):** Keep objective integrity probabilities (`scam_or_commercial`, `offers_live_animal`, `hazard_*`, `actionable`) stored distinctly from any universal `worth_alerting` composite so downstream taste matching can still admit niche/tinkerer/salvage items without re-judging historical inventory. Downstream demand-side uses of Jev follow TypeSafe's proven cookbooks only: closed countable spine classification (`parallel_questions`), LLM-proposed feature discovery (`autoresearch_feature_discovery`), progressive disclosure when city inventory grows (`skill_suggestion` / `infinite_cardinality_choice`), and chat memory gating (`basic_memory`) — never open tag generation or relational contrast reasoning.
+
+The switch itself is an answers-contract change, not a prompt change: every field that was a written scalar becomes a measured distribution, and every free-text field dies (the schema was designed for prose written into typed slots).
 
 Three things make this cheap to do honestly:
 
-1. `listingState` (plans 14/15) is what Jev reads — structured JSON state, not prompt prose. The ablation showed DOC ≈ RAW on plain-text questions; the document's payoff is integrity questions and the provenance/dedupe/image fields only it can carry. Frame it as *enabling*, not *improving*.
-2. The plan-13 lifecycle machinery makes a renderer swap a **policy diff**: `renderer` becomes policy content; candidates shadow the incumbent for free; promotion still requires golden evidence.
-3. The measured probabilities are the whole point — the migration's value is replacing written confidence with trained-out numbers, not cost (though it is ~10× cheaper).
+1. `listingState` (plans 14/15) is the **hand-off contract** between producer and verifier — the reason it exists at all. The ablation showed DOC ≈ RAW on plain-text questions; the document's payoff is integrity questions and the provenance/dedupe/image fields only it can carry. Frame it as *enabling*, not *improving*.
+2. The plan-13 lifecycle machinery makes the renderer a **policy diff**: `renderer` becomes policy content; candidates shadow for free; promotion still requires golden evidence — now measured against an *absolute floor*, not a delta vs incumbent.
+3. The measured probabilities are the whole point — replacing written confidence with trained-out numbers, not cost (though it is ~10× cheaper).
 
 ## 2. The battery remap
 
@@ -41,43 +47,46 @@ Three things make this cheap to do honestly:
 
 "Renderer" understates it; the work is:
 
-1. **`JevJudgeModelPort`** — implements `JudgeModelPort`; calls `experimental_decide` (`ai@7.0.188`) via gateway model `typesafe-ai/jev-1.14.0`; sends `listingState` as `json` state part; question battery from policy content.
+1. **`JevJudgeModelPort`** — implements `JudgeModelPort`; calls `experimental_decide` (`ai@7.0.188` — verify the API name against the installed SDK before wiring) via gateway model `typesafe-ai/jev-1.14.0`; sends `listingState` as `json` state part; question battery from policy content.
 2. **`TypedJudgeAnswers` v2** — answers become distributions: `{ noul: probability, choice: {option, probabilities}, score: {score, probabilities, confidence} }`. Old written-confidence schema stays readable for old receipts (they are evidence, not rewritable).
 3. **`decideJudgeVerdict` routing v2** — consumes probabilities: Noul three-band (>0.7 yes / <0.3 no / middle = review), Score thresholds on the deciding level's probability, Choice top-prob thresholds. Thresholds live in policy config — `liveAnimalAction` becomes a numeric policy field, not an enum.
 
+The `gemini_battery` renderer stays implemented and runnable after Jev promotes — it is the degraded-mode Tier-1 (Jev retires/outages) and, permanently, the producer + Tier-2 capability (§1). It is never deleted; it changes jobs.
+
 ## 5. Adoption path
 
-**Step 0 — plan 16 P0 first, no exceptions.** Live replay + calibration on the *current* battery; corpus growth toward ~100 labelled items. Below that, a few points of difference are unresolvable — the swap would be unverifiable. The 13-listing ablation is directional evidence, not a measurement.
+**Step 0 — corpus + calibration harness first (plan 16 P0).** Jev-first removes the incumbent-comparison gate but not the measurement gate: promotion is judged against an *absolute floor* — accuracy vs labels, Brier/ECE in bound, noise floor below threshold — and those numbers need ~100 labelled items. The 13-listing ablation is directional evidence, not a measurement. The harness is renderer-agnostic; run it on whatever is live.
 
-**Step 1 — `listingState` lands (plan 14 P0/P1).** Jev reads the document. The write-pass is what makes this a renderer change rather than a prompt rewrite. Expectation management: measured, DOC ≈ RAW on text questions — the win is integrity questions + forward fields.
+**Step 1 — `listingState` lands (plan 14 P0/P1).** The producer→verifier contract. The write-pass is what makes Tier-1 a renderer change rather than a prompt rewrite. Expectation management: DOC ≈ RAW on text questions — the win is integrity questions + forward fields.
 
-**Step 2 — `renderer` as policy content; shadow for free.** Policy config gains `renderer: "gemini_battery" | "jev_systemone"`. The Jev candidate goes EVALUATING; the deterministic 15% shadow sample produces real-listing divergence data; promotion still requires golden evidence. A model swap becomes a policy diff, not a deploy.
+**Step 2 — Jev candidate through the lifecycle; promotion makes it the default.** Policy config gains `renderer: "gemini_battery" | "jev_systemone"`. The Jev candidate goes EVALUATING; the deterministic 15% shadow sample produces real-listing divergence data for free; promotion requires golden evidence *against the floor* (Step 0), not a marginal delta over the incumbent. Promotion = Jev becomes the default Tier-1 renderer. The chat battery stays runnable — Tier-2 and degraded mode — it is never deleted.
 
 **Step 3 — probability-native routing.** `liveAnimalAction` and hazard checks graduate to numeric thresholds — the guardrails cookbook's two-threshold-per-hazard shape (action threshold + review threshold). `minKeeperConfidence` becomes a composite computed in code from question confidences — judgments from the model, arithmetic ours.
 
-**Step 4 — Tier-2 cascade, SDE style.** Low-confidence key questions or a firing hazard Noul → escalate to a *different family* (claude-haiku / gpt-5-mini on the same `listingState`). Max-firing, not mean — one confident red flag is enough.
+**Step 4 — Tier-2 = the chat model on the same `listingState`.** Low-confidence key questions or a firing hazard Noul → a chat model reads the document and reasons (gemini family / claude-haiku / gpt-5-mini). This is open-ended judgment's permanent home, not an emergency hatch — Jev-first is precisely what makes Tier-2 well-defined. Max-firing, not mean — one confident red flag is enough. Escalation rate joins world-drift metrics (it is the real cost dial).
 
-**Step 4.5 — narrow image slice (earlier than full vision).** Our ablation already proved the cheap version: `item_condition` genuinely needs pixels (leather couch 1.73 text → 1.0 image; pots/pans actionable 0.16 → 0.89). Scope: *item-axis questions only* (condition score, item-kind confirmation) get `media.photos[0]` as a file state part via per-question field references. Integrity questions stay text-only. No Box, no claim-vs-photo verification — just the proven win.
+**Step 4.5 — narrow image slice (earlier than full vision).** Our ablation already proved the cheap version: `item_condition` genuinely needs pixels (leather couch 1.73 text → 1.0 image; pots/pans actionable 0.16 → 0.89). Scope: *item-axis questions only* (condition score, item-kind confirmation, and closed visual taste spine) get `media.photos[0]` (`model.jpg`) as a file state part via per-question field references. Integrity questions stay text-only. No Box, no claim-vs-photo verification — just the proven win. **Prerequisite landed (2026-12-07):** `processListingImage` now stores a max-768px `model.jpg` JPEG variant alongside WebP UI variants (excluded from client `photoResponse`).
 
-**Step 5 — full image ambitions, flagged.** Claim-vs-photo verification, image-vs-image dedupe ("same item as `dedupe.canonical_photo`?"), Box-per-item for curb piles. Behind a flag — `TypeSafe-Danger-Zone-Images` is preview API ("dreamer-ready" in their own words). This is what unlocks plan 15's giver-producer.
+**Step 5 — full image ambitions, flagged.** Claim-vs-photo verification, image-vs-image dedupe ("same item as `dedupe.canonical_photo`?"), Box-per-item for curb piles. Behind a flag — `TypeSafe-Danger-Zone-Images` is preview API ("dreamer-ready" in their own words). This is also where the division of §1 completes: the plan-15 giver-producer is the chat model reading photos into document claims (`author_declared` provenance), Jev verifying each claim against the pixels — the vaccination-card recipe end to end.
 
 ## 6. Honest caveats
 
 - **Jev is not adversarially robust** — tier-0 regex + untrusted delimiters + verified-facts-last ordering stay. Jev answers questions; it never sees raw trust boundaries (§3).
 - **Pin `jev-1.14.0`, never `jev-latest`** — plan 16 M5's version-drift probe exists exactly for this; a threshold measured on N is a hypothesis on N+1.
-- **Closed hosted vendor** — corpus, thresholds, harness stay ours; the swap back is a `renderer` value.
-- **webp rejected** — `png`/`jpg`/`jpeg` only. Model-bound images need transcode-at-send (`sharp` already an api dep) or a jpeg rendition (plan 15 §6a). Also: **min-dimension filter** — ablation hit `Invalid image dimensions` on a thumbnail grab.
+- **Closed hosted vendor** — corpus, thresholds, harness stay ours. If Jev retires or degrades, Tier-1 falls back to `gemini_battery` (uncalibrated written confidence — degraded, not dead) by flipping a `renderer` value; the producer/Tier-2 duties never depended on Jev at all.
+- **webp rejected** — `png`/`jpg`/`jpeg` only. Resolved for new ingest (2026-12-07): `processListingImage` emits a max-768px `model.jpg` rendition in `variantsJson` alongside WebP UI variants (pre-cutover rows still need transcode-at-send via `sharp`). Also: **min-dimension filter** — ablation hit `Invalid image dimensions` on a thumbnail grab.
 - **Image references multiply cost** — each `media.photos[0]` reference in a question re-adds the image to expanded input; one question per image role.
-- **No alternative decision model exists on the gateway** — Jev is the only `evaluation`-type model; the fallback for any unmet need is a general vision LLM, losing calibrated answers.
-- **Cost/latency improve** (~$0.04/M input, output free, ~250ms; measured ~1.3k input tokens/listing) — nice, but calibration is the reason to swap.
+- **No alternative decision model exists on the gateway** — Jev is the only `evaluation`-type model; an unmet judgment need falls back to a general LLM with written confidence, losing calibration.
+- **Cost/latency improve** (~$0.04/M input, output free, ~250ms; measured ~1.3k input tokens/listing) — nice, but calibration is the reason Jev is primary.
 
 ## 7. What not to do
 
 - Don't ask Jev for text — `notes` dies, deliberately.
 - Don't ask for numbers — value bands and date parts, never arithmetic.
 - Don't let a Noul's probability become a veto by itself — gates consume typed answers through policy.
-- Don't migrate before the corpus can measure the difference (Step 0).
+- Don't promote before the corpus can measure the floor (Step 0).
 - Don't make `injectionAttempt` model-owned (§3).
+- Don't treat the chat battery as an interim stand-in to delete later — extraction, prose, and Tier-2 reasoning are permanent jobs Jev cannot do (§1).
 
 ## 8. Open questions
 
@@ -92,4 +101,4 @@ Three things make this cheap to do honestly:
 - `JevJudgeModelPort` passes the same `JudgeModelPort` contract tests as `GatewayJudgeModelPort` and `FixtureJudgeModelPort` (fixture-backed decides for CI; live only in lane scripts).
 - Golden corpus runs against the Jev renderer before any EVALUATING promotion — same gate as every candidate.
 - The ablation script (`packages/evals/jev-ablation.ts`) widened to corpus scale serves as the standing DOC-vs-RAW evidence; rerun per renderer change.
-- Shadow divergence report on the promoted-vs-candidate pair is the go/no-go evidence — existing machinery, no new dashboards.
+- Shadow divergence report on the promoted-vs-candidate pair plus the Step-0 floor metrics (accuracy, Brier/ECE, noise floor) are the go/no-go evidence — existing machinery, no new dashboards.

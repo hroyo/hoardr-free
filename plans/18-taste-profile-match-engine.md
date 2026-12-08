@@ -1,146 +1,144 @@
-# Plan 18 — Taste profile & match engine: from want-scoring to person-scoring
+# Plan 18 — Taste profile, countable ledger & agent-harness match engine
 
-**Status:** DRAFT — design document; not approved for implementation.
-**Single source of truth:** this file specifies the demand-side half of the product loop — a persisted account-scoped taste profile, the catalog-facet-aware match scorer, the outcome feedback loop, and the evaluation corpus that must exist before any of it ships. Where silent: `ARCHITECTURE.md`, `plans/13-judge-catalog-machinery.md` (verdict/catalog artifacts this plan consumes), `plans/15-hoardr-listing-document.md` (the document the facets come from), `plans/16-judge-confidence-honesty.md` (calibration doctrine — report first, gate later), `TODO_TASTE_PROFILE_MATCHING.md` (the audit this plan resolves) govern.
-**Ownership:** `packages/core/src/domains/demand/**` (scorer, worth assessment, embedding composition), `packages/core/src/read-models/match-search.ts` (candidate projection), `packages/db/src/schema/demand.ts` (want effort fields, `taste_profiles` table), `apps/api/src/routes/demand.ts` (profile read, signal ingest, outcome endpoints), `apps/mobile/src/lib/taste-signals.*` (flush-on-conversion), `packages/evals/src/match-*.ts` (new eval corpus + harness). **Coordination:** `packages/contracts/**` additive fields only (taste profile + want effort are new shapes, never edits to frozen types); `apps/api/src/routes/supply.ts` is read-only here — the match call site stays as-is. The mobile-side signal capture is already landed on `feature/judge-catalog-m1`; this plan owns its server flush, not the capture surface (plan 11 territory).
-**Read-only references:** `TODO_TASTE_PROFILE_MATCHING.md` §1–2 (the audited gap map — this plan is its resolution); the pile taste-signal pin at `plans/11-mobile-native-app.md` §9; match outcome semantics in `domains/demand/service.ts` (`ALLOWED_MATCH_TRANSITIONS`).
+**Status:** DRAFT — updated 2026-12-07 to align with `docs/TASTE_MATCH_ENGINE.md` (city-scale ~50–150 listings/day, countable `dimension:value` Taste Ledger, person-level Physics, Closed Spine + Open Descriptors, and the Hoardr Agent Harness as LLM reranker). Five low-hanging-fruit foundations are already landed (see §2).
+**Single source of truth:** this file specifies the MVP demand-side half of the product loop — the account-scoped `taste_profiles` entity (Physics + Countable Taste Ledger + inspectable Taste Constitution), catalog-facet-aware proactive scoring calling a separated **`FulfillmentPort`** stub (`docs/FULFILLMENT_ENGINE.md`), the Agent Harness reranker tools (`browse_local_inventory`, `get_taste_profile`, `update_taste_profile`, `record_match_feedback`), the reasoned-outcome feedback loop, and the persona-divergent eval corpus that lands before scorer weights are tuned. Where silent: `ARCHITECTURE.md`, `docs/TASTE_MATCH_ENGINE.md` (6-engine map, first-principles thesis & TypeSafe/Jev cookbook boundaries), `docs/FULFILLMENT_ENGINE.md` (`FulfillmentPort` contract & future services/handyman separation), `plans/13-judge-catalog-machinery.md` (catalog projection), `plans/15-hoardr-listing-document.md` (listing document + vision extraction), `plans/16-judge-confidence-honesty.md` (report-first calibration), `TODO_TASTE_PROFILE_MATCHING.md` govern.
+**Ownership:** `packages/core/src/domains/demand/**` (scorer, worth assessment, taste ledger, embedding composition), `packages/core/src/read-models/match-search.ts` (candidate projection + local inventory browse), `packages/db/src/schema/demand.ts` (`taste_profiles` extensions), `apps/api/src/routes/demand.ts` (profile read/patch, pile flush, reasoned outcomes), `apps/api/src/agent-chat/tools.ts` + `apps/api/src/mcp/**` (Agent Harness reranker + taste tools), `apps/mobile/src/lib/taste-signals.*` (flush-on-conversion), `packages/evals/src/match-*.ts` (persona-divergent match + curation eval corpus). **Coordination:** `packages/contracts/**` additive fields only; `apps/api/src/routes/supply.ts` is read-only here (pile `listingId` and `model.jpg` rendition already landed).
 
 ---
 
-## 1. The thesis
+## 1. The thesis — two modes over one countable substrate
 
-Today's scorer answers *"does this listing fit this want?"* — keyword overlap, embedding cosine, geo, worth, threshold. It is correct but **amnesiac**: it knows nothing about the person holding the want, and it never reads the richest data the pipeline produces — the judge's own `catalog_projection` sits on every listing row, unconsumed.
+Hoardr is not Netflix or Spotify: a user lives in **one city** with ~50–150 new listings/day (~30–80 eligible after geo and integrity checks). An entire day of structured local inventory fits in **~3K–5K tokens**.
 
-The thesis: **the match engine's unit is the person, not the want.** A want is one explicit slice of a taste profile that also accumulates implicit signal — what they dug out of the pile before they had an account, which alerts they claimed vs passed, which categories recur. And the listing side is *already* a structured document: `itemType`, `sizeClass`, `stairs`, `carryCrew`, `conditionGrade`, `scarcityClass`, `freshnessHeat`, `logisticsEffortScore`. Scoring person↔listing means binding the profile's affinities and tolerances to the catalog's facets — not just string-matching queries.
+Engineering backwards from *"a personal agent that knows what you'd bend over to pick up"* gives us **two complementary modes** reading the **same countable listing metadata** (`listings.attrs` + `catalog_projection`):
 
-**Two doctrines, borrowed from the judge side:**
+1. **Mode A — Proactive Alert Matcher (`$0` LLM, `<15ms`):** Answers *"94 scanned · 3 worth your time"* by combining explicit Want fit, **Countable Taste Ledger** (`dimension:value` tag overlap), **Personal Physics** friction (vehicle, crew, stairs, distance, hygiene hard-vetoes), and log-scaled Value Surprise.
+2. **Mode B — The Hoardr Agent Harness (LLM Chat Reranker & Curator):** Answers *"what's good today?"* and relational queries embeddings cannot express (*"what pairs with my mid-century walnut credenza to create a modern contrast?"*) by reading the user's `taste_profiles` + 30–60 compact tagged local cards (including `visualSummary` and open `vibeTags[]`) in one turn — across both mobile `/chat` and external MCP.
 
-1. **Rank, don't gate.** Taste changes ordering, never visibility. A profile that hides listings is a filter bubble with extra steps; the want stays the hard gate (explicit user intent), the profile only reorders within what the want admits. Same asymmetry as the judge: machinery proposes, policy disposes.
-2. **Evals before features.** The judge has a golden corpus because verdicts are measured. The matcher currently has *no* labeled data — any scorer change shipped now is unfalsifiable. The labeled want↔listing corpus lands first, the facet scorer second, the profile bias last. This ordering is non-negotiable and follows plan 16's "report first, gate later" doctrine.
+**Three doctrines:**
+1. **The Taste Ledger can only count what is countable.** Key affinities by `dimension:value` over closed-spine enums (`canonical_category:*`, `subcategory:*`, `era:*`, `material:*`, `brand:*`, and once vision extraction lands: `style:*`, `craft:*`, `color:*`, `silhouette:*`, `cleanability:*`, `renovation:*`) — never 11 coarse categories alone. Open `vibeTags[]` + `visualSummary` feed the LLM reranker and the user's steerable Taste Constitution.
+2. **Physics belongs on the Person (want-overridable); pass reasons route to the right layer.** You don't own a truck for one want and a bike for another. Passing *"too heavy"* updates physics friction without poisoning `mid_century`; passing *"not my style"* updates style/silhouette tags without poisoning `furniture.seating`.
+3. **Evals before weight tuning.** Build the labeled want↔listing + persona-divergent eval corpus before tuning scorer weights or turning on profile-biased ranking (plan 16's report-first doctrine).
 
-## 2. The audited gap (from TODO_TASTE_PROFILE_MATCHING.md §2)
+## 2. Current state & audited gaps (updated 2026-12-07)
 
-| piece | state today | this plan |
+| Piece | State today | This plan |
 |---|---|---|
-| Taste signals | device-local pile log → want-seed chips → **cleared** | flush to a server profile at conversion; keep accumulating after |
-| Want shape | `query`, `category`, strictness, geo, price caps | + effort tolerance fields (carry alone, truck, stairs ok) — gives `stairs`/`carryCrew`/`sizeClass` something to bind to |
-| Scorer inputs | title/desc/category/neighborhood + embedding cosine | + `catalog_projection` facets: itemType alignment, condition floor, effort fit, scarcity/freshness urgency |
-| Listing embedding text | title + desc + category + neighborhood | + catalog terms (itemType, brand, eraStyle, material) — thin CL posts embed poorly today |
-| Outcome labels | match statuses exist; nothing consumes them | `PASSED`/`CLAIM_PENDING`/`EXPIRED` transitions write profile affinities — the label source that builds itself |
-| Eval corpus | none | labeled want↔listing pairs, facet-ablation harness, north-star alert→claim metric |
+| Pile taste signals | **Landed (2026-12-07):** `/public/photo-sample` returns `listingId`; mobile logs `{ listingId, shownListingIds, category, gem, ts }` locally, clears after onboarding | Flush full event log to `taste_profiles` on signup; look up listing tags server-side to seed the Countable Taste Ledger |
+| Match pass reasons | **Landed (2026-12-07):** `pass-match` & `record-match-outcome` accept optional `reason` (`not_my_style \| too_far_or_heavy \| bad_condition \| already_have \| other`) → persisted in outbox + `outcome_events` | Route each pass reason to the right `taste_profiles` layer (style tags vs physics vs condition vs saturation) |
+| Scorer math & SQL filter | **Landed (2026-12-07):** log-scaled free-item `valueScore` + monotonic lexical/semantic blend in `worth.ts`; removed raw `listings.category` SQL WHERE gate in `match-search.ts` | Consume `catalog_projection` facets + Person Physics + Countable Taste Ledger in scorer |
+| Model image rendition | **Landed (2026-12-07):** `processListingImage` writes max-768px `model.jpg` alongside WebP variants (excluded from UI `photoResponse`) | Consumed by Plan 15/17 vision pass for closed taste enums + open `vibeTags[]` + 15-word `visualSummary` |
+| Taste profile entity | `taste_profiles` table exists (`user_id`, `strictness_policy_id`, `category_weights_json`), unwired | Extend with `physics_jsonb`, `tag_weights_jsonb`, `constitution_jsonb`, `signals_jsonb`, `updated_signal_cursor` |
+| Agent Harness reranker | `search_free_stuff` omits `catalog_projection`; prompt forbids storing taste; zero browse/taste tools | Expose `catalog_projection` + add `browse_local_inventory`, `get_taste_profile`, `update_taste_profile`, `record_match_feedback` across `/chat` + MCP |
+| Embedding text | `title + description + category + neighborhood` | Add catalog terms (`itemType`, `brand`, `eraStyle`, `material`, `visualSummary`) — structured physics stays out of embeddings |
+| Eval corpus | None | Labeled want↔listing + ~25 persona-divergent pairs + conversational curation prompts |
 
-## 3. The taste profile entity
+## 3. The taste profile entity (`UserTasteDocument`)
 
-`packages/db/src/schema/demand.ts` — the `taste_profiles` table **already exists** (line 62): `user_id` PK, `category_weights_json`, `strictness_policy_id` → `policy_versions`, `updated_at`. This plan **extends** it:
+`packages/db/src/schema/demand.ts` — extend the existing `taste_profiles` table (line 62):
 
 ```text
 taste_profiles (existing — extend, don't recreate)
-  user_id                  pk, fk users.id               (exists)
-  strictness_policy_id     fk policy_versions            (exists — see below)
-  category_weights_json    { canonical_category: weight } (exists — this IS affinities;
-                           reuse it, don't add affinities_jsonb)
-  + avoidances_jsonb       { canonical_category: weight } — PASSED outcomes
-  + signals_jsonb          raw recent events (capped ~200) — auditable, prunable
-  + updated_signal_cursor  monotonic cursor so the mobile flush is idempotent
+  user_id                  pk, fk users.id                         (exists)
+  strictness_policy_id     fk policy_versions                      (exists — dormant per-user policy hook)
+  category_weights_json    { canonical_category: weight }          (exists — kept for backward compat / coarse summary)
+  + physics_jsonb          { anchors?, vehicle, carryCrew, stairsTolerance, pickupSchedule,
+                             minCleanability, maxRenovationEffort, hardVetoes[] }
+                           — Person-level friction dials (wants may override via mandateJson)
+  + tag_weights_jsonb      { "dimension:value": { pos, neg, lastSeenAt, exemplarListingIds[] } }
+                           — Countable Taste Ledger across canonical_category, subcategory, era, material,
+                             brand, and additive style/craft/color/silhouette/cleanability/renovation tags
+  + constitution_jsonb     { aesthetics?, lifeContext?, antiTastes[], ownedPiecesNote?, provenance[] }
+                           — Inspectable, human/agent-steerable NL beliefs (never clobbers explicit user edits)
+  + signals_jsonb          recent raw events (capped ~200, including listingId + shownListingIds + reason)
+  + updated_signal_cursor  monotonic cursor for idempotent mobile pile flush
 ```
 
-`strictness_policy_id` is a **dormant per-user demand-policy hook**: `searchMatchCandidates` already left-joins `policy_versions` through it and surfaces `policyThreshold` per want (`strictnessThresholdFor` consumes it when present). A later strictness-retune milestone can write per-user policy rows and tuning lands per-account with zero schema work — flagged here so nobody adds a second mechanism.
+`strictness_policy_id` remains the dormant per-user demand-policy hook (`searchMatchCandidates` already left-joins `policy_versions` through it).
 
-**Writers (append-only semantics, aggregate on read):**
-- **Pile flush** — `POST /v1/demand/commands/flush-taste-signals`: mobile sends the local log once, at post-onboarding completion (replacing today's clear-and-forget); server folds categories into `category_weights_json`. Idempotent via `updated_signal_cursor` so replays don't double-count.
-- **Match outcomes** — the existing `PASSED`/`CLAIM_PENDING`/`EXPIRED`/`DROPPED_STALE` transitions (already enforcing their state machine in `transitionMatch`) emit affinity deltas: claim = strong positive on the listing's `itemType`/canonical category; pass = mild negative (into `avoidances_jsonb`); expired/dropped-stale = neutral, no write. This is the label source that compounds.
-- **Want declarations/edits** — declared categories count as strong explicit affinity (weighted above implicit).
+**Writers (append-only signal log, deterministic aggregation):**
+- **Pile flush** — `POST /v1/demand/commands/flush-taste-signals`: mobile sends the local `{ listingId, shownListingIds, category, gem, ts }` log once at onboarding completion; server looks up each tapped listing's countable tags and folds them into `tag_weights_jsonb` (idempotent via `updated_signal_cursor`).
+- **Reasoned match outcomes** — `PASSED(reason)` / `CLAIM_PENDING` / `EXPIRED` / `DROPPED_STALE`:
+  - `CLAIM_PENDING` → strong positive (`pos += 6`) across the listing's countable tags, scaled by extraction confidence when available (Jev probability).
+  - `PASSED` with `reason = "not_my_style"` → negative (`neg += 3`) on style/silhouette/finish/craft/era tags only (never coarse category).
+  - `PASSED` with `reason = "too_far_or_heavy"` → tightens `physics_jsonb` effort penalty (never style tags).
+  - `PASSED` with `reason = "bad_condition"` → tightens `maxRenovationEffort` / `minCleanability` / condition floor.
+  - `PASSED` with `reason = "already_have"` → records Hoard saturation without penalizing taste.
+  - `PASSED` with no reason → mild negative on leaf/style tags only.
+  - `EXPIRED` / `DROPPED_STALE` → neutral, no write.
+- **Want declarations & Agent/Human edits** — declared wants add positive affinity on matched taxonomy tags; `update_taste_profile` patches `physics_jsonb` and `constitution_jsonb` directly with auditable `provenance`.
 
-**Reads:** the scorer reads affinities for candidate *re-ranking* only. Profile never enters `searchMatchCandidates` filtering — doctrine 1.
+## 4. Person Physics + Separated `FulfillmentPort` (MVP Stub)
 
-### Vocabulary alignment invariants (audited 2026-12-07)
+**Boundary rule (`ARCHITECTURE.md` + `docs/FULFILLMENT_ENGINE.md`):** Taste owns *Desire*; Fulfillment owns *Friction & Delivery/Service Execution*. To keep them independently evolvable without violating domain boundaries (`domains/demand` never imports `domains/transactions` internals), define a thin **`FulfillmentPort`** interface (`estimateBestPlan(req)` + `listPlans(req)`) injected into `DemandService`:
 
-The demand and supply sides must speak the **one taxonomy** — `CatalogCanonicalCategorySchema` (11 keys) is the stable affinity key; `itemType`/`subcategory` (47) is recorded alongside for strong signals only. Three legacy vocabularies are deliberately *not* the key space: `inferCraigslistCategory`'s kebab labels, the pile emoji map, and free-form `want.category`.
+- **MVP implementation (~50 lines, pure deterministic, `<1ms`, `$0`):** `createSelfAndGiverFulfillmentPort()` evaluates self-pickup friction + sanitization/work floors + optional giver delivery offer from `catalog_projection` + `taste_profiles.physics_jsonb` (with per-want overrides from `wants.mandate_json`).
+- **Post-MVP swap (zero changes to Taste or Judge):** plug third-party van haulers, at-home handymen, and cleaners into the Fulfillment Engine behind the exact same `FulfillmentPort`.
 
-- **`canonical_category` is the affinity key** — 11 keys is the right density for sparse signals; 47-leaf affinities starve.
-- **`photo-sample` emits `canonicalCategory`** — the pile's tap categories must arrive already in the canonical vocabulary (landed: endpoint reads `catalog_projection` directly; emoji fallbacks use canonical keys).
-- **Extraction confidence scales profile writes** — Jev emits distributions, not scalars: a `CLAIM_PENDING` on a listing classified at p=0.55 writes less affinity weight than p=0.95. The projection needs to retain the deciding probability (additive field) for this to bind.
-- **Wants get a document eventually** — the demand-side mirror of plan 15: parse free-text wants ("moving, crib, camping gear") into `itemType` affinities + effort constraints through the same question-battery machinery. Pinned here; not built in this plan's first pass.
-
-## 4. Want effort fields + facet binding
-
-`Want` additive fields (contract diff — additive, backward-compatible, no existing-row migration needed):
-
-```text
-effort_tolerance: "hand_carry" | "car_fit" | "truck_required" | "any"   (default any)
-stairs_ok:      boolean | undefined
-crew_available: boolean | undefined
-```
-
-**Facet scoring** inside the candidate scorer (`worth.ts` / match-search): each maps to a penalty, never a veto:
-
-| catalog facet | want binding | score effect |
+| Catalog / Physical facet | Person / Want binding (evaluated inside `FulfillmentPort`) | Score / Feasibility effect |
 |---|---|---|
-| `physical.sizeClass` | `effort_tolerance` | mismatch → −0.10..−0.20 by severity |
-| `logistics.stairs` | `stairs_ok` | `up`/`down` when `stairs_ok=false` → −0.10 |
-| `logistics.carryCrew` | `crew_available` | `crew_or_movers` when solo → −0.15 |
-| `catalog.conditionGrade` | `mandateJson.conditionFloor` (already in `Want` contract, `demand.ts:13`) when present; strictness tier is the default, not a second concept | below floor → penalty scaled by distance; `full_raccoon` default is hardest |
-| `scarcityClass` | — | `scarce_fast_moving` → alert urgency bonus (delivery priority, not score) |
-| `freshnessHeatScore` | — | freshness multiplier on ranking within a batch |
-| `itemType`/`canonicalCategory` | want category + profile affinities | replaces today's weak free-form `category` equality with taxonomy-aware alignment |
+| `cleanability` (named levels `hard_to_sanitize` → `wipe_or_dishwasher`, ordered; Jev `Score` `0..3` maps to names at the answer boundary) | `physics.minCleanability` | Below user's sanitization floor → `feasible: false` (kills mattresses/unwashable items at $0) |
+| `renovationEffort` (named levels `zero_work` → `heavy_restoration_or_salvage`, ordered; Jev `Score` `0..4` maps to names at the answer boundary) | `physics.maxRenovationEffort` (or want override) | Exceeds user's work tolerance → `feasible: false` or sharp penalty (`zero_work` users can require `P(zero_work) >= 0.7` once Jev `Score` lands) |
+| `sizeClass`, `weightClass`, `stairs`, `carryCrew`, `disassembles`, `fragility`, `handoffSetting`, `setupAndHiddenCost`, `takeAllRequired`, `environmentExposure` | `physics.vehicle`, `physics.carryCrew`, `physics.stairsTolerance`, `physics.allowInsideHomeEntry`, optional `giverOffers` | Summarized into `bestPlan.userEffortScore` (0..1) + `bestPlan.totalFeeCents` + `bestPlan.summary` (replaces ad-hoc penalty math inside `worth.ts`) |
+| `craftTier` / `canonicalCategory` | `physics.hardVetoes` (explicit user vetoes, e.g. `craftTier:budget_flatpack`) | Hard gate in SQL (only for explicit user vetoes) |
+| `conditionGrade` | `mandateJson.conditionFloor` (or strictness default) | Below floor → scaled penalty (relaxed when `maxRenovationEffort >= cosmetic_refresh`) |
+| `scarcityClass` & `freshnessHeatScore` | — | Handed to Attention & Pacing rules (delivery urgency / batch tie-break) |
+| Countable tags (`itemType`, `eraStyle`, `material`, `brand`, + future `aestheticStyle`, `craftTier`, `colorPalette`, `silhouette`) | `tag_weights_jsonb` (Countable Taste Ledger — Taste Engine) | Replaces weak free-form category equality with taxonomy & taste alignment |
 
-`logisticsEffortScore` doubles as the summarization of the first three rows — a single 0–1 "how much work is this pickup" the scorer and the UI share.
+## 5. Agent Harness Reranker Tools (`/chat` + MCP Parity)
 
-## 5. Embedding-text enrichment (cheap, ships with §4)
+Expose the **same structured substrate** to both the first-party `WorkflowAgent` (`apps/api/src/agent-chat/tools.ts`) and external MCP clients (`apps/api/src/mcp/**`):
 
-`embeddingTextForListing` currently gets title + description + category + neighborhood. Add catalog terms — `itemType`, `subcategory`, `brand`, `eraStyle`, `material`, `conditionGrade` — so a posting that says "brown thing, works" still embeds near "wooden mid-century dresser." Re-embed on verdict completion (the content hash mechanism in `listingContentHash` already detects source changes — extend the hash inputs, not the machinery).
+1. **Enrich `search_free_stuff` + add `browse_local_inventory`:**
+   - Return `catalog_projection` fields (`canonicalCategory`, `subcategory`, `material`, `eraStyle`, `brand`, `sizeClass`, `pickupStyle`, `stairs`, `carryCrew`, `mustGoByAt`, plus `aestheticStyle`, `craftTier`, `colorPalette`, `vibeTags`, `visualSummary` as extraction lands) on compact ~60-token cards.
+   - Support `sinceHours`, `canonicalCategory`, `eraStyle`, `material`, `maxSizeClass`, `maxDistanceKm`, and `limit` (up to 60 — ~3K tokens total) so the agent can answer *"what's good today?"* and *"what pairs with mid-century walnut for a modern contrast?"* in a single turn.
+2. **Add `get_taste_profile` & `update_taste_profile`:**
+   - Let the agent read the human's Physics, top Countable Taste Ledger tags, and Taste Constitution at turn start, and persist explicit taste/physics corrections (*"I only have a Honda Fit"*, *"no IKEA flatpack"*, *"I own a walnut credenza"*) with provenance instead of burying them in chat history.
+3. **Add `record_match_feedback`:**
+   - Let chat/MCP record reasoned passes (`not_my_style | too_far_or_heavy | bad_condition | already_have`) or saves directly into the same outcome ledger.
 
-`embeddingTextForWant` gets category/taxonomy tokens only — **effort fields stay structured, never embedded**: embeddings can't express negation ("no truck" embeds *near* "truck"), so constraint fields must bind in the scorer, not the vector.
+*(Post-MVP Jev upgrades documented in `docs/TASTE_MATCH_ENGINE.md` §4: Jev `basic_memory` Noul gate to detect unprompted taste facts in chat, and Jev `skill_suggestion` progressive disclosure once active city listings exceed ~60–100/day.)*
 
-## 6. Profile-influenced ranking
+## 6. Embedding-Text Enrichment & Profile Ranking Policy
 
-Two-stage scorer inside `matchListingAgainstWants` / `matchWantAgainstActiveListings`:
+- **Listing embedding text** (`embeddingTextForListing`): add `itemType`, `subcategory`, `brand`, `eraStyle`, `material`, `conditionGrade` (and `visualSummary` when present), extending `listingContentHash` inputs so listings re-embed cleanly on verdict completion.
+- **Want embedding text** (`embeddingTextForWant`): query + taxonomy tokens only — **physics/effort and negations stay structured, never embedded**.
+- **Proactive Mode A admission vs. ranking (Phase 1 conservative policy):**
+  - Keep explicit `Want` + `baseScore` (now including facet & physics fit) as the admission gate for proactive alerts in Phase 1; `rankScore = baseScore + α·ledgerAffinity(listingTags)` reorders alerts/feeds and is evaluated shadow-style first.
+  - Want-free **Taste Discovery** alerts (admitting high-ledger / high-value-density serendipity gems without a keyword want) remain behind an explicit policy flag & user toggle until the eval corpus proves precision.
 
-```text
-candidates  = searchMatchCandidates(want)          ← unchanged: want = hard gate
-baseScore   = current keywordFit + semantic + geo + worth + facet penalties   (§4)
-alert       = baseScore ≥ strictnessThreshold      ← profile CANNOT admit items
-rankScore   = baseScore + α·profileAffinity(itemType, canonicalCategory)
-            — α small (≈0.05–0.10), tuned on the eval corpus
-ordering    = rankScore orders the alert queue / feed only
-```
+## 7. Evals — Corpus Before Tuning
 
-The earlier draft let `rankScore` decide `alert` — that contradicted rank-don't-gate (profile could lift a sub-threshold candidate into alerting). Resolved: **profile moves ordering, never admission.** If a future milestone wants profile-admitted marginal items, that is a doctrine change — edit this line deliberately, don't drift into it.
+Following Plan 13/16 machinery (corpus-hash-pinned artifacts, report-first):
 
-`avoidances` apply the same way — negative affinity can lower rank but cannot itself produce a `PASSED` outcome; only the user passes.
+- **M-e1 — Labeled Match & Persona-Divergence Corpus** (`packages/evals/src/match-corpus.ts`): minimum 100 hand-labeled `(wantInput, listingId, relevant, min_tier?)` pairs from real dev-lane SF listings + golden fixtures, **including ~25 listings labeled against at least two contrasting personas** (e.g., *Design-Focused Hatchback* vs *Tinkerer w/ Truck*) so personalization is falsifiable from day 1.
+- **M-e2 — Replay Harness** (`match-eval.ts`): runs real `matchListingAgainstWants` over a fixture-backed repo; reports precision/recall per strictness tier and persona separation.
+- **M-e3 — Facet & Physics Ablation:** same corpus with/without §4 catalog + physics facets — prove consuming `catalog_projection` helps.
+- **M-e4 — Embedding-Text Ablation:** title-only vs +catalog (+visualSummary) against the **real gateway embedding port** (cost-capped; never `createDeterministicEmbeddingPort`).
+- **M-e5 — Agent Harness Curation Eval:** 15–20 realistic chat curation prompts (*"what's good today?"* per persona, *"modern contrast to mid-century"*, *"fits in a Honda Fit solo"*) over a frozen 50-listing SF snapshot — checking groundedness, physics compliance, and relational/contrast relevance.
+- **M-e6 — North-Star Metric:** `alert→claim rate` per want/user/week in `eval-policy` output.
 
-**WHERE-clause guardrail:** keep the existing SQL category gate on `listings.category` (match-search.ts:201) — or widen it to `canonical_category is null or =`. Do **not** put canonical-taxonomy equality in the WHERE clause: `catalog_projection.canonicalCategory` is NULL for pre-backfill and misc-verdict rows, and a hard filter would silently exclude them. Taxonomy alignment lives in the score, never the candidate filter.
+## 8. Execution Order
 
-## 7. Evals — the corpus before the scorer
+1. **Quickest live win:** Enrich `search_free_stuff` with `catalog_projection` + add `browse_local_inventory` in `/chat` & MCP (zero DB migration — unlocks *"what's good today?"* immediately).
+2. **M-e1 + M-e2:** Labeled match + persona-divergent eval corpus and replay harness (**before tuning any scorer weights**).
+3. **§3 Profile entity + writers:** Extend `taste_profiles` (`physics_jsonb`, `tag_weights_jsonb`, `constitution_jsonb`, `signals_jsonb`, cursor) + pile flush + reasoned-pass routing + `get_taste_profile`/`update_taste_profile`/`record_match_feedback` tools.
+4. **§4 + §6 `FulfillmentPort` stub + facet scorer + embedding enrichment:** Implement the ~50-line deterministic `SelfAndGiverFulfillmentEngine` behind `FulfillmentPort`, wire it into `worth.ts`/`match-search.ts` alongside `tag_weights_jsonb`, and enrich `embeddingTextForListing`.
+5. **M-e3 / M-e4 / M-e5 ablations** → tune α and penalties on measured evidence → ship ledger ranking report-first behind policy flag.
+6. **M-e6** north-star `alert→claim` metric.
 
-Following plan 13/16 machinery (fixture shape, corpus-hash-pinned artifacts, report-first):
+## 9. Verification Gate
 
-- **M-e1 — Labeled want↔listing corpus** (`packages/evals/src/match-corpus.ts`): hand-labeled pairs `(wantInput, listingId, relevant, min_tier?)` — `min_tier` makes "chill-but-not-full_raccoon" pairs expressible, which a bare boolean can't. Bootstrapped from the golden corpus + ~50 real dev-lane listings; minimum 100 pairs so ±5-pt precision claims survive binomial noise (plan 16's own arithmetic).
-- **M-e2 — Replay harness** (`match-eval.ts`): runs each want through the real `matchListingAgainstWants` against a fixture-backed repository; precision/recall at each strictness tier. CI-gateable like `eval:golden`. Optional upstream stage: write the golden fixture's verdict + `catalog_projection` into the fixture repo *before* candidate search, so golden cases flow judge→match composed — the true end-to-end replay.
-- **M-e3 — Facet ablation** — same corpus, scorer with/without §4 facets; the answer to "does consuming the projection actually help" must be *measured*, not assumed.
-- **M-e4 — Embedding-text ablation** — jev-ablation's trick applied to retrieval: title-only vs +catalog vs +verdict text, recall@k on the labeled pool. Must run against the **real gateway embedding port** (cost-capped live call) — never `createDeterministicEmbeddingPort`: that port is a hashed token-bag double, and token-bag recall improves mechanically when you add tokens, so it cannot honestly measure embedding-text changes.
-- **M-e5 — North-star metric** — `alert→claim rate` per want/user/week surfaced in `eval-policy` output. Not CI-gated; it's the number that proves "94 scanned · 3 worth your time."
+- `pnpm test:unit` — facet/physics scoring, reasoned-pass routing to the right profile layer, pile flush idempotency, and new agent tools covered.
+- `pnpm --dir packages/evals eval:match` — M-e2 green on labeled + persona-divergent corpus; M-e3/M-e4 reports printed.
+- `pnpm check:types` + `pnpm check:boundaries` — additive contracts typed, zero layer violations.
+- Live proof on dev lane: flush pile taps (with `listingId`) → `tag_weights_jsonb` populated; pass with `reason: "too_far_or_heavy"` vs `"not_my_style"` → updates distinct layers; ask `/chat` *"what's good today?"* and *"modern contrast to mid-century"* → grounded cards referencing real `catalog_projection` facets.
 
-## 8. Execution order
+## 10. Non-Goals & Engine Boundaries (Deferred to Post-MVP per `docs/TASTE_MATCH_ENGINE.md` & `docs/FULFILLMENT_ENGINE.md`)
 
-1. M-e1 + M-e2 — labeled corpus + replay harness (**before any scorer change** — unfalsifiable otherwise)
-2. §3 profile entity + pile-signal flush + outcome feedback writes
-3. §4 want effort fields + facet penalties
-4. §5 embedding enrichment (independent, ship whenever)
-5. M-e3/M-e4 ablations → tune α and penalties on evidence
-6. §6 profile ranking behind an additive policy flag, report-first (shadow-style: compute rankScore, log divergence, ship when it wins)
-7. M-e5 north-star dashboard metric
-
-## 9. Verification gate
-
-- `pnpm test:unit` — scorer changes carry fixture tests; transition→affinity writes covered.
-- `pnpm --dir packages/evals eval:match` — M-e2 green on the labeled corpus; M-e3/M-e4 ablation reports printed.
-- `pnpm check:types` + `pnpm check:boundaries` — contract additions typed, no layer violations.
-- Live proof on dev lane: flush a pile log → profile row written; pass/claim a match → affinity delta recorded; re-score → ordering changes without threshold violations.
-
-## 10. Non-goals
-
-- **Server-side anonymous pile analytics** — the deferred public-write surface from the plan-11 pin; this plan consumes converted signals only.
-- **Collaborative filtering / cross-user models** — profile is per-account; population-level features are a later plan once outcome volume justifies them.
-- **Notification delivery/urgency UX** — `scarcityClass` urgency affects alert ordering only; push quiet-hours and copy discipline stay with the push plan.
-- **Renaming/restructuring `Match`/`Want` contracts** — additive fields only; frozen shapes stay frozen.
+- **Full Fulfillment Engine (Engine 3):** Third-party van haulers, at-home handymen, cleaners, paid service quoting, and multi-leg `claims.settlement_id` escrow (MVP ships only the thin deterministic `FulfillmentPort` stub).
+- **Full Attention & Pacing Engine (Engine 4):** Quiet hours, dynamic weekly push budgets, fatigue decay, and morning LLM digests (MVP keeps strictness thresholds + durable in-app notification rows).
+- **Full Trust & Allocation Engine (Engine 5):** Karma reputation, no-show scoring, reseller suppression, and multi-claimant fair allocation (MVP keeps CAS + lease expiry + reports + fake-delivery-fee scam guard).
+- **Full Value, Hoard & Exchange Engine (Engine 6):** Live comp-value calibration, automated Hoard saturation graphs, promoter campaigns, paid complements, and barter rings.
+- Multimodal image-vector centroids (`gemini-embedding-2` / SigLIP), Stage-2 Jev per-pair cross-scoring on every ingested listing, and multi-item curb-pile `Box` detection.
+- Renaming/restructuring frozen `Match`/`Want` contracts (additive fields only).

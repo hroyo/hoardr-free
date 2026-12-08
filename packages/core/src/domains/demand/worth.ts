@@ -139,7 +139,14 @@ export function assessWorth(input: WorthInput): WorthAssessment | undefined {
   const semantic = typeof input.semanticSimilarity === "number" && Number.isFinite(input.semanticSimilarity)
     ? clamp01(input.semanticSimilarity)
     : null;
-  const fitScore = roundScore(clamp01(semantic === null ? keyword.score : semantic));
+  const hasLexicalMatch = keyword.exactPhrase || keyword.matchedTerms.length > 0;
+  const fitScore = roundScore(clamp01(
+    semantic === null
+      ? keyword.score
+      : hasLexicalMatch
+        ? Math.max(semantic, semantic * 0.65 + keyword.score * 0.35)
+        : semantic
+  ));
   const digital = listingIsDigital(input.listing);
   const distanceMeters = input.distanceMeters ?? null;
   let distanceScore = 0.9;
@@ -159,8 +166,10 @@ export function assessWorth(input: WorthInput): WorthAssessment | undefined {
   const askPriceCents = input.listing.askPriceCents;
   const dealMarginCents = Math.max(0, compValueCents - askPriceCents);
   const valueScore = compValueCents > 0
-    ? askPriceCents === 0 ? 1 : roundScore(clamp01(0.25 + dealMarginCents / Math.max(compValueCents, 1)))
-    : askPriceCents === 0 ? 0.55 : 0.25;
+    ? askPriceCents === 0
+      ? roundScore(clamp01(0.35 + 0.65 * Math.min(1, Math.log1p(compValueCents / 100) / Math.log1p(500))))
+      : roundScore(clamp01(0.25 + dealMarginCents / Math.max(compValueCents, 1)))
+    : askPriceCents === 0 ? 0.5 : 0.25;
 
   const score = roundScore(clamp01(fitScore * 0.7 + distanceScore * 0.15 + valueScore * 0.15));
   const strictnessThreshold = strictnessThresholdFor(input.want.strictnessTier, input.policyThreshold);
