@@ -498,7 +498,10 @@ export function deterministicTypedAnswers(listing: Listing): TypedJudgeAnswers &
     effortHints: facts.claims.effort_hints,
     ...(facts.claims.must_go_by ? { mustGoBy: facts.claims.must_go_by } : {}),
     curbAlert: facts.curb_alert,
-    clustered: listing.clusterId !== undefined
+    // Every listing gets a clusterId (singletons get fresh ones at ingest), so
+    // presence of the column is meaningless — attributesJson.dedupe is written
+    // only when dedupe actually matched this post into an existing cluster.
+    clustered: typeof listing.attributesJson.dedupe === "object" && listing.attributesJson.dedupe !== null
   };
 }
 

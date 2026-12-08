@@ -105,7 +105,10 @@ describe("golden fixture corpus", () => {
     // fields (links/description/boilerplate/contact/effort) plus the
     // listingState document, and four write-pass fixtures joined the corpus.
     // Zero verdict flips; the receipt shape changed on every fixture.
-    expect(createHash("sha256").update(serialized).digest("hex")).toBe("bb039db60648e64a1147b28fa2f63175d24c56c828943b0308da2f841999cec7");
+    // Re-pinned: dedupe.clustered now reads attributesJson.dedupe (repost-
+    // matched), not clusterId — every listing gets a fresh cluster id at
+    // ingest, so the column alone proved nothing. Zero verdict flips.
+    expect(createHash("sha256").update(serialized).digest("hex")).toBe("0aed06213f9bc8fe8ccb4f71494c083ecc93c2652d09c86ff07442ec25c6f1e8");
   }, 30_000);
 
   it("every canned Tier-1 response passes the strict output schema", () => {

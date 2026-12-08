@@ -116,6 +116,13 @@ export function extractTextFacts(title: string, description: string): ListingTex
 export type ListingState = {
   listing: { title: string; description: string; declared_category?: string };
   post: { source: string; posted_at?: string; age_hours?: number; neighborhood?: string };
+  /**
+   * photo_count = photos declared on the source post (page imgList when known,
+   * else best stored estimate) — deliberately distinct from `photos` /
+   * `imageKeys`, which are the copies *we* hold. Declared > stored is itself a
+   * fact (partial capture), and the prompt renders the two under different
+   * labels so the model reconciles rather than sees a contradiction.
+   */
   media: { photo_count: number; photos?: string[] };
   links: ListingTextFacts["links"];
   contact: { reply_channel?: boolean; map_pin: "exact" | "approx" | "none"; curb_alert: boolean };
@@ -178,9 +185,10 @@ export function buildListingState(listing: Listing, answers: TypedJudgeAnswers):
       ...(answers.mustGoBy ? { must_go_by: answers.mustGoBy } : {})
     },
     dedupe: {
-      // A cluster id exists only when dedupe matched this post into a repost
-      // cluster — presence itself is the fact. cluster_size needs a count
-      // query (P1); prior_verdict is verdict carry-over (P1).
+      // clustered = dedupe matched this post into an existing cluster (the
+      // attributesJson.dedupe record exists). clusterId alone proves nothing —
+      // singleton listings get fresh cluster ids at ingest. cluster_size needs
+      // a count query (P1); prior_verdict is verdict carry-over (P1).
       clustered: answers.clustered === true,
       cluster_size: null,
       prior_verdict: null
