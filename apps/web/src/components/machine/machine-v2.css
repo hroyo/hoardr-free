@@ -386,7 +386,7 @@
   pointer-events: none;
   /* Die-cut sticker keyline (UI_GUIDELINES §12) */
   filter:
-    drop-shadow(1.5px 0 0 #f5f0e4) drop-shadow(-1.5px 0 0 #f5f0e4) drop-shadow(0 1.5px 0 #f5f0e4) drop-shadow(0 -1.5px 0 #f5f0e4);
+    drop-shadow(1.5px 0 0 var(--hoardr-color-brand-paper)) drop-shadow(-1.5px 0 0 var(--hoardr-color-brand-paper)) drop-shadow(0 1.5px 0 var(--hoardr-color-brand-paper)) drop-shadow(0 -1.5px 0 var(--hoardr-color-brand-paper));
 }
 
 /* ---------- conveyor belts ---------- */
@@ -483,7 +483,7 @@
   z-index: 19;
   will-change: transform, opacity;
   pointer-events: none;
-  background-color: #ddd7c8;
+  background-color: var(--hoardr-color-brand-paper);
   /* tokens:allow — newsprint stock */
   background-size: cover;
   box-shadow: 0 4px 10px rgba(4, 14, 72, 0.25);
@@ -491,7 +491,7 @@
 }
 
 .m2-card.m2-gem {
-  background-color: #faf7f0;
+  background-color: var(--hoardr-color-brand-paper);
   /* tokens:allow — archival polaroid stock */
   box-shadow: 0 12px 26px rgba(4, 14, 72, 0.42);
   /* tokens:allow */
@@ -524,7 +524,7 @@
   letter-spacing: 0.05em;
   color: #1c1a16;
   /* tokens:allow */
-  background: #faf7f0;
+  background: var(--hoardr-color-brand-paper);
   /* tokens:allow — newsprint chip */
   border: 1px solid rgba(28, 26, 22, 0.65);
   /* tokens:allow */
@@ -541,7 +541,7 @@
   font-size: 6.5px;
   font-weight: 700;
   letter-spacing: 0.04em;
-  color: #faf7f0;
+  color: var(--hoardr-color-brand-paper);
   /* tokens:allow */
   background: rgba(28, 26, 22, 0.82);
   /* tokens:allow */
@@ -578,7 +578,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 4px;
-  background: #ddd7c8;
+  background: var(--hoardr-color-brand-paper);
   /* tokens:allow — newsprint stock */
   border-top: 1px solid rgba(28, 26, 22, 0.35);
   /* tokens:allow */
@@ -599,7 +599,7 @@
 }
 
 .m2-card-label-gem {
-  background: #f0eadc;
+  background: var(--hoardr-color-brand-paper);
   /* tokens:allow — archival polaroid stock */
 }
 
@@ -742,7 +742,9 @@
 }
 
 @keyframes m2-phone-idle-pulse {
-  0%, 100% {
+
+  0%,
+  100% {
     opacity: 0.25;
     transform: scale(0.8);
   }
@@ -842,7 +844,7 @@
   position: relative;
   aspect-ratio: 3 / 2;
   flex-shrink: 0;
-  background-color: #faf7f0;
+  background-color: var(--hoardr-color-brand-paper);
   /* tokens:allow — neutral fallback behind listing photography */
   background-size: cover;
   background-position: center;
@@ -1060,8 +1062,8 @@
 
 .m2-kc-btn-claim {
   flex: 1;
-  background: linear-gradient(180deg, #ffe071 0%, #ffd84d 58%, #f4c22d 100%);
-  /* tokens:allow — canonical amber CTA with the approved vertical highlight */
+  background: var(--hoardr-color-brand-orange);
+  /* tokens:allow — brand-orange CTA */
   color: #000000;
   /* tokens:allow */
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.42);
@@ -1076,7 +1078,7 @@
   position: relative;
   background: transparent;
   color: #141414;
-  /* tokens:allow — ink on amber, same pairing as the hero CTA */
+  /* tokens:allow — black ink on brand orange, same pairing as the hero CTA */
   border-radius: 0;
   transform: rotate(-1.6deg);
   animation: m2-claim-fire 1.1s steps(2, jump-none) infinite;
@@ -1104,8 +1106,8 @@
   content: "";
   position: absolute;
   inset: 0;
-  background: #ffd84d;
-  /* tokens:allow — canonical amber: found value / CTA */
+  background: var(--hoardr-color-brand-orange);
+  /* tokens:allow — brand orange: found value / CTA */
   z-index: -1;
   border-radius: 0;
 }

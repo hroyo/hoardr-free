@@ -212,8 +212,8 @@
   font-style: normal;
   display: inline-block;
   position: relative;
-  background: #f5f0e4;
-  /* tokens:allow — warm off-white collage paper */
+  background: var(--hoardr-color-brand-paper);
+  /* tokens:allow — brand-paper collage stock */
   color: #14110b;
   /* tokens:allow */
   padding: 0.04em 0.24em 0.07em;
@@ -549,8 +549,8 @@
   position: relative;
   z-index: 6;
   margin-top: max(-10%, -132px);
-  background: #f5f0e4;
-  /* tokens:allow — warm newsprint collage paper */
+  background: var(--hoardr-color-brand-paper);
+  /* tokens:allow — brand-paper newsprint stock */
   color: #16130c;
   /* tokens:allow — editorial ink */
   padding: 20px 24px 40px;

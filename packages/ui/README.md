@@ -7,10 +7,10 @@ Shared product primitives for `apps/web`, `apps/mobile`, and the Expo web export
 Props expose **token names, never values**. There is no `color`, `size`, `padding={17}` — only vocabulary:
 
 - `tone` — `"surface" | "raised"` (surfaces) or accent tones
-- `accent` — `"keeper" | "free" | "scan" | "danger" | "brand"` → `colorTokens`
+- `accent` — `"keeper" | "free" | "scan" | "danger" | "brand"` → scheme-aware semantic color tokens
 - `gap` / `padding` — keys of `spacingTokens` (`1`=4px … `18`=72px)
 
-This is deliberate: a caller — human, agent, or an OpenUI model composing screens — cannot express off-token UI through these components. Enforcement happens at the prop boundary, not at review time.
+This is deliberate: a caller — human, agent, or an OpenUI model composing screens — cannot express off-token UI through these components. Enforcement happens at the prop boundary, not at review time. Primitives resolve light/dark semantic colors internally through `useColorTokens()`; callers do not pass color schemes or raw values.
 
 ## Components
 
@@ -30,7 +30,7 @@ This is deliberate: a caller — human, agent, or an OpenUI model composing scre
 
 1. Define props in `src/props.ts` — token-keyed unions only, no raw color/spacing types.
 2. If it resolves tones, extend `src/tone.ts` — keep all tone→token mapping there (it's unit-tested).
-3. Write `Component.tsx` + `Component.native.tsx` — identical prop signatures.
+3. Write `Component.tsx` + `Component.native.tsx` — identical prop signatures, with colors resolved inside the component through `useColorTokens()`.
 4. Export from `src/index.ts`.
 5. Extend `tests/unit/ui-primitives.test.ts` for any new tone mapping.
 
@@ -52,4 +52,4 @@ Add `"@hoardr/ui": "workspace:*"` to the app's `package.json` dependencies — t
 ## Roadmap
 
 - `spec.json` generation when plan 07's `/assistant` lands (DS-15, `docs/DESIGN_RESEARCH.md`).
-- Skia scenes consume `tone.ts` mappings directly for canvas drawing (DS-14).
+- Skia scenes resolve `colorTokensByScheme` plus `tone.ts` mappings explicitly for canvas drawing (DS-14).
