@@ -123,7 +123,7 @@ export async function fetchPublicListing(id: string): Promise<PublicListingView>
   return data.listing;
 }
 
-export type PilePhotoSample = { url: string; category?: string };
+export type PilePhotoSample = { url: string; category?: string; canonicalCategory?: string; subcategory?: string };
 
 /** Anonymous thumbnail sample for the guest sign-in pile — decorative only. */
 export async function fetchPilePhotoSample(limit = 24): Promise<PilePhotoSample[]> {
@@ -134,7 +134,12 @@ export async function fetchPilePhotoSample(limit = 24): Promise<PilePhotoSample[
         if (typeof item !== "object" || item === null) return undefined;
         const record = item as Record<string, unknown>;
         if (typeof record.url !== "string") return undefined;
-        return typeof record.category === "string" ? { url: record.url, category: record.category } : { url: record.url };
+        return {
+          url: record.url,
+          ...(typeof record.canonicalCategory === "string" ? { canonicalCategory: record.canonicalCategory } : {}),
+          ...(typeof record.subcategory === "string" ? { subcategory: record.subcategory } : {}),
+          ...(typeof record.category === "string" ? { category: record.category } : {})
+        };
       })
       .filter((item): item is PilePhotoSample => Boolean(item));
   }

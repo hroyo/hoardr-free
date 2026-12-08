@@ -10,32 +10,33 @@ import Animated, {
   withSequence,
   withTiming
 } from "react-native-reanimated";
-import { fontFamilyTokens, radiusTokens, typeScaleTokens } from "@hoardr/brand";
+import { fontFamilyTokens, radiusTokens, shadowInkToken, typeScaleTokens } from "@hoardr/brand";
 import { useColorTokens } from "@hoardr/ui";
 import type { PilePhotoSample } from "@/lib/api";
 import { getPilePhotoItems, subscribePilePhotos } from "@/lib/pile-photos";
 import { recordPileGem, recordPileTap } from "@/lib/taste-signals";
 
-// Emoji fallbacks carry a coarse category too, so even an offline pile feeds
-// the anonymous taste log.
+// Emoji fallbacks carry a canonical catalog category too — the same
+// vocabulary the judge's catalog projection emits — so even an offline pile
+// feeds the anonymous taste log in the taxonomy matching will bind to.
 const GIVEAWAY_ITEMS: { emoji: string; category?: string }[] = [
-  { emoji: "🖼️", category: "decor" }, { emoji: "🎹", category: "instruments" },
-  { emoji: "🐈", category: "pets" }, { emoji: "🐕", category: "pets" },
-  { emoji: "🐇", category: "pets" }, { emoji: "🛋️", category: "furniture" },
-  { emoji: "🪑", category: "furniture" }, { emoji: "📚", category: "books" },
-  { emoji: "🪴", category: "garden" }, { emoji: "👕", category: "clothing" },
-  { emoji: "🧸", category: "baby-kids" }, { emoji: "🚲", category: "bikes" },
+  { emoji: "🖼️", category: "home_goods" }, { emoji: "🎹" },
+  { emoji: "🐈" }, { emoji: "🐕" },
+  { emoji: "🐇" }, { emoji: "🛋️", category: "furniture.seating" },
+  { emoji: "🪑", category: "furniture.seating" }, { emoji: "📚", category: "home_goods" },
+  { emoji: "🪴", category: "outdoor" }, { emoji: "👕", category: "home_goods" },
+  { emoji: "🧸", category: "baby_kids" }, { emoji: "🚲", category: "outdoor" },
   { emoji: "📺", category: "electronics" }, { emoji: "🖥️", category: "electronics" },
-  { emoji: "👟", category: "clothing" }, { emoji: "🧺", category: "household" },
-  { emoji: "📦" }, { emoji: "🎸", category: "instruments" },
-  { emoji: "🛴", category: "bikes" }, { emoji: "🛏️", category: "furniture" },
-  { emoji: "🪞", category: "decor" }, { emoji: "💡", category: "furniture" },
+  { emoji: "👟", category: "home_goods" }, { emoji: "🧺", category: "home_goods" },
+  { emoji: "📦", category: "materials" }, { emoji: "🎸" },
+  { emoji: "🛴", category: "outdoor" }, { emoji: "🛏️", category: "furniture.sleeping" },
+  { emoji: "🪞", category: "home_goods" }, { emoji: "💡", category: "home_goods" },
   { emoji: "🎒", category: "outdoor" }, { emoji: "🧳", category: "outdoor" },
-  { emoji: "👗", category: "clothing" }, { emoji: "🧥", category: "clothing" },
-  { emoji: "🎲", category: "baby-kids" }, { emoji: "🧩", category: "baby-kids" },
-  { emoji: "🏀", category: "sports" }, { emoji: "⛺", category: "outdoor" },
-  { emoji: "🛼", category: "sports" }, { emoji: "🥾", category: "outdoor" },
-  { emoji: "🐹", category: "pets" }, { emoji: "🦜", category: "pets" }
+  { emoji: "👗", category: "home_goods" }, { emoji: "🧥", category: "home_goods" },
+  { emoji: "🎲", category: "baby_kids" }, { emoji: "🧩", category: "baby_kids" },
+  { emoji: "🏀", category: "outdoor" }, { emoji: "⛺", category: "outdoor" },
+  { emoji: "🛼", category: "outdoor" }, { emoji: "🥾", category: "outdoor" },
+  { emoji: "🐹" }, { emoji: "🦜" }
 ];
 
 const GEM_EMOJI = "💎";
@@ -74,7 +75,8 @@ function makePileDeck() {
       }
     }
     const photo = items[order.pop()!]!;
-    return { kind: "photo", uri: photo.url, ...(photo.category ? { category: photo.category } : {}) };
+    const category = photo.canonicalCategory ?? photo.category;
+    return { kind: "photo", uri: photo.url, ...(category ? { category } : {}) };
   };
 }
 
@@ -227,12 +229,12 @@ function PileItem({ slot, fieldWidth, fieldHeight, draw }: { slot: PileSlot; fie
         <View
           style={{
             flex: 1,
-            borderRadius: 0,
+            borderRadius: radiusTokens.sharp,
             backgroundColor: colorTokens.surfaceRaised,
             alignItems: "center",
             justifyContent: "center",
             overflow: "hidden",
-            shadowColor: "#000",
+            shadowColor: shadowInkToken,
             shadowOffset: { width: 0, height: 3 },
             shadowOpacity: 0.45,
             shadowRadius: 8,

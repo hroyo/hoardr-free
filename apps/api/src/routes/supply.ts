@@ -694,15 +694,30 @@ export const supplyRoutes = new Hono<{ Variables: Variables }>()
       sampled[j] = swap;
     }
     const categoryByListing = new Map(visible.map((listing) => [String(listing.id), listing.category ?? undefined]));
+    // Canonical taxonomy is the affinity vocabulary the taste profile binds
+    // to; legacy free-form category rides along as fallback only.
+    const sampledListings = sampled.slice(0, limit);
+    const projectionRows = await getApiServices().client.sql<Array<{ id: string; canonical: string | null; subcategory: string | null }>>`
+      select id, catalog_projection->>'canonicalCategory' as canonical, catalog_projection->>'subcategory' as subcategory
+      from listings where id = any(${sampledListings.map((photo) => String(photo.listingId))})
+    `;
+    const canonicalByListing = new Map(projectionRows.map((row) => [row.id, row]));
     const storage = getApiServices().storage;
-    const items = await Promise.all(sampled.slice(0, limit).map(async (photo) => {
+    const items = await Promise.all(sampledListings.map(async (photo) => {
       const variant = photo.variants.thumb ?? photo.variants.card ?? photo.variants.full;
       if (!variant) return undefined;
       const url = await storage.createSignedReadUrl(variant.key, 60 * 60 * 24 * 7);
-      const category = photo.listingId ? categoryByListing.get(String(photo.listingId)) : undefined;
-      return { url, ...(category ? { category } : {}) };
+      const listingId = photo.listingId ? String(photo.listingId) : undefined;
+      const projection = listingId ? canonicalByListing.get(listingId) : undefined;
+      const category = listingId ? categoryByListing.get(listingId) : undefined;
+      return {
+        url,
+        ...(projection?.canonical ? { canonicalCategory: projection.canonical } : {}),
+        ...(projection?.subcategory ? { subcategory: projection.subcategory } : {}),
+        ...(category ? { category } : {})
+      };
     }));
-    const resolved = items.filter((item): item is { url: string; category?: string } => Boolean(item));
+    const resolved = items.filter((item): item is { url: string; canonicalCategory?: string; subcategory?: string; category?: string } => Boolean(item));
     c.header("Cache-Control", "public, max-age=300");
     return c.json({ items: resolved, urls: resolved.map((item) => item.url) }, 200);
   })

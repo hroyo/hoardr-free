@@ -49,6 +49,15 @@ taste_profiles
 
 **Reads:** the scorer reads affinities for candidate *re-ranking* only. Profile never enters `searchMatchCandidates` filtering — doctrine 1.
 
+### Vocabulary alignment invariants (audited 2026-12-07)
+
+The demand and supply sides must speak the **one taxonomy** — `CatalogCanonicalCategorySchema` (11 keys) is the stable affinity key; `itemType`/`subcategory` (47) is recorded alongside for strong signals only. Three legacy vocabularies are deliberately *not* the key space: `inferCraigslistCategory`'s kebab labels, the pile emoji map, and free-form `want.category`.
+
+- **`canonical_category` is the affinity key** — 11 keys is the right density for sparse signals; 47-leaf affinities starve.
+- **`photo-sample` emits `canonicalCategory`** — the pile's tap categories must arrive already in the canonical vocabulary (landed: endpoint reads `catalog_projection` directly; emoji fallbacks use canonical keys).
+- **Extraction confidence scales profile writes** — Jev emits distributions, not scalars: a `CLAIM_PENDING` on a listing classified at p=0.55 writes less affinity weight than p=0.95. The projection needs to retain the deciding probability (additive field) for this to bind.
+- **Wants get a document eventually** — the demand-side mirror of plan 15: parse free-text wants ("moving, crib, camping gear") into `itemType` affinities + effort constraints through the same question-battery machinery. Pinned here; not built in this plan's first pass.
+
 ## 4. Want effort fields + facet binding
 
 `Want` additive fields (contract diff — additive, backward-compatible, no existing-row migration needed):
