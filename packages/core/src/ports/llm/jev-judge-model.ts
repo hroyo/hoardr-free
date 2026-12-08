@@ -127,14 +127,11 @@ export const TIER1_JEV_QUESTIONS = {
   // `scam_contact_off_platform` removed (2026-12-10): non-discriminating —
   // every Craigslist contact is off-platform by nature. The only firing case
   // (channel push + other scam markers) is scam_or_commercial describing itself.
-  junk_broken_unusable: noul("The item is broken or damaged beyond reasonable repair or use.", {
-    true: "Non-functional or structural damage past a weekend fix — dead electronics, cracked frames, waterlogged.",
-    false: "Cosmetic wear, loose screws, minor fixable damage, 'needs a bulb/battery'."
-  }),
-  junk_trash_only: noul("The listing is effectively trash disposal with no usable item.", {
-    true: "Contents are literal refuse — scraps, torn bags, broken bits; the 'free' is a dump.",
-    false: "A real item exists even if low-value — worn-but-usable isn't trash."
-  }),
+  // `junk_*` removed (2026-12-10): both verdicts are friction-domain
+  // coordinates already — "broken beyond repair" is item_condition level 0
+  // (trash) + renovation_effort saturating; "no usable item" is
+  // item_kind=miscellaneous + cleanability=hard_to_sanitize. A binary veto
+  // also assumes nobody wants salvage — that's the user's filter, not ours.
 
   // ---- everyday friction (§3 Layer A — the simple risk triad; rare hazard
   // vetoes removed, answer boundaries map the ordinals to the named enums
@@ -522,11 +519,7 @@ export class JevJudgeModelPort implements JudgeModelPort {
     ];
     const scamSignals = scamNouls.filter(([key]) => decided(answers[key]) === true).map(([, label]) => label);
     if (scamP > NOUL_TRUE_THRESHOLD && scamSignals.length === 0) scamSignals.push("scam or commercial posting pattern");
-    const junkNouls: Array<[string, string]> = [
-      ["junk_broken_unusable", "broken beyond reasonable use"],
-      ["junk_trash_only", "trash disposal, no usable item"]
-    ];
-    const junkSignals = junkNouls.filter(([key]) => decided(answers[key]) === true).map(([, label]) => label);
+    const junkSignals: string[] = [];
 
     // Pixel-backed condition wins over the text-only score when the image
     // slice ran — the ablation showed condition is the known text weakness.
