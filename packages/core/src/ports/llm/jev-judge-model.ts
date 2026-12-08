@@ -164,6 +164,38 @@ export const TIER1_JEV_QUESTIONS = {
     true: "Contents are literal refuse — scraps, torn bags, broken bits; the 'free' is a dump.",
     false: "A real item exists even if low-value — worn-but-usable isn't trash."
   }),
+
+  // ---- everyday friction (§3 Layer A — the common version of what the
+  // hazard vetoes only catch at the extreme; answer boundaries map the
+  // ordinals to the named enums once the contract fields land) ----
+  cleanability: {
+    type: "score",
+    instructions: "How hard is this item to clean or sanitize before use?",
+    criteria: [
+      "hard to sanitize — mattress, pillow, foam/plush, porous or soiled fabric",
+      "spot or steam clean — upholstered sofa/chair, rug",
+      "machine washable — removable slipcover, linens, clothing",
+      "wipe or dishwasher — metal, glass, ceramic, sealed wood, plastic; a 2-minute wipe"
+    ]
+  } satisfies Experimental_DecisionQuestion,
+  renovation_effort: {
+    type: "score",
+    instructions: "How much work does this item need before it's usable?",
+    criteria: [
+      "zero work — ready to use as-is",
+      "light prep — 10–30 min wipe, wash, or tighten screws",
+      "cosmetic refresh — a weekend of sanding, oiling, painting, or steam-cleaning",
+      "functional repair — tools, parts, or an electrical fix",
+      "heavy restoration or salvage — strip-down, reupholstery, raw materials/parts only"
+    ]
+  } satisfies Experimental_DecisionQuestion,
+  environment_exposure: choice(["pet_smoke_free_stated", "pets_present", "smoke_or_odor", "outdoor_or_damp_stored", "unknown"], "What environment exposure does the listing state or imply?", {
+    pet_smoke_free_stated: "Explicitly stated pet-free AND smoke-free home — a high-trust positive.",
+    pets_present: "Pets are or were in the home — dander/odor risk for allergies.",
+    smoke_or_odor: "Smoking household or stated odor issue.",
+    outdoor_or_damp_stored: "Stored outside, garage, basement, or damp — mold/pest/odor risk.",
+    unknown: "No exposure signal either way."
+  }),
   // ---- catalog choices over contract enums ----
   item_kind: choice(CatalogCanonicalCategorySchema.options, "Which canonical category best describes the item being offered? Use miscellaneous only when no category fits."),
   size_class: choice(CatalogSizeClassSchema.options, "What transport size class does the item require?", {

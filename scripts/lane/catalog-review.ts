@@ -298,7 +298,8 @@ async function runLivePipeline(row: ReviewRow, config: JudgePolicyConfig, port: 
 const QUESTION_GROUPS: Array<[string, string[]]> = [
   ["integrity & judgment", ["scam_or_commercial", "offers_live_animal", "evidence_sufficient", "actionable", "deadline_beyond_claims"]],
   ["signal nouls", ["scam_wire_transfer", "scam_shipping_or_delivery_fee", "scam_contact_off_platform", "hazard_bed_bugs", "hazard_mold", "hazard_recalled_item", "hazard_unsanitary", "junk_broken_unusable", "junk_trash_only"]],
-  ["catalog & extraction", ["item_kind", "size_class", "material", "completeness", "quantity_shape", "carry_crew", "stairs", "pickup_style", "urgency", "era_style", "item_condition", "value_band"]]
+  ["catalog & extraction", ["item_kind", "size_class", "material", "completeness", "quantity_shape", "carry_crew", "stairs", "pickup_style", "urgency", "era_style", "item_condition", "value_band"]],
+  ["friction & livability", ["cleanability", "renovation_effort", "environment_exposure"]]
 ];
 
 function probBar(p: number, threshold: number, warnWhenAbove: boolean): string {
@@ -355,11 +356,13 @@ function questionRows(keys: string[], answers: Record<string, JevAnswer>, questi
         : `<div class="opt"><span class="qsub">no distribution returned</span></div>`;
       return `${qhead}<div class="qans"><strong>${escapeHtml(answer.choice)}</strong>${confLabel(answer)}</div><div class="qdist">${dist}</div></div>`;
     }
+    const criteriaLevels = Array.isArray(question?.criteria) ? question.criteria as unknown[] : undefined;
     const levels = answer.probabilities
       ? Object.entries(answer.probabilities).sort((a, b) => Number(a[0]) - Number(b[0]))
-        .map(([level, p]) => `<div class="opt"><span class="prob">${p.toFixed(2)}</span>${probBar(p, 0.5, false)}<span>level ${escapeHtml(level)}</span></div>`).join("")
+        .map(([level, p]) => `<div class="opt"><span class="prob">${p.toFixed(2)}</span>${probBar(p, 0.5, false)}<span>${criteriaLevels?.[Number(level)] !== undefined ? escapeHtml(String(criteriaLevels[Number(level)]).split("—")[0]!.trim().slice(0, 42)) : `level ${escapeHtml(level)}`}</span></div>`).join("")
       : "";
-    return `${qhead}<div class="qans"><strong>score ${answer.score.toFixed(1)} / 4</strong>${confLabel(answer)}</div>${levels ? `<div class="qdist">${levels}</div>` : ""}</div>`;
+    const range = criteriaLevels ? `0–${criteriaLevels.length - 1}` : "?";
+    return `${qhead}<div class="qans"><strong>score ${answer.score.toFixed(1)} (${range})</strong>${confLabel(answer)}</div>${levels ? `<div class="qdist">${levels}</div>` : ""}</div>`;
   }).join("");
 }
 
