@@ -91,7 +91,7 @@ describe("live ephemeral Neon dev branch", () => {
         idempotencyKey: `contract-agent-${Date.now()}`,
         ownerUserId: user.id,
         name: "Contract Agent",
-        scopes: ["ledger:write", "identity:write", "mcp:smoke"]
+        scopes: ["ledger:write", "identity:write", "mcp:read", "mcp:write"]
       });
       const minted = await identity.mintApiKey({ agentId: agent.id, scopes: ["ledger:write"] });
       const principal = await identity.resolveApiKeyPrincipal(minted.secret);
