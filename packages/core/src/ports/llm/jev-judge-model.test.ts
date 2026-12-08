@@ -46,7 +46,6 @@ const strongKeeperAnswers: JevAnswers = {
   value_band: { type: "choice", choice: "fifty_to_200", confidence: 0.9 },
   cleanability: { type: "score", score: 2.8, confidence: 0.9 },
   renovation_effort: { type: "score", score: 0.5, confidence: 0.9 },
-  environment_exposure: { type: "choice", choice: "unknown", confidence: 0.9 }
 };
 
 describe("JevJudgeModelPort", () => {

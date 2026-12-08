@@ -1,7 +1,6 @@
 import { experimental_decide as decide, type Experimental_DecisionQuestion } from "ai";
 import {
   CatalogCanonicalCategorySchema,
-  CatalogEnvironmentExposureSchema,
   CatalogEraStyleSchema,
   CatalogMaterialSchema,
   CatalogPickupStyleSchema,
@@ -158,13 +157,9 @@ export const TIER1_JEV_QUESTIONS = {
       "heavy restoration or salvage — strip-down, reupholstery, raw materials/parts only"
     ]
   } satisfies Experimental_DecisionQuestion,
-  environment_exposure: choice(["pet_smoke_free_stated", "pets_present", "smoke_or_odor", "outdoor_or_damp_stored", "unknown"], "What environment exposure does the listing state or imply?", {
-    pet_smoke_free_stated: "Explicitly stated pet-free AND smoke-free home — a high-trust positive.",
-    pets_present: "Pets are or were in the home — dander/odor risk for allergies.",
-    smoke_or_odor: "Smoking household or stated odor issue.",
-    outdoor_or_damp_stored: "Stored outside, garage, basement, or damp — mold/pest/odor risk.",
-    unknown: "No exposure signal either way."
-  }),
+  // `environment_exposure` removed (2026-12-10): stated cases are regex facts
+  // (inferEnvironmentExposure wins via preferEvidence); implied cases are
+  // image-slice/reasoning work — Jev answered unknown at conf 1.00.
   // ---- catalog choices over contract enums ----
   item_kind: choice(CatalogCanonicalCategorySchema.options, "Which canonical category best describes the item being offered? Use miscellaneous only when no category fits."),
   size_class: choice(CatalogSizeClassSchema.options, "What transport size class does the item require?", {
@@ -552,7 +547,7 @@ export class JevJudgeModelPort implements JudgeModelPort {
     // count as the uninformative 0.5 prior; composite = evidence × (1−scam).
     const spineIds = [
       "item_kind", "item_condition", "value_band",
-      "cleanability", "renovation_effort", "environment_exposure",
+      "cleanability", "renovation_effort",
       "size_class", "material", "weight_class", "pickup_style"
     ];
     const evidenceP = spineIds.reduce((sum, id) => sum + (answers[id]?.confidence ?? 0.5), 0) / spineIds.length;
@@ -600,7 +595,7 @@ export class JevJudgeModelPort implements JudgeModelPort {
     catalog.friction = {
       cleanability: scoreEnumHonest(answers["cleanability"], CLEANABILITY_LEVELS),
       renovationEffort: scoreEnumHonest(answers["renovation_effort"], RENOVATION_LEVELS),
-      environmentExposure: pickEnumHonest(answers["environment_exposure"], CatalogEnvironmentExposureSchema.options, "unknown")
+      environmentExposure: "unknown" // stated exposure is regex-owned (inferEnvironmentExposure); implied is image-slice work
     };
 
     const noted = [

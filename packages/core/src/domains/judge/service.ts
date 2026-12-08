@@ -412,6 +412,18 @@ function inferStairs(text: string): CatalogExtraction["logistics"]["stairs"] {
   return "unknown";
 }
 
+/** Stated-only environment exposure — explicit claims are textual facts, not
+ * inference. Negative exposures are checked first so a "smoke-free" claim
+ * doesn't mask "sat in the shed". Implied exposure (pets visible in a photo,
+ * ashtray in frame) is image-slice/reasoning work, not regex. */
+function inferEnvironmentExposure(text: string): CatalogExtraction["friction"]["environmentExposure"] {
+  if (/\b(?:stored|sat|kept|been)\s+(?:in|outside|on)\s+(?:the\s+|a\s+)?(?:garage|basement|shed|yard|patio|carport|porch)\b|\boutdoor\s+stored\b|\bgarage\s+stored\b|\bweathered\b/i.test(text)) return "outdoor_or_damp_stored";
+  if (/\bhome\s+with\s+(?:cats?|dogs?|pets?)\b|\b(?:we|my|our)\s+(?:have|had|own)\s+(?:a\s+)?(?:cat|dog|pet)s?\b|\bcomes?\s+from\s+a\s+.{0,20}home\s+with\b|\bpet[-\s]?friendly\s+home\b/i.test(text)) return "pets_present";
+  if (/\bsmoker'?s?\s+home\b|\bsmoking\s+(?:home|household)\b|\bcigarette/i.test(text)) return "smoke_or_odor";
+  if (/\b(?:pet|smoke|allergen)[-\s]?free(?:\s+and\s+\w+[-\s]?free)?\s+(?:home|house|environment)\b|\bnon[-\s]?smoking\s+home\b/i.test(text)) return "pet_smoke_free_stated";
+  return "unknown";
+}
+
 function deterministicCatalogExtraction(text: string, risk: CatalogExtraction["risk"]): CatalogExtraction {
   const deadline = inferDeadline(text);
   return {
@@ -441,7 +453,7 @@ function deterministicCatalogExtraction(text: string, risk: CatalogExtraction["r
     friction: {
       cleanability: "unknown",
       renovationEffort: "unknown",
-      environmentExposure: "unknown"
+      environmentExposure: inferEnvironmentExposure(text)
     },
     risk
   };
