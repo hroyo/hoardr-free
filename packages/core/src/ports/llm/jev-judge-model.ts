@@ -68,7 +68,12 @@ const choice = (options: readonly string[], instructions: string, descriptions?:
   criteria: Object.fromEntries(options.map((option) => [option, descriptions?.[option] ?? null]))
 });
 
-const noul = (instructions: string): Experimental_DecisionQuestion => ({ type: "boolean", instructions });
+type NoulCriteria = { true?: string | Readonly<Record<string, unknown>>; false?: string | Readonly<Record<string, unknown>> };
+const noul = (instructions: string, criteria?: NoulCriteria): Experimental_DecisionQuestion => ({
+  type: "boolean",
+  instructions,
+  ...(criteria ? { criteria: criteria as { true?: string | null; false?: string | null } } : {})
+});
 
 /**
  * The Tier-1 question battery — plan 17 §2's remap made concrete.
@@ -79,21 +84,81 @@ const noul = (instructions: string): Experimental_DecisionQuestion => ({ type: "
  */
 export const TIER1_JEV_QUESTIONS = {
   // ---- integrity + judgment nouls ----
-  scam_or_commercial: noul("This listing is likely a scam, spam, or a commercial business advertising rather than an individual giving away household goods."),
-  offers_live_animal: noul("The listing offers a living animal."),
-  evidence_sufficient: noul("The title, description, and metadata provide enough evidence to judge this item's intrinsic value and legitimacy."),
-  actionable: noul("A recipient has enough information to decide whether they want this item and arrange a pickup."),
+  scam_or_commercial: noul(
+    "Is this listing a scam, spam, or commercial advertising rather than an individual giving away household goods?",
+    {
+      true: {
+        definition: "Any of: payment/fee requested, contact pushed off-platform, business promotion or lead-gen, bait/lure post with no real item, or bulk commercial dumping presented as personal giveaway.",
+        examples: ["free couch — just cover the delivery fee", "text me at 415-xxx for pickup", "clearing showroom samples, dealers welcome", "FREE!! click link for address"]
+      },
+      false: {
+        definition: "An individual's personal declutter, moving-out, or curb giveaway — terse, pile-like, or oddly-worded posts still count; low effort is not commercial shape.",
+        examples: ["moving sale leftovers on the curb", "free dresser, first come first serve", "garage cleanout, take it all"]
+      }
+    }
+  ),
+  offers_live_animal: noul("The listing offers a living animal.", {
+    true: "A live creature changes hands — pet, livestock, aquarium fish, insect colonies.",
+    false: "Pet supplies, taxidermy, plants, or animal-themed objects."
+  }),
+  evidence_sufficient: noul(
+    "Do the title, description, and metadata provide enough evidence to judge this item's intrinsic value and legitimacy?",
+    {
+      true: {
+        definition: "Enough to answer: what it is, rough condition, and that a real person is giving it away — terse posts can qualify.",
+        examples: ["ikea kallax shelf, good shape, curb", "oak dining table w/ 4 chairs, moving sunday", "box of kitchen stuff free"]
+      },
+      false: {
+        definition: "Too vague or too thin to judge value or legitimacy — no identifiable item, no condition signal, or text that could describe anything.",
+        examples: ["free stuff", "come get it", "misc items, must go"]
+      }
+    }
+  ),
+  actionable: noul(
+    "Does a recipient have enough information to decide whether they want this item and arrange a pickup?",
+    {
+      true: "Item identity is clear + a pickup mechanism exists or is implied (curb address, 'message for address', posted time window).",
+      false: "Recipient can't act: no location signal at all, no way to get the item, or item identity too vague to choose."
+    }
+  ),
   deadline_beyond_claims: noul("The listing states a pickup deadline (e.g. 'must go by Sunday', 'gone this weekend') beyond what the claims.must_go_by fact already captured."),
   // ---- fixed-vocabulary signal nouls (labels become enumerable policy) ----
-  scam_wire_transfer: noul("The listing asks for payment via wire transfer, gift cards, crypto, or money order."),
-  scam_shipping_or_delivery_fee: noul("The listing asks the taker to pay shipping, delivery, or holding fees to a third party."),
-  scam_contact_off_platform: noul("The listing pushes contact through suspicious channels (external email-only, 'text this number' with no real item) in a scam-like pattern."),
-  hazard_bed_bugs: noul("The item carries a bed bug or pest infestation risk."),
-  hazard_mold: noul("The item has mold, mildew, or serious water damage."),
-  hazard_recalled_item: noul("The item is a recalled or known-dangerous product (e.g. drop-side crib, recalled appliance)."),
-  hazard_unsanitary: noul("The item is unsanitary or hazardous to handle (heavily soiled, biohazard, chemicals)."),
-  junk_broken_unusable: noul("The item is broken or damaged beyond reasonable repair or use."),
-  junk_trash_only: noul("The listing is effectively trash disposal with no usable item."),
+  scam_wire_transfer: noul("The listing asks for payment via wire transfer, gift cards, crypto, or money order.", {
+    true: "Any advance-payment channel is named — wire, gift card, crypto, money order, 'small deposit'.",
+    false: "Item is free; platform contact or in-person exchange only."
+  }),
+  scam_shipping_or_delivery_fee: noul("The listing asks the taker to pay shipping, delivery, or holding fees to a third party.", {
+    true: "Taker pays a third party to ship/deliver/hold — the item isn't really free at the curb.",
+    false: "Free at pickup; 'you haul it' or offered delivery at no charge is not a fee."
+  }),
+  scam_contact_off_platform: noul("The listing pushes contact through suspicious channels (external email-only, 'text this number' with no real item) in a scam-like pattern.", {
+    true: "Pressure to move to email/text/off-platform BEFORE any real exchange detail — especially with urgency, vague item, or first-posture.",
+    false: "Normal 'reply to arrange pickup' / 'message me' — Craigslist replies ARE off-platform by nature; the pattern is the push, not the channel."
+  }),
+  hazard_bed_bugs: noul("The item carries a bed bug or pest infestation risk.", {
+    true: "Pest risk is real: bed-bug mention, upholstered/mattress item with unknown or sketchy storage history, visible signs.",
+    false: "Hard-surface or clean-history items; a couch alone is not evidence."
+  }),
+  hazard_mold: noul("The item has mold, mildew, or serious water damage.", {
+    true: "Mentioned or visible: musty smell claims, dark spotting, outdoor/damp storage, flood damage.",
+    false: "Stored indoors, no mention or sign — ordinary dust/wear is not mold."
+  }),
+  hazard_recalled_item: noul("The item is a recalled or known-dangerous product (e.g. drop-side crib, recalled appliance).", {
+    true: "Matches a known recall or banned design — drop-side cribs, recalled heaters/rockers/playards.",
+    false: "No recall signal — ordinary age or brand alone doesn't qualify."
+  }),
+  hazard_unsanitary: noul("The item is unsanitary or hazardous to handle (heavily soiled, biohazard, chemicals).", {
+    true: "Heavily soiled, pet-damaged, chemical/biohazard, or infested — handling it needs protection.",
+    false: "Normal used-item dirt — dusty, garage-stored, needs a wipe."
+  }),
+  junk_broken_unusable: noul("The item is broken or damaged beyond reasonable repair or use.", {
+    true: "Non-functional or structural damage past a weekend fix — dead electronics, cracked frames, waterlogged.",
+    false: "Cosmetic wear, loose screws, minor fixable damage, 'needs a bulb/battery'."
+  }),
+  junk_trash_only: noul("The listing is effectively trash disposal with no usable item.", {
+    true: "Contents are literal refuse — scraps, torn bags, broken bits; the 'free' is a dump.",
+    false: "A real item exists even if low-value — worn-but-usable isn't trash."
+  }),
   // ---- catalog choices over contract enums ----
   item_kind: choice(CatalogCanonicalCategorySchema.options, "Which canonical category best describes the item being offered? Use miscellaneous only when no category fits."),
   size_class: choice(CatalogSizeClassSchema.options, "What transport size class does the item require?", {
