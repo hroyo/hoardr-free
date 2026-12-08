@@ -1,5 +1,6 @@
 import { Redirect, Stack } from "expo-router";
-import { colorTokens, fontFamilyTokens } from "@hoardr/brand";
+import { fontFamilyTokens } from "@hoardr/brand";
+import { useColorTokens } from "@hoardr/ui";
 import { useAuthSession } from "@/lib/auth-session";
 import { hasOnboarded, postOnboardingUserId$ } from "@/lib/onboarding";
 import { preloadGate } from "@/lib/preload";
@@ -12,9 +13,10 @@ import { useEffect, useState } from "react";
  * auth resolution renders nothing, and the declarative guard redirects a
  * guest to the funnel entry appropriate for their onboarding state. */
 export default function AuthedLayout() {
+  const colorTokens = useColorTokens();
   const { status, user } = useAuthSession();
-  const signedIn = status === "signed-in";
   const postOnboardingUserId = useValue(postOnboardingUserId$);
+  const signedIn = status === "signed-in";
   const [hydratedUserId, setHydratedUserId] = useState<string>();
 
   useEffect(() => {
@@ -40,7 +42,7 @@ export default function AuthedLayout() {
         headerBackButtonDisplayMode: "minimal",
         headerShadowVisible: false,
         headerStyle: { backgroundColor: colorTokens.background },
-        headerTintColor: colorTokens.freeGreen,
+        headerTintColor: colorTokens.brandOrange,
         headerTitleStyle: { color: colorTokens.ink, fontFamily: fontFamilyTokens.brandSans, fontWeight: "700" },
         contentStyle: { backgroundColor: colorTokens.background }
       }}

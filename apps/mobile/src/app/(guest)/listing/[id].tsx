@@ -125,7 +125,7 @@ export default function ListingDetailScreen() {
               <PhotoStrip photos={listing.photos ?? []} title={listing.title} />
               {external ? <ExternalNotice sourceName={external.sourceName} /> : null}
               {listing.description ? (
-                <Text style={{ color: colorTokens.inkMuted, fontFamily: fontFamilyTokens.brandSans, fontSize: 16, lineHeight: 24 }}>{listing.description}</Text>
+                <Text style={{ color: colorTokens.inkMuted, fontFamily: fontFamilyTokens.brandSans, fontSize: typeScaleTokens.body.size, lineHeight: typeScaleTokens.body.lineHeight }}>{listing.description}</Text>
               ) : null}
               <View style={{ backgroundColor: colorTokens.surfaceRaised, borderRadius: radiusTokens.control, paddingHorizontal: 12, paddingVertical: 4 }}>
                 <ReceiptRow label="neighborhood" value={listing.neighborhood ?? "not listed"} divider />
@@ -180,7 +180,7 @@ export default function ListingDetailScreen() {
                 </View>
               ) : null}
               {publicView.external ? <ExternalNotice sourceName={publicView.external.sourceName} /> : null}
-              {publicView.description ? <Text style={{ color: colorTokens.inkMuted, fontFamily: fontFamilyTokens.brandSans, fontSize: 16, lineHeight: 24 }}>{publicView.description}</Text> : null}
+              {publicView.description ? <Text style={{ color: colorTokens.inkMuted, fontFamily: fontFamilyTokens.brandSans, fontSize: typeScaleTokens.body.size, lineHeight: typeScaleTokens.body.lineHeight }}>{publicView.description}</Text> : null}
               <ActionButton label="Sign up to claim this find" onPress={() => router.push({ pathname: "/sign-in", params: { mode: "sign-up" } })} tone="free" />
               {publicView.external?.sourceUrl ? <ActionButton label="Open original listing" onPress={() => void Linking.openURL(publicView.external!.sourceUrl!)} tone="scan" variant="outline" /> : null}
             </View>

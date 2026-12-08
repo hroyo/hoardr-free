@@ -163,10 +163,10 @@ export default function WantsScreen() {
             <KeeperCard key={match.id} tone="surface" accent="free" padding={4}>
               <View style={{ gap: 10 }}>
                 <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start", gap: 12 }}>
-                  <Text style={{ color: colorTokens.ink, fontFamily: fontFamilyTokens.brandSans, fontSize: 20, lineHeight: 25, fontWeight: "700", flex: 1 }}>{listing.title}</Text>
+                  <Text style={{ color: colorTokens.ink, fontFamily: fontFamilyTokens.brandSans, fontSize: typeScaleTokens.headline.size, lineHeight: typeScaleTokens.headline.lineHeight, fontWeight: "700", flex: 1 }}>{listing.title}</Text>
                   <Chip label={`${Math.round(match.score * 100)}% fit`} tone="free" />
                 </View>
-                <Text style={{ color: colorTokens.ink, fontFamily: fontFamilyTokens.brandSans, fontSize: 16, lineHeight: 23 }}>{match.worthExplanation}</Text>
+                <Text style={{ color: colorTokens.ink, fontFamily: fontFamilyTokens.brandSans, fontSize: typeScaleTokens.body.size, lineHeight: typeScaleTokens.body.lineHeight }}>{match.worthExplanation}</Text>
                 <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
                   <Chip label={`for “${want.query}”`} tone="scan" />
                   {typeof match.distanceMeters === "number" ? <Chip label={`${(match.distanceMeters / 1000).toFixed(1)} km away`} tone="scan" /> : null}

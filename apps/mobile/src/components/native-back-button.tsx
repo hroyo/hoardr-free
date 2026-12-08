@@ -1,4 +1,5 @@
 import { Pressable, Text } from "react-native";
+import { radiusTokens } from "@hoardr/brand";
 import { useColorTokens } from "@hoardr/ui";
 
 export type NativeBackButtonProps = {
@@ -16,14 +17,14 @@ export function NativeBackButton({ onPress }: NativeBackButtonProps) {
       style={({ pressed }) => ({
         width: 44,
         height: 44,
-        borderRadius: 22,
+        borderRadius: radiusTokens.chip,
         alignItems: "center",
         justifyContent: "center",
         backgroundColor: colorTokens.surfaceRaised,
         opacity: pressed ? 0.7 : 1
       })}
     >
-      <Text style={{ color: colorTokens.ink, fontSize: 30, lineHeight: 32, marginLeft: -2 }}>‹</Text>
+      <Text style={{ color: colorTokens.ink, fontSize: 30, lineHeight: 32, /* tokens:allow — chevron glyph sizing, not type-scale text, marginLeft: -2 */ }}>‹</Text>
     </Pressable>
   );
 }

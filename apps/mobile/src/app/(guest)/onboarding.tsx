@@ -190,7 +190,7 @@ function TypewriterLine({ text, delay = 0, onDone, centered = false }: { text: s
   const textStyle = {
     color: colorTokens.ink,
     fontFamily: fontFamilyTokens.brandSans,
-    fontSize: 22,
+    fontSize: 22, /* tokens:allow — onboarding narrative typewriter is a bespoke authored set-piece, not scale type */
     lineHeight: 30,
     fontWeight: "700" as const,
     letterSpacing: -0.4,
@@ -342,7 +342,7 @@ function HeldDiamond({ pose }: { pose: Pose }) {
       importantForAccessibility="no-hide-descendants"
       style={[{ position: "absolute", left: 26, top: 20, width: 72, height: 72, alignItems: "center", justifyContent: "center", zIndex: 4 }, animatedStyle]}
     >
-      <Text style={{ fontSize: 64, lineHeight: 70 }}>💎</Text>
+      <Text style={{ fontSize: 64, lineHeight: 70 /* tokens:allow — emoji glyph sizing, not type-scale text */ }}>💎</Text>
     </Animated.View>
   );
 }
