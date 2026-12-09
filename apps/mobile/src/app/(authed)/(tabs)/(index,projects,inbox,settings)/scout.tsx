@@ -169,7 +169,14 @@ export default function AgentChatScreen() {
     void (async () => {
       try {
         const thread = await fetchLatestThread(threadKind, bundleId);
-        if (!thread || cancelled) return;
+        if (cancelled) return;
+        if (!thread) {
+          // A thread-scope switch that misses must not show the previous
+          // thread's messages (or keep its id for the next send).
+          setThreadId(undefined);
+          setMessages([]);
+          return;
+        }
         const history = await fetchThreadMessages(thread.id, 100);
         if (cancelled) return;
         setThreadId(thread.id);

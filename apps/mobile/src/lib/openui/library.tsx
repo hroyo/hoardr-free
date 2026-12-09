@@ -244,6 +244,8 @@ const ProjectBlueprint = defineComponent({
         <Pressable
           onPress={startHunting}
           disabled={checked.length === 0}
+          testID="blueprint-start-hunting"
+          accessibilityLabel="Start hunting"
           style={[
             styles.cta,
             { backgroundColor: checked.length === 0 ? c.borderSubtle : c.scanCyan },
