@@ -359,6 +359,61 @@ function matchesAny(text: string, patterns: Array<[string, RegExp]>): string[] {
   return patterns.filter(([, pattern]) => pattern.test(text)).map(([name]) => name);
 }
 
+/** White-elephant set (§3): the $150–$400 re-disposal trap — a dud that costs
+ * money to get rid of again. Item-type leaves plus title keywords for the
+ * heavy machines the taxonomy doesn't name. */
+const WHITE_ELEPHANT_PATTERN = /\b(?:sectional|sleeper\s+sofa|mattress|box\s*spring|piano|organ|treadmill|elliptical|exercise\s+(?:bike|machine|equipment)|pool\s+table|hot\s+tub|armoire|gun\s*safe)\b/i;
+
+/** Item roots where the taker's vehicle/space fit is make-or-break — a wrong
+ * guess means driving across town for nothing (§3 fitCriticality). */
+const FIT_CRITICAL_PATTERN = /^(?:furniture\.|appliance(?:\.|$)|outdoor\.bike(?:\.|$)|outdoor\.patio)/i;
+
+/** Loading-access hints, worst-found wins (§3): the friction signal is what
+ * matters for match, so a listing with stairs AND a driveway reports stairs. */
+const LOADING_ACCESS_TIERS: Array<[string, RegExp]> = [
+  ["stairs_only", /\b(?:walk[- ]?up|narrow\s+stairs|flights?\s+of\s+stairs|up(?:stairs)?\s+only|(?:3rd|4th|5th|third|fourth|fifth)\s+floor(?:\s+(?:walk[- ]?up|apartment|unit))?|no\s+elevator)\b/i],
+  ["street_parking", /\b(?:street\s+parking\s+only|no\s+(?:driveway|parking|loading)|metered\s+parking|double[- ]?park)\b/i],
+  ["dock_or_elevator", /\b(?:loading\s+dock|freight\s+elevator|service\s+elevator|dock\s+access)\b/i],
+  ["driveway_garage", /\b(?:driveway|garage|alley|carport|drive[- ]?up|ground\s+floor|loading\s+zone)\b/i]
+];
+
+/** Zero-model derived friction signals (§3) — computed from merged answers +
+ * Pass-A text, no model spend. Lands free-form under frictionSignals while
+ * the vocabulary validates on real listings. */
+export function deriveFrictionSignals(answers: TypedJudgeAnswers, listing: Listing): Record<string, string> {
+  const signals: Record<string, string> = {};
+  const extraction = answers.catalogExtraction;
+  const itemType = extraction?.itemType ?? "miscellaneous";
+  const weight = extraction?.logistics.weightClass;
+  const size = extraction?.physical.sizeClass;
+  const crew = extraction?.logistics.carryCrew;
+
+  // exitDifficulty — white-elephant risk first, then transport friction.
+  if (WHITE_ELEPHANT_PATTERN.test(itemType) || WHITE_ELEPHANT_PATTERN.test(listing.title)) {
+    signals["exitDifficulty"] = "white_elephant";
+  } else if (weight === "over_60kg_very_heavy" || size === "truck_required") {
+    signals["exitDifficulty"] = "hard";
+  } else if (weight === "25_60kg_heavy" || size === "car_fit" || crew === "crew_or_movers" || crew === "two_person") {
+    signals["exitDifficulty"] = "moderate";
+  } else if (size === "hand_carry" || weight === "under_10kg_light" || weight === "10_25kg_medium") {
+    signals["exitDifficulty"] = "easy";
+  }
+
+  // fitCriticality — only meaningful on fit-critical item roots.
+  if (FIT_CRITICAL_PATTERN.test(itemType)) {
+    signals["fitCriticality"] = extraction?.physical.dimensionsCm ? "required_documented" : "missing_dimensions";
+  } else if (itemType !== "miscellaneous") {
+    signals["fitCriticality"] = "low";
+  }
+
+  // loadingAccess — Pass-A regex hints, worst-found wins.
+  const text = `${listing.title}\n${listing.description}`;
+  const tier = LOADING_ACCESS_TIERS.find(([, pattern]) => pattern.test(text));
+  if (tier) signals["loadingAccess"] = tier[0];
+
+  return signals;
+}
+
 export function deterministicTypedAnswers(listing: Listing): TypedJudgeAnswers & { catalogExtraction: CatalogExtraction } {
   const text = `${listing.title}\n${listing.description}`;
   // Hazard and junk detection are deliberately absent from the deterministic
@@ -1068,6 +1123,7 @@ export class JudgeService {
         ...(tier1?.status === "completed" && resolution.escalate && typeof tier1.raw?.["unknownsToAskGiver"] !== "undefined" ? { unknownsToAskGiver: tier1.raw["unknownsToAskGiver"] } : {}),
         ...(layerB ? { layerB } : {}),
         ...(answers.tasteSpine ? { tasteSpine: answers.tasteSpine } : {}),
+        ...(() => { const friction = deriveFrictionSignals(answers, listing); return Object.keys(friction).length > 0 ? { frictionSignals: friction } : {}; })(),
         ...(tier1?.status === "completed" ? { modelConfidence: answers.modelConfidence, modelInputTokens: tier1.usage.inputTokens, modelOutputTokens: tier1.usage.outputTokens, modelLatencyMs: tier1.usage.latencyMs } : {})
       },
       modelCostMicros,

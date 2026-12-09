@@ -122,7 +122,11 @@ describe("golden fixture corpus", () => {
     // Re-pinned: image_text_mismatch gate added — confident text-vs-pixel
     // canonical divergence holds (TASTE_MATCH_ENGINE §8); the canned corpus
     // carries no imageAnswers so it passes inert. Zero verdict flips.
-    expect(createHash("sha256").update(serialized).digest("hex")).toBe("e17353f4380ac536c341835cd2ccb58e469ec4ee5dab437b7ce5d59eee524809");
+    // Re-pinned: frictionSignals added — zero-model derived exitDifficulty/
+    // fitCriticality/loadingAccess land in structuredAttributesJson where
+    // measured attrs + text hints support them (TASTE_MATCH_ENGINE §3).
+    // Zero verdict flips; rejects still emit no signals.
+    expect(createHash("sha256").update(serialized).digest("hex")).toBe("588b7ae45bd334d1b362faca2b77ac109db73b31e1f1a0cc711933622be484ab");
   }, 30_000);
 
   it("every canned Tier-1 response passes the strict output schema", () => {
