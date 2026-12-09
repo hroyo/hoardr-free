@@ -11,3 +11,5 @@ export type { LocalInventoryInput, LocalInventoryItem } from "./read-models/matc
 export { createSelfAndGiverFulfillmentPort } from "./ports/fulfillment.js";
 export type { FulfillmentPort, FulfillmentPlan, FulfillmentRequest, FulfillmentLeg } from "./ports/fulfillment.js";
 export { sqlExecutorFromRepository } from "./read-models/sql-executor.js";
+export { generateListingCopy, LISTING_COPY_MODEL } from "./domains/supply/listing-copy.js";
+export type { ListingCopyInput, ListingCopyResult } from "./domains/supply/listing-copy.js";

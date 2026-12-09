@@ -127,14 +127,10 @@ function contrastRatio(foregroundValue: string, backgroundValue: string) {
 }
 
 const legacyMobileStaticColorTokenUsage = {
-  "apps/mobile/src/app/(authed)/(tabs)/(index,wants,pickups,notifications)/exchange/[claimId].tsx": 87,
-  "apps/mobile/src/app/(authed)/(tabs)/(index,wants,pickups,notifications)/index.tsx": 19,
-  "apps/mobile/src/app/(authed)/(tabs)/(index,wants,pickups,notifications)/notifications.tsx": 7,
-  "apps/mobile/src/app/(authed)/(tabs)/(index,wants,pickups,notifications)/pickups.tsx": 6,
-  "apps/mobile/src/app/(authed)/(tabs)/(index,wants,pickups,notifications)/post.tsx": 1,
-  "apps/mobile/src/app/(authed)/(tabs)/(index,wants,pickups,notifications)/wants.tsx": 14,
+  "apps/mobile/src/app/(authed)/(tabs)/(index,projects,inbox,settings)/exchange/[claimId].tsx": 87,
+  "apps/mobile/src/app/(authed)/(tabs)/(index,projects,inbox,settings)/post.tsx": 1,
   "apps/mobile/src/app/(authed)/agent-keys.tsx": 43,
-  "apps/mobile/src/app/(authed)/chat.tsx": 56,
+  "apps/mobile/src/app/(authed)/(tabs)/(index,projects,inbox,settings)/scout.tsx": 56,
   "apps/mobile/src/app/(guest)/listing/[id].tsx": 20,
   "apps/mobile/src/app/(guest)/onboarding.tsx": 31,
   "apps/mobile/src/app/(guest)/sign-in.tsx": 5,

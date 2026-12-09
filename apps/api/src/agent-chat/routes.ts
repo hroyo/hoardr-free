@@ -149,7 +149,12 @@ async function prepareTurn(
       return jsonError(404, "agent_chat_thread_not_found", "Agent chat thread not found.");
     }
   } else {
-    startedThreadInRequest = await store.insertThread({ id: threadId, userId });
+    startedThreadInRequest = await store.insertThread({
+      id: threadId,
+      userId,
+      ...(body.kind ? { kind: body.kind } : {}),
+      ...(body.bundleId ? { bundleId: body.bundleId } : {})
+    });
     if (!startedThreadInRequest) {
       const thread = await store.getThread(threadId);
       if (!thread || thread.userId !== userId) {
@@ -271,6 +276,33 @@ export function createAgentChatRoutes(runtime: AgentChatRuntime = {}) {
   const gatewayConfigured = runtime.gatewayConfigured ?? defaultGatewayConfigured;
   const model = runtime.model ?? process.env.AGENT_CHAT_MODEL ?? "google/gemini-2.5-flash";
   const hookSecret = runtime.hookSecret ?? process.env.AGENT_CHAT_HOOK_SECRET;
+
+  // Plan 19 — thread resume: the Scout/Give/project surfaces re-enter the
+  // latest durable thread instead of starting cold each session.
+  routes.get("/threads/latest", async (c) => {
+    const session = requireHumanSession(c);
+    if (session instanceof Response) return session;
+    const kindParam = c.req.query("kind");
+    if (kindParam !== undefined && kindParam !== "general" && kindParam !== "project" && kindParam !== "give") {
+      return invalid("kind must be one of general, project, give.");
+    }
+    const bundleId = c.req.query("bundleId") ?? undefined;
+    const thread = await store.listLatestThreadForUser(session.userId, kindParam, bundleId);
+    if (!thread) return Response.json({ type: "agent_chat_thread_not_found", message: "No agent chat thread found." }, { status: 404 });
+    return Response.json({ thread }, { status: 200 });
+  });
+
+  routes.get("/threads/:threadId/messages", async (c) => {
+    const session = requireHumanSession(c);
+    if (session instanceof Response) return session;
+    const thread = await store.getThread(c.req.param("threadId"));
+    if (!thread || thread.userId !== session.userId) {
+      return Response.json({ type: "agent_chat_thread_not_found", message: "Agent chat thread not found." }, { status: 404 });
+    }
+    const limit = Math.min(200, Math.max(1, Number(c.req.query("limit") ?? 60) || 60));
+    const messages = await store.listMessages(thread.id, limit);
+    return Response.json({ thread, messages }, { status: 200 });
+  });
 
   routes.post("/stream", async (c) => {
     const session = requireHumanSession(c);

@@ -123,6 +123,51 @@ Do **not** push Jev (`typesafe-ai/jev-1.14.0`) into generating text, inventing o
 
 ---
 
+## 4a. The Cascade Pattern (`cookbooks/sde_cascade`) — How Jev + Luna Compose
+
+The §8 "producer pass + cascade A" item is TypeSafe's measured SDE cascade. Concrete mechanics and numbers (`jev-1.14.0`, 2026-11-05, 1,000 NATURAL PLAN scheduling tasks):
+
+**The three rungs.**
+
+| Rung | Model | Job | Cost |
+|---|---|---|---|
+| 0 — producer | `gpt-6-luna` | Answers the task with JSON matching a schema | $0.16/1K tasks |
+| verifier | `jev-1.14.0` | One `Noul` per *rule the answer must follow*, in one batched call | **$0.04/1K tasks** |
+| 1 — reasoner | `gpt-6.1-sol` `reasoning_effort=high` | Re-answers only flagged tasks | $1.89/1K tasks |
+
+**Measured payoff.** Luna alone: 92.6% correct. Sol-high alone: 98.1% at 12× the cost. Escalating only flagged tasks: **2.7% escalation → 94.9% @ $0.26 · 13% → 96.5% @ $0.49 · 54% → 98.1% @ $1.31.** Past ~64% escalation, more spend buys nothing. The threshold *is* the cost/quality dial — pick it from a labeled sweep, not intuition.
+
+**The design rules that make it work:**
+
+1. **Decompose the check — one `Noul` per rule, never "is this right?"** The cookbook asks six independent rule questions (`busy_conflict`, `outside_hours`, `breaks_preference`, `not_earliest`, `wrong_length`, `no_single_time`). A fired flag *names which rule broke* and each question can be reworded/re-thresholded alone. A single "is this correct?" score can't say what went wrong.
+2. **Frame nouls so `true` = rule broken.** The escalate direction is the measurable one — `P(broken) > T` fires.
+3. **`max`-aggregate, never mean.** Any single rule firing escalates; averaging would let one confident red flag drown in five quiet ones.
+4. **Strict-parse, and let the parse failure escalate too.** The answer is parsed as-is against JSON Schema — no regex fishing a substring out of a malformed reply. A reply that fails the schema is itself signal; escalation is the safe direction.
+5. **Do NOT use structured outputs for the producer.** Forced valid JSON *hides* the rare schema-breaking answer — 72 of luna's 74 wrong answers passed the schema check; only Jev's semantic rules could see them.
+6. **The verifier must cost ≪ the reasoner.** Jev checks at $0.04/1K vs sol at $1.89/1K is a ~47× gap — that's what makes the cascade profitable at all.
+7. **Jev never sees a correct answer.** State = `{task, cheap_answer}` — the verifier judges the answer against the task, not against a hidden key.
+8. **The cascade only pays when the cheap model is mostly right and its mistakes break checkable rules.** Luna at 92.6% fits; a 50% producer would escalate constantly and save nothing.
+
+**Applied to Hoardr's ingest — the producer/cascade shape §8 queues:**
+
+```
+model.jpg + listing text
+        │
+        ▼  rung 0 — cheap vision producer (luna-class, or vision chat model)
+  claims[]: vibeTags, visualSummary, "solid wood", "no damage", "single item"…
+        │
+        ▼  verifier — Jev, one Noul per claim, true = claim unsupported
+  "does the photo/text actually support this claim?" → P(broken) per claim
+        │
+        ├── P ≤ T → claim lands in attrs/vibeTags (verified producer output)
+        └── P > T → flagged → rung 1 reasoning model re-produces
+                    ONLY the flagged claims (vaccination-card pattern)
+```
+
+Same discipline as the cookbook: per-claim nouls (not one "are the tags good?" score), `max`-aggregate per claim, honest drop-or-escalate, and the producer emits *claims* Jev can check — never the closed spine itself, which Jev already measures directly. The chat model's output always re-enters through the measured path; **Jev is the verifier, not the thing escaped.**
+
+---
+
 ## 5. User Representation: `UserTasteDocument`
 
 The demand-side twin of Plan 15's `HoardrListing` — persisted per account in `taste_profiles`:
@@ -189,6 +234,7 @@ The Taste & Match Engine never hardcodes logistics routing or service pricing; i
 - [x] **Model-ready JPEG rendition (`model.jpg`)** in `processListingImage` (`apps/api/src/realtime/image-processor.ts`, `external-images.ts`, `supply.ts`), max 768px, excluded from UI `photoResponse`.
 - [x] **Scoring math fixes in `worth.ts`** — log-scaled free-item `valueScore` + monotonic lexical/semantic blend.
 - [x] **Removed hard SQL WHERE gate on raw `listings.category`** in `match-search.ts`.
+- [x] **Companion-noul determinability gates + beam descent** (2026-12-08) — per `primitives/choice` + `patterns/companion-noul`, catch-all `unknown`/`miscellaneous`/`unclear` options stripped from model criteria (they competed with real options for probability mass); each gated choice now sits behind a `*_determinable`/`item_identifiable` noul that owns the honest catch-all verdict. Canonical→subcategory descent is beam search per `cookbooks/hierarchical_classification`: near-tie branches (`p ≥ 0.4·top` and `p ≥ 0.15`, max 3) get subtype questions in one parallel call, winner by geometric-mean path probability. `photo_item_present` now gates `photo_item_kind`. Follow-ups in the same pass: `carry_crew` left the battery — derived, not asked (`deriveCarryCrew` from weight+size; stated crew is literal text owned by the deterministic tier's `inferCarryCrew`); `photo_item_count`/`photo_count_determinable` now drive a pixel-side `quantityShape` override (one → `single_item`, several → `lot`); the subtype call's usage aggregates into the battery receipt (docs/METERING.md §3).
 
 ### The live queue (replaces plan-file tracking — update this list, not a plan)
 
@@ -217,6 +263,9 @@ Per-question health signals, flagged in the anatomy worksheet: `refusal` · Noul
 - [ ] **LLM-review escalation lane + JEV-as-metadata-producer (founder directive 2026-12-10, refined same day):** JEV's primary role is producing rich listing metadata for the match engine, not gatekeeping. `needs_review` **stays** as a verdict but is reinterpreted: it is not a human review queue — it is the input queue for **automated LLM escalation** (the §4a cascade, rung 1). Design: borderline verdicts (low confidence, model-flagged concerns, weak evidence, barter-holds) are re-judged by a reasoner-class model with richer state in a sweep-driven pass; the escalation writes a fresh terminal verdict (`keeper`/`reject`) under the same policy. Items even the reasoner cannot confidently judge need a defined terminal rule — lean: admit with metadata flags, per-profile UX interprets (consistent with the permissive 0.25 `minKeeperConfidence` floor, already seeded). Open design points when executing: escalation model choice + cost budget share, sweep cadence, terminal rule for unresolvable items, whether escalation re-uses `judgeListingUnderPolicy` with a reasoner-tier port or gets its own battery. Hard vetoes (injection, deterministic scam, payment-required, no-photo, age) never escalate — they are deterministic facts, not uncertainty.
 - [ ] **Image-text coherence verification (founder directive 2026-12-10):** flag potential reject when the description misrepresents what the photos actually show. The image battery already answers `photo_item_kind`/`photo_item_condition` independently of text — the cheap v1 is a deterministic merge-layer comparison: text-derived itemType vs pixel-derived kind diverging with confidence → `imageTextMismatch` flag on the verdict metadata (reject-worthy when gross, e.g. text claims furniture, pixels show a bare room or a different category entirely). Richer v2: a dedicated noul asked against combined text+image state — "do the photos contradict the written description?" Either way the mismatch is a metadata flag first, a gate consequence only when confident.
 - [ ] **Anatomy flag markers + box probe** — dead-zone/refusal/flat-dist markers per question in the worksheet; prove whether the gateway passes box server-side.
+- [ ] **Concurrent ingest batteries + short write tx (runtime fix, no workflow):** `supply.ts` judges up to 50 ingested listings *sequentially* inside one long `runDomainCommand` transaction — ~1 min of serialized `decide()` calls holding a pooled connection. Run the per-listing batteries concurrently *outside* the tx (bounded concurrency — the cookbooks' tested pattern), then apply all verdict writes + projections + want-matching in a short tx. Batch wall-clock drops to seconds; nothing durable required.
+- [ ] **Unjudged-listing sweep (failure hole):** a `decide()` throw mid-request currently parks a listing with no verdict and no retry. Add a cron sweep that re-judges `unjudged`/no-verdict listings older than N minutes — same shape as the existing ingest/stale/revalidation sweeps. This is the retry story while judging stays in-request.
+- [ ] **Batched durable judging — rides with producer/cascade, not before:** judging stays synchronous in-request while the battery is one atomic call (Jev is fast; first-party posters get instant verdicts). When the producer→verify→cascade pipeline lands it becomes multi-stage and wants durable steps — the shape is **one workflow run per ingest call** (~50 listings, per-listing retry inside the run), never per-listing (BUILD_PLAN: "never 1 Workflow per raw scraped listing" — `$0.02/1K` events). First-party posts stay synchronous.
 - [ ] **Calibration floor (THE blocker):** label ~100 listings through `catalog-review.ts` → per-question accuracy/Brier → tune the derived-evidence composite (`mean spine confidence × (1−scam)`) → set `minKeeperConfidence` from evidence. Until then: Jev runs, everything `needs_review`, `attrs` don't land.
 - [ ] **Image slice promotion** — verify the pixel answers change mapped outputs on real listings; backfill `model.jpg` for pre-2026-12-07 listings.
 - [ ] **Full Layer-A expansion** — the ~50-question taste spine with structured rubrics on the closed enums.

@@ -3,6 +3,25 @@ import { users } from "./identity.js";
 import { listings } from "./supply.js";
 import { policyVersions } from "./judge.js";
 
+export const wantBundles = pgTable("want_bundles", {
+  id: text("id").primaryKey(),
+  userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  title: text("title").notNull(),
+  goalPrompt: text("goal_prompt").notNull().default(""),
+  status: text("status", { enum: ["ACTIVE", "PAUSED", "COMPLETED", "ARCHIVED"] }).notNull().default("ACTIVE"),
+  areaLabel: text("area_label"),
+  latitude: doublePrecision("latitude"),
+  longitude: doublePrecision("longitude"),
+  radiusKm: doublePrecision("radius_km").notNull().default(15),
+  strictnessTier: text("strictness_tier", { enum: ["chill", "picky", "full_raccoon"] }).notNull().default("picky"),
+  constraintsJson: jsonb("constraints_json").$type<Record<string, unknown>>().notNull().default({}),
+  threadId: text("thread_id"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow()
+}, (table) => [
+  index("want_bundles_user_status_idx").on(table.userId, table.status, table.updatedAt)
+]);
+
 export const wants = pgTable("wants", {
   id: text("id").primaryKey(),
   userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
@@ -14,7 +33,7 @@ export const wants = pgTable("wants", {
   maxPriceCents: integer("max_price_cents").notNull().default(0),
   minValueCents: integer("min_value_cents").notNull().default(0),
   mandateJson: jsonb("mandate_json").$type<Record<string, unknown>>().notNull().default({}),
-  bundleId: text("bundle_id"),
+  bundleId: text("bundle_id").references(() => wantBundles.id, { onDelete: "set null" }),
   latitude: doublePrecision("latitude"),
   longitude: doublePrecision("longitude"),
   radiusKm: doublePrecision("radius_km").notNull().default(25),
@@ -24,6 +43,7 @@ export const wants = pgTable("wants", {
 }, (table) => [
   index("wants_user_status_idx").on(table.userId, table.status),
   index("wants_status_idx").on(table.status),
+  index("wants_bundle_idx").on(table.bundleId),
   index("wants_embedding_hnsw_idx").using("hnsw", table.embedding.op("vector_cosine_ops"))
 ]);
 
@@ -73,6 +93,7 @@ export const tasteProfiles = pgTable("taste_profiles", {
 
 export const demandTables = {
   wants,
+  wantBundles,
   listingEmbeddings,
   matches,
   tasteProfiles

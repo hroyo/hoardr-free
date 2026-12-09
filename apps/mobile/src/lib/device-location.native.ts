@@ -1,6 +1,7 @@
 import { Linking } from "react-native";
+import { geocodeAsync, reverseGeocodeAsync } from "expo-location";
 import { Location, RequestPermissionsAccuracyOption } from "expo-location/next";
-import { DeviceLocationError, toApproximate, type DeviceArea } from "./device-location-shared";
+import { DeviceLocationError, formatAreaLabel, toApproximate, type DeviceArea } from "./device-location-shared";
 
 export { DeviceLocationError } from "./device-location-shared";
 export type { DeviceArea, DeviceLocationErrorCode } from "./device-location-shared";
@@ -51,12 +52,39 @@ export async function readApproximateArea(): Promise<DeviceArea> {
   };
 
   try {
-    const [address] = await Location.reverseGeocode(position.coordinates);
-    const label = address?.city ?? address?.name ?? undefined;
+    // Reverse-geocode the ROUNDED coords — the label should describe the
+    // approximate area we actually keep, not the precise fix.
+    const [address] = await reverseGeocodeAsync({ latitude: area.latitude, longitude: area.longitude });
+    const label = address ? formatAreaLabel(address) : undefined;
     if (label) area.label = label;
   } catch {
     // A missing geocoder backend must not lose the coordinates we already have.
   }
 
+  return area;
+}
+
+/**
+ * Manual counterpart of readApproximateArea: forward-geocodes a typed place
+ * ("paris", "toronto, canada") to an approximate area. Returns null when the
+ * geocoder can't place it — the screen keeps the typed text as a name-only
+ * want query in that case.
+ */
+export async function findAreaByName(query: string): Promise<DeviceArea | null> {
+  const [place] = await geocodeAsync(query);
+  if (!place) return null;
+  const area: DeviceArea = {
+    latitude: toApproximate(place.latitude),
+    longitude: toApproximate(place.longitude)
+  };
+  // geocodeAsync returns bare coords — reverse-geocode the resolved point for
+  // the canonical "City, Region, Country" label (same path as a device fix).
+  try {
+    const [address] = await reverseGeocodeAsync({ latitude: area.latitude, longitude: area.longitude });
+    const label = address ? formatAreaLabel(address) : undefined;
+    if (label) area.label = label;
+  } catch {
+    // Label-less coords still work for radius matching.
+  }
   return area;
 }

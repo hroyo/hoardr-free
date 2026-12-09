@@ -79,6 +79,14 @@ Forward:   11-mobile-native-app.md — ACTIVE forward plan: auth hardening colla
           Evidence: M-e3 facet ablation +3.1pt precision, M-e4 embedding-text
           ablation negative result. Remaining: M-e5 curation eval, M-e6
           north-star. Resolves TODO_TASTE_PROFILE_MATCHING.md.
+
+           19-mobile-tabs-projects-scout.md — DRAFT (2026-12-08): mobile 4-tab
+          rethink (Finds + docked Scout/Give, Projects via want_bundles,
+          unified Inbox Pickups|Alerts, native Settings for Taste/Physics +
+          Agent keys + Account). JS-only on mobile (zero new native modules);
+          bounded contract/DB/API slices for browse filters, photo-to-draft
+          listing generation, taste-profile endpoints, and project-scoped
+          agent chat + MCP parity.
 ```
 
 Historical wave ordering (0→1→2) is preserved in `archive/`. Do not reopen archived Wave 2 master-saga/migration items unless a human explicitly starts a new wave.

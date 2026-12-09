@@ -4,6 +4,8 @@ import { users } from "./identity.js";
 export const agentThreads = pgTable("agent_threads", {
   id: text("id").primaryKey(),
   userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  kind: text("kind", { enum: ["general", "project", "give"] }).notNull().default("general"),
+  bundleId: text("bundle_id"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow()
 }, (table) => [

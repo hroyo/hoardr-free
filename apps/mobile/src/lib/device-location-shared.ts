@@ -21,3 +21,20 @@ export class DeviceLocationError extends Error {
 export function toApproximate(value: number): number {
   return Math.round(value * 100) / 100;
 }
+
+/** Display label for a geocoded address — "City, Region, Country" composed
+ * from admin fields (the next-API's formattedAddress drags postcodes and
+ * street names into the label; the classic fields don't). */
+export function formatAreaLabel(address: {
+  city?: string | null;
+  district?: string | null;
+  subregion?: string | null;
+  region?: string | null;
+  name?: string | null;
+  country?: string | null;
+}): string | undefined {
+  const locality = address.city ?? address.district ?? address.subregion ?? address.name;
+  const parts = [locality, address.region, address.country].filter((part): part is string => Boolean(part));
+  const deduped = parts.filter((part, index) => parts.indexOf(part) === index);
+  return deduped.join(", ") || undefined;
+}

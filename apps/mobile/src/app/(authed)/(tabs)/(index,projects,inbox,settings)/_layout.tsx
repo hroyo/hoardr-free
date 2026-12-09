@@ -4,22 +4,22 @@ import { useColorTokens } from "@hoardr/ui";
 
 export const unstable_settings = {
   anchor: "index",
-  wants: { anchor: "wants" },
-  pickups: { anchor: "pickups" },
-  notifications: { anchor: "notifications" }
+  projects: { anchor: "projects" },
+  inbox: { anchor: "inbox" },
+  settings: { anchor: "settings" }
 };
 
 const tabScreens = {
   index: { name: "index", title: "hoardr" },
-  wants: { name: "wants", title: "Wants" },
-  pickups: { name: "pickups", title: "Pickups" },
-  notifications: { name: "notifications", title: "Inbox" }
+  projects: { name: "projects", title: "Projects" },
+  inbox: { name: "inbox", title: "Inbox" },
+  settings: { name: "settings", title: "Settings" }
 } as const;
 
 type TabSegment = keyof typeof tabScreens;
 
 function segmentName(segment: string): TabSegment {
-  const match = segment.match(/^\((index|wants|pickups|notifications)\)/);
+  const match = segment.match(/^\((index|projects|inbox|settings)\)/);
   return (match?.[1] ?? "index") as TabSegment;
 }
 
@@ -42,7 +42,28 @@ export default function SharedTabStackLayout({ segment }: { segment: string }) {
       }}
     >
       <Stack.Screen name={tab.name} options={{ title: tab.title, headerLargeTitleEnabled: true }} />
+      <Stack.Screen name="project/[id]" options={{ title: "Project", headerLargeTitleEnabled: false }} />
+      <Stack.Screen
+        name="scout"
+        options={{
+          title: "Scout",
+          presentation: "formSheet",
+          sheetGrabberVisible: true,
+          sheetAllowedDetents: [0.9, 1],
+          headerLargeTitleEnabled: false
+        }}
+      />
       <Stack.Screen name="exchange/[claimId]" options={{ title: "Pickup", headerLargeTitleEnabled: false }} />
+      <Stack.Screen
+        name="give"
+        options={{
+          title: "Give",
+          presentation: "formSheet",
+          sheetGrabberVisible: true,
+          sheetAllowedDetents: [0.9, 1],
+          headerLargeTitleEnabled: false
+        }}
+      />
       <Stack.Screen
         name="post"
         options={{

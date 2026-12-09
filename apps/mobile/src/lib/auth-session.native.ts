@@ -7,6 +7,8 @@ export type AuthSessionUser = {
   id: string;
   email: string;
   name?: string;
+  /** E.164 — present when the account was created via phone OTP. */
+  phoneNumber?: string;
 };
 
 export type AuthSessionState = {
@@ -22,7 +24,18 @@ export function useAuthSession(): AuthSessionState {
   const user = session.data?.user;
   return {
     status: session.isPending ? "pending" : user ? "signed-in" : "signed-out",
-    ...(user?.id ? { user: { id: user.id, email: user.email, ...(user.name ? { name: user.name } : {}) } } : {})
+    ...(user?.id
+      ? {
+        user: {
+          id: user.id,
+          email: user.email,
+          ...(user.name ? { name: user.name } : {}),
+          ...(typeof (user as { phoneNumber?: unknown }).phoneNumber === "string"
+            ? { phoneNumber: (user as { phoneNumber?: string }).phoneNumber }
+            : {})
+        }
+      }
+      : {})
   };
 }
 
@@ -84,6 +97,14 @@ export async function sendPhoneOtp(input: { phoneNumber: string }): Promise<void
 
 export async function verifyPhoneOtp(input: { phoneNumber: string; code: string }): Promise<void> {
   const result = await authClient.phoneNumber.verify({ phoneNumber: input.phoneNumber, code: input.code });
+  throwIfAuthError(result, "Could not verify the phone number.");
+}
+
+/** Bind a phone number to the signed-in account. The plugin owns the field —
+ * update-user rejects it, so the OTP round-trip with updatePhoneNumber is the
+ * only write path. */
+export async function updatePhoneNumber(input: { phoneNumber: string; code: string }): Promise<void> {
+  const result = await authClient.phoneNumber.verify({ phoneNumber: input.phoneNumber, code: input.code, updatePhoneNumber: true });
   throwIfAuthError(result, "Could not verify the phone number.");
 }
 

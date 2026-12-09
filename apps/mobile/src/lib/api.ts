@@ -160,6 +160,8 @@ export async function createListing(input: {
   latitude?: number;
   longitude?: number;
   photoIds?: string[];
+  draftId?: string;
+  attributesJson?: Record<string, unknown>;
 }): Promise<Listing> {
   const data = await request<{ listing: Listing }>("/v1/supply/commands/create-first-party-listing", {
     method: "POST",
@@ -359,5 +361,207 @@ export async function claimListing(listingId: string, expectedListingVersion?: n
       quantity: 1,
       ...(expectedListingVersion !== undefined ? { expectedListingVersion } : {})
     }
+  });
+}
+
+// ---- Plan 19: browse facets, projects, taste profile, agent threads ----
+
+export type BrowseFilters = {
+  lens?: "for_you" | "fresh";
+  categoryGroup?: string;
+  material?: string;
+  maxSizeClass?: string;
+  latitude?: number;
+  longitude?: number;
+  maxDistanceKm?: number;
+};
+
+export async function browseListings(filters: BrowseFilters = {}, limit = 40): Promise<ListingWithPhotos[]> {
+  const params = new URLSearchParams();
+  if (filters.lens) params.set("lens", filters.lens);
+  if (filters.categoryGroup) params.set("categoryGroup", filters.categoryGroup);
+  if (filters.material) params.set("material", filters.material);
+  if (filters.maxSizeClass) params.set("maxSizeClass", filters.maxSizeClass);
+  if (filters.latitude !== undefined && filters.longitude !== undefined) {
+    params.set("latitude", String(filters.latitude));
+    params.set("longitude", String(filters.longitude));
+  }
+  if (filters.maxDistanceKm !== undefined) params.set("maxDistanceKm", String(filters.maxDistanceKm));
+  params.set("limit", String(limit));
+  const data = await request<{ listings: ListingWithPhotos[] }>(`/v1/supply/listings?${params.toString()}`);
+  return data.listings;
+}
+
+export type WantBundleView = {
+  id: string;
+  userId: string;
+  title: string;
+  goalPrompt: string;
+  status: "ACTIVE" | "PAUSED" | "COMPLETED" | "ARCHIVED";
+  areaLabel?: string;
+  latitude?: number;
+  longitude?: number;
+  radiusKm: number;
+  strictnessTier: "chill" | "picky" | "full_raccoon";
+  constraintsJson: { exclusions?: string[] };
+  threadId?: string;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type ProjectSummaryView = {
+  project: WantBundleView;
+  totalItems: number;
+  filledItems: number;
+  watchingItems: number;
+  activeMatchCount: number;
+  previewPhotos: string[];
+};
+
+export async function fetchProjects(): Promise<ProjectSummaryView[]> {
+  const data = await request<{ projects: ProjectSummaryView[] }>("/v1/demand/projects");
+  return data.projects;
+}
+
+export type ProjectDetailView = {
+  project: WantBundleView;
+  wants: Want[];
+  matches: MatchWithContext[];
+};
+
+export async function fetchProject(projectId: string): Promise<ProjectDetailView> {
+  return request<ProjectDetailView>(`/v1/demand/projects/${encodeURIComponent(projectId)}`);
+}
+
+export async function createProject(input: {
+  title: string;
+  goalPrompt?: string;
+  items: Array<{ query: string; category?: string }>;
+  areaLabel?: string;
+  latitude?: number;
+  longitude?: number;
+  radiusKm?: number;
+  strictnessTier?: "chill" | "picky" | "full_raccoon";
+}): Promise<{ project: WantBundleView; wants: Want[] }> {
+  return request<{ project: WantBundleView; wants: Want[] }>("/v1/demand/projects", {
+    method: "POST",
+    idempotencyKey: `project-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+    body: input
+  });
+}
+
+async function patchRequest(path: string, body: unknown, keyPrefix: string): Promise<void> {
+  const baseUrl = process.env.EXPO_PUBLIC_API_BASE_URL;
+  if (!baseUrl) throw new Error("EXPO_PUBLIC_API_BASE_URL is not configured for this build.");
+  const response = await fetch(`${baseUrl.replace(/\/$/, "")}${path}`, {
+    method: "PATCH",
+    headers: {
+      "content-type": "application/json",
+      "idempotency-key": `${keyPrefix}-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+      ...(await authCredentialHeaders())
+    },
+    body: JSON.stringify(body)
+  });
+  if (!response.ok) {
+    const text = await response.text();
+    const data = text ? JSON.parse(text) as Record<string, unknown> : {};
+    throw new Error(typeof data.message === "string" ? data.message : `Request failed with status ${response.status}.`);
+  }
+}
+
+export async function updateProject(projectId: string, input: {
+  title?: string;
+  status?: "ACTIVE" | "PAUSED" | "COMPLETED" | "ARCHIVED";
+  propagateToWants?: boolean;
+}): Promise<void> {
+  await patchRequest(`/v1/demand/projects/${encodeURIComponent(projectId)}`, input, "project-update");
+}
+
+export type TasteProfileView = {
+  strictnessTier: "chill" | "picky" | "full_raccoon";
+  physics: {
+    vehicle?: "walk" | "bike" | "compact_car" | "suv" | "truck";
+    carryCrew?: "solo" | "partner" | "helpers";
+    stairsTolerance?: "none" | "few_flights" | "any";
+    minCleanability?: string;
+    maxRenovationEffort?: string;
+    allowInsideHomeEntry?: boolean;
+  };
+  homeArea: { areaLabel?: string; latitude?: number; longitude?: number; radiusKm?: number };
+  constitutionRules: Array<{ key: string; value: string; provenance?: string }>;
+  topTags: Array<{ tag: string; pos: number; neg: number }>;
+  hasProfile: boolean;
+};
+
+export async function fetchTasteProfile(): Promise<TasteProfileView> {
+  return request<TasteProfileView>("/v1/demand/taste-profile");
+}
+
+export async function updateTasteProfile(input: {
+  strictnessTier?: "chill" | "picky" | "full_raccoon";
+  physics?: TasteProfileView["physics"];
+  homeArea?: TasteProfileView["homeArea"];
+}): Promise<void> {
+  await patchRequest("/v1/demand/taste-profile", input, "taste");
+}
+
+export type AgentThreadView = {
+  id: string;
+  userId: string;
+  kind?: "general" | "project" | "give";
+  bundleId?: string;
+};
+
+export async function fetchLatestThread(kind?: "general" | "project" | "give", bundleId?: string): Promise<AgentThreadView | undefined> {
+  const params = new URLSearchParams();
+  if (kind) params.set("kind", kind);
+  if (bundleId) params.set("bundleId", bundleId);
+  try {
+    const data = await request<{ thread: AgentThreadView }>(`/v1/agent/chat/threads/latest?${params.toString()}`);
+    return data.thread;
+  } catch {
+    return undefined;
+  }
+}
+
+export type AgentThreadMessageView = {
+  id: string;
+  threadId: string;
+  role: "user" | "assistant";
+  content: string;
+};
+
+export async function fetchThreadMessages(threadId: string, limit = 100): Promise<AgentThreadMessageView[]> {
+  const data = await request<{ messages: AgentThreadMessageView[] }>(`/v1/agent/chat/threads/${encodeURIComponent(threadId)}/messages?limit=${limit}`);
+  return data.messages;
+}
+
+export type ListingDraftView = {
+  title: string;
+  description: string;
+  canonicalCategory: string;
+  subcategory?: string;
+  conditionGrade: "new" | "like_new" | "good" | "fair" | "poor" | "unknown";
+  sizeClass: "hand_carry" | "car_fit" | "truck_required" | "unknown";
+  carryCrew: "one_person" | "two_person" | "crew_or_movers" | "unknown";
+  material?: string;
+  neighborhood?: string;
+  pickupWindowHint?: string;
+  caveats: string[];
+};
+
+export async function draftListingFromPhotos(input: {
+  photoIds: string[];
+  note?: string;
+  neighborhood?: string;
+  latitude?: number;
+  longitude?: number;
+  previousDraft?: ListingDraftView;
+  refinementMessage?: string;
+}): Promise<{ draftId: string; draft: ListingDraftView; photoIds: string[]; extraction: { itemType: string; confidence: number; notes: string; modelCostMicros: number } }> {
+  return request("/v1/supply/commands/draft-listing-from-photos", {
+    method: "POST",
+    idempotencyKey: `draft-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+    body: input
   });
 }

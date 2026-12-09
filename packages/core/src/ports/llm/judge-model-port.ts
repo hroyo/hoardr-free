@@ -79,6 +79,15 @@ export type Tier1BatteryInput = {
    * file state part (`photo_1`…`photo_N`) for image-axis questions.
    */
   modelImages?: { bytes: Uint8Array; mediaType: string }[];
+  /**
+   * Battery lane composition. `ingest` (default) runs the full question set —
+   * integrity nouls included — because scraped listings are anonymous and
+   * untrusted. `client` is the first-party lane: the poster is an accountable
+   * authenticated human and the form controls exchange terms, so scam/payment
+   * integrity nouls are dropped from the spend while extraction and safety
+   * questions run unchanged. One schema, two compositions — never two copies.
+   */
+  lane?: "ingest" | "client";
 };
 
 export type Tier1BatteryUsage = {

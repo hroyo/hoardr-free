@@ -47,7 +47,7 @@ export default function AuthedLayout() {
         contentStyle: { backgroundColor: colorTokens.background }
       }}
     >
-      <Stack.Protected guard={!setupComplete} redirectTo="/wants">
+      <Stack.Protected guard={!setupComplete} redirectTo="/projects">
         <Stack.Screen name="post-onboarding" options={{ headerShown: false, gestureEnabled: false }} />
       </Stack.Protected>
       <Stack.Protected guard={setupComplete} redirectTo="/post-onboarding">

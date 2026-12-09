@@ -1,7 +1,7 @@
 # Plan 13 — Judge, Eval & Catalog Machinery: the cataloger that stays honest
 
 **Status:** complete, merged, and dev-deployed — 2026-12-07. M1–M5 and C1–C5 are implemented, verified, documented, merged to `main`, pushed, and deployed in the dev lane at revision `f11ae676fafd95167453472d7c889ade935dec67` (`f11ae67`). The final live regression backcheck passed 46/46 fixtures with zero mismatches. **Sequencing (founder): this plan executed FIRST of the backend tracks** — before plan 12's scan stream and long before plan 09's theater. Truth machinery before the presentation of truth.
-**Single source of truth:** this file is the complete, self-contained specification for the judge/eval/catalog workstream. It merges and supersedes the earlier judge-eval-machinery draft (deleted) and absorbs the categorization/catalog track in full. If anything conflicts, this file wins; where this file is silent, `ARCHITECTURE.md`, `PRODUCT.md`, and `AGENTS.md` govern.
+**Single source of truth:** this file is the complete, self-contained specification for the judge-machinery/catalog workstream. It merges and supersedes the earlier judge-machinery draft (deleted) and absorbs the categorization/catalog track in full. If anything conflicts, this file wins; where this file is silent, `ARCHITECTURE.md`, `PRODUCT.md`, and `AGENTS.md` govern.
 **Ownership:** `packages/evals/**`, `packages/core/src/domains/judge/**`, `packages/core/src/ports/llm/**`, `apps/api/src/routes/judge.ts`, `apps/api/src/routes/supply.ts` (write-back call sites only), `packages/db/src/schema/{judge,supply}.ts` (additive), `packages/contracts/src/domains/**` (taxonomy + catalog types — declared contract-opening scope), `scripts/lane/` additions. **Zero overlap with plan 11** (no `apps/mobile/**`) and with plan 12 (scan journal instrumentation — this plan does not touch it; if both run concurrently, `judge/service.ts` coordination per §12).
 **Read-only references:** `PRODUCT.md` §1–3 (the exchange, spend ladder, eval principles), `ARCHITECTURE.md` (judge as sole decision authority), `docs/VISION.md` (feed-experience thesis), `plans/archive/03-judge-evals.md` (historical wave-1 brief).
 
@@ -16,7 +16,7 @@ Two structural gaps block that thesis today:
 1. **The judge is a bouncer, not a cataloger.** It answers one question — in/out — and throws the rest of what it learns into unqueried JSON blobs. But you cannot build "stuff you didn't know you needed" if the database doesn't know what things *are*. Serendipity, bundles ("4/5 sourced" project wants), collections, facets — all require inventory that is *composable*, and composability requires structured extraction projected into queryable shape.
 2. **There is no machinery for changing the judge safely.** `promotedPolicy()` (`packages/core/src/domains/judge/service.ts:312-321`) is a hardcoded fake: every judge run "ensures" a version-1 row with constants compiled into the binary. The `policy_versions` lifecycle (DRAFT → EVALUATING → PROMOTED) exists in schema and is completely unwired. Every judge improvement today is a blind code deploy with no comparison, no shadow evidence, no rollback short of revert.
 
-This plan fixes both as one coherent system: the **judge/eval machinery (JEV)** — the meta-system that keeps the judge honest — and the **catalog substrate** — the extraction/projection layer that makes inventory composable — shipped *through* the machinery as its first real policy evolution. The catalog is the payload; the machinery is what makes shipping it an experiment instead of a gamble.
+This plan fixes both as one coherent system: the **judge machinery** — the lifecycle meta-system that keeps the judge honest — and the **catalog substrate** — the extraction/projection layer that makes inventory composable — shipped *through* the machinery as its first real policy evolution. The catalog is the payload; the machinery is what makes shipping it an experiment instead of a gamble.
 
 ## 2. The production pipeline today — verified end-to-end trace
 
@@ -317,7 +317,7 @@ The executing agent invokes these repo skills at the relevant steps rather than 
 
 Mandate mirroring plan 11's §7d: implementation follows official docs' best practices, not agent intuition. Versions drift — verify against installed packages.
 
-**Judge model usage (the JEV core — most important section):**
+**Judge model usage (the machinery core — most important section):**
 - Vercel AI SDK `generateObject` / structured output: https://ai-sdk.dev/docs/ai-sdk-core/generating-structured-data — schema-constrained generation, enum enforcement, output validation, repair semantics. The enum-constrained taxonomy depends on exact behavior here.
 - AI SDK agents/prompting patterns: https://ai-sdk.dev/docs/ai-sdk-core/tools-and-tool-calling — why the battery uses zero tools (already correct; keep it that way).
 - Untrusted-input handling: the existing `wrapUntrusted` delimiter pattern in `ports/llm` is the standard — any new prompt field goes through it. AI SDK prompt construction: https://ai-sdk.dev/docs/ai-sdk-core/prompts

@@ -262,6 +262,31 @@ export const TIER1_JEV_QUESTIONS = {
  * from a single item.
  */
 const MAX_IMAGES = 4;
+/**
+ * Lane composition (one schema, two compositions — never two copies).
+ * Ingest-only questions exist because scraped listings are anonymous and
+ * untrusted: scam bait, payment demands, exchange detection. The first-party
+ * client lane drops them from the spend — the poster is an accountable
+ * authenticated human, the form controls exchange terms, and abuse is a
+ * moderation problem rather than a per-listing detection problem. Safety
+ * vetoes (offers_live_animal) and the entire extraction/friction spine are
+ * core to both lanes.
+ */
+export const INGEST_ONLY_QUESTION_KEYS = new Set([
+  "scam_or_commercial",
+  "requires_payment",
+  "exchange_kind",
+  "scam_wire_transfer",
+  "scam_shipping_or_delivery_fee"
+]);
+
+export function composeTier1Questions(lane: "ingest" | "client"): Record<string, unknown> {
+  if (lane === "ingest") return { ...TIER1_JEV_QUESTIONS };
+  return Object.fromEntries(
+    Object.entries(TIER1_JEV_QUESTIONS).filter(([key]) => !INGEST_ONLY_QUESTION_KEYS.has(key))
+  );
+}
+
 export const TIER1_JEV_IMAGE_QUESTIONS = {
   photo_item_present: noul("The listing photos show a clearly identifiable item being offered — not just bare rooms, street scenes, or a pile where nothing stands out."),
   photo_count_determinable: noul("The number of distinct offered items in the listing photos can be determined."),
@@ -425,24 +450,29 @@ export class JevJudgeModelPort implements JudgeModelPort {
       }))]
       : state;
 
-    const first = await this.decide({ model: this.model as never, state: state as never, questions: TIER1_JEV_QUESTIONS as never });
+    // Text battery and image slice race in parallel — they are independent
+    // evidence channels, and serializing them doubles wall-clock latency for
+    // zero dependency. A failure of the image slice degrades to imageError:
+    // the text battery still lands.
+    const imagePromise = input.modelImages?.length
+      ? this.decide({
+        model: this.model as never,
+        state: imageState as never,
+        questions: TIER1_JEV_IMAGE_QUESTIONS as never,
+        headers: { "TypeSafe-Danger-Zone-Images": "true" }
+      } as never).then((result) => ({ answers: withConfidence(result.answers as Record<string, JevAnswer>, result.providerMetadata), usage: result.usage }), (error: unknown) => ({ error: error instanceof Error ? error.message : String(error) }))
+      : undefined;
+    const first = await this.decide({ model: this.model as never, state: state as never, questions: composeTier1Questions(input.lane ?? "ingest") as never });
     const answers = withConfidence(first.answers as Record<string, JevAnswer>, first.providerMetadata);
     const usage = {
       inputTokens: first.usage?.inputTokens ?? 0,
       outputTokens: first.usage?.outputTokens ?? 0
     };
 
-    // Image slice: supported types through the adapter. A failure degrades
-    // to imageError — the text battery still lands.
     let imageAnswers: Record<string, JevAnswer> | undefined;
     let imageError: string | undefined;
-    if (input.modelImages?.length) {
-      const supported = await this.decide({
-        model: this.model as never,
-        state: imageState as never,
-        questions: TIER1_JEV_IMAGE_QUESTIONS as never,
-        headers: { "TypeSafe-Danger-Zone-Images": "true" }
-      } as never).then((result) => ({ answers: withConfidence(result.answers as Record<string, JevAnswer>, result.providerMetadata), usage: result.usage }), (error: unknown) => ({ error: error instanceof Error ? error.message : String(error) }));
+    if (imagePromise) {
+      const supported = await imagePromise;
       if ("answers" in supported) {
         imageAnswers = Object.keys(supported.answers).length > 0 ? supported.answers : undefined;
         usage.inputTokens += supported.usage?.inputTokens ?? 0;
@@ -489,6 +519,7 @@ export class JevJudgeModelPort implements JudgeModelPort {
       const second = await this.decide({
         model: this.model as never,
         state: imageState as never,
+        headers: { "TypeSafe-Danger-Zone-Images": "true" },
         questions: Object.fromEntries(candidates.map((c) => [
           subtypeKey(c),
           choice([...CatalogTaxonomy[c]], `Within "${c}", which subcategory best describes the item?`)
@@ -538,12 +569,24 @@ export class JevJudgeModelPort implements JudgeModelPort {
     // calibrated replacement (classification_using_confidence) for the
     // removed `evidence_sufficient` self-assessment noul. Unmeasured answers
     // count as the uninformative 0.5 prior; composite = evidence × (1−scam).
-    const spineIds = [
-      "item_kind", "item_condition",
-      "cleanability", "renovation_effort",
-      "size_class", "material", "weight_class"
+    // Spine entries with a companion determinability noul are excluded from
+    // the mean entirely when that noul votes "not determinable": the field is
+    // genuinely unknowable from this listing's evidence, and dragging its
+    // unmeasured 0.5/low confidence into the average punishes legitimate
+    // listings for incompleteness rather than measuring extraction quality.
+    const spine: Array<readonly [string, string | undefined]> = [
+      ["item_kind", "item_identifiable"],
+      ["item_condition", undefined],
+      ["cleanability", undefined],
+      ["renovation_effort", undefined],
+      ["size_class", "size_determinable"],
+      ["material", "material_identifiable"],
+      ["weight_class", undefined]
     ];
-    const evidenceP = spineIds.reduce((sum, id) => sum + (answers[id]?.confidence ?? 0.5), 0) / spineIds.length;
+    const measured = spine.filter(([, gate]) => gate === undefined || decided(answers[gate]) !== false);
+    const evidenceP = measured.length === 0
+      ? 0.5
+      : measured.reduce((sum, [id]) => sum + (answers[id]?.confidence ?? 0.5), 0) / measured.length;
     const confidence = Math.min(1, Math.max(0, evidenceP * (1 - scamP)));
 
     const scamNouls: Array<[string, string]> = [
@@ -555,7 +598,15 @@ export class JevJudgeModelPort implements JudgeModelPort {
 
     // Pixel-backed condition wins over the text-only score when the image
     // slice ran — the ablation showed condition is the known text weakness.
-    const conditionLevel = scoreLevel(raw.imageAnswers?.["photo_item_condition"], CONDITION_LABELS) ?? scoreLevel(answers["item_condition"], CONDITION_LABELS);
+    // The override is gated, not blind: the presence noul must affirm an item
+    // strongly (a marginal 0.51 read must not overwrite confident text), and
+    // the photo condition answer itself must clear the confidence floor.
+    const photoPresenceP = bool(raw.imageAnswers?.["photo_item_present"]);
+    const photoCondition = photoPresenceP !== undefined && photoPresenceP >= 0.7
+      && (raw.imageAnswers?.["photo_item_condition"]?.confidence ?? 1) >= LOW_CONFIDENCE
+      ? scoreLevel(raw.imageAnswers?.["photo_item_condition"], CONDITION_LABELS)
+      : undefined;
+    const conditionLevel = photoCondition ?? scoreLevel(answers["item_condition"], CONDITION_LABELS);
 
     const catalog = emptyTier1CatalogExtraction(itemType);
     // Companion-noul gate: a determinable=false vote reports the honest

@@ -54,6 +54,28 @@ const updateTasteProfileInputSchema = z.object({
   note: z.string().max(500).optional().describe("The human's stated reason for this correction, recorded for provenance.")
 });
 
+const createProjectInputSchema = z.object({
+  title: z.string().min(1).max(120).describe("Short project name, e.g. 'SF Studio Move' or 'Baby Prep'."),
+  goalPrompt: z.string().max(1_000).optional().describe("The human's original brief, verbatim where possible."),
+  items: z.array(z.object({
+    query: z.string().min(1).max(160).describe("One checklist item in plain language, e.g. 'compact desk under 120 cm'."),
+    category: z.string().min(1).max(80).optional()
+  })).min(1).max(24).describe("The proposed checklist — each item becomes a standing want under this project."),
+  areaLabel: z.string().min(1).max(160).optional().describe("Human-readable pickup area, e.g. 'Mission, SF'."),
+  latitude: z.number().min(-90).max(90).optional().describe("Pickup-area latitude. Must be paired with longitude; never geocode."),
+  longitude: z.number().min(-180).max(180).optional().describe("Pickup-area longitude. Must be paired with latitude; never geocode."),
+  radiusKm: z.number().positive().max(500).optional().describe("Pickup radius in kilometers (default 15)."),
+  strictnessTier: z.enum(["chill", "picky", "full_raccoon"]).optional().describe("Project strictness — inherits the human's tier when omitted."),
+  exclusions: z.array(z.string().max(80)).max(12).optional().describe("Project-wide exclusions, e.g. 'no IKEA flatpack'.")
+});
+
+const updateProjectInputSchema = z.object({
+  projectId: z.string().min(1).describe("The project id from create_project or list_projects."),
+  status: z.enum(["ACTIVE", "PAUSED", "COMPLETED", "ARCHIVED"]).optional().describe("Pause/resume propagates to every checklist want as one unit."),
+  title: z.string().min(1).max(120).optional(),
+  exclusions: z.array(z.string().max(80)).max(12).optional().describe("Replaces the project-wide exclusion list.")
+});
+
 const recordMatchFeedbackInputSchema = z.object({
   matchId: z.string().min(1).describe("The Hoardr match id, from check_matches."),
   outcome: z.enum(["passed", "claimed", "dropped_stale"]).describe("The human's decision on this match."),
@@ -252,6 +274,127 @@ export async function declareWantStep(args: z.infer<typeof declareWantInputSchem
     },
     summary: `Want “${want.query}” is ${want.status.toLowerCase()}. Hoardr will evaluate new inventory against it; use check_matches before telling the human anything is available.`,
     presentationInstructions: "Confirm the want in one short sentence, including its location radius if one was set. Do not imply that any item has been found or claimed yet.",
+    resultCount: 1
+  };
+}
+
+export async function createProjectStep(args: z.infer<typeof createProjectInputSchema>, options?: ToolExecutionOptions) {
+  "use step";
+
+  const context = requireContext(options);
+  await emitStatus(context.turnId, "Building your project");
+  const input = {
+    title: args.title,
+    goalPrompt: args.goalPrompt ?? "",
+    strictnessTier: args.strictnessTier ?? "picky" as const,
+    items: args.items,
+    ...(args.areaLabel ? { areaLabel: args.areaLabel } : {}),
+    ...(args.latitude !== undefined ? { latitude: args.latitude } : {}),
+    ...(args.longitude !== undefined ? { longitude: args.longitude } : {}),
+    ...(args.radiusKm !== undefined ? { radiusKm: args.radiusKm } : {}),
+    ...(args.exclusions ? { constraintsJson: { exclusions: args.exclusions } } : {})
+  };
+  const result = await getApiServices().runDomainCommand({
+    callerScope: context.userId,
+    commandName: "demand.createProject",
+    idempotencyKey: deterministicIdempotencyKey("agent-chat-create-project", context.userId, { title: args.title, items: args.items }),
+    commandInput: input,
+    eventType: "demand.project_created",
+    eventPayload: (response) => ({
+      projectId: (response.project as { id: string }).id,
+      userId: context.userId,
+      itemCount: (response.wants as unknown[]).length,
+      occurredAt: new Date().toISOString()
+    }),
+    execute: async (tx) => {
+      const created = await tx.demand.createProject(context.userId, input);
+      for (const want of created.wants) {
+        const matches = await tx.demand.matchWantAgainstActiveListings(want);
+        for (const match of matches.slice(0, 5)) {
+          await tx.demand.markMatchAlerted(match.id);
+          await tx.ledger.notify({
+            userId: context.userId,
+            type: "demand.match_alerted",
+            title: "New match found",
+            body: match.worthExplanation,
+            dataJson: { matchId: match.id, listingId: match.listingId, wantId: want.id }
+          });
+        }
+      }
+      return { project: created.project as unknown as Record<string, unknown>, wants: created.wants as unknown as Record<string, unknown>[] };
+    }
+  });
+  const project = result.response.project as { id: string; title: string };
+  const wants = result.response.wants as Array<{ id: string; query: string; status: string }>;
+  return {
+    project: { id: project.id, title: project.title, itemCount: wants.length },
+    items: wants.map((want) => ({ id: want.id, query: want.query, status: want.status })),
+    summary: `Project “${project.title}” created with ${wants.length} checklist item${wants.length === 1 ? "" : "s"} — each is now a standing want sharing the project brief. Use check_matches before telling the human anything is available.`,
+    presentationInstructions: "Confirm the project and read back the checklist compactly. Point the human at the Projects tab for the workspace. Never imply items are already found or claimed.",
+    resultCount: wants.length
+  };
+}
+
+export async function listProjectsStep(_args: Record<string, never>, options?: ToolExecutionOptions) {
+  "use step";
+
+  const context = requireContext(options);
+  const projects = await getApiServices().demand.listProjectsForUser(context.userId);
+  const summaries = [];
+  for (const project of projects) {
+    const wants = await getApiServices().demand.listProjectWants(context.userId, project.id) ?? [];
+    summaries.push({
+      id: project.id,
+      title: project.title,
+      status: project.status,
+      totalItems: wants.length,
+      filledItems: wants.filter((want) => want.status === "FILLED").length,
+      items: wants.map((want) => ({ id: want.id, query: want.query, status: want.status }))
+    });
+  }
+  return {
+    projects: summaries,
+    summary: summaries.length === 0
+      ? "No projects yet. When the human describes a life chapter (moving, new baby, workshop), propose building one with create_project."
+      : `${summaries.length} project${summaries.length === 1 ? "" : "s"}: ${summaries.map((entry) => `“${entry.title}” ${entry.filledItems}/${entry.totalItems}`).join(", ")}.`,
+    presentationInstructions: "Summarize progress compactly per project. Offer to add items, cross things off, or pause — never edit the checklist silently.",
+    resultCount: summaries.length
+  };
+}
+
+export async function updateProjectStep(args: z.infer<typeof updateProjectInputSchema>, options?: ToolExecutionOptions) {
+  "use step";
+
+  const context = requireContext(options);
+  await emitStatus(context.turnId, "Updating your project");
+  const input = {
+    ...(args.status ? { status: args.status } : {}),
+    ...(args.title ? { title: args.title } : {}),
+    ...(args.exclusions ? { constraintsJson: { exclusions: args.exclusions } } : {}),
+    propagateToWants: true
+  };
+  const result = await getApiServices().runDomainCommand({
+    callerScope: context.userId,
+    commandName: "demand.updateProject",
+    idempotencyKey: deterministicIdempotencyKey("agent-chat-update-project", context.userId, { projectId: args.projectId, ...input }),
+    commandInput: { projectId: args.projectId, ...input },
+    eventType: "demand.project_updated",
+    eventPayload: () => ({ projectId: args.projectId, occurredAt: new Date().toISOString() }),
+    execute: async (tx) => ({ project: await tx.demand.updateProject(context.userId, args.projectId, input) as unknown as Record<string, unknown> | undefined })
+  });
+  const project = result.response.project as { title?: string; status?: string } | undefined;
+  if (!project) {
+    return {
+      error: "Project not found.",
+      summary: "No project with that id belongs to this human.",
+      presentationInstructions: "Say the project was not found and offer list_projects.",
+      resultCount: 0
+    };
+  }
+  return {
+    project,
+    summary: `Project “${project.title ?? args.projectId}” updated${args.status ? ` — now ${args.status.toLowerCase()}, propagated to every checklist item` : ""}.`,
+    presentationInstructions: "Confirm the change in one sentence, including the propagation to checklist items when status changed.",
     resultCount: 1
   };
 }
@@ -538,6 +681,21 @@ export const agentChatTools = {
     description: "Records the human's decision on a match (passed / claimed / dropped_stale) with an optional reason. Reasons teach the taste ledger where the miss was: style, physics, condition, or saturation.",
     inputSchema: recordMatchFeedbackInputSchema,
     execute: recordMatchFeedbackStep
+  },
+  create_project: {
+    description: "Creates a project — a life-chapter hunt (moving, new baby, workshop) bundling a checklist of standing wants under one shared brief: area, radius, strictness, exclusions. Use when the human describes a multi-item chapter, after confirming the checklist with them.",
+    inputSchema: createProjectInputSchema,
+    execute: createProjectStep
+  },
+  list_projects: {
+    description: "Lists the human's projects with per-item checklist status. Use before updating a project or when the human asks how a life-chapter hunt is going.",
+    inputSchema: z.object({}),
+    execute: listProjectsStep
+  },
+  update_project: {
+    description: "Pauses, resumes, completes, archives, or retitles a project. Pause/resume propagates to every checklist want as one unit.",
+    inputSchema: updateProjectInputSchema,
+    execute: updateProjectStep
   }
 };
 

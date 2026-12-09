@@ -571,8 +571,21 @@ export function mergeTier1Answers(deterministic: TypedJudgeAnswers, model: Tier1
   };
 }
 
+/** Measured output of the draft-time client-lane battery — the first-party
+ * lane's server-side extraction handoff. Persisted by the draft endpoint,
+ * consumed once at post time; never client-supplied. */
+export type JudgePriorExtraction = {
+  catalog: Record<string, unknown>;
+  confidence: number;
+  conditionGrade?: string;
+  offersLiveAnimal?: boolean;
+  hazardSignals?: string[];
+  notes?: string;
+};
+
 export type JudgePipelineTier1 =
   | { status: "completed"; usage: Tier1BatteryUsage }
+  | { status: "deferred_to_draft" }
   | { status: "skipped_veto" }
   | { status: "skipped_insufficient_evidence" }
   | { status: "skipped_cost_breaker"; spentMicros: number }
@@ -678,9 +691,9 @@ export class JudgeService {
     };
   }
 
-  async judgeListing(listing: Listing, input: { policyVersionId?: string; recompute?: boolean } = {}): Promise<{ verdict: JudgeVerdictRecord; receipt: JudgeReceiptRecord; replayed: boolean }> {
+  async judgeListing(listing: Listing, input: { policyVersionId?: string; recompute?: boolean; lane?: "ingest" | "client"; priorExtraction?: JudgePriorExtraction } = {}): Promise<{ verdict: JudgeVerdictRecord; receipt: JudgeReceiptRecord; replayed: boolean }> {
     const { policy, config, failure } = await this.resolveProductionPolicy();
-    return this.judgeListingWithResolvedPolicy(listing, { policy, config, failure, policyVersionId: input.policyVersionId ?? policy.id, recompute: input.recompute === true });
+    return this.judgeListingWithResolvedPolicy(listing, { policy, config, failure, policyVersionId: input.policyVersionId ?? policy.id, recompute: input.recompute === true, ...(input.lane ? { lane: input.lane } : {}), ...(input.priorExtraction ? { priorExtraction: input.priorExtraction } : {}) });
   }
 
   /** Judge under an explicit candidate policy. Used by async shadow evaluation; never resolves or mutates production policy state. */
@@ -690,7 +703,7 @@ export class JudgeService {
     return this.judgeListingWithResolvedPolicy(listing, { policy, config: parsed.config, policyVersionId: policy.id, yieldOnCostBreaker: input.yieldOnCostBreaker === true });
   }
 
-  private async judgeListingWithResolvedPolicy(listing: Listing, resolution: { policy: PolicyVersion; config: JudgePolicyConfig; failure?: string | undefined; policyVersionId: string; yieldOnCostBreaker?: boolean; recompute?: boolean }): Promise<{ verdict: JudgeVerdictRecord; receipt: JudgeReceiptRecord; replayed: boolean }> {
+  private async judgeListingWithResolvedPolicy(listing: Listing, resolution: { policy: PolicyVersion; config: JudgePolicyConfig; failure?: string | undefined; policyVersionId: string; yieldOnCostBreaker?: boolean; recompute?: boolean; lane?: "ingest" | "client"; priorExtraction?: JudgePriorExtraction }): Promise<{ verdict: JudgeVerdictRecord; receipt: JudgeReceiptRecord; replayed: boolean }> {
     const { policy, config, failure, policyVersionId } = resolution;
     const existing = await this.repository.findVerdict(listing.id, policyVersionId);
     if (existing && resolution.recompute !== true) {
@@ -710,6 +723,29 @@ export class JudgeService {
     } else {
       tier1 = this.tier1WorthCalling(answers, config);
     }
+    // First-party client lane: the battery already ran at draft time over the
+    // exact same pixels — re-running it here is pure double-pay. The measured
+    // extraction seeds the typed answers as if tier-1 had just completed
+    // (it did — earlier, in the draft session), tier-0 deterministic integrity
+    // (injection regex, payment-language coherence) still runs above on the
+    // final human-edited text, and the spend at post time is zero.
+    if (!tier1 && resolution.lane === "client" && resolution.priorExtraction) {
+      const prior = resolution.priorExtraction;
+      answers = mergeTier1Answers(answers, {
+        conditionGrade: (prior.conditionGrade ?? "unknown") as "unknown" | "new" | "like_new" | "good" | "fair" | "poor",
+        confidence: prior.confidence,
+        evidenceSufficient: true,
+        injectionAttempt: false,
+        offersLiveAnimal: prior.offersLiveAnimal ?? false,
+        paymentRequired: false,
+        scamSignals: [],
+        hazardSignals: prior.hazardSignals ?? [],
+        junkSignals: [],
+        notes: prior.notes ?? "Extraction deferred to the draft-time battery (first-party lane).",
+        catalog: prior.catalog as never
+      });
+      tier1 = { status: "deferred_to_draft" };
+    }
     if (!tier1) {
       const dayStart = new Date(this.now());
       dayStart.setUTCHours(0, 0, 0, 0);
@@ -722,6 +758,7 @@ export class JudgeService {
         try {
           const modelImages = await this.modelImagesProvider?.(listing).catch(() => undefined);
           const result = await this.modelPort().runTier1Battery({
+            ...(resolution.lane ? { lane: resolution.lane } : {}),
             listingId: listing.id,
             title: listing.title,
             description: listing.description,
@@ -756,7 +793,7 @@ export class JudgeService {
 
     // The model never decides — but a KEEPER requires completed Tier-1 confirmation.
     // Deterministic-only outcomes (breaker tripped, degradation, skipped tiers) cap at needs_review.
-    if (decision.verdict === "keeper" && config.requireTier1ForKeeper !== false && tier1?.status !== "completed") {
+    if (decision.verdict === "keeper" && config.requireTier1ForKeeper !== false && tier1?.status !== "completed" && tier1?.status !== "deferred_to_draft") {
       decision = {
         ...decision,
         verdict: "needs_review",

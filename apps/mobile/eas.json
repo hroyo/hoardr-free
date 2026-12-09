@@ -9,9 +9,6 @@
       "distribution": "internal",
       "environment": "development",
       "channel": "development",
-      "ios": {
-        "appleTeamId": "M3P834CUG2"
-      },
       "env": {
         "HOARDR_NATIVE_PROFILE": "development",
         "EXPO_PUBLIC_HOARDR_LANE": "dev",
@@ -26,8 +23,7 @@
       "environment": "development",
       "channel": "development",
       "ios": {
-        "simulator": true,
-        "appleTeamId": "M3P834CUG2"
+        "simulator": true
       },
       "env": {
         "HOARDR_NATIVE_PROFILE": "development",
@@ -41,9 +37,6 @@
       "autoIncrement": true,
       "environment": "production",
       "channel": "production",
-      "ios": {
-        "appleTeamId": "M3P834CUG2"
-      },
       "env": {
         "HOARDR_NATIVE_PROFILE": "production",
         "EXPO_PUBLIC_HOARDR_LANE": "prod",
@@ -54,6 +47,10 @@
     }
   },
   "submit": {
-    "production": {}
+    "production": {
+      "ios": {
+        "appleTeamId": "M3P834CUG2"
+      }
+    }
   }
 }

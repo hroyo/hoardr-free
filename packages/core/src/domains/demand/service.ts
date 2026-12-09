@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { MandateSchema, type Listing, type Match, type Want } from "@hoardr/contracts";
+import { MandateSchema, type CreateProjectInput, type Listing, type Match, type ProjectConstraints, type UpdateProjectInput, type Want, type WantBundle } from "@hoardr/contracts";
 import { createGatewayEmbeddingPort, embeddingTextForListing, embeddingTextForWant } from "../../read-models/demand-embeddings.js";
 import {
   getListingEmbeddingState,
@@ -54,6 +54,7 @@ export type DeclareWantServiceInput = {
   longitude?: number | undefined;
   radiusKm?: number | undefined;
   mandateJson?: Record<string, unknown> | undefined;
+  bundleId?: string | undefined;
 };
 
 export type DemandWantDetails = {
@@ -101,6 +102,14 @@ export type DemandRepository = {
   listMatchesForUser(userId: string, limit: number): Promise<MatchWithContext[]>;
   getTasteProfile(userId: string): Promise<TasteProfileRow | undefined>;
   upsertTasteProfile(profile: TasteProfileRow): Promise<void>;
+  insertWantBundle(bundle: WantBundle): Promise<void>;
+  findWantBundle(id: string): Promise<WantBundle | undefined>;
+  listWantBundlesForUser(userId: string): Promise<WantBundle[]>;
+  updateWantBundle(id: string, patch: Partial<Omit<WantBundle, "id" | "userId" | "createdAt">>): Promise<void>;
+  listWantsForBundle(bundleId: string): Promise<Want[]>;
+  /** Match rows for wants inside one bundle, with listing context — the
+   * project workspace's Picks surface. */
+  listMatchesForBundle(bundleId: string, limit: number): Promise<MatchWithContext[]>;
 };
 
 export type DemandServiceOptions = {
@@ -297,6 +306,7 @@ export class DemandService {
       mandateJson,
       createdAt: now,
       updatedAt: now,
+      ...(input.bundleId ? { bundleId: input.bundleId } : {}),
       ...details
     } as unknown as Want;
     await this.repository.insertWant(want);
@@ -876,5 +886,98 @@ export class DemandService {
     const sql = this.sql();
     if (!sql) return 0;
     return sweepStaleMatches(sql, new Date().toISOString());
+  }
+
+  // ---- Projects (want bundles) — plan 19 ----
+
+  /** Creates the bundle plus its initial checklist wants. Each item becomes
+   * a real ACTIVE want inheriting the project's geo, radius, strictness tier,
+   * and exclusions — the standard match pipeline picks them up with no
+   * project-specific matching machinery. */
+  async createProject(userId: string, input: CreateProjectInput): Promise<{ project: WantBundle; wants: Want[] }> {
+    const now = new Date().toISOString();
+    const project: WantBundle = {
+      id: `bdl_${randomUUID()}`,
+      userId,
+      title: input.title.trim(),
+      goalPrompt: input.goalPrompt ?? "",
+      status: "ACTIVE",
+      ...(input.areaLabel?.trim() ? { areaLabel: input.areaLabel.trim() } : {}),
+      ...(input.latitude !== undefined ? { latitude: input.latitude } : {}),
+      ...(input.longitude !== undefined ? { longitude: input.longitude } : {}),
+      radiusKm: input.radiusKm ?? 15,
+      strictnessTier: input.strictnessTier ?? "picky",
+      constraintsJson: input.constraintsJson ?? { exclusions: [] },
+      ...(input.threadId ? { threadId: input.threadId } : {}),
+      createdAt: now,
+      updatedAt: now
+    } as WantBundle;
+    await this.repository.insertWantBundle(project);
+    const exclusions = (project.constraintsJson as ProjectConstraints).exclusions ?? [];
+    const wants: Want[] = [];
+    for (const item of input.items.slice(0, 24)) {
+      const want = await this.declareWant(userId, {
+        query: item.query,
+        ...(item.category ? { category: item.category } : {}),
+        strictnessTier: project.strictnessTier,
+        ...(project.latitude !== undefined ? { latitude: project.latitude } : {}),
+        ...(project.longitude !== undefined ? { longitude: project.longitude } : {}),
+        radiusKm: project.radiusKm,
+        mandateJson: { exclusions },
+        bundleId: project.id
+      });
+      wants.push(want);
+    }
+    return { project, wants };
+  }
+
+  async listProjectsForUser(userId: string): Promise<WantBundle[]> {
+    return this.repository.listWantBundlesForUser(userId);
+  }
+
+  async getProject(userId: string, projectId: string): Promise<WantBundle | undefined> {
+    const project = await this.repository.findWantBundle(projectId);
+    return project && project.userId === userId ? project : undefined;
+  }
+
+  async listProjectWants(userId: string, projectId: string): Promise<Want[] | undefined> {
+    const project = await this.getProject(userId, projectId);
+    if (!project) return undefined;
+    return this.repository.listWantsForBundle(projectId);
+  }
+
+  async listProjectMatches(userId: string, projectId: string, limit = 60): Promise<MatchWithContext[] | undefined> {
+    const project = await this.getProject(userId, projectId);
+    if (!project) return undefined;
+    return this.repository.listMatchesForBundle(projectId, limit);
+  }
+
+  async updateProject(userId: string, projectId: string, input: UpdateProjectInput): Promise<WantBundle | undefined> {
+    const project = await this.getProject(userId, projectId);
+    if (!project) return undefined;
+    const patch: Partial<Omit<WantBundle, "id" | "userId" | "createdAt">> = { updatedAt: new Date().toISOString() };
+    if (input.title !== undefined) patch.title = input.title.trim();
+    if (input.status !== undefined) patch.status = input.status;
+    if (input.areaLabel !== undefined) patch.areaLabel = input.areaLabel;
+    if (input.latitude !== undefined) patch.latitude = input.latitude;
+    if (input.longitude !== undefined) patch.longitude = input.longitude;
+    if (input.radiusKm !== undefined) patch.radiusKm = input.radiusKm;
+    if (input.strictnessTier !== undefined) patch.strictnessTier = input.strictnessTier;
+    if (input.constraintsJson !== undefined) patch.constraintsJson = input.constraintsJson;
+    await this.repository.updateWantBundle(projectId, patch);
+    // Pause/resume/archive propagate to child wants so the match engine stops
+    // or resumes working them as one unit. COMPLETED/ARCHIVED withdraw nothing
+    // — filled stays filled, active items pause rather than vanish.
+    if (input.propagateToWants && (input.status === "PAUSED" || input.status === "ACTIVE" || input.status === "COMPLETED" || input.status === "ARCHIVED")) {
+      const childWants = await this.repository.listWantsForBundle(projectId);
+      for (const want of childWants) {
+        if (input.status === "PAUSED" && want.status === "ACTIVE") {
+          await this.updateWantStatus(userId, want.id, "PAUSED");
+        } else if (input.status === "ACTIVE" && want.status === "PAUSED") {
+          await this.updateWantStatus(userId, want.id, "ACTIVE");
+        }
+      }
+    }
+    return this.repository.findWantBundle(projectId);
   }
 }

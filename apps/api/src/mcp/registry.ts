@@ -566,6 +566,168 @@ export function createWave0McpHandler(verifyToken: typeof verifyMcpToken = verif
         });
       }
     );
+
+    server.registerTool(
+      "create_project",
+      {
+        title: "Create a project",
+        description: "Creates a project — a life-chapter hunt (moving, new baby, workshop) bundling a checklist of standing wants under one shared brief: area, radius, strictness, exclusions. Use when the human describes a multi-item chapter, after confirming the checklist with them. This does not claim items.",
+        inputSchema: {
+          title: z.string().min(1).max(120).describe("Short project name, e.g. 'SF Studio Move'."),
+          goalPrompt: z.string().max(1_000).optional().describe("The human's original brief."),
+          items: z.array(z.object({
+            query: z.string().min(1).max(160),
+            category: z.string().min(1).max(80).optional()
+          })).min(1).max(24),
+          areaLabel: z.string().min(1).max(160).optional(),
+          latitude: z.number().min(-90).max(90).optional().describe("Must pair with longitude; never geocode."),
+          longitude: z.number().min(-180).max(180).optional().describe("Must pair with latitude; never geocode."),
+          radiusKm: z.number().positive().max(500).optional(),
+          strictnessTier: z.enum(["chill", "picky", "full_raccoon"]).optional(),
+          exclusions: z.array(z.string().max(80)).max(12).optional()
+        },
+        annotations: { readOnlyHint: false, idempotentHint: false, destructiveHint: false },
+        scopeChallenge: requireMcpScopes(MCP_TOOL_REQUIRED_SCOPES.create_project)
+      },
+      async (args, ctx) => {
+        const userId = demandUserId(ctx);
+        const input = {
+          title: args.title,
+          goalPrompt: args.goalPrompt ?? "",
+          strictnessTier: args.strictnessTier ?? "picky" as const,
+          items: args.items,
+          ...(args.areaLabel ? { areaLabel: args.areaLabel } : {}),
+          ...(args.latitude !== undefined ? { latitude: args.latitude } : {}),
+          ...(args.longitude !== undefined ? { longitude: args.longitude } : {}),
+          ...(args.radiusKm !== undefined ? { radiusKm: args.radiusKm } : {}),
+          ...(args.exclusions ? { constraintsJson: { exclusions: args.exclusions } } : {})
+        };
+        const result = await getApiServices().runDomainCommand({
+          callerScope: userId,
+          commandName: "demand.createProject",
+          idempotencyKey: deterministicIdempotencyKey("mcp-create-project", userId, { title: args.title, items: args.items }),
+          commandInput: input,
+          eventType: "demand.project_created",
+          eventPayload: (response) => ({
+            projectId: (response.project as { id: string }).id,
+            userId,
+            itemCount: (response.wants as unknown[]).length,
+            occurredAt: new Date().toISOString()
+          }),
+          execute: async (tx) => {
+            const created = await tx.demand.createProject(userId, input);
+            for (const want of created.wants) {
+              const matches = await tx.demand.matchWantAgainstActiveListings(want);
+              for (const match of matches.slice(0, 5)) {
+                await tx.demand.markMatchAlerted(match.id);
+                await tx.ledger.notify({
+                  userId,
+                  type: "demand.match_alerted",
+                  title: "New match found",
+                  body: match.worthExplanation,
+                  dataJson: { matchId: match.id, listingId: match.listingId, wantId: want.id }
+                });
+              }
+            }
+            return { project: created.project as unknown as Record<string, unknown>, wants: created.wants as unknown as Record<string, unknown>[] };
+          }
+        });
+        const project = result.response.project as { id: string; title: string };
+        const wants = result.response.wants as Array<{ id: string; query: string; status: string }>;
+        const output = {
+          project: { id: project.id, title: project.title, itemCount: wants.length },
+          items: wants.map((want) => ({ id: want.id, query: want.query, status: want.status })),
+          summary: `Project “${project.title}” created with ${wants.length} checklist item${wants.length === 1 ? "" : "s"} — each is now a standing want sharing the project brief. Use check_matches before telling the human anything is available.`,
+          presentationInstructions: "Confirm the project and read back the checklist compactly. Never imply items are already found or claimed.",
+          resultCount: wants.length
+        };
+        return toolResult(output);
+      }
+    );
+
+    server.registerTool(
+      "list_projects",
+      {
+        title: "List projects",
+        description: "Lists the authenticated human's projects with per-item checklist status. Use before updating a project or when the human asks how a life-chapter hunt is going.",
+        annotations: { readOnlyHint: true, idempotentHint: true },
+        scopeChallenge: requireMcpScopes(MCP_TOOL_REQUIRED_SCOPES.list_projects)
+      },
+      async (ctx) => {
+        const userId = demandUserId(ctx);
+        const projects = await getApiServices().demand.listProjectsForUser(userId);
+        const summaries = [];
+        for (const project of projects) {
+          const wants = await getApiServices().demand.listProjectWants(userId, project.id) ?? [];
+          summaries.push({
+            id: project.id,
+            title: project.title,
+            status: project.status,
+            totalItems: wants.length,
+            filledItems: wants.filter((want) => want.status === "FILLED").length,
+            items: wants.map((want) => ({ id: want.id, query: want.query, status: want.status }))
+          });
+        }
+        const output = {
+          projects: summaries,
+          summary: summaries.length === 0
+            ? "No projects yet. When the human describes a life chapter (moving, new baby, workshop), propose building one with create_project."
+            : `${summaries.length} project${summaries.length === 1 ? "" : "s"}: ${summaries.map((entry) => `“${entry.title}” ${entry.filledItems}/${entry.totalItems}`).join(", ")}.`,
+          presentationInstructions: "Summarize progress compactly per project. Offer to add items, cross things off, or pause — never edit the checklist silently.",
+          resultCount: summaries.length
+        };
+        return toolResult(output);
+      }
+    );
+
+    server.registerTool(
+      "update_project",
+      {
+        title: "Update a project",
+        description: "Pauses, resumes, completes, archives, or retitles a project. Pause/resume propagates to every checklist want as one unit. This does not claim any matched item.",
+        inputSchema: {
+          projectId: z.string().min(1).describe("The project id from create_project or list_projects."),
+          status: z.enum(["ACTIVE", "PAUSED", "COMPLETED", "ARCHIVED"]).optional(),
+          title: z.string().min(1).max(120).optional(),
+          exclusions: z.array(z.string().max(80)).max(12).optional()
+        },
+        annotations: { readOnlyHint: false, idempotentHint: true, destructiveHint: false },
+        scopeChallenge: requireMcpScopes(MCP_TOOL_REQUIRED_SCOPES.update_project)
+      },
+      async (args, ctx) => {
+        const userId = demandUserId(ctx);
+        const input = {
+          ...(args.status ? { status: args.status } : {}),
+          ...(args.title ? { title: args.title } : {}),
+          ...(args.exclusions ? { constraintsJson: { exclusions: args.exclusions } } : {}),
+          propagateToWants: true
+        };
+        const result = await getApiServices().runDomainCommand({
+          callerScope: userId,
+          commandName: "demand.updateProject",
+          idempotencyKey: deterministicIdempotencyKey("mcp-update-project", userId, { projectId: args.projectId, ...input }),
+          commandInput: { projectId: args.projectId, ...input },
+          eventType: "demand.project_updated",
+          eventPayload: () => ({ projectId: args.projectId, occurredAt: new Date().toISOString() }),
+          execute: async (tx) => ({ project: await tx.demand.updateProject(userId, args.projectId, input) as unknown as Record<string, unknown> | undefined })
+        });
+        const project = result.response.project as { title?: string; status?: string } | undefined;
+        const output = project
+          ? {
+              project,
+              summary: `Project “${project.title ?? args.projectId}” updated${args.status ? ` — now ${args.status.toLowerCase()}, propagated to every checklist item` : ""}.`,
+              presentationInstructions: "Confirm the change in one sentence, including the propagation to checklist items when status changed.",
+              resultCount: 1
+            }
+          : {
+              error: "Project not found.",
+              summary: "No project with that id belongs to this human.",
+              presentationInstructions: "Say the project was not found and offer list_projects.",
+              resultCount: 0
+            };
+        return toolResult(output);
+      }
+    );
   }, {
     serverInfo: { name: "hoardr", version: "0.1.0" },
     telemetry: false

@@ -3,7 +3,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { SymbolView } from "expo-symbols";
 import { fontFamilyTokens, radiusTokens, typeScaleTokens } from "@hoardr/brand";
 import { useColorTokens } from "@hoardr/ui";
-import { isValidE164PhoneNumber, normalizePhoneNumberInput } from "@/lib/phone-number";
+import { formatLocalPhoneNumber, isValidE164PhoneNumber, normalizePhoneNumberInput, sanitizeCountryCode } from "@/lib/phone-number";
 import { ActionButton, ErrorText } from "./controls";
 import { NativeBackButton } from "./native-back-button";
 
@@ -22,17 +22,6 @@ export type PhoneAuthFormProps = {
   onVerify: () => void;
   onEditPhoneNumber: () => void;
 };
-
-function formatLocalPhoneNumber(value: string): string {
-  const digits = value.replace(/\D/g, "").slice(0, 15);
-  if (digits.length <= 3) return digits;
-  if (digits.length <= 6) return `${digits.slice(0, 3)} ${digits.slice(3)}`;
-  return `${digits.slice(0, 3)} ${digits.slice(3, 6)} ${digits.slice(6)}`;
-}
-
-function sanitizeCountryCode(value: string): string {
-  return `+${value.replace(/\D/g, "").slice(0, 4)}`;
-}
 
 export function PhoneAuthForm({
   phoneNumber,

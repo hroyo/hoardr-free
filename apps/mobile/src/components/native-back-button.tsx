@@ -1,5 +1,5 @@
 import { Pressable, Text } from "react-native";
-import { radiusTokens } from "@hoardr/brand";
+import { radiusTokens, sizeTokens } from "@hoardr/brand";
 import { useColorTokens } from "@hoardr/ui";
 
 export type NativeBackButtonProps = {
@@ -15,8 +15,8 @@ export function NativeBackButton({ onPress }: NativeBackButtonProps) {
       accessibilityLabel="Back"
       hitSlop={10}
       style={({ pressed }) => ({
-        width: 44,
-        height: 44,
+        width: sizeTokens.touchTarget,
+        height: sizeTokens.touchTarget,
         borderRadius: radiusTokens.chip,
         alignItems: "center",
         justifyContent: "center",

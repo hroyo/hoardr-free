@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Image, Pressable, ScrollView, Text, TextInput, View, type ScrollViewInstance } from "react-native";
-import { useRouter } from "expo-router";
+import { useLocalSearchParams, useRouter } from "expo-router";
 import { colorTokens, radiusTokens, typeScaleTokens } from "@hoardr/brand";
-import { fetchWants, photoUrl } from "@/lib/api";
+import { fetchLatestThread, fetchThreadMessages, fetchWants, photoUrl } from "@/lib/api";
 import { authCredentialHeaders } from "@/lib/auth-credentials";
 import type { AgentChatMatchCard, AgentChatStreamEvent } from "@/lib/chat-contract";
 import { agentChatApiBaseUrl } from "@/lib/chat-config";
@@ -103,6 +103,9 @@ function ChatMatchCardView({ card, onOpen }: { card: AgentChatMatchCard; onOpen:
 
 export default function AgentChatScreen() {
   const router = useRouter();
+  const params = useLocalSearchParams<{ kind?: string; bundleId?: string; prefill?: string; title?: string }>();
+  const threadKind = params.kind === "project" || params.kind === "give" ? params.kind : "general";
+  const bundleId = params.bundleId || undefined;
   const scrollRef = useRef<ScrollViewInstance | null>(null);
   const activeRequestRef = useRef<AbortController | undefined>(undefined);
   const mountedRef = useRef(true);
@@ -110,7 +113,7 @@ export default function AgentChatScreen() {
   const [wantsCount, setWantsCount] = useState<number>();
   const [threadId, setThreadId] = useState<string>();
   const [messages, setMessages] = useState<ChatMessageView[]>([]);
-  const [draft, setDraft] = useState("");
+  const [draft, setDraft] = useState(params.prefill ?? "");
   const [loadingWants, setLoadingWants] = useState(true);
   const [streaming, setStreaming] = useState(false);
   const [screenError, setScreenError] = useState<string>();
@@ -135,6 +138,28 @@ export default function AgentChatScreen() {
         if (mountedRef.current) setLoadingWants(false);
       });
   }, []);
+
+  // Plan 19 — resume the durable thread for this surface instead of opening
+  // cold. Project threads are scoped to their bundle so each life chapter
+  // keeps its own conversation.
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        const thread = await fetchLatestThread(threadKind, bundleId);
+        if (!thread || cancelled) return;
+        const history = await fetchThreadMessages(thread.id, 100);
+        if (cancelled) return;
+        setThreadId(thread.id);
+        setMessages(history.map((row) => ({ id: row.id, role: row.role, content: row.content, matches: [] })));
+      } catch {
+        // Resume is best-effort; a cold composer beats a blocked one.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [threadKind, bundleId]);
 
   const patchAssistant = useCallback((id: string, update: (message: ChatMessageView) => ChatMessageView) => {
     if (!mountedRef.current) return;
@@ -199,6 +224,7 @@ export default function AgentChatScreen() {
           ...(threadId ? { threadId } : {}),
           clientMessageId,
           message: text,
+          ...(threadId ? {} : { kind: threadKind, ...(bundleId ? { bundleId } : {}) }),
           context: { surface: "mobile_chat" }
         },
         onEvent: (event) => handleStreamEvent(assistantLocalId, event)
@@ -241,7 +267,7 @@ export default function AgentChatScreen() {
             <Pressable onPress={() => router.back()} accessibilityRole="button" style={{ minHeight: 44, justifyContent: "center" }}>
               <Text style={{ color: colorTokens.scanCyan, fontSize: typeScaleTokens.label.size }}>← Back</Text>
             </Pressable>
-            <Text style={{ color: colorTokens.inkMuted, fontSize: typeScaleTokens.caption.size }}>agent chat</Text>
+            <Text style={{ color: colorTokens.inkMuted, fontSize: typeScaleTokens.caption.size }}>{params.title ? `scout · ${params.title}` : threadKind === "give" ? "scout · give" : "agent chat"}</Text>
           </View>
 
           <View style={{ gap: 6 }}>

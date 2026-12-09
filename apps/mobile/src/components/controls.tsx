@@ -65,46 +65,49 @@ export function ActionButton({
 
   return (
     <Animated.View style={[{ alignSelf: fullWidth ? "stretch" : "flex-start" }, activationStyle]}>
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      accessibilityHint={accessibilityHint}
-      accessibilityState={{ disabled: inactive, busy }}
-      disabled={inactive}
-      onPress={onPress}
-      style={({ pressed }) => ({
-        minHeight: 48,
-        alignItems: "center",
-        justifyContent: "center",
-        borderRadius: shape === "pill" ? radiusTokens.chip : radiusTokens.control,
-        paddingHorizontal: 18,
-        paddingVertical: 13,
-        backgroundColor: variant === "filled" ? (inactive ? colorTokens.surfaceRaised : accent) : "transparent",
-        borderWidth: variant === "outline" ? 1 : 0,
-        borderColor: inactive && variant !== "filled" ? colorTokens.borderSubtle : accent,
-        opacity: pressed && !inactive ? 0.78 : 1
-      })}
-    >
-      {busy ? (
-        <ActivityIndicator color={variant === "filled" && tone !== "muted" ? filledTextColor(colorTokens, tone) : accent} />
-      ) : (
-        <Text
-          style={{
-            color: inactive
-              ? colorTokens.inkMuted
-              : variant === "filled" && tone !== "muted"
-                ? filledTextColor(colorTokens, tone)
-                : accent,
-            fontFamily: fontFamilyTokens.brandSans,
-            fontSize: typeScaleTokens.label.size,
-            lineHeight: typeScaleTokens.label.lineHeight,
-            fontWeight: "800"
-          }}
-        >
-          {label}
-        </Text>
-      )}
-    </Pressable>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={label}
+        accessibilityHint={accessibilityHint}
+        accessibilityState={{ disabled: inactive, busy }}
+        disabled={inactive}
+        onPress={onPress}
+        style={({ pressed }) => ({
+          minHeight: 48,
+          alignItems: "center",
+          justifyContent: "center",
+          borderRadius: shape === "pill" ? radiusTokens.chip : radiusTokens.control,
+          paddingHorizontal: 18,
+          paddingVertical: 13,
+          // §9: disabled goes neutral — but busy is work in progress, not a
+          // non-actionable state, so it keeps the accent fill and shows the
+          // paired-foreground spinner on it.
+          backgroundColor: variant === "filled" ? (disabled ? colorTokens.surfaceRaised : accent) : "transparent",
+          borderWidth: variant === "outline" ? 1 : 0,
+          borderColor: disabled && variant !== "filled" ? colorTokens.borderSubtle : accent,
+          opacity: pressed && !inactive ? 0.78 : 1
+        })}
+      >
+        {busy ? (
+          <ActivityIndicator color={disabled ? colorTokens.inkMuted : variant === "filled" && tone !== "muted" ? filledTextColor(colorTokens, tone) : accent} />
+        ) : (
+          <Text
+            style={{
+              color: disabled
+                ? colorTokens.inkMuted
+                : variant === "filled" && tone !== "muted"
+                  ? filledTextColor(colorTokens, tone)
+                  : accent,
+              fontFamily: fontFamilyTokens.brandSans,
+              fontSize: typeScaleTokens.label.size,
+              lineHeight: typeScaleTokens.label.lineHeight,
+              fontWeight: "800"
+            }}
+          >
+            {label}
+          </Text>
+        )}
+      </Pressable>
     </Animated.View>
   );
 }

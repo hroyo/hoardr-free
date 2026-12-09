@@ -10,5 +10,8 @@ export const MCP_TOOL_REQUIRED_SCOPES = {
   browse_local_inventory: ["mcp:read"],
   get_taste_profile: ["mcp:read"],
   update_taste_profile: ["mcp:write"],
-  record_match_feedback: ["mcp:write"]
+  record_match_feedback: ["mcp:write"],
+  create_project: ["mcp:write"],
+  list_projects: ["mcp:read"],
+  update_project: ["mcp:write"]
 } as const;

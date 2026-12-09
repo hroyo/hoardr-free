@@ -110,3 +110,58 @@ export const SearchListingsInputSchema = z.object({
   cursor: z.string().optional()
 });
 export type SearchListingsInput = z.infer<typeof SearchListingsInputSchema>;
+
+// ---- Browse filters + Give drafting — plan 19 ----
+
+/** Tab-1 Finds browse/query surface. `categoryGroup` expands a coarse UI chip
+ * ("furniture") to its spine prefixes ("furniture.*"); facet fields map onto
+ * the catalog projection. Never carries owner identity or precise user data. */
+export const BrowseListingsFilterSchema = z.object({
+  lens: z.enum(["for_you", "fresh"]).default("fresh"),
+  query: z.string().max(200).optional(),
+  categoryGroup: z.string().min(1).max(40).optional(),
+  canonicalCategory: z.string().min(1).max(80).optional(),
+  material: z.string().min(1).max(40).optional(),
+  maxSizeClass: z.enum(["hand_carry", "car_fit", "truck_required"]).optional(),
+  latitude: z.number().min(-90).max(90).optional(),
+  longitude: z.number().min(-180).max(180).optional(),
+  maxDistanceKm: z.number().positive().max(500).optional(),
+  limit: z.number().int().min(1).max(100).optional()
+});
+export type BrowseListingsFilter = z.infer<typeof BrowseListingsFilterSchema>;
+
+export const ListingDraftSchema = z.object({
+  title: z.string().min(1).max(200),
+  description: z.string().max(2_000).default(""),
+  canonicalCategory: z.string().min(1).max(80),
+  subcategory: z.string().min(1).max(80).optional(),
+  conditionGrade: z.enum(["new", "like_new", "good", "fair", "poor", "unknown"]).default("unknown"),
+  sizeClass: z.enum(["hand_carry", "car_fit", "truck_required", "unknown"]).default("unknown"),
+  carryCrew: z.enum(["one_person", "two_person", "crew_or_movers", "unknown"]).default("unknown"),
+  material: z.string().min(1).max(40).optional(),
+  neighborhood: z.string().min(1).max(160).optional(),
+  pickupWindowHint: z.string().max(200).optional(),
+  caveats: z.array(z.string().min(1).max(200)).max(8).default([])
+});
+export type ListingDraft = z.infer<typeof ListingDraftSchema>;
+
+export const DraftFromPhotosInputSchema = z.object({
+  photoIds: z.array(z.string().min(1)).min(1).max(4),
+  note: z.string().max(1_000).optional(),
+  neighborhood: z.string().min(1).max(160).optional(),
+  latitude: z.number().min(-90).max(90).optional(),
+  longitude: z.number().min(-180).max(180).optional(),
+  previousDraft: ListingDraftSchema.optional(),
+  refinementMessage: z.string().min(1).max(1_000).optional()
+});
+export type DraftFromPhotosInput = z.infer<typeof DraftFromPhotosInputSchema>;
+
+export const DraftFromPhotosResultSchema = z.object({
+  /** Server-side draft id — the extraction handoff for the first-party
+   * judge lane. Passed back as `draftId` at post time; never carries
+   * client-supplied extraction. */
+  draftId: z.string().min(1),
+  draft: ListingDraftSchema,
+  assistantReply: z.string().min(1).max(600)
+});
+export type DraftFromPhotosResult = z.infer<typeof DraftFromPhotosResultSchema>;

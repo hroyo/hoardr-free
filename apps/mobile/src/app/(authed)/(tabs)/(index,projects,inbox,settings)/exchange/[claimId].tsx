@@ -331,7 +331,7 @@ export default function ExchangeScreen() {
                       setBusy(true);
                       try {
                         await cancelClaim(exchange.claim.id);
-                        router.replace("/pickups");
+                        router.replace("/inbox");
                       } catch (cause) {
                         setError(cause instanceof Error ? cause.message : "Could not cancel reservation.");
                       } finally {

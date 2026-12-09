@@ -34,3 +34,9 @@ export async function readApproximateArea(): Promise<DeviceArea> {
     longitude: toApproximate(position.coords.longitude)
   };
 }
+
+/** No geocoder in the browser bundle — the typed text still lands as a
+ * name-only want query. */
+export async function findAreaByName(_query: string): Promise<DeviceArea | null> {
+  return null;
+}

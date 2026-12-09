@@ -167,6 +167,10 @@ export const radiusTokens = {
   icon: "platform-squircle"
 } as const;
 
+export const sizeTokens = {
+  touchTarget: 44
+} as const;
+
 export const motionTokens = {
   fastMs: 150,
   baseMs: 200,
@@ -217,6 +221,7 @@ export const brandTokens = {
   colorSchemes: colorTokensByScheme,
   spacing: spacingTokens,
   radii: radiusTokens,
+  sizes: sizeTokens,
   shadowInk: shadowInkToken,
   motion: motionTokens,
   easing: easingTokens,

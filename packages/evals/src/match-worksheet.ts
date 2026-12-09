@@ -1,4 +1,4 @@
-import type { Listing, Match, Want } from "@hoardr/contracts";
+import type { Listing, Match, Want, WantBundle } from "@hoardr/contracts";
 import { DemandService, fulfillmentPhysicalsFromAttrs, type DemandRepository, type MatchWithContext, type TasteProfileRow } from "@hoardr/core";
 import { geoEligible, haversineMeters } from "@hoardr/core/worth";
 import { createSelfAndGiverFulfillmentPort } from "@hoardr/core";
@@ -25,6 +25,7 @@ function memoryRepository(seedListings: Listing[], userId: string, physicsJson: 
   const wants = new Map<string, Want>();
   const matches = new Map<string, Match>();
   const contexts = new Map<string, MatchWithContext>();
+  const bundles = new Map<string, WantBundle>();
   const profiles = new Map<string, TasteProfileRow>();
   profiles.set(userId, { userId, physicsJson, tagWeightsJson: tagWeightsJson as TasteProfileRow["tagWeightsJson"], constitutionJson: {}, signalsJson: [], updatedSignalCursor: null, updatedAt: "2026-01-15T00:00:00.000Z" });
   const repository: DemandRepository = {
@@ -48,7 +49,18 @@ function memoryRepository(seedListings: Listing[], userId: string, physicsJson: 
       return [...contexts.values()].filter((context) => context.want.userId === uid).slice(0, limit);
     },
     async getTasteProfile(uid) { return profiles.get(uid); },
-    async upsertTasteProfile(profile) { profiles.set(profile.userId, profile as never); }
+    async upsertTasteProfile(profile) { profiles.set(profile.userId, profile as never); },
+    async insertWantBundle(bundle) { bundles.set(bundle.id, bundle); },
+    async findWantBundle(id) { return bundles.get(id); },
+    async listWantBundlesForUser(userId) { return [...bundles.values()].filter((bundle) => bundle.userId === userId); },
+    async updateWantBundle(id, patch) {
+      const current = bundles.get(id);
+      if (current) bundles.set(id, { ...current, ...patch });
+    },
+    async listWantsForBundle(bundleId) { return [...wants.values()].filter((value) => value.bundleId === bundleId); },
+    async listMatchesForBundle(bundleId, limit) {
+      return [...contexts.values()].filter((context) => context.want.bundleId === bundleId).slice(0, limit);
+    }
   };
   return { repository, matches, contexts };
 }

@@ -45,7 +45,8 @@
     "ingest:craigslist:prod": "node scripts/lane/run.js prod ingest:craigslist",
     "deploy:api": "node scripts/lane/refuse.js deploy:api",
     "deploy:api:dev": "node scripts/lane/run.js dev deploy:api",
-    "deploy:api:prod": "node scripts/lane/run.js prod deploy:api"
+    "deploy:api:prod": "node scripts/lane/run.js prod deploy:api",
+    "lint": "expo lint"
   },
   "devDependencies": {
     "@modelcontextprotocol/client": "2.4.0",

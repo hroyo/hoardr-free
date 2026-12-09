@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { Hono, type Context } from "hono";
 import { z, ZodError } from "zod";
-import { IngestListingInputSchema, type Listing } from "@hoardr/contracts";
+import { DraftFromPhotosInputSchema, IngestListingInputSchema, type Listing } from "@hoardr/contracts";
 import {
   CRAIGSLIST_SFBAY_FREE_SOURCE_ID,
   CRAIGSLIST_SFBAY_FREE_URL,
@@ -16,10 +16,15 @@ import {
   redactListingForPublic,
   selectCraigslistDetailFetches,
   supplyAutomationConfigFromEnv,
+  browseLocalInventory,
+  sqlExecutorFromRepository,
+  JevJudgeModelPort,
+  generateListingCopy,
   type IngestExternalListingsResult,
   type SupplyAutomationConfig
 } from "@hoardr/core";
 import type { ListingPhoto } from "@hoardr/core";
+import { SqlSupplyRepository } from "../realtime/sql-supply-repository.js";
 import { processListingImage } from "../realtime/image-processor.js";
 import type { AuthVariables } from "../middleware/auth.js";
 import type { TraceVariables } from "../middleware/trace.js";
@@ -39,6 +44,10 @@ const createFirstPartyListingSchema = z.object({
   longitude: z.number().min(-180).max(180).optional(),
   imageKeys: z.array(z.string().min(1)).max(8).default([]),
   photoIds: z.array(z.string().min(1)).max(4).default([]),
+  /** Server-side draft handoff — when present, the first-party judge lane
+   * seeds extraction from the draft-time battery instead of re-paying for
+   * pixels, and the human's edits are captured as calibration corrections. */
+  draftId: z.string().min(1).optional(),
   attributesJson: z.record(z.string(), z.unknown()).default({}),
   freshnessHours: z.number().positive().max(24 * 14).default(72)
 });
@@ -628,6 +637,49 @@ export const supplyRoutes = new Hono<{ Variables: Variables }>()
     if (!hasScope(c, "supply:read")) return forbidden(c, "supply:read");
     const query = c.req.query("query") ?? undefined;
     const limit = Math.min(100, Math.max(1, Number(c.req.query("limit") ?? 20) || 20));
+    // Plan 19 browse facets — when any catalog/lens/distance filter is present
+    // the keeper-only read model (browseLocalInventory) drives instead of the
+    // raw status scan, because the tab-1 Finds surface only ever shows
+    // judge-verified keepers.
+    const lens = c.req.query("lens");
+    const categoryGroup = c.req.query("categoryGroup") ?? undefined;
+    const canonicalCategory = c.req.query("canonicalCategory") ?? undefined;
+    const material = c.req.query("material") ?? undefined;
+    const maxSizeClass = c.req.query("maxSizeClass") ?? undefined;
+    const latitudeParam = c.req.query("latitude");
+    const longitudeParam = c.req.query("longitude");
+    const maxDistanceKmParam = c.req.query("maxDistanceKm");
+    const hasBrowseFilters = Boolean(lens || categoryGroup || canonicalCategory || material || maxSizeClass || maxDistanceKmParam);
+    if (hasBrowseFilters && !query) {
+      const services = getApiServices();
+      const browseInput = {
+        ...(canonicalCategory ? { canonicalCategory } : {}),
+        ...(categoryGroup ? { categoryPrefix: categoryGroup } : {}),
+        ...(material ? { material } : {}),
+        ...(maxSizeClass ? { maxSizeClass } : {}),
+        ...(latitudeParam && longitudeParam ? { latitude: Number(latitudeParam), longitude: Number(longitudeParam) } : {}),
+        ...(maxDistanceKmParam ? { maxDistanceKm: Number(maxDistanceKmParam) } : {})
+      };
+      const sql = sqlExecutorFromRepository(new SqlSupplyRepository(services.client));
+      if (!sql) return c.json({ type: "internal", message: "Browse requires the SQL-backed repository." }, 500);
+      const items = await browseLocalInventory(sql, browseInput, limit);
+      // Hydrate full public listings so the mobile feed keeps its existing
+      // card shape; order follows the read model (newest first).
+      const hydrated: Array<Record<string, unknown>> = [];
+      for (const item of items) {
+        const listing = await services.supply.getListing(item.listingId);
+        if (!listing) continue;
+        hydrated.push({
+          ...publicListing(listing),
+          distanceMeters: item.distanceMeters ?? undefined,
+          conditionGrade: item.conditionGrade,
+          catalogProjection: item.catalogProjection ?? undefined
+        });
+      }
+      const grouped = await photosByListingId(hydrated.map((listing) => listing.id as string));
+      const withPhotoMetadata = hydrated.map((listing) => withPhotos(listing as { id: string } & Record<string, unknown>, grouped));
+      return c.json({ listings: withPhotoMetadata, count: withPhotoMetadata.length, lens: lens ?? "fresh" }, 200);
+    }
     const listings = await getApiServices().supply.searchListings({ ...(query ? { query } : {}), limit });
     const grouped = await photosByListingId(listings.map((listing) => listing.id));
     const withPhotoMetadata = listings.map((listing) => withPhotos(publicListing(listing), grouped));
@@ -732,6 +784,148 @@ export const supplyRoutes = new Hono<{ Variables: Variables }>()
     if (!listing || !publiclyVisible(listing)) return c.json({ type: "domain", code: "LISTING_GONE", message: "Listing not found." }, 404);
     const grouped = await photosByListingId([listing.id]);
     return c.json({ listing: withPhotos(publicListing(listing), grouped) }, 200);
+  })
+  // Plan 19 Slice 2 — snap-to-give drafting. Unattached uploaded photos plus
+  // an optional note run through the same tier-1 JEV battery the judge uses,
+  // so a draft's category/condition/friction vocabulary is the exact vocabulary
+  // the downstream judge + match engine reads. The model drafts; the human
+  // always confirms the post in the UI.
+  .post("/commands/draft-listing-from-photos", async (c) => {
+    if (!hasScope(c, "supply:write")) return forbidden(c, "supply:write");
+    const ownerUserId = humanActorId(c);
+    if (!ownerUserId) return c.json({ type: "untrusted_sender", message: "Listing drafting requires a human session." }, 403);
+    const input = await parseBody(c, DraftFromPhotosInputSchema);
+    if (input instanceof Response) return input;
+    const services = getApiServices();
+
+    // Ownership gate: every photo must belong to the drafting human and be
+    // unattached or attached to one of their own listings — never draft from
+    // someone else's pixels.
+    const photos: ListingPhoto[] = [];
+    for (const photoId of input.photoIds) {
+      const found = await services.supply.findListingPhoto(photoId);
+      if (!found) return c.json({ type: "not_found", message: `Photo ${photoId} not found.` }, 404);
+      if (found.ownerUserId && found.ownerUserId !== ownerUserId) {
+        return c.json({ type: "untrusted_sender", message: "Cannot draft from another user's photo." }, 403);
+      }
+      photos.push(found);
+    }
+
+    // Model-variant bytes — the same <=4-image slice the judge consumes.
+    const images: { bytes: Uint8Array; mediaType: string }[] = [];
+    for (const photo of photos.slice(0, 4)) {
+      const model = photo.variants["model"];
+      if (!model || Math.min(model.width, model.height) < 256) continue;
+      const bytes = await services.storage.getObject(model.key).catch(() => undefined);
+      if (bytes) images.push({ bytes, mediaType: "image/jpeg" });
+    }
+    if (images.length === 0) {
+      return c.json({ type: "invalid_arguments", message: "None of the photos have a model-readable variant yet — retry once processing lands." }, 422);
+    }
+
+    const noteText = [input.note, input.refinementMessage].filter(Boolean).join("\n\n");
+    const battery = await new JevJudgeModelPort().runTier1Battery({
+      // First-party client lane: accountable human, form-controlled exchange —
+      // scam/payment integrity nouls are dropped from the spend; extraction
+      // and safety questions run unchanged (one schema, two compositions).
+      lane: "client",
+      listingId: `draft_${randomUUID()}`,
+      title: input.previousDraft?.title ?? "(untitled draft)",
+      description: noteText || "(no description provided yet)",
+      pricingMode: "free",
+      askPriceCents: 0,
+      hasPhotoEvidence: true,
+      photoCount: photos.length,
+      ...(input.neighborhood ? { neighborhood: input.neighborhood } : {}),
+      modelImages: images
+    });
+
+    const { catalog } = battery.answers;
+    const itemType = catalog.itemType ?? "miscellaneous";
+    const [canonicalCategory, subcategory] = itemType.split(".");
+    const leaf = (subcategory ?? canonicalCategory ?? "item").replaceAll("_", " ");
+    const material = catalog.physical?.material;
+    const materialPrefix = material && material !== "unknown" && material !== "other" ? `${material.replaceAll("_", " ")} ` : "";
+    const templatedTitle = `${materialPrefix}${leaf}`.replace(/^\w/, (ch) => ch.toUpperCase()).slice(0, 200);
+
+    // Cheap copy pass layered on the battery extraction — the battery owns
+    // the measured vocabulary, the copy model only phrases it. Falls back to
+    // the template when the gateway is unreachable; never blocks giving.
+    const copy = await generateListingCopy({
+      images,
+      itemType,
+      conditionGrade: battery.answers.conditionGrade,
+      ...(material ? { material } : {}),
+      ...(catalog.physical?.sizeClass ? { sizeClass: catalog.physical.sizeClass } : {}),
+      ...(catalog.logistics?.carryCrew ? { carryCrew: catalog.logistics.carryCrew } : {}),
+      ...(noteText.trim() ? { note: noteText } : {}),
+      ...(input.neighborhood ? { neighborhood: input.neighborhood } : {})
+    });
+
+    // Refinement: title/description carry over from the previous draft once
+    // the human (or an earlier pass) wrote them — the model drafts, the
+    // human's edits always win over regeneration.
+    const title = input.previousDraft?.title?.trim() && input.previousDraft.title !== "(untitled draft)"
+      ? input.previousDraft.title
+      : copy?.title ?? templatedTitle;
+    const templatedDescription = [
+      noteText.trim(),
+      battery.answers.conditionGrade !== "unknown" ? `Condition: ${battery.answers.conditionGrade.replaceAll("_", " ")}.` : ""
+    ].filter(Boolean).join("\n\n");
+    const description = input.previousDraft?.description?.trim() ? input.previousDraft.description : copy?.description ?? templatedDescription;
+
+    const caveats: string[] = [];
+    if (catalog.friction?.cleanability && catalog.friction.cleanability !== "unknown" && catalog.friction.cleanability !== "wipe_or_dishwasher") {
+      caveats.push(`Cleaning: ${catalog.friction.cleanability.replaceAll("_", " ")}`);
+    }
+    if (catalog.friction?.renovationEffort && catalog.friction.renovationEffort !== "unknown" && catalog.friction.renovationEffort !== "zero_work") {
+      caveats.push(`Needs: ${catalog.friction.renovationEffort.replaceAll("_", " ")}`);
+    }
+    if (battery.answers.scamSignals.length > 0) caveats.push("Review flags: verify before posting");
+
+    const draft = {
+      title,
+      description,
+      canonicalCategory: canonicalCategory ?? "miscellaneous",
+      ...(subcategory ? { subcategory } : {}),
+      conditionGrade: battery.answers.conditionGrade,
+      sizeClass: catalog.physical?.sizeClass ?? "unknown",
+      carryCrew: catalog.logistics?.carryCrew ?? "unknown",
+      ...(material && material !== "unknown" ? { material } : {}),
+      ...(input.neighborhood ? { neighborhood: input.neighborhood } : {}),
+      ...(copy?.pickupWindowHint ? { pickupWindowHint: copy.pickupWindowHint } : {}),
+      caveats: caveats.slice(0, 8)
+    };
+
+    // Server-side extraction handoff (first-party lane): the measured battery
+    // output is persisted keyed to the drafting human and consumed exactly once
+    // at post time — never client-supplied, so nobody can fabricate metadata.
+    const draftId = `drf_${randomUUID()}`;
+    const extractionJson = {
+      catalog: catalog as unknown as Record<string, unknown>,
+      confidence: battery.answers.confidence,
+      conditionGrade: battery.answers.conditionGrade,
+      offersLiveAnimal: battery.answers.offersLiveAnimal,
+      hazardSignals: battery.answers.hazardSignals,
+      notes: battery.answers.notes
+    };
+    await services.client.sql`
+      insert into listing_drafts (id, user_id, photo_ids, extraction_json, draft_json)
+      values (${draftId}, ${ownerUserId}, ${services.client.sql.json(input.photoIds)}, ${services.client.sql.json(extractionJson)}, ${services.client.sql.json(draft)})
+    `;
+
+    return c.json({
+      draftId,
+      draft,
+      photoIds: input.photoIds,
+      extraction: {
+        itemType,
+        confidence: battery.answers.confidence,
+        notes: battery.answers.notes,
+        modelCostMicros: battery.usage.costMicros,
+        ...(copy ? { copyModel: copy.model, copyCostMicros: copy.costMicros } : { copyDegraded: true })
+      }
+    }, 200);
   })
   .post("/commands/upload-photo", async (c) => {
     if (!hasScope(c, "supply:write")) return forbidden(c, "supply:write");
@@ -884,12 +1078,56 @@ export const supplyRoutes = new Hono<{ Variables: Variables }>()
         occurredAt: new Date().toISOString()
       }),
       execute: async (tx) => {
+        const services = getApiServices();
         const created = await tx.supply.createFirstPartyListing(ownerUserId, input);
         const photos = input.photoIds.length > 0
           ? await tx.supply.attachListingPhotos({ photoIds: input.photoIds, listingId: created.id, ownerUserId })
           : [];
         const listing = (await tx.supply.getListing(created.id)) ?? created;
-        const judged = await tx.judge.judgeListing(listing);
+
+        // First-party lane handoff: a server-persisted draft means the battery
+        // already measured these exact pixels at draft time — seed the judge
+        // instead of re-paying, and capture the human's edits as labeled
+        // extraction-quality corrections for the calibration loop.
+        let priorExtraction: Record<string, unknown> | undefined;
+        if (input.draftId) {
+          const rows = await services.client.sql`
+            select id, extraction_json, draft_json from listing_drafts
+            where id = ${input.draftId} and user_id = ${ownerUserId} and consumed_at is null
+            limit 1
+          `;
+          const row = rows[0] as { id: string; extraction_json: Record<string, unknown>; draft_json: Record<string, unknown> } | undefined;
+          if (!row) throw new Error("draft_not_found_or_consumed");
+          priorExtraction = row.extraction_json;
+
+          // Corrections diff — every field the human changed after the model
+          // drafted it is a ground-truth datapoint on extraction quality.
+          const drafted = row.draft_json;
+          const corrections: Record<string, { drafted: unknown; final: unknown }> = {};
+          const compare = (field: string, finalValue: unknown) => {
+            const draftedValue = drafted[field];
+            if (finalValue !== undefined && draftedValue !== undefined && String(draftedValue) !== String(finalValue)) {
+              corrections[field] = { drafted: draftedValue, final: finalValue };
+            }
+          };
+          compare("title", input.title);
+          compare("description", input.description);
+          compare("neighborhood", input.neighborhood);
+          const attrs = input.attributesJson as Record<string, unknown>;
+          for (const field of ["conditionGrade", "canonicalCategory", "subcategory", "sizeClass", "carryCrew", "material"]) {
+            compare(field, attrs[field]);
+          }
+          await services.client.sql`
+            update listing_drafts
+            set corrections_json = ${services.client.sql.json(corrections)}, listing_id = ${listing.id}, consumed_at = now()
+            where id = ${row.id}
+          `;
+        }
+
+        const judged = await tx.judge.judgeListing(listing, {
+          lane: "client",
+          ...(priorExtraction ? { priorExtraction: priorExtraction as never } : {})
+        });
         await tx.supply.writeCatalogProjection(listing.id, catalogProjectionFromVerdict({ verdict: judged.verdict, listing }));
         if (judged.verdict.verdict === "reject") {
           await tx.supply.setListingStatus(listing.id, "REJECTED", { verifiedAt: new Date().toISOString() });

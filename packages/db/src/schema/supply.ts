@@ -101,7 +101,31 @@ export const listingPhotos = pgTable("listing_photos", {
   index("listing_photos_phash_idx").on(table.phash)
 ]);
 
+/**
+ * Server-side listing drafts — the first-party lane's extraction handoff.
+ * The draft endpoint runs the client-lane JEV battery over uploaded photos
+ * and persists the extraction here; at post time the judge seeds from this
+ * row instead of re-paying for pixels. Never client-supplied: the extraction
+ * is written only by the server, keyed to the drafting user, and consumed
+ * exactly once. `correctionsJson` captures the human's edits to the drafted
+ * fields — labeled extraction-quality datapoints for the calibration loop.
+ */
+export const listingDrafts = pgTable("listing_drafts", {
+  id: text("id").primaryKey(),
+  userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  photoIds: jsonb("photo_ids").$type<string[]>().notNull(),
+  extractionJson: jsonb("extraction_json").$type<Record<string, unknown>>().notNull(),
+  draftJson: jsonb("draft_json").$type<Record<string, unknown>>().notNull(),
+  correctionsJson: jsonb("corrections_json").$type<Record<string, unknown>>(),
+  listingId: text("listing_id"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  consumedAt: timestamp("consumed_at", { withTimezone: true })
+}, (table) => [
+  index("listing_drafts_user_idx").on(table.userId, table.createdAt)
+]);
+
 export const supplyTables = {
+  listingDrafts,
   sources,
   rawCaptures,
   listingClusters,

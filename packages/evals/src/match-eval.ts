@@ -1,4 +1,4 @@
-import type { Listing, Match, Want } from "@hoardr/contracts";
+import type { Listing, Match, Want, WantBundle } from "@hoardr/contracts";
 import { DemandService, type DemandRepository, type MatchWithContext, type TasteProfileRow } from "@hoardr/core";
 import { assessWorth, geoEligible, haversineMeters } from "@hoardr/core/worth";
 import { embeddingTextForListing, embeddingTextForWant } from "@hoardr/core/demand-embeddings";
@@ -44,6 +44,7 @@ function memoryRepository(seedListings: Listing[], personaPhysics: MatchCorpusPe
   const wants = new Map<string, Want>();
   const matches = new Map<string, Match>();
   const contexts = new Map<string, MatchWithContext>();
+  const bundles = new Map<string, WantBundle>();
   const profiles = new Map<string, TasteProfileRow>();
   for (const [persona, physicsJson] of Object.entries(personaPhysics)) {
     const userId = `usr_eval_${persona}`;
@@ -82,6 +83,17 @@ function memoryRepository(seedListings: Listing[], personaPhysics: MatchCorpusPe
     async getTasteProfile(userId) { return profiles.get(userId); },
     async upsertTasteProfile(profile) {
       profiles.set(profile.userId, profile as never);
+    },
+    async insertWantBundle(bundle) { bundles.set(bundle.id, bundle); },
+    async findWantBundle(id) { return bundles.get(id); },
+    async listWantBundlesForUser(userId) { return [...bundles.values()].filter((bundle) => bundle.userId === userId); },
+    async updateWantBundle(id, patch) {
+      const current = bundles.get(id);
+      if (current) bundles.set(id, { ...current, ...patch });
+    },
+    async listWantsForBundle(bundleId) { return [...wants.values()].filter((value) => value.bundleId === bundleId); },
+    async listMatchesForBundle(bundleId, limit) {
+      return [...contexts.values()].filter((context) => context.want.bundleId === bundleId).slice(0, limit);
     }
   };
   return { repository, wants, matches };

@@ -202,7 +202,13 @@ describe.skipIf(!RUN_CONTRACT)("demand matching ephemeral Neon contract", () => 
       },
       async listMatchesForUser() { return [] as MatchWithContext[]; },
       async getTasteProfile() { return undefined; },
-      async upsertTasteProfile() { /* contract path — profile writes inert */ }
+      async upsertTasteProfile() { /* contract path — profile writes inert */ },
+      async insertWantBundle() { /* contract path — projects inert */ },
+      async findWantBundle() { return undefined; },
+      async listWantBundlesForUser() { return []; },
+      async updateWantBundle() { undefined; },
+      async listWantsForBundle() { return []; },
+      async listMatchesForBundle() { return []; }
     } satisfies DemandRepository & { sql: typeof sql };
 
     const embeddingPort: EmbeddingPort = {

@@ -8,6 +8,8 @@ export const agentChatStreamRequestSchema = z.object({
   threadId: z.string().min(8).max(160).optional(),
   clientMessageId: z.string().min(1).max(128),
   message: z.string().min(1).max(4_000),
+  kind: z.enum(["general", "project", "give"]).optional(),
+  bundleId: z.string().min(1).max(160).optional(),
   context: z.object({
     surface: z.literal("mobile_chat")
   }).strict()

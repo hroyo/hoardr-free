@@ -478,6 +478,9 @@ export async function readMatchMetadata(
 export type LocalInventoryInput = {
   sinceHours?: number | undefined;
   canonicalCategory?: string | undefined;
+  /** Coarse UI chip prefix — "furniture" matches every "furniture.*" spine
+   * branch. Compatible with canonicalCategory (both must match when both set). */
+  categoryPrefix?: string | undefined;
   material?: string | undefined;
   maxSizeClass?: string | undefined;
   latitude?: number | undefined;
@@ -534,6 +537,7 @@ export async function browseLocalInventory(
     with input as (
       select
         ${input.canonicalCategory ?? null}::text as canonical_category,
+        ${input.categoryPrefix ?? null}::text as category_prefix,
         ${input.material ?? null}::text as material,
         ${maxSizeRank}::integer as max_size_rank,
         ${input.latitude ?? null}::float8 as latitude,
@@ -573,6 +577,7 @@ export async function browseLocalInventory(
       and v.verdict = 'keeper'
       and l.created_at > now() - interval '1 hour' * ${sinceHours}
       and (w.canonical_category is null or l.catalog_projection->>'canonicalCategory' = w.canonical_category)
+      and (w.category_prefix is null or l.catalog_projection->>'canonicalCategory' like w.category_prefix || '.%' or l.catalog_projection->>'canonicalCategory' = w.category_prefix)
       and (w.material is null or l.catalog_projection->'attrs'->>'material' = w.material)
       and (
         w.max_size_rank is null

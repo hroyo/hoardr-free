@@ -17,17 +17,17 @@ export default function AuthedTabsLayout() {
         <NativeTabs.Trigger.Label>Finds</NativeTabs.Trigger.Label>
         <NativeTabs.Trigger.Icon sf={{ default: "house", selected: "house.fill" }} md={{ default: "home", selected: "home" }} />
       </NativeTabs.Trigger>
-      <NativeTabs.Trigger name="(wants)">
-        <NativeTabs.Trigger.Label>Wants</NativeTabs.Trigger.Label>
-        <NativeTabs.Trigger.Icon sf="target" md="track_changes" />
+      <NativeTabs.Trigger name="(projects)">
+        <NativeTabs.Trigger.Label>Projects</NativeTabs.Trigger.Label>
+        <NativeTabs.Trigger.Icon sf={{ default: "folder", selected: "folder.fill" }} md={{ default: "folder", selected: "folder" }} />
       </NativeTabs.Trigger>
-      <NativeTabs.Trigger name="(pickups)">
-        <NativeTabs.Trigger.Label>Pickups</NativeTabs.Trigger.Label>
-        <NativeTabs.Trigger.Icon sf={{ default: "shippingbox", selected: "shippingbox.fill" }} md="inventory_2" />
-      </NativeTabs.Trigger>
-      <NativeTabs.Trigger name="(notifications)">
+      <NativeTabs.Trigger name="(inbox)">
         <NativeTabs.Trigger.Label>Inbox</NativeTabs.Trigger.Label>
-        <NativeTabs.Trigger.Icon sf={{ default: "bell", selected: "bell.fill" }} md="notifications" />
+        <NativeTabs.Trigger.Icon sf={{ default: "tray", selected: "tray.fill" }} md={{ default: "inbox", selected: "inbox" }} />
+      </NativeTabs.Trigger>
+      <NativeTabs.Trigger name="(settings)">
+        <NativeTabs.Trigger.Label>Settings</NativeTabs.Trigger.Label>
+        <NativeTabs.Trigger.Icon sf={{ default: "gearshape", selected: "gearshape.fill" }} md={{ default: "settings", selected: "settings" }} />
       </NativeTabs.Trigger>
     </NativeTabs>
   );

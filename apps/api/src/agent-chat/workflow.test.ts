@@ -59,12 +59,15 @@ describe("agent chat workflow orchestration contract", () => {
     expect(agentChatToolNames.sort()).toEqual([
       "browse_local_inventory",
       "check_matches",
+      "create_project",
       "declare_want",
       "get_scan_stats",
       "get_taste_profile",
+      "list_projects",
       "list_wants",
       "record_match_feedback",
       "search_free_stuff",
+      "update_project",
       "update_taste_profile",
       "update_want",
       "withdraw_want"

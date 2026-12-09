@@ -85,7 +85,13 @@ function memoryRepository(seedListings: Listing[] = []) {
       return [...contexts.values()].filter((context) => context.want.userId === userId).slice(0, limit);
     },
     async getTasteProfile(userId) { return profiles.get(userId); },
-    async upsertTasteProfile(profile) { profiles.set(profile.userId, profile); }
+    async upsertTasteProfile(profile) { profiles.set(profile.userId, profile); },
+    async insertWantBundle() { /* no-op — project tests use the sql path */ },
+    async findWantBundle() { return undefined; },
+    async listWantBundlesForUser() { return []; },
+    async updateWantBundle() { undefined; },
+    async listWantsForBundle() { return []; },
+    async listMatchesForBundle() { return []; }
   };
   return { repository, wants, matches, contexts, profiles };
 }

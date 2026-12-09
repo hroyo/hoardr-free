@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { Hono, type Context } from "hono";
 import { z, ZodError } from "zod";
+import { CreateProjectInputSchema, UpdateProjectInputSchema, UpdateTasteProfileInputSchema } from "@hoardr/contracts";
 import type { AuthVariables } from "../middleware/auth.js";
 import type { TraceVariables } from "../middleware/trace.js";
 import { getApiServices } from "../realtime/composition.js";
@@ -302,5 +303,197 @@ export const demandRoutes = new Hono<{ Variables: Variables }>()
       }
     });
     return c.json({ status: "completed", ...(result.response as Record<string, unknown>), verifiedAt: new Date().toISOString() }, 200);
+  })
+  // ---- Projects (want bundles) — plan 19 Tab 2 ----
+  .get("/projects", async (c) => {
+    if (!hasScope(c, "demand:read")) return forbidden(c, "demand:read");
+    const userId = demandUserId(c);
+    if (!userId) return c.json({ type: "untrusted_sender", message: "Project inspection requires a human session or delegated agent." }, 403);
+    const services = getApiServices();
+    const projects = await services.demand.listProjectsForUser(userId);
+    const summaries = [];
+    for (const project of projects) {
+      const wants = await services.demand.listProjectWants(userId, project.id) ?? [];
+      const matches = await services.demand.listProjectMatches(userId, project.id, 60) ?? [];
+      const activeMatches = matches.filter((row) => row.match.status === "ALERTED" || row.match.status === "CANDIDATE" || row.match.status === "CLAIM_PENDING");
+      const previewPhotos: string[] = [];
+      const listingIds = activeMatches.map((row) => row.listing.id).slice(0, 6);
+      if (listingIds.length > 0) {
+        const photos = await services.supply.listPhotosForListings(listingIds).catch(() => []);
+        for (const photo of photos) {
+          if (previewPhotos.length >= 3) break;
+          const variant = photo.variants["medium"] ?? photo.variants["thumb"] ?? Object.values(photo.variants).find((v) => v);
+          if (!variant) continue;
+          previewPhotos.push(await services.storage.createSignedReadUrl(variant.key, 60 * 60 * 24));
+        }
+      }
+      summaries.push({
+        project,
+        totalItems: wants.length,
+        filledItems: wants.filter((want) => want.status === "FILLED").length,
+        watchingItems: wants.filter((want) => want.status === "ACTIVE").length,
+        activeMatchCount: activeMatches.length,
+        previewPhotos
+      });
+    }
+    return c.json({ projects: summaries, count: summaries.length }, 200);
+  })
+  .post("/projects", async (c) => {
+    if (!hasScope(c, "demand:write")) return forbidden(c, "demand:write");
+    const userId = demandUserId(c);
+    if (!userId) return c.json({ type: "untrusted_sender", message: "Project creation requires a human session or delegated agent." }, 403);
+    const input = await parseBody(c, CreateProjectInputSchema);
+    if (input instanceof Response) return input;
+    const geoError = validateGeoPair(input);
+    if (geoError) return c.json({ type: "invalid_arguments", message: geoError }, 400);
+    const idempotencyKey = c.req.header("idempotency-key") ?? `project-${userId}-${new Date().toISOString().slice(0, 16)}`;
+    const result = await getApiServices().runDomainCommand({
+      callerScope: userId,
+      commandName: "demand.createProject",
+      idempotencyKey,
+      commandInput: input,
+      eventType: "demand.project_created",
+      eventPayload: (response) => ({
+        projectId: (response.project as { id: string }).id,
+        itemCount: (response.wants as unknown[]).length,
+        occurredAt: new Date().toISOString()
+      }),
+      execute: async (tx) => {
+        const created = await tx.demand.createProject(userId, input);
+        // Prime each checklist item against live inventory so the workspace
+        // opens with picks where they already exist.
+        for (const want of created.wants) {
+          const matches = await tx.demand.matchWantAgainstActiveListings(want);
+          for (const match of matches.slice(0, 5)) {
+            await tx.demand.markMatchAlerted(match.id);
+            await tx.ledger.notify({
+              userId,
+              type: "demand.match_alerted",
+              title: "New match found",
+              body: match.worthExplanation,
+              dataJson: { matchId: match.id, listingId: match.listingId, wantId: want.id }
+            });
+          }
+        }
+        return { project: created.project, wants: created.wants };
+      }
+    });
+    return c.json({ status: "completed", ...(result.response as Record<string, unknown>), verifiedAt: new Date().toISOString() }, 200);
+  })
+  .get("/projects/:projectId", async (c) => {
+    if (!hasScope(c, "demand:read")) return forbidden(c, "demand:read");
+    const userId = demandUserId(c);
+    if (!userId) return c.json({ type: "untrusted_sender", message: "Project inspection requires a human session or delegated agent." }, 403);
+    const services = getApiServices();
+    const projectId = c.req.param("projectId");
+    const project = await services.demand.getProject(userId, projectId);
+    if (!project) return c.json({ type: "not_found", message: "Project not found." }, 404);
+    const wants = await services.demand.listProjectWants(userId, projectId) ?? [];
+    const matches = await services.demand.listProjectMatches(userId, projectId, 60) ?? [];
+    // Attach signed photo metadata to each match listing so the Picks grid
+    // renders without a second round trip per card.
+    const listingIds = [...new Set(matches.map((row) => row.listing.id))];
+    const photosByListing = new Map<string, Array<Record<string, unknown>>>();
+    if (listingIds.length > 0) {
+      const photos = await services.supply.listPhotosForListings(listingIds).catch(() => []);
+      for (const photo of photos) {
+        if (!photo.listingId) continue;
+        const variants: Record<string, unknown> = {};
+        for (const [name, variant] of Object.entries(photo.variants)) {
+          if (name === "model") continue;
+          variants[name] = { ...variant, url: await services.storage.createSignedReadUrl(variant.key, 60 * 60 * 24) };
+        }
+        const list = photosByListing.get(photo.listingId) ?? [];
+        list.push({ id: photo.id, position: photo.position, thumbhash: photo.thumbhash, dominantHex: photo.dominantHex, aspectRatio: photo.width / photo.height, variants });
+        photosByListing.set(photo.listingId, list);
+      }
+    }
+    const matchesWithPhotos = matches.map((row) => ({
+      ...row,
+      listing: { ...row.listing, photos: photosByListing.get(row.listing.id) ?? [] },
+      want: publicWant(row.want as unknown as Record<string, unknown>)
+    }));
+    return c.json({ project, wants: wants.map((want) => publicWant(want as unknown as Record<string, unknown>)), matches: matchesWithPhotos }, 200);
+  })
+  .patch("/projects/:projectId", async (c) => {
+    if (!hasScope(c, "demand:write")) return forbidden(c, "demand:write");
+    const userId = demandUserId(c);
+    if (!userId) return c.json({ type: "untrusted_sender", message: "Project updates require a human session or delegated agent." }, 403);
+    const input = await parseBody(c, UpdateProjectInputSchema);
+    if (input instanceof Response) return input;
+    const geoError = validateGeoPair(input);
+    if (geoError) return c.json({ type: "invalid_arguments", message: geoError }, 400);
+    const projectId = c.req.param("projectId");
+    const existing = await getApiServices().demand.getProject(userId, projectId);
+    if (!existing) return c.json({ type: "not_found", message: "Project not found." }, 404);
+    const idempotencyKey = c.req.header("idempotency-key")!;
+    const result = await getApiServices().runDomainCommand({
+      callerScope: userId,
+      commandName: "demand.updateProject",
+      idempotencyKey,
+      commandInput: { projectId, ...input },
+      eventType: "demand.project_updated",
+      eventPayload: () => ({ projectId, occurredAt: new Date().toISOString() }),
+      execute: async (tx) => ({ project: await tx.demand.updateProject(userId, projectId, input) })
+    });
+    return c.json({ status: "completed", ...(result.response as Record<string, unknown>), verifiedAt: new Date().toISOString() }, 200);
+  })
+  // ---- Taste profile — plan 19 Tab 4 Settings ----
+  .get("/taste-profile", async (c) => {
+    if (!hasScope(c, "demand:read")) return forbidden(c, "demand:read");
+    const userId = demandUserId(c);
+    if (!userId) return c.json({ type: "untrusted_sender", message: "Taste profile requires a human session or delegated agent." }, 403);
+    const doc = await getApiServices().demand.getTasteProfile(userId);
+    if (!doc) {
+      return c.json({ strictnessTier: "picky", physics: {}, homeArea: {}, constitutionRules: [], topTags: [], hasProfile: false }, 200);
+    }
+    const { strictnessTier, homeArea, ...physics } = doc.physicsJson as Record<string, unknown> & { strictnessTier?: unknown; homeArea?: unknown };
+    const constitutionRules = Object.entries(doc.constitutionJson)
+      .filter(([, value]) => typeof value === "string")
+      .map(([key, value]) => ({ key, value: value as string }));
+    const topTags = Object.entries(doc.tagWeightsJson)
+      .map(([tag, weight]) => ({ tag, pos: weight.pos, neg: weight.neg }))
+      .sort((a, b) => (b.pos - b.neg) - (a.pos - a.neg))
+      .slice(0, 24);
+    return c.json({
+      strictnessTier: typeof strictnessTier === "string" ? strictnessTier : "picky",
+      physics,
+      homeArea: homeArea && typeof homeArea === "object" ? homeArea : {},
+      constitutionRules,
+      topTags,
+      hasProfile: true
+    }, 200);
+  })
+  .patch("/taste-profile", async (c) => {
+    if (!hasScope(c, "demand:write")) return forbidden(c, "demand:write");
+    const userId = demandUserId(c);
+    if (!userId) return c.json({ type: "untrusted_sender", message: "Taste profile updates require a human session or delegated agent." }, 403);
+    const input = await parseBody(c, UpdateTasteProfileInputSchema);
+    if (input instanceof Response) return input;
+    const physics: Record<string, unknown> = { ...(input.physics ?? {}) };
+    // strictnessTier and homeArea ride inside the physics document — the
+    // ledger store is schemaless there and the settings surface is their
+    // only writer/reader.
+    if (input.strictnessTier !== undefined) physics.strictnessTier = input.strictnessTier;
+    if (input.homeArea !== undefined) physics.homeArea = input.homeArea;
+    const constitution: Record<string, unknown> = {};
+    if (input.setConstitutionRule) constitution[input.setConstitutionRule.key] = input.setConstitutionRule.value;
+    if (input.removeConstitutionRuleKey) constitution[input.removeConstitutionRuleKey] = null;
+    const commandInput = {
+      physics: Object.keys(physics).length > 0 ? physics : undefined,
+      constitution: Object.keys(constitution).length > 0 ? constitution : undefined,
+      note: "settings"
+    };
+    const idempotencyKey = c.req.header("idempotency-key")!;
+    const result = await getApiServices().runDomainCommand({
+      callerScope: userId,
+      commandName: "demand.updateTasteProfile",
+      idempotencyKey,
+      commandInput,
+      eventType: "demand.taste_profile_updated",
+      eventPayload: () => ({ userId, note: "settings", occurredAt: new Date().toISOString() }),
+      execute: async (tx) => ({ profile: await tx.demand.updateTasteProfile(userId, commandInput) })
+    });
+    return c.json({ status: "completed", updated: true, verifiedAt: new Date().toISOString() }, 200);
   });
 

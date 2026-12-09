@@ -3,6 +3,8 @@ import { getApiServices } from "../realtime/composition.js";
 export type AgentChatThreadRow = {
   id: string;
   userId: string;
+  kind?: "general" | "project" | "give" | undefined;
+  bundleId?: string | undefined;
 };
 
 export type AgentChatMessageRow = {
@@ -15,6 +17,8 @@ export type AgentChatMessageRow = {
 export type AgentChatStore = {
   insertThread(thread: AgentChatThreadRow): Promise<boolean>;
   getThread(threadId: string): Promise<AgentChatThreadRow | undefined>;
+  listLatestThreadForUser(userId: string, kind?: "general" | "project" | "give" | undefined, bundleId?: string | undefined): Promise<AgentChatThreadRow | undefined>;
+  listMessages(threadId: string, limit: number): Promise<AgentChatMessageRow[]>;
   insertMessage(message: AgentChatMessageRow): Promise<boolean>;
   getMessage(messageId: string): Promise<AgentChatMessageRow | undefined>;
   updateMessageContent(messageId: string, content: string): Promise<void>;
@@ -36,6 +40,20 @@ export class MemoryAgentChatStore implements AgentChatStore {
   async getThread(threadId: string): Promise<AgentChatThreadRow | undefined> {
     const thread = this.threads.get(threadId);
     return thread ? { ...thread } : undefined;
+  }
+
+  async listLatestThreadForUser(userId: string, kind?: "general" | "project" | "give" | undefined, bundleId?: string | undefined): Promise<AgentChatThreadRow | undefined> {
+    const candidates = [...this.threads.values()].filter((thread) =>
+      thread.userId === userId
+      && (kind === undefined || (thread.kind ?? "general") === kind)
+      && (bundleId === undefined || thread.bundleId === bundleId)
+    );
+    const latest = candidates[candidates.length - 1];
+    return latest ? { ...latest } : undefined;
+  }
+
+  async listMessages(threadId: string, limit: number): Promise<AgentChatMessageRow[]> {
+    return [...this.messages.values()].filter((message) => message.threadId === threadId).slice(-limit).map((message) => ({ ...message }));
   }
 
   async insertMessage(message: AgentChatMessageRow): Promise<boolean> {
@@ -64,18 +82,44 @@ export class MemoryAgentChatStore implements AgentChatStore {
 class PostgresAgentChatStore implements AgentChatStore {
   async insertThread(thread: AgentChatThreadRow): Promise<boolean> {
     const rows = await getApiServices().client.sql`
-      insert into agent_threads (id, user_id) values (${thread.id}, ${thread.userId})
+      insert into agent_threads (id, user_id, kind, bundle_id) values (${thread.id}, ${thread.userId}, ${thread.kind ?? "general"}, ${thread.bundleId ?? null})
       on conflict (id) do nothing
     `;
     return rows.count === 1;
   }
 
   async getThread(threadId: string): Promise<AgentChatThreadRow | undefined> {
-    const rows = await getApiServices().client.sql<Array<{ id: string; user_id: string }>>`
-      select id, user_id from agent_threads where id = ${threadId} limit 1
+    const rows = await getApiServices().client.sql<Array<{ id: string; user_id: string; kind: "general" | "project" | "give"; bundle_id: string | null }>>`
+      select id, user_id, kind, bundle_id from agent_threads where id = ${threadId} limit 1
     `;
     const row = rows[0];
-    return row ? { id: row.id, userId: row.user_id } : undefined;
+    return row ? { id: row.id, userId: row.user_id, kind: row.kind, ...(row.bundle_id ? { bundleId: row.bundle_id } : {}) } : undefined;
+  }
+
+  async listLatestThreadForUser(userId: string, kind?: "general" | "project" | "give" | undefined, bundleId?: string | undefined): Promise<AgentChatThreadRow | undefined> {
+    const rows = await getApiServices().client.sql<Array<{ id: string; user_id: string; kind: "general" | "project" | "give"; bundle_id: string | null }>>`
+      select id, user_id, kind, bundle_id from agent_threads
+      where user_id = ${userId}
+        and (${kind ?? null}::text is null or kind = ${kind ?? "general"})
+        and (${bundleId ?? null}::text is null or bundle_id = ${bundleId ?? null})
+      order by updated_at desc
+      limit 1
+    `;
+    const row = rows[0];
+    return row ? { id: row.id, userId: row.user_id, kind: row.kind, ...(row.bundle_id ? { bundleId: row.bundle_id } : {}) } : undefined;
+  }
+
+  async listMessages(threadId: string, limit: number): Promise<AgentChatMessageRow[]> {
+    const rows = await getApiServices().client.sql<Array<{ id: string; thread_id: string; role: "user" | "assistant"; content: string }>>`
+      select id, thread_id, role, content from (
+        select id, thread_id, role, content, created_at from agent_messages
+        where thread_id = ${threadId}
+        order by created_at desc
+        limit ${limit}
+      ) recent
+      order by created_at asc
+    `;
+    return rows.map((row) => ({ id: row.id, threadId: row.thread_id, role: row.role, content: row.content }));
   }
 
   async insertMessage(message: AgentChatMessageRow): Promise<boolean> {

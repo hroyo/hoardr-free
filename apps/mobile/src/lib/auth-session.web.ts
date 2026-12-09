@@ -7,6 +7,8 @@ export type AuthSessionUser = {
   id: string;
   email: string;
   name?: string;
+  /** E.164 — present when the account was created via phone OTP. */
+  phoneNumber?: string;
 };
 
 export type AuthSessionState = {
@@ -145,6 +147,17 @@ export async function verifyPhoneOtp(input: { phoneNumber: string; code: string 
   const token = extractToken(data);
   if (!token) throw new Error("The API did not return a session token.");
   storeSession(token, extractUser(data));
+}
+
+/** Bind a phone number to the signed-in account — see the native variant:
+ * the plugin-owned field only updates through the OTP verify path. */
+export async function updatePhoneNumber(input: { phoneNumber: string; code: string }): Promise<void> {
+  await authRequest("/v1/identity/auth/phone-number/verify", { phoneNumber: input.phoneNumber, code: input.code, updatePhoneNumber: true });
+  const user = readUser();
+  if (user) {
+    setStoredValue(userKey, JSON.stringify({ ...user, phoneNumber: input.phoneNumber }));
+    notify();
+  }
 }
 
 export async function updateCurrentUserName(input: { name: string }): Promise<void> {

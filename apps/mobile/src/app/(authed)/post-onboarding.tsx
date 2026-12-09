@@ -1,44 +1,33 @@
-import { useState } from "react";
-import { Image, KeyboardAvoidingView, Pressable, ScrollView, Text, View } from "react-native";
+import { useEffect, useState } from "react";
+import { AppState, KeyboardAvoidingView, Pressable, Text, View } from "react-native";
+import * as Haptics from "expo-haptics";
 import { useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { fontFamilyTokens, radiusTokens, typeScaleTokens } from "@hoardr/brand";
-import { KeeperCard, useColorTokens } from "@hoardr/ui";
+import { useColorTokens } from "@hoardr/ui";
 import { createWant, flushTasteSignals } from "@/lib/api";
-import { updateCurrentUserName, useAuthSession } from "@/lib/auth-session";
-import { DeviceLocationError, openDeviceLocationSettings, readApproximateArea, type DeviceArea } from "@/lib/device-location";
-import { markPostOnboardingComplete } from "@/lib/onboarding";
+import { sendPhoneOtp, updateCurrentUserName, updatePhoneNumber, useAuthSession } from "@/lib/auth-session";
+import { DeviceLocationError, findAreaByName, openDeviceLocationSettings, readApproximateArea, type DeviceArea } from "@/lib/device-location";
+import { isValidE164PhoneNumber, normalizePhoneNumberInput, splitE164PhoneNumber } from "@/lib/phone-number";
+import { markPostOnboardingComplete, resetPostOnboardingState } from "@/lib/onboarding";
 import { clearTasteSignals, readTasteEvents, readTasteSummary } from "@/lib/taste-signals";
-import { ActionButton, ErrorText, FormField } from "@/components/controls";
-
-const raccoonImage = require("../../../assets/images/raccoon-pawsup-520.webp");
-
-type AnswerField = "what" | "where" | "name";
-type SetupStep = {
-  field: AnswerField;
-  prompt: string;
-  placeholder: string;
-  helper: string;
-};
+import { SetupBackdrop, SetupForm, type SetupStep } from "@/components/setup-form";
 
 const SETUP_STEPS: SetupStep[] = [
   {
-    field: "what",
-    prompt: "what brings you here?",
-    placeholder: "moving, a crib, camping gear…",
-    helper: "Name the thing you want your agent to watch for first. Specific beats broad."
-  },
-  {
     field: "where",
-    prompt: "where do you live?",
-    placeholder: "san francisco, oakland, near the lake…",
-    helper: "A neighborhood or city is enough. Never use an exact address."
+    prompt: "where should i be sniffing?",
+    placeholder: "city, country"
   },
   {
     field: "name",
-    prompt: "and what should we call you?",
-    placeholder: "your name",
-    helper: "This becomes the name on your Hoardr account."
+    prompt: "what should i call you?",
+    placeholder: "your name"
+  },
+  {
+    field: "phone",
+    prompt: "to coordinate pickups",
+    placeholder: "222 123 4567"
   }
 ];
 
@@ -49,22 +38,57 @@ export default function PostOnboardingScreen() {
   const { user } = useAuthSession();
   const [stepIndex, setStepIndex] = useState(0);
   const [input, setInput] = useState("");
-  const [answers, setAnswers] = useState<Partial<Record<AnswerField, string>>>({});
+  const [answers, setAnswers] = useState<Partial<Record<SetupStep["field"], string>>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
-  const [detectedArea, setDetectedArea] = useState<DeviceArea | null>(null);
+  const [areas, setAreas] = useState<DeviceArea[]>([]);
   const [locating, setLocating] = useState(false);
   const [locationBlocked, setLocationBlocked] = useState(false);
+  // Phone step: the account's number (phone-OTP sign-ups) prefills the two
+  // boxes; a changed/new number binds through the same OTP round-trip.
+  const [phoneCountryCode, setPhoneCountryCode] = useState("+1");
+  const [phoneNational, setPhoneNational] = useState("");
+  const [phoneCode, setPhoneCode] = useState("");
+  const [phoneCodeSent, setPhoneCodeSent] = useState(false);
   // Anonymous pile taps captured pre-auth, surfaced once as opt-in want seeds.
-  const [taste] = useState(() => readTasteSummary());
+  const [taste, setTaste] = useState(() => readTasteSummary());
 
   const step = SETUP_STEPS[stepIndex];
   if (!step || !user?.id) return null;
 
   const lastStep = stepIndex === SETUP_STEPS.length - 1;
-  const canContinue = input.trim().length >= 2 && !busy;
+  const sessionPhone = user.phoneNumber ? normalizePhoneNumberInput(user.phoneNumber) : undefined;
+  const enteredPhone = normalizePhoneNumberInput(`${phoneCountryCode}${phoneNational}`);
+  // On the area step a resolved area — device fix or a geocoded place —
+  // counts as the answer; unresolvable typed text still lands as a name-only
+  // want query.
+  const areaAnswered = step.field === "where" && areas.length > 0;
+  const phoneAnswered = step.field === "phone" && (
+    phoneCodeSent ? /^\d{4,10}$/.test(phoneCode.trim()) : isValidE164PhoneNumber(enteredPhone)
+  );
+  const canContinue = !busy && (input.trim().length >= 2 || areaAnswered || phoneAnswered);
 
-  const complete = async (nextAnswers: Partial<Record<AnswerField, string>>) => {
+  // Prefill the phone step from the account — phone-OTP sign-ups already
+  // carry a verified E.164 number.
+  useEffect(() => {
+    const split = sessionPhone ? splitE164PhoneNumber(sessionPhone) : undefined;
+    if (split) {
+      setPhoneCountryCode(split.countryCode);
+      setPhoneNational(split.nationalNumber);
+    }
+  }, [sessionPhone]);
+  // The where answer is every confirmed area plus any typed-but-unresolved
+  // tail.
+  const whereParts = () => [...areas.map((a) => a.label ?? "your area"), ...(input.trim() ? [input.trim()] : [])];
+
+  const addArea = (area: DeviceArea) => {
+    setAreas((current) =>
+      current.some((existing) => existing.latitude === area.latitude && existing.longitude === area.longitude)
+        ? current
+        : [...current, area]
+    );
+  };
+  const complete = async (nextAnswers: Partial<Record<SetupStep["field"], string>>) => {
     setBusy(true);
     setError(undefined);
     try {
@@ -78,19 +102,31 @@ export default function PostOnboardingScreen() {
         }
       }
 
-      const what = nextAnswers.what?.trim() ?? "";
-      const where = nextAnswers.where?.trim() ?? "";
-      await createWant({
-        query: where ? `${what} near ${where}` : what,
-        ...(detectedArea ? { latitude: detectedArea.latitude, longitude: detectedArea.longitude, radiusKm: 25 } : {})
-      });
+      // The "what" question is paused — the first want seeds from the top
+      // pile-tap category when one exists, else a generic watch.
+      const what = nextAnswers.what?.trim() ?? taste.categories[0]?.category ?? "free stuff";
+      // One want per confirmed area (each keeps its geo anchor); any typed
+      // tail that never resolved becomes a name-only want.
+      const areaLabels = new Set(areas.map((a) => a.label ?? "your area"));
+      const tails = (nextAnswers.where ?? "").split(" · ").filter((part) => part.trim() && !areaLabels.has(part));
+      const wants = [
+        ...areas.map((a) => ({
+          query: `${what} near ${a.label ?? "your area"}`,
+          latitude: a.latitude,
+          longitude: a.longitude,
+          radiusKm: 25
+        })),
+        ...tails.map((tail) => ({ query: `${what} near ${tail}` }))
+      ];
+      if (wants.length === 0) wants.push({ query: what });
+      await Promise.all(wants.map((want) => createWant(want)));
       // Best-effort ledger seed: the anonymous pile log flushes once at
       // conversion, then clears — a flush failure must never block onboarding.
       const events = readTasteEvents();
       if (events.length > 0) await flushTasteSignals(events).catch(() => undefined);
       clearTasteSignals();
       markPostOnboardingComplete(user.id);
-      router.replace("/wants");
+      router.replace("/projects");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not save your first want.");
     } finally {
@@ -100,7 +136,6 @@ export default function PostOnboardingScreen() {
 
   const updateInput = (value: string) => {
     setInput(value);
-    if (step.field === "where") setDetectedArea(null);
   };
 
   const useMyArea = async () => {
@@ -109,8 +144,7 @@ export default function PostOnboardingScreen() {
     setLocationBlocked(false);
     try {
       const area = await readApproximateArea();
-      setDetectedArea(area);
-      if (area.label) setInput(area.label);
+      addArea(area);
     } catch (cause) {
       if (cause instanceof DeviceLocationError) {
         setLocationBlocked(cause.code === "blocked");
@@ -123,180 +157,197 @@ export default function PostOnboardingScreen() {
     }
   };
 
-  const submit = () => {
-    const value = input.trim();
-    if (!value || busy) return;
-    const nextAnswers = { ...answers, [step.field]: value };
+  const searchPlace = async () => {
+    const query = input.trim();
+    if (!query || locating || busy) return;
+    setLocating(true);
+    setError(undefined);
+    try {
+      const area = await findAreaByName(query);
+      if (!area) {
+        setError(`Couldn't place "${query}" — try "city, country". Continue still uses the name as-is.`);
+        return;
+      }
+      addArea(area);
+      setInput("");
+    } catch {
+      setError("Couldn't check that place right now — continue still uses the name as-is.");
+    } finally {
+      setLocating(false);
+    }
+  };
+
+  // Returning from Settings with location newly enabled must not leave the
+  // "open settings" state latched — retry the read on foreground.
+  useEffect(() => {
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (state === "active" && locationBlocked) void useMyArea();
+    });
+    return () => subscription.remove();
+  }, [locationBlocked]);
+
+  const advanceWith = (value?: string) => {
+    const nextAnswers = value ? { ...answers, [step.field]: value } : answers;
     setAnswers(nextAnswers);
     setInput("");
+    setError(undefined);
     if (!lastStep) {
+      if (process.env.EXPO_OS === "ios") void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
       setStepIndex((current) => current + 1);
       return;
     }
     void complete(nextAnswers);
   };
 
+  const submit = () => {
+    if (busy) return;
+    const value = step.field === "where" ? whereParts().join(" · ") : input.trim();
+    if (!value) return;
+    advanceWith(value);
+  };
+
+  const submitPhone = async () => {
+    if (busy) return;
+    if (phoneCodeSent) {
+      const code = phoneCode.trim();
+      if (!/^\d{4,10}$/.test(code)) return;
+      setBusy(true);
+      setError(undefined);
+      let advanced = false;
+      try {
+        await updatePhoneNumber({ phoneNumber: enteredPhone, code });
+        setPhoneCodeSent(false);
+        advanced = true;
+        advanceWith(enteredPhone);
+      } catch (cause) {
+        setError(cause instanceof Error ? cause.message : "Could not verify that code — try again.");
+      } finally {
+        // On the last step advanceWith handed busy ownership to complete() —
+        // only clear it when we stayed on the step.
+        if (!advanced) setBusy(false);
+      }
+      return;
+    }
+    if (!isValidE164PhoneNumber(enteredPhone)) {
+      setError("enter a mobile number with its country code.");
+      return;
+    }
+    // The number already verified at sign-in needs no second round-trip.
+    if (enteredPhone === sessionPhone) {
+      advanceWith(enteredPhone);
+      return;
+    }
+    setBusy(true);
+    setError(undefined);
+    try {
+      await sendPhoneOtp({ phoneNumber: enteredPhone });
+      setPhoneCode("");
+      setPhoneCodeSent(true);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not send the verification code.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const resendPhoneCode = async () => {
+    if (busy) return;
+    setBusy(true);
+    setError(undefined);
+    try {
+      await sendPhoneOtp({ phoneNumber: enteredPhone });
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not resend the code.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const goBack = () => {
+    setError(undefined);
+    setStepIndex((current) => Math.max(0, current - 1));
+    setInput(answers[SETUP_STEPS[stepIndex - 1].field] ?? "");
+  };
+
+  // Dev replay affordance — same idiom as "reset onboarding" on sign-in.
+  const replaySetup = () => {
+    resetPostOnboardingState();
+    setStepIndex(0);
+    setInput("");
+    setAnswers({});
+    setError(undefined);
+    setAreas([]);
+    setLocating(false);
+    setLocationBlocked(false);
+    const split = sessionPhone ? splitE164PhoneNumber(sessionPhone) : undefined;
+    setPhoneCountryCode(split?.countryCode ?? "+1");
+    setPhoneNational(split?.nationalNumber ?? "");
+    setPhoneCode("");
+    setPhoneCodeSent(false);
+    setTaste(readTasteSummary());
+  };
+
   return (
     <View style={{ flex: 1, backgroundColor: colorTokens.background }}>
+      <SetupBackdrop field={step.field} />
       <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
-        <ScrollView
-          contentInsetAdjustmentBehavior="automatic"
-          keyboardShouldPersistTaps="handled"
-          contentContainerStyle={{
-            flexGrow: 1,
-            paddingHorizontal: 20,
-            paddingTop: insets.top + 18,
-            paddingBottom: insets.bottom + 20,
-            justifyContent: "center"
+        <SetupForm
+          step={step}
+          stepIndex={stepIndex}
+          stepCount={SETUP_STEPS.length}
+          input={input}
+          busy={busy}
+          locating={locating}
+          locationBlocked={locationBlocked}
+          canContinue={canContinue}
+          areas={areas}
+          error={error}
+          phone={{
+            countryCode: phoneCountryCode,
+            national: phoneNational,
+            code: phoneCode,
+            codeSent: phoneCodeSent,
+            verified: isValidE164PhoneNumber(enteredPhone) && enteredPhone === sessionPhone
           }}
-        >
-          <View style={{ maxWidth: 560, width: "100%", alignSelf: "center", gap: 18 }}>
-            <View style={{ alignItems: "center", gap: 12 }}>
-              <Image
-                source={raccoonImage}
-                style={{ width: 132, height: 132 * (888 / 520) }}
-                resizeMode="contain"
-                accessibilityIgnoresInvertColors
-              />
-              <Text
-                style={{
-                  color: colorTokens.ink,
-                  fontFamily: fontFamilyTokens.brandSans,
-                  fontSize: typeScaleTokens.headline.size,
-                  lineHeight: typeScaleTokens.headline.lineHeight,
-                  fontWeight: "800",
-                  textAlign: "center"
-                }}
-              >
-                {step.prompt}
-              </Text>
-              <Text
-                style={{
-                  color: colorTokens.scanCyanText,
-                  fontFamily: fontFamilyTokens.functionalMono,
-                  fontSize: typeScaleTokens.caption.size,
-                  letterSpacing: 1,
-                  textTransform: "uppercase"
-                }}
-              >
-                setup {stepIndex + 1} / {SETUP_STEPS.length}
-              </Text>
-            </View>
-
-            <KeeperCard tone="surface" accent="free" padding={5}>
-              <View style={{ gap: 14 }}>
-                <Text
-                  style={{
-                    color: colorTokens.inkMuted,
-                    fontFamily: fontFamilyTokens.brandSans,
-                    fontSize: typeScaleTokens.body.size,
-                    lineHeight: typeScaleTokens.body.lineHeight
-                  }}
-                >
-                  {step.helper}
-                </Text>
-                <FormField
-                  value={input}
-                  onChangeText={updateInput}
-                  placeholder={step.placeholder}
-                  autoFocus
-                  autoCapitalize={step.field === "name" ? "words" : "none"}
-                  textContentType={step.field === "name" ? "name" : "none"}
-                  returnKeyType={lastStep ? "send" : "next"}
-                  onSubmitEditing={submit}
-                />
-                {step.field === "what" && taste.categories.length > 0 ? (
-                  <View style={{ gap: 8 }}>
-                    <Text
-                      style={{
-                        color: colorTokens.inkMuted,
-                        fontFamily: fontFamilyTokens.functionalMono,
-                        fontSize: typeScaleTokens.caption.size,
-                        letterSpacing: 0.4
-                      }}
-                    >
-                      from your pile{taste.gemCount > 0 ? ` · ${taste.gemCount} keeper${taste.gemCount === 1 ? "" : "s"} found` : ""}
-                    </Text>
-                    <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-                      {taste.categories.slice(0, 4).map(({ category }) => (
-                        <Pressable
-                          key={category}
-                          onPress={() => setInput(category)}
-                          accessibilityRole="button"
-                          accessibilityLabel={`watch for ${category}`}
-                          style={{
-                            paddingHorizontal: 12,
-                            paddingVertical: 6,
-                            borderRadius: radiusTokens.chip,
-                            borderWidth: 1,
-                            borderColor: colorTokens.scanCyan,
-                            backgroundColor: colorTokens.surfaceRaised
-                          }}
-                        >
-                          <Text
-                            style={{
-                              color: colorTokens.scanCyanText,
-                              fontFamily: fontFamilyTokens.functionalMono,
-                              fontSize: typeScaleTokens.caption.size
-                            }}
-                          >
-                            {category}
-                          </Text>
-                        </Pressable>
-                      ))}
-                    </View>
-                  </View>
-                ) : null}
-                {step.field === "where" ? (
-                  <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-                    <ActionButton
-                      label="use my area"
-                      onPress={() => void useMyArea()}
-                      disabled={busy}
-                      busy={locating}
-                      tone="scan"
-                      variant="outline"
-                      fullWidth={false}
-                      accessibilityHint="Shares your approximate area for radius matching — never your exact address"
-                    />
-                    {locationBlocked ? (
-                      <ActionButton
-                        label="open settings"
-                        onPress={() => void openDeviceLocationSettings()}
-                        disabled={busy}
-                        tone="muted"
-                        variant="plain"
-                        fullWidth={false}
-                      />
-                    ) : null}
-                  </View>
-                ) : null}
-                {error ? <ErrorText>{error}</ErrorText> : null}
-                <ActionButton
-                  label={lastStep ? "start watching" : "continue"}
-                  onPress={submit}
-                  disabled={!canContinue}
-                  busy={busy}
-                  tone="free"
-                />
-                {stepIndex > 0 ? (
-                  <ActionButton
-                    label="back"
-                    onPress={() => {
-                      setError(undefined);
-                      setStepIndex((current) => Math.max(0, current - 1));
-                      setInput(answers[SETUP_STEPS[stepIndex - 1].field] ?? "");
-                    }}
-                    disabled={busy}
-                    tone="scan"
-                    variant="plain"
-                  />
-                ) : null}
-              </View>
-            </KeeperCard>
-          </View>
-        </ScrollView>
+          onInputChange={updateInput}
+          onSubmit={step.field === "phone" ? () => void submitPhone() : submit}
+          onBack={goBack}
+          onUseArea={() => void useMyArea()}
+          onSearchPlace={() => void searchPlace()}
+          onRemoveArea={(index) => setAreas((current) => current.filter((_, i) => i !== index))}
+          onOpenSettings={() => void openDeviceLocationSettings()}
+          onPhoneCountryCodeChange={setPhoneCountryCode}
+          onPhoneNationalChange={setPhoneNational}
+          onPhoneCodeChange={setPhoneCode}
+          onPhoneResend={() => void resendPhoneCode()}
+          onPhoneEdit={() => {
+            setPhoneCodeSent(false);
+            setPhoneCode("");
+            setError(undefined);
+          }}
+          onSkip={() => advanceWith()}
+        />
       </KeyboardAvoidingView>
+      <Pressable
+        onPress={replaySetup}
+        accessibilityRole="button"
+        accessibilityLabel="Reset setup"
+        style={({ pressed }) => ({
+          position: "absolute",
+          bottom: insets.bottom + 8,
+          right: 14,
+          zIndex: 100,
+          paddingHorizontal: 10,
+          paddingVertical: 6,
+          borderRadius: radiusTokens.chip,
+          backgroundColor: colorTokens.surfaceRaised,
+          opacity: pressed ? 0.65 : 0.9
+        })}
+      >
+        <Text style={{ color: colorTokens.inkMuted, fontFamily: fontFamilyTokens.functionalMono, fontSize: typeScaleTokens.caption.size }}>
+          reset setup
+        </Text>
+      </Pressable>
     </View>
   );
 }

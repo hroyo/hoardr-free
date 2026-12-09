@@ -127,7 +127,10 @@ describe("MCP agent projections", () => {
       browse_local_inventory: ["mcp:read"],
       get_taste_profile: ["mcp:read"],
       update_taste_profile: ["mcp:write"],
-      record_match_feedback: ["mcp:write"]
+      record_match_feedback: ["mcp:write"],
+      create_project: ["mcp:write"],
+      list_projects: ["mcp:read"],
+      update_project: ["mcp:write"]
     });
     expect(Object.keys(MCP_TOOL_REQUIRED_SCOPES).join(" ")).not.toMatch(/claim|exchange|payment|pay/i);
   });

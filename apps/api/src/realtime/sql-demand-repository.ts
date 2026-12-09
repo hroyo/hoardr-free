@@ -1,6 +1,42 @@
-import type { Listing, Match, Want } from "@hoardr/contracts";
+import type { Listing, Match, Want, WantBundle } from "@hoardr/contracts";
 import type { HoardrDbClient } from "@hoardr/db/client";
 import type { DemandRepository, MatchWithContext, TasteProfileRow } from "@hoardr/core/domains/demand/service";
+
+type WantBundleRow = {
+  id: string;
+  user_id: string;
+  title: string;
+  goal_prompt: string;
+  status: WantBundle["status"];
+  area_label: string | null;
+  latitude: number | null;
+  longitude: number | null;
+  radius_km: number;
+  strictness_tier: WantBundle["strictnessTier"];
+  constraints_json: Record<string, unknown> | string;
+  thread_id: string | null;
+  created_at: Date;
+  updated_at: Date;
+};
+
+function asWantBundle(row: WantBundleRow): WantBundle {
+  return {
+    id: row.id,
+    userId: row.user_id,
+    title: row.title,
+    goalPrompt: row.goal_prompt,
+    status: row.status,
+    ...(row.area_label ? { areaLabel: row.area_label } : {}),
+    ...(row.latitude !== null ? { latitude: row.latitude } : {}),
+    ...(row.longitude !== null ? { longitude: row.longitude } : {}),
+    radiusKm: row.radius_km,
+    strictnessTier: row.strictness_tier,
+    constraintsJson: jsonObject(row.constraints_json) as WantBundle["constraintsJson"],
+    ...(row.thread_id ? { threadId: row.thread_id } : {}),
+    createdAt: iso(row.created_at),
+    updatedAt: iso(row.updated_at)
+  } as WantBundle;
+}
 
 type WantRow = {
   id: string;
@@ -280,5 +316,83 @@ export class SqlDemandRepository implements DemandRepository {
         updated_signal_cursor = excluded.updated_signal_cursor,
         updated_at = excluded.updated_at
     `;
+  }
+
+  async insertWantBundle(bundle: WantBundle): Promise<void> {
+    await this.sql`
+      insert into want_bundles (id, user_id, title, goal_prompt, status, area_label, latitude, longitude, radius_km, strictness_tier, constraints_json, thread_id, created_at, updated_at)
+      values (${bundle.id}, ${bundle.userId}, ${bundle.title}, ${bundle.goalPrompt}, ${bundle.status}, ${bundle.areaLabel ?? null},
+        ${bundle.latitude ?? null}, ${bundle.longitude ?? null}, ${bundle.radiusKm}, ${bundle.strictnessTier},
+        ${JSON.stringify(bundle.constraintsJson)}::jsonb, ${bundle.threadId ?? null}, ${bundle.createdAt}, ${bundle.updatedAt})
+    `;
+  }
+
+  async findWantBundle(id: string): Promise<WantBundle | undefined> {
+    const rows = await this.sql<WantBundleRow[]>`select * from want_bundles where id = ${id} limit 1`;
+    return rows[0] ? asWantBundle(rows[0]) : undefined;
+  }
+
+  async listWantBundlesForUser(userId: string): Promise<WantBundle[]> {
+    const rows = await this.sql<WantBundleRow[]>`
+      select * from want_bundles where user_id = ${userId} and status != 'ARCHIVED' order by updated_at desc limit 50
+    `;
+    return rows.map(asWantBundle);
+  }
+
+  async updateWantBundle(id: string, patch: Partial<Omit<WantBundle, "id" | "userId" | "createdAt">>): Promise<void> {
+    await this.sql`
+      update want_bundles set
+        title = coalesce(${patch.title ?? null}, title),
+        status = coalesce(${patch.status ?? null}, status),
+        area_label = coalesce(${patch.areaLabel ?? null}, area_label),
+        latitude = coalesce(${patch.latitude ?? null}, latitude),
+        longitude = coalesce(${patch.longitude ?? null}, longitude),
+        radius_km = coalesce(${patch.radiusKm ?? null}, radius_km),
+        strictness_tier = coalesce(${patch.strictnessTier ?? null}, strictness_tier),
+        constraints_json = coalesce(${patch.constraintsJson ? JSON.stringify(patch.constraintsJson) : null}::jsonb, constraints_json),
+        updated_at = coalesce(${patch.updatedAt ?? null}, updated_at)
+      where id = ${id}
+    `;
+  }
+
+  async listWantsForBundle(bundleId: string): Promise<Want[]> {
+    const rows = await this.sql<WantRow[]>`
+      select id, user_id, query, category, status, strictness_tier, max_price_cents, mandate_json, bundle_id, created_at, updated_at
+      from wants where bundle_id = ${bundleId} order by created_at asc limit 100
+    `;
+    return rows.map(asWant);
+  }
+
+  async listMatchesForBundle(bundleId: string, limit: number): Promise<MatchWithContext[]> {
+    const rows = await this.sql<Array<MatchRow & { want_id: string }>>`
+      select m.id, m.want_id, m.listing_id, m.status, m.score, m.worth_explanation, m.distance_meters, m.created_at, m.updated_at
+      from matches m
+      inner join wants w on w.id = m.want_id
+      where w.bundle_id = ${bundleId}
+      order by m.score desc, m.created_at desc
+      limit ${Math.min(200, limit)}
+    `;
+    const output: MatchWithContext[] = [];
+    for (const row of rows) {
+      const preserveAsHistory = row.status === "PASSED" || row.status === "CLAIM_PENDING";
+      const actionableStatus = row.status === "CANDIDATE" || row.status === "REVALIDATING" || row.status === "ALERTED";
+      if (!preserveAsHistory && !actionableStatus) continue;
+      const want = await this.findWant(row.want_id);
+      const listingRows = preserveAsHistory
+        ? await this.sql<ListingRow[]>`select id, cluster_id, source_id, owner_user_id, title, description, category, pricing_mode, ask_price_cents,
+            quantity_total, quantity_remaining, status, neighborhood, latitude, longitude, image_keys, attributes_json,
+            last_seen_at, fresh_until, verified_at, created_at, updated_at from listings where id = ${row.listing_id} limit 1`
+        : await this.sql<ListingRow[]>`select id, cluster_id, source_id, owner_user_id, title, description, category, pricing_mode, ask_price_cents,
+            quantity_total, quantity_remaining, status, neighborhood, latitude, longitude, image_keys, attributes_json,
+            last_seen_at, fresh_until, verified_at, created_at, updated_at from listings
+          where id = ${row.listing_id}
+            and status = 'ACTIVE'
+            and quantity_remaining > 0
+            and (fresh_until is null or fresh_until > now())
+            and takedown_requested_at is null
+          limit 1`;
+      if (want && listingRows[0]) output.push({ match: asMatch(row), want, listing: asListing(listingRows[0]) });
+    }
+    return output;
   }
 }
