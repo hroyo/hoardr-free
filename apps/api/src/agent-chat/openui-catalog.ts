@@ -40,13 +40,7 @@ const ProjectBlueprint = defineComponent({
   props: z.object({
     title: z.string(),
     brief: z.string().optional(),
-    items: z.array(
-      z.object({
-        query: z.string(),
-        note: z.string().optional(),
-        selected: z.boolean()
-      })
-    ),
+    items: z.array(z.string()),
     areaLabel: z.string().optional(),
     radiusKm: z.number().optional(),
     strictnessTier: z.enum(["chill", "picky", "full_raccoon"]).optional(),
@@ -88,24 +82,13 @@ const intakePreamble = [
 
 const blueprintExample = `root = Answer([
   Prose("A studio is a fun one — here's a first pass. Edit anything before we start watching."),
-  ProjectBlueprint("SF studio furnish", "Furnishing an empty studio in San Francisco.", [
-    { query: "bed frame full or queen", selected: true },
-    { query: "desk", note: "small footprint", selected: true },
-    { query: "desk chair", selected: true },
-    { query: "floor lamp", selected: true },
-    { query: "kitchen table for two", selected: true }
-  ], "San Francisco", 15, "chill")
+  ProjectBlueprint("SF studio furnish", "Furnishing an empty studio in San Francisco.", ["bed frame full or queen", "desk, small footprint", "desk chair", "floor lamp", "kitchen table for two"], "San Francisco", 15, "chill")
 ])`;
 
 const vagueOccasionExample = `root = Answer([
   Prose("Birthday coming — here's a starter list to react to. Uncheck what doesn't fit."),
   Callout("question", "What is he into? I'll sharpen the list once I know."),
-  ProjectBlueprint("Birthday gift", "Gift candidates for the birthday — first one that lands wins.", [
-    { query: "turntable with speakers", selected: true },
-    { query: "espresso machine", selected: true },
-    { query: "leather messenger bag", selected: true },
-    { query: "chess set", selected: true }
-  ], "San Francisco", 15, "picky")
+  ProjectBlueprint("Birthday gift", "Gift candidates for the birthday — first one that lands wins.", ["turntable with speakers", "espresso machine", "leather messenger bag", "chess set"], "San Francisco", 15, "picky")
 ])`;
 
 export const projectIntakeInstructions = generateSystemPrompt({
@@ -117,7 +100,8 @@ export const projectIntakeInstructions = generateSystemPrompt({
     bindings: false,
     additionalRules: [
       "Emit exactly one program per reply. Do not wrap it in a code fence.",
-      "Component arguments are positional, in signature order — ProjectBlueprint(title, brief, items, areaLabel, radiusKm, strictnessTier). Never write name=value or { name: value } as component arguments; object literals are only for items inside a list prop.",
+      "Component arguments are positional, in signature order — ProjectBlueprint(title, brief, items, areaLabel, radiusKm, strictnessTier). Never write name=value or { name: value } as component arguments.",
+      "items is ONE bracketed list of quoted search strings — [\"desk\", \"floor lamp\"]. Never pass items as separate arguments or as objects.",
       "A ProjectBlueprint draft plus one Callout(\"question\", ...) beats a question alone — propose first, ask second. Never interrogate with several questions."
     ]
   }

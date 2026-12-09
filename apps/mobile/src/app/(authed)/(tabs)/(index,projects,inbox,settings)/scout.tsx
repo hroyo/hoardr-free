@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ActivityIndicator, Image, Pressable, ScrollView, Text, TextInput, View, type ScrollViewInstance } from "react-native";
-import { useLocalSearchParams, useRouter } from "expo-router";
-import { colorTokens, radiusTokens, typeScaleTokens } from "@hoardr/brand";
+import { ActivityIndicator, Image, KeyboardAvoidingView, Pressable, Text, TextInput, View } from "react-native";
+import { LegendList } from "@legendapp/list/react-native";
+import { useLocalSearchParams, useNavigation, useRouter } from "expo-router";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { fontFamilyTokens, radiusTokens, typeScaleTokens } from "@hoardr/brand";
+import { useColorTokens } from "@hoardr/ui";
 import { Renderer, type ActionEvent } from "@openuidev/react-lang";
 import { createProject, fetchLatestThread, fetchThreadMessages, fetchWants, photoUrl } from "@/lib/api";
 import { authCredentialHeaders } from "@/lib/auth-credentials";
@@ -53,6 +56,7 @@ function looksLikeProgram(content: string): boolean {
 }
 
 function ChatMatchCardView({ card, onOpen }: { card: AgentChatMatchCard; onOpen: () => void }) {
+  const colorTokens = useColorTokens();
   const primaryPhoto = card.photos?.[0];
   const imageUrl = photoUrl(primaryPhoto, "card");
   const fitPercent = Math.round(card.match.score * 100);
@@ -79,32 +83,32 @@ function ChatMatchCardView({ card, onOpen }: { card: AgentChatMatchCard; onOpen:
         </View>
       )}
       <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start", gap: 12 }}>
-        <Text style={{ color: colorTokens.ink, fontSize: typeScaleTokens.headline.size, lineHeight: typeScaleTokens.headline.lineHeight, fontWeight: "700", flex: 1 }}>
+        <Text style={{ color: colorTokens.ink, fontFamily: fontFamilyTokens.brandSans, fontSize: typeScaleTokens.headline.size, lineHeight: typeScaleTokens.headline.lineHeight, fontWeight: "700", flex: 1 }}>
           {card.listing.title}
         </Text>
-        <Text style={{ color: colorTokens.freeGreen, fontSize: typeScaleTokens.label.size, fontWeight: "800" }}>FREE</Text>
+        <Text style={{ color: colorTokens.freeGreenText, fontSize: typeScaleTokens.label.size, fontWeight: "800" }}>FREE</Text>
       </View>
       <Text style={{ color: colorTokens.ink, fontSize: typeScaleTokens.body.size, lineHeight: typeScaleTokens.body.lineHeight }}>
         {card.match.worthExplanation}
       </Text>
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
         <View style={{ borderColor: colorTokens.borderSubtle, borderWidth: 1, borderRadius: radiusTokens.chip, paddingHorizontal: 10, paddingVertical: 4 }}>
-          <Text style={{ color: colorTokens.scanCyan, fontSize: typeScaleTokens.caption.size, fontWeight: "700" }}>fit {fitPercent}%</Text>
+          <Text style={{ color: colorTokens.scanCyanText, fontSize: typeScaleTokens.caption.size, fontWeight: "700" }}>fit {fitPercent}%</Text>
         </View>
         {typeof card.match.distanceMeters === "number" ? (
           <View style={{ borderColor: colorTokens.borderSubtle, borderWidth: 1, borderRadius: radiusTokens.chip, paddingHorizontal: 10, paddingVertical: 4 }}>
-            <Text style={{ color: colorTokens.scanCyan, fontSize: typeScaleTokens.caption.size, fontWeight: "700" }}>{(card.match.distanceMeters / 1000).toFixed(1)} km away</Text>
+            <Text style={{ color: colorTokens.scanCyanText, fontSize: typeScaleTokens.caption.size, fontWeight: "700" }}>{(card.match.distanceMeters / 1000).toFixed(1)} km away</Text>
           </View>
         ) : null}
         <View style={{ borderColor: colorTokens.borderSubtle, borderWidth: 1, borderRadius: radiusTokens.chip, paddingHorizontal: 10, paddingVertical: 4 }}>
-          <Text style={{ color: colorTokens.scanCyan, fontSize: typeScaleTokens.caption.size, fontWeight: "700" }}>for “{card.want.query}”</Text>
+          <Text style={{ color: colorTokens.scanCyanText, fontSize: typeScaleTokens.caption.size, fontWeight: "700" }}>for “{card.want.query}”</Text>
         </View>
       </View>
-      <Text style={{ color: colorTokens.scanCyan, fontSize: typeScaleTokens.caption.size, lineHeight: typeScaleTokens.caption.lineHeight }}>
+      <Text style={{ color: colorTokens.scanCyanText, fontSize: typeScaleTokens.caption.size, lineHeight: typeScaleTokens.caption.lineHeight }}>
         {[freshnessLabel(card), card.listing.neighborhood, card.listing.category].filter(Boolean).join(" · ")}
       </Text>
       <View style={{ backgroundColor: colorTokens.freeGreen, borderRadius: radiusTokens.control, minHeight: 44, alignItems: "center", justifyContent: "center", paddingHorizontal: 16 }}>
-        <Text style={{ color: colorTokens.background, fontSize: typeScaleTokens.label.size, fontWeight: "800" }}>Open keeper</Text>
+        <Text style={{ color: colorTokens.inkInverse, fontSize: typeScaleTokens.label.size, fontWeight: "800" }}>Open keeper</Text>
       </View>
     </Pressable>
   );
@@ -112,11 +116,13 @@ function ChatMatchCardView({ card, onOpen }: { card: AgentChatMatchCard; onOpen:
 
 export default function AgentChatScreen() {
   const router = useRouter();
+  const navigation = useNavigation();
+  const insets = useSafeAreaInsets();
+  const colorTokens = useColorTokens();
   const params = useLocalSearchParams<{ kind?: string; bundleId?: string; prefill?: string; title?: string; surface?: string }>();
   const intake = params.surface === "project_intake";
   const threadKind = intake || params.kind === "project" ? "project" : params.kind === "give" ? "give" : "general";
   const bundleId = params.bundleId || undefined;
-  const scrollRef = useRef<ScrollViewInstance | null>(null);
   const activeRequestRef = useRef<AbortController | undefined>(undefined);
   const mountedRef = useRef(true);
   const token = "authed";
@@ -127,6 +133,12 @@ export default function AgentChatScreen() {
   const [loadingWants, setLoadingWants] = useState(true);
   const [streaming, setStreaming] = useState(false);
   const [screenError, setScreenError] = useState<string>();
+
+  useEffect(() => {
+    navigation.setOptions({
+      title: params.title ?? (intake ? "New project" : threadKind === "give" ? "Scout · Give" : "Scout")
+    });
+  }, [intake, navigation, params.title, threadKind]);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -296,181 +308,230 @@ export default function AgentChatScreen() {
     setDraft(prompt);
   };
 
-  const inputStyle = {
-    color: colorTokens.ink,
-    backgroundColor: colorTokens.surfaceInputStart,
-    borderColor: colorTokens.borderSubtle,
-    borderWidth: 1,
-    borderRadius: radiusTokens.control,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    fontSize: typeScaleTokens.body.size,
-    lineHeight: typeScaleTokens.body.lineHeight
-  } as const;
+  const starterChips = intake
+    ? [
+      "I’m moving and need to furnish an empty studio",
+      "New parent — I need baby gear",
+      "A birthday is coming up",
+      "The holidays are coming up",
+      "I need a wedding gift"
+    ]
+    : wantsCount === 0
+      ? ["a crib within 10 km, good condition", "free woodworking tools I can pick up on weekends"]
+      : ["What changed since I last checked?", "Which keeper is most worth the trip?"];
+
+  const canSend = draft.trim().length >= 2 && !streaming;
+
+  const showHero = token && !loadingWants && messages.length === 0;
+
+  const listHeader = screenError && !showHero ? (
+    <Text style={{ color: colorTokens.dangerRedText, fontSize: typeScaleTokens.caption.size, lineHeight: typeScaleTokens.caption.lineHeight, paddingVertical: 8 }}>
+      {screenError}
+    </Text>
+  ) : loadingWants ? (
+    <ActivityIndicator color={colorTokens.scanCyan} style={{ marginTop: 16 }} />
+  ) : null;
+
+  const hero = (
+    <View style={{ flex: 1, justifyContent: "center", gap: 14, paddingVertical: 40 }}>
+      <Text style={{ color: colorTokens.scanCyanText, fontFamily: fontFamilyTokens.functionalMono, fontSize: typeScaleTokens.caption.size, fontWeight: "700", letterSpacing: 0.5 }}>
+        hoardr
+      </Text>
+      <Text style={{ color: colorTokens.ink, fontFamily: fontFamilyTokens.brandSans, fontSize: typeScaleTokens.title.size, lineHeight: typeScaleTokens.title.lineHeight, fontWeight: "800", letterSpacing: -0.4 }}>
+        {intake ? "What chapter are we hunting for?" : wantsCount === 0 ? "What free thing should I watch for?" : "What should I check first?"}
+      </Text>
+      <Text style={{ color: colorTokens.inkMuted, fontSize: typeScaleTokens.body.size, lineHeight: typeScaleTokens.body.lineHeight, maxWidth: 560 }}>
+        {intake
+          ? "Describe it in one line — a move, a new baby, a gift, a clear-out. I’ll draft a checklist you can edit before the hunt starts."
+          : wantsCount === 0
+            ? "Start with the item. Add where you can pick up, what condition you will accept, and what counts as junk. I’ll save it as a standing want."
+            : "I can open with what changed, compare fresh matches, or sharpen one of your standing wants."}
+      </Text>
+      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+        {starterChips.map((prompt) => (
+          <Pressable
+            key={prompt}
+            accessibilityRole="button"
+            onPress={() => (intake ? void send(prompt) : usePrompt(prompt))}
+            style={({ pressed }) => ({
+              borderColor: colorTokens.borderSubtle,
+              borderWidth: 1,
+              borderRadius: radiusTokens.chip,
+              paddingHorizontal: 12,
+              minHeight: 36,
+              justifyContent: "center",
+              backgroundColor: colorTokens.surface,
+              opacity: pressed ? 0.7 : 1
+            })}
+          >
+            <Text style={{ color: colorTokens.scanCyanText, fontSize: typeScaleTokens.caption.size, fontWeight: "700" }}>{prompt}</Text>
+          </Pressable>
+        ))}
+      </View>
+      {intake ? (
+        <Pressable onPress={() => router.push("/project/new")} accessibilityRole="button" hitSlop={8}>
+          <Text style={{ color: colorTokens.inkMuted, fontSize: typeScaleTokens.caption.size }}>
+            Prefer a form? Fill the blueprint yourself →
+          </Text>
+        </Pressable>
+      ) : null}
+    </View>
+  );
+
+  const renderItem = ({ item: message }: { item: ChatMessageView }) => (
+    message.role === "user" ? (
+      <View
+        testID="agent-chat-user-message"
+        style={{
+          alignSelf: "flex-end",
+          maxWidth: "82%",
+          backgroundColor: colorTokens.surfaceInputEnd,
+          borderRadius: 20,
+          borderBottomRightRadius: 6,
+          paddingHorizontal: 14,
+          paddingVertical: 10,
+          marginTop: 14
+        }}
+      >
+        <Text style={{ color: colorTokens.ink, fontSize: typeScaleTokens.body.size, lineHeight: typeScaleTokens.body.lineHeight }}>
+          {message.content}
+        </Text>
+      </View>
+    ) : (
+      <View
+        testID="agent-chat-assistant-message"
+        style={{ alignSelf: "flex-start", width: "100%", marginTop: 14, gap: 6 }}
+      >
+        <Text style={{ color: colorTokens.scanCyanText, fontFamily: fontFamilyTokens.functionalMono, fontSize: typeScaleTokens.caption.size, fontWeight: "700", letterSpacing: 0.5 }}>
+          hoardr
+        </Text>
+        {intake && looksLikeProgram(message.content) ? (
+          <Renderer
+            response={message.content}
+            library={hoardrChatLibrary}
+            isStreaming={message.pending === true}
+            onAction={handleAction}
+          />
+        ) : message.content ? (
+          <Text style={{ color: colorTokens.ink, fontSize: typeScaleTokens.body.size, lineHeight: typeScaleTokens.body.lineHeight }}>
+            {message.content}
+          </Text>
+        ) : null}
+        {message.pending && !message.content ? (
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+            <ActivityIndicator color={colorTokens.scanCyan} size="small" />
+            {message.status ? (
+              <Text style={{ color: colorTokens.scanCyanText, fontFamily: fontFamilyTokens.functionalMono, fontSize: typeScaleTokens.caption.size }}>
+                {message.status}
+              </Text>
+            ) : null}
+          </View>
+        ) : message.status ? (
+          <Text style={{ color: colorTokens.scanCyanText, fontFamily: fontFamilyTokens.functionalMono, fontSize: typeScaleTokens.caption.size }}>
+            {message.status}
+          </Text>
+        ) : null}
+        {message.error ? (
+          <Text style={{ color: colorTokens.dangerRedText, fontSize: typeScaleTokens.caption.size, lineHeight: typeScaleTokens.caption.lineHeight }}>
+            {message.error}
+          </Text>
+        ) : null}
+        {message.matches.map((card) => (
+          <ChatMatchCardView
+            key={card.match.id}
+            card={card}
+            onOpen={() => router.push({ pathname: "/listing/[id]", params: { id: card.listing.id } })}
+          />
+        ))}
+      </View>
+    )
+  );
 
   return (
-    <View style={{ flex: 1, backgroundColor: colorTokens.background }}>
-      <View style={{ flex: 1, width: "100%", maxWidth: 760, alignSelf: "center" }}>
-        <ScrollView
-          ref={scrollRef}
-          contentContainerStyle={{ padding: 20, paddingTop: 56, paddingBottom: 20, gap: 14 }}
-          onContentSizeChange={() => scrollRef.current?.scrollToEnd({ animated: true })}
-        >
-          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
-            <Pressable onPress={() => router.back()} accessibilityRole="button" style={{ minHeight: 44, justifyContent: "center" }}>
-              <Text style={{ color: colorTokens.scanCyan, fontSize: typeScaleTokens.label.size }}>← Back</Text>
-            </Pressable>
-            <Text style={{ color: colorTokens.inkMuted, fontSize: typeScaleTokens.caption.size }}>{params.title ? `scout · ${params.title}` : intake ? "scout · new project" : threadKind === "give" ? "scout · give" : "agent chat"}</Text>
-          </View>
-
-          <View style={{ gap: 6 }}>
-            <Text style={{ color: colorTokens.ink, fontSize: typeScaleTokens.title.size, lineHeight: typeScaleTokens.title.lineHeight, fontWeight: "800", letterSpacing: -0.4 }}>
-              What is worth your time?
+    <KeyboardAvoidingView
+      style={{ flex: 1, backgroundColor: colorTokens.background }}
+      behavior="padding"
+    >
+      {showHero ? (
+        <View style={{ flex: 1, paddingHorizontal: 16, maxWidth: 760, width: "100%", alignSelf: "center" }}>
+          {screenError ? (
+            <Text style={{ color: colorTokens.dangerRedText, fontSize: typeScaleTokens.caption.size, lineHeight: typeScaleTokens.caption.lineHeight, paddingVertical: 8 }}>
+              {screenError}
             </Text>
-            <Text style={{ color: colorTokens.inkMuted, fontSize: typeScaleTokens.body.size, lineHeight: typeScaleTokens.body.lineHeight }}>
-              Ask your agent to check matches, tighten a want, or explain a keeper.
-            </Text>
-          </View>
-
-          {!token && !loadingWants ? (
-            <View style={{ backgroundColor: colorTokens.surface, borderColor: colorTokens.borderSubtle, borderWidth: 1, borderRadius: radiusTokens.card, padding: 22, gap: 14 }}>
-              <Text style={{ color: colorTokens.ink, fontSize: typeScaleTokens.headline.size, lineHeight: typeScaleTokens.headline.lineHeight, fontWeight: "700" }}>
-                Sign in to talk with your agent.
-              </Text>
-              <Text style={{ color: colorTokens.inkMuted, fontSize: typeScaleTokens.body.size, lineHeight: typeScaleTokens.body.lineHeight }}>
-                The interview saves visible standing wants — nothing hidden.
-              </Text>
-              <Pressable onPress={() => router.push("/sign-in")} style={{ backgroundColor: colorTokens.freeGreen, minHeight: 44, borderRadius: radiusTokens.control, alignItems: "center", justifyContent: "center" }}>
-                <Text style={{ color: colorTokens.background, fontSize: typeScaleTokens.label.size, fontWeight: "800" }}>Sign in</Text>
-              </Pressable>
-            </View>
           ) : null}
+          {hero}
+        </View>
+      ) : (
+        <LegendList
+          data={messages}
+          keyExtractor={(message) => message.id}
+          getItemType={(item) => item.role}
+          renderItem={renderItem}
+          estimatedItemSize={120}
+          alignItemsAtEnd
+          maintainScrollAtEnd
+          maintainScrollAtEndThreshold={0.1}
+          ListHeaderComponent={listHeader}
+          contentInsetAdjustmentBehavior="automatic"
+          contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 24, maxWidth: 760, width: "100%", alignSelf: "center" }}
+          keyboardDismissMode="interactive"
+          keyboardShouldPersistTaps="handled"
+        />
+      )}
 
-          {token && loadingWants ? <ActivityIndicator color={colorTokens.scanCyan} /> : null}
-          {screenError ? <Text style={{ color: colorTokens.dangerRed, fontSize: typeScaleTokens.caption.size, lineHeight: typeScaleTokens.caption.lineHeight }}>{screenError}</Text> : null}
-
-          {token && !loadingWants && messages.length === 0 ? (
-            <View style={{ alignSelf: "flex-start", width: "100%", backgroundColor: colorTokens.surface, borderColor: colorTokens.borderSubtle, borderWidth: 1, borderRadius: radiusTokens.card, padding: 18, gap: 12 }}>
-              <Text style={{ color: colorTokens.scanCyan, fontSize: typeScaleTokens.caption.size, fontWeight: "800" }}>hoardr</Text>
-              <Text style={{ color: colorTokens.ink, fontSize: typeScaleTokens.headline.size, lineHeight: typeScaleTokens.headline.lineHeight, fontWeight: "700" }}>
-                {intake ? "What chapter are we hunting for?" : wantsCount === 0 ? "What free thing should I watch for?" : "What should I check first?"}
-              </Text>
-              <Text style={{ color: colorTokens.inkMuted, fontSize: typeScaleTokens.body.size, lineHeight: typeScaleTokens.body.lineHeight }}>
-                {intake
-                  ? "Describe it in one line — a move, a new baby, a gift, a clear-out. I’ll draft a checklist you can edit before the hunt starts."
-                  : wantsCount === 0
-                    ? "Start with the item. Add where you can pick up, what condition you will accept, and what counts as junk. I’ll save it as a standing want."
-                    : "I can open with what changed, compare fresh matches, or sharpen one of your standing wants."}
-              </Text>
-              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-                {(intake
-                  ? [
-                    "I’m moving and need to furnish an empty studio",
-                    "New parent — I need baby gear",
-                    "A birthday is coming up",
-                    "The holidays are coming up",
-                    "I need a wedding gift"
-                  ]
-                  : wantsCount === 0
-                    ? ["a crib within 10 km, good condition", "free woodworking tools I can pick up on weekends"]
-                    : ["What changed since I last checked?", "Which keeper is most worth the trip?"]
-                ).map((prompt) => (
-                  <Pressable key={prompt} onPress={() => (intake ? void send(prompt) : usePrompt(prompt))} style={{ borderColor: colorTokens.borderSubtle, borderWidth: 1, borderRadius: radiusTokens.chip, paddingHorizontal: 12, minHeight: 36, justifyContent: "center" }}>
-                    <Text style={{ color: colorTokens.scanCyan, fontSize: typeScaleTokens.caption.size, fontWeight: "700" }}>{prompt}</Text>
-                  </Pressable>
-                ))}
-              </View>
-              {intake ? (
-                <Pressable onPress={() => router.push("/project/new")} accessibilityRole="button">
-                  <Text style={{ color: colorTokens.inkMuted, fontSize: typeScaleTokens.caption.size }}>
-                    Prefer a form? Fill the blueprint yourself →
-                  </Text>
-                </Pressable>
-              ) : null}
-            </View>
-          ) : null}
-
-          {messages.map((message) => (
-            <View
-              key={message.id}
-              testID={message.role === "assistant" ? "agent-chat-assistant-message" : "agent-chat-user-message"}
+      {token ? (
+        <View style={{ borderTopColor: colorTokens.borderSubtle, borderTopWidth: 1, paddingHorizontal: 16, paddingTop: 10, paddingBottom: Math.max(insets.bottom, 10), backgroundColor: colorTokens.background }}>
+          <View style={{ flexDirection: "row", alignItems: "flex-end", gap: 10 }}>
+            <TextInput
+              value={draft}
+              onChangeText={setDraft}
+              placeholder={intake ? "Describe the project in one line…" : wantsCount === 0 ? "Describe what your agent should hunt…" : "Ask about matches or refine a want…"}
+              placeholderTextColor={colorTokens.inkPlaceholder}
+              multiline
               style={{
-                alignSelf: message.role === "user" ? "flex-end" : "flex-start",
-                width: message.role === "assistant" ? "100%" : "88%",
-                backgroundColor: message.role === "user" ? colorTokens.surfaceRaised : colorTokens.surface,
+                flex: 1,
+                color: colorTokens.ink,
+                backgroundColor: colorTokens.surfaceInputStart,
                 borderColor: colorTokens.borderSubtle,
                 borderWidth: 1,
-                borderRadius: radiusTokens.card,
-                padding: 16,
-                gap: 8
+                borderRadius: 22,
+                paddingHorizontal: 14,
+                paddingVertical: 10,
+                fontSize: typeScaleTokens.body.size,
+                lineHeight: typeScaleTokens.body.lineHeight,
+                minHeight: 44,
+                maxHeight: 120,
+                textAlignVertical: "top"
               }}
+              testID="agent-chat-input"
+            />
+            <Pressable
+              disabled={!canSend}
+              onPress={() => void send()}
+              accessibilityRole="button"
+              accessibilityLabel="Send agent message"
+              style={{
+                width: 44,
+                height: 44,
+                borderRadius: 22,
+                alignItems: "center",
+                justifyContent: "center",
+                backgroundColor: canSend ? colorTokens.brandBlue : colorTokens.surfaceRaised
+              }}
+              testID="agent-chat-send"
             >
-              <Text style={{ color: message.role === "user" ? colorTokens.inkMuted : colorTokens.scanCyan, fontSize: typeScaleTokens.caption.size, fontWeight: "800" }}>
-                {message.role === "user" ? "you" : "hoardr"}
-              </Text>
-              {message.role === "assistant" && intake && looksLikeProgram(message.content) ? (
-                <Renderer
-                  response={message.content}
-                  library={hoardrChatLibrary}
-                  isStreaming={message.pending === true}
-                  onAction={handleAction}
-                />
-              ) : message.content ? (
-                <Text style={{ color: colorTokens.ink, fontSize: typeScaleTokens.body.size, lineHeight: typeScaleTokens.body.lineHeight }}>
-                  {message.content}
-                </Text>
-              ) : null}
-              {message.pending && !message.content ? <ActivityIndicator color={colorTokens.scanCyan} /> : null}
-              {message.status ? (
-                <Text style={{ color: colorTokens.scanCyan, fontSize: typeScaleTokens.caption.size, lineHeight: typeScaleTokens.caption.lineHeight }}>
-                  {message.status}
-                </Text>
-              ) : null}
-              {message.error ? (
-                <Text style={{ color: colorTokens.dangerRed, fontSize: typeScaleTokens.caption.size, lineHeight: typeScaleTokens.caption.lineHeight }}>
-                  {message.error}
-                </Text>
-              ) : null}
-              {message.matches.map((card) => (
-                <ChatMatchCardView
-                  key={card.match.id}
-                  card={card}
-                  onOpen={() => router.push({ pathname: "/listing/[id]", params: { id: card.listing.id } })}
-                />
-              ))}
-            </View>
-          ))}
-        </ScrollView>
-
-        {token ? (
-          <View style={{ borderTopColor: colorTokens.borderSubtle, borderTopWidth: 1, paddingHorizontal: 20, paddingTop: 12, paddingBottom: 18, gap: 8, backgroundColor: colorTokens.background }}>
-            <View style={{ flexDirection: "row", alignItems: "flex-end", gap: 10 }}>
-              <TextInput
-                value={draft}
-                onChangeText={setDraft}
-                placeholder={wantsCount === 0 ? "Describe what your agent should hunt…" : "Ask about matches or refine a want…"}
-                placeholderTextColor={colorTokens.inkPlaceholder}
-                multiline
-                style={{ ...inputStyle, flex: 1, minHeight: 48, maxHeight: 140, textAlignVertical: "top" }}
-                testID="agent-chat-input"
-              />
-              <Pressable
-                disabled={streaming || draft.trim().length < 2}
-                onPress={() => void send()}
-                accessibilityRole="button"
-                accessibilityLabel="Send agent message"
-                style={{ backgroundColor: colorTokens.scanCyan, opacity: streaming || draft.trim().length < 2 ? 0.45 : 1, minWidth: 72, minHeight: 48, borderRadius: radiusTokens.control, alignItems: "center", justifyContent: "center", paddingHorizontal: 14 }}
-                testID="agent-chat-send"
-              >
-                {streaming ? <ActivityIndicator color={colorTokens.background} /> : <Text style={{ color: colorTokens.background, fontSize: typeScaleTokens.label.size, fontWeight: "800" }}>Send</Text>}
-              </Pressable>
-            </View>
-            <Text style={{ color: colorTokens.inkMuted, fontSize: typeScaleTokens.caption.size, lineHeight: typeScaleTokens.caption.lineHeight }}>
-              Wants stay visible and editable · Physical pickup always needs your approval.
-            </Text>
+              {streaming ? (
+                <ActivityIndicator color={colorTokens.inkInverse} size="small" />
+              ) : (
+                <Text style={{ color: canSend ? "#FFFFFF" : colorTokens.inkMuted, fontSize: 18, fontWeight: "800" }}>↑</Text>
+              )}
+            </Pressable>
           </View>
-        ) : null}
-      </View>
-    </View>
+          <Text style={{ color: colorTokens.inkMuted, fontSize: typeScaleTokens.caption.size, lineHeight: typeScaleTokens.caption.lineHeight, marginTop: 6 }}>
+            Wants stay visible and editable · Physical pickup always needs your approval.
+          </Text>
+        </View>
+      ) : null}
+    </KeyboardAvoidingView>
   );
 }

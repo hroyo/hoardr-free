@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { cloneElement, isValidElement, useState } from "react";
 import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { z } from "zod";
 import {
@@ -88,10 +88,10 @@ const Checklist = defineComponent({
   },
 });
 
-type BlueprintItem = { query: string; note?: string; selected: boolean };
+type BlueprintItem = { query: string; selected: boolean };
 type BlueprintProps = {
   title: string;
-  items: BlueprintItem[];
+  items: string[];
   brief?: string;
   areaLabel?: string;
   radiusKm?: number;
@@ -106,13 +106,7 @@ const ProjectBlueprint = defineComponent({
   props: z.object({
     title: z.string(),
     brief: z.string().optional(),
-    items: z.array(
-      z.object({
-        query: z.string(),
-        note: z.string().optional(),
-        selected: z.boolean(),
-      }),
-    ),
+    items: z.array(z.string()),
     areaLabel: z.string().optional(),
     radiusKm: z.number().optional(),
     strictnessTier: z.enum(["chill", "picky", "full_raccoon"]).optional(),
@@ -122,7 +116,9 @@ const ProjectBlueprint = defineComponent({
     const c = useColorTokens();
     const triggerAction = useTriggerAction();
     const [title, setTitle] = useState(props.title);
-    const [items, setItems] = useState<BlueprintItem[]>(props.items);
+    const [items, setItems] = useState<BlueprintItem[]>(
+      props.items.map((query) => ({ query, selected: true })),
+    );
     const [radiusKm, setRadiusKm] = useState(props.radiusKm ?? 15);
     const [tier, setTier] = useState(props.strictnessTier ?? "chill");
     const [removed, setRemoved] = useState<string[]>([]);
@@ -185,9 +181,6 @@ const ProjectBlueprint = defineComponent({
             </Pressable>
             <View style={styles.checkText}>
               <Text style={[styles.itemLabel, { color: c.ink }]}>{item.query}</Text>
-              {item.note ? (
-                <Text style={[styles.itemDetail, { color: c.inkMuted }]}>{item.note}</Text>
-              ) : null}
             </View>
             <Pressable
               onPress={() =>
@@ -276,7 +269,15 @@ const Answer = defineComponent({
   }),
   component: ({ props }: ComponentRenderProps<{ children: unknown[] }>) => {
     const renderNode = useRenderNode();
-    return <View style={styles.answer}>{props.children.map(renderNode)}</View>;
+    return (
+      <View style={styles.answer}>
+        {props.children.map((node, i) => {
+          const rendered = renderNode(node);
+          const key = (node as { id?: string })?.id ?? i;
+          return isValidElement(rendered) ? cloneElement(rendered, { key }) : rendered;
+        })}
+      </View>
+    );
   },
 });
 

@@ -1,6 +1,7 @@
 import { Stack } from "expo-router";
 import { fontFamilyTokens } from "@hoardr/brand";
 import { useColorTokens } from "@hoardr/ui";
+import { ShareListingHeaderButton } from "@/components/share-listing-button";
 
 export const unstable_settings = {
   anchor: "index",
@@ -41,8 +42,15 @@ export default function SharedTabStackLayout({ segment }: { segment: string }) {
         contentStyle: { backgroundColor: colorTokens.background }
       }}
     >
-      <Stack.Screen name={tab.name} options={{ title: tab.title, headerLargeTitleEnabled: true }} />
-      <Stack.Screen name="listing/[id]" options={{ title: "Find", headerLargeTitleEnabled: false }} />
+      {/* Finds gets X-style compact chrome (avatar + search, no wordmark);
+          the other tabs keep their large titles. */}
+      <Stack.Screen
+        name={tab.name}
+        options={tab.name === "index"
+          ? { title: "", headerLargeTitleEnabled: false }
+          : { title: tab.title, headerLargeTitleEnabled: true }}
+      />
+      <Stack.Screen name="listing/[id]" options={{ title: "Find", headerLargeTitleEnabled: false, headerRight: () => <ShareListingHeaderButton /> }} />
       <Stack.Screen name="project/[id]" options={{ title: "Project", headerLargeTitleEnabled: false }} />
       <Stack.Screen
         name="project/new"
@@ -54,16 +62,7 @@ export default function SharedTabStackLayout({ segment }: { segment: string }) {
           headerLargeTitleEnabled: false
         }}
       />
-      <Stack.Screen
-        name="scout"
-        options={{
-          title: "Scout",
-          presentation: "formSheet",
-          sheetGrabberVisible: true,
-          sheetAllowedDetents: [0.9, 1],
-          headerLargeTitleEnabled: false
-        }}
-      />
+      <Stack.Screen name="scout" options={{ title: "Scout", headerLargeTitleEnabled: false }} />
       <Stack.Screen name="exchange/[claimId]" options={{ title: "Pickup", headerLargeTitleEnabled: false }} />
       <Stack.Screen
         name="give"

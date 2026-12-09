@@ -2,6 +2,7 @@ import { Stack } from "expo-router";
 import { fontFamilyTokens } from "@hoardr/brand";
 import { useColorTokens } from "@hoardr/ui";
 import { useAuthSession } from "@/lib/auth-session";
+import { ShareListingHeaderButton } from "@/components/share-listing-button";
 
 /** Guest navigator. The funnel screens are wrapped in declarative guards;
  * the public listing route deliberately remains unguarded for agent/shared
@@ -39,7 +40,7 @@ export default function GuestLayout() {
           }}
         />
       </Stack.Protected>
-      <Stack.Screen name="listing/[id]" options={{ title: "Find", headerLargeTitleEnabled: false }} />
+      <Stack.Screen name="listing/[id]" options={{ title: "Find", headerLargeTitleEnabled: false, headerRight: () => <ShareListingHeaderButton /> }} />
     </Stack>
   );
 }
