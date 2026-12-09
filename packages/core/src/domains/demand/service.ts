@@ -750,7 +750,11 @@ export class DemandService {
     return created;
   }
 
-  private async legacyRankedCandidates(want: Want & DemandWantDetails, listings: Listing[]): Promise<RankedCandidate[]> {
+  // In-memory ranking path — the implementation for memory-backed repositories
+  // (evals, unit tests) where there is no SQL to push the candidate search into.
+  // Not superseded code: it is the same rankCandidates/assessWorth semantics,
+  // executed against already-fetched rows.
+  private async inMemoryRankedCandidates(want: Want & DemandWantDetails, listings: Listing[]): Promise<RankedCandidate[]> {
     const candidates: MatchSearchCandidate[] = [];
     for (const listing of listings) {
       if (!geoEligible(want, listing)) continue;
@@ -800,7 +804,7 @@ export class DemandService {
     }
 
     const listings = await this.repository.listActiveListings(100);
-    return this.insertScoredMatches(want, await this.legacyRankedCandidates(want, listings));
+    return this.insertScoredMatches(want, await this.inMemoryRankedCandidates(want, listings));
   }
 
   async matchListingAgainstWants(listing: Listing): Promise<Match[]> {
@@ -815,7 +819,7 @@ export class DemandService {
         const candidates = await searchMatchCandidates(sql, this.toSearchWant(want), 75);
         ranked = await this.rankCandidates(want, candidates.filter((candidate) => candidate.listingId === listing.id));
       } else {
-        ranked = await this.legacyRankedCandidates(want, [listing]);
+        ranked = await this.inMemoryRankedCandidates(want, [listing]);
       }
       created.push(...await this.insertScoredMatches(want, ranked));
     }
@@ -848,7 +852,7 @@ export class DemandService {
     const sql = this.sql();
     const ranked = sql
       ? await this.rankCandidates(want, await searchMatchCandidates(sql, this.toSearchWant(want), Math.min(100, Math.max(50, limit))))
-      : await this.legacyRankedCandidates(want, await this.repository.listActiveListings(100));
+      : await this.inMemoryRankedCandidates(want, await this.repository.listActiveListings(100));
     return ranked.slice(0, limit).map(({ candidate, assessment }) => ({
       listingId: candidate.listingId,
       clusterId: candidate.clusterId,
