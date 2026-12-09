@@ -107,6 +107,7 @@ for (const row of rows) {
     const photoCondition = pixels?.["photo_item_condition"];
     console.log(`  pixels: ${modelImages?.length ?? 0} image(s) · photo_item_present=${photoPresent?.probability?.toFixed(2) ?? "—"} photo_item_kind=${photoKind?.choice ?? "—"}${photoKind?.confidence !== undefined ? ` (conf ${photoKind.confidence.toFixed(2)})` : ""} photo_item_condition=${photoCondition?.score ?? "—"}/4${a.imageTextMismatch ? " · IMAGE/TEXT MISMATCH" : ""}`);
     console.log(`  itemType=${a.catalog.itemType}  condition=${a.conditionGrade}  confidence=${a.confidence.toFixed(2)}`);
+    if (a.tasteSpine) console.log(`  tasteSpine: ${Object.entries(a.tasteSpine).map(([k, v]) => `${k}=${v}`).join(" ")}`);
     console.log(`  attrs: size=${a.catalog.physical.sizeClass} material=${a.catalog.physical.material} crew=${a.catalog.logistics.carryCrew} weight=${a.catalog.logistics.weightClass}`);
     console.log(`  signals: ${[...a.scamSignals.map((s) => `scam:${s}`), ...a.hazardSignals.map((s) => `hazard:${s}`), ...a.junkSignals.map((s) => `junk:${s}`)].join(" ") || "none"}`);
     console.log(`  ${a.notes}`);

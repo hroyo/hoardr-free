@@ -73,7 +73,18 @@ const MAX_REFUSAL_ROUNDS = 3;
 const IMAGE_DELEGATED_SPINE_KEYS = new Set([
   "size_determinable", "material_identifiable", "quantity_determinable", "weight_estimable",
   "size_class", "material", "quantity_shape", "weight_class",
-  "cleanability", "renovation_effort"
+  "cleanability", "renovation_effort",
+  // Layer-A taste spine — visual dims (style/color/silhouette are pixel
+  // questions; text is their fallback channel).
+  "aesthetic_style_determinable", "aesthetic_style",
+  "craft_tier_determinable", "craft_tier",
+  "color_palette_determinable", "color_palette",
+  "surface_finish_determinable", "surface_finish",
+  "silhouette_determinable", "silhouette",
+  "room_context_determinable", "room_context",
+  "disassembles_determinable", "disassembles",
+  "fragility_determinable", "fragility",
+  "setup_hidden_cost_determinable", "setup_hidden_cost"
 ]);
 
 /** Raw battery output — per-question answers exactly as the decision model
@@ -404,9 +415,9 @@ export const INGEST_ONLY_QUESTION_KEYS = new Set([
 ]);
 
 export function composeTier1Questions(lane: "ingest" | "client"): Record<string, unknown> {
-  if (lane === "ingest") return { ...TIER1_JEV_QUESTIONS };
+  if (lane === "ingest") return { ...TIER1_JEV_QUESTIONS, ...TIER1_JEV_TASTE_QUESTIONS };
   return Object.fromEntries(
-    Object.entries(TIER1_JEV_QUESTIONS).filter(([key]) => !INGEST_ONLY_QUESTION_KEYS.has(key))
+    Object.entries({ ...TIER1_JEV_QUESTIONS, ...TIER1_JEV_TASTE_QUESTIONS }).filter(([key]) => !INGEST_ONLY_QUESTION_KEYS.has(key))
   );
 }
 
@@ -431,6 +442,202 @@ export const TIER1_JEV_IMAGE_QUESTIONS = {
     ]
   } satisfies Experimental_DecisionQuestion
 } satisfies Record<string, Experimental_DecisionQuestion>;
+
+// ---------------------------------------------------------------------------
+// Layer-A taste spine (TASTE_MATCH_ENGINE §3 — the countable, SQL-gateable
+// vocabulary the match engine gates and reranks on). Draft vocabulary — the
+// measured answers land under `structuredAttributesJson.tasteSpine`, NOT in
+// the contract-validated projection, so the enums get validated on real
+// listings before a contract PR promotes them to `attrs`. Visual dims sit in
+// the image-delegated set: pixels decide style/color/silhouette when photos
+// exist, text carries them otherwise. Stated dims (handoff, exposure, take-
+// all) come from the giver's words and stay text-side deliberately.
+// ---------------------------------------------------------------------------
+
+const AESTHETIC_STYLE_OPTIONS = [
+  "mid_century", "scandinavian", "minimalist", "modern_contemporary", "industrial",
+  "bauhaus_brutalist", "art_deco", "vintage_retro", "antique_ornate", "boho_organic",
+  "rustic_farmhouse", "traditional_classic", "japandi_wabi", "eclectic_quirky", "utilitarian_generic"
+] as const;
+const AESTHETIC_STYLE_DESCRIPTIONS: Record<string, string> = {
+  mid_century: "Tapered legs, organic curves, warm teak/walnut — 1945–1970 shapes. Not ornate antiques or chrome industrial.",
+  scandinavian: "Light wood, pale palette, airy functional minimalism — IKEA-class Nordic. Not dark heavy traditional.",
+  minimalist: "Reduced-to-essentials form — no ornament, flat planes, monochrome. Not cold industrial or warm rustic.",
+  modern_contemporary: "Current mass-market design — clean lines with mixed materials. Less strict than minimalist, less retro than mid_century.",
+  industrial: "Raw metal, exposed structure, reclaimed wood+pipe — loft/factory character. Not polished modern.",
+  bauhaus_brutalist: "Heavy geometric mass — concrete, tubular steel, blocky monumental form.",
+  art_deco: "Glam geometric ornament — sunburst, lacquer, brass inlay, 1920s–30s luxury.",
+  vintage_retro: "Playful mid-late-century color and kitsch — Formica, vinyl, 70s–90s nostalgia.",
+  antique_ornate: "Carved pre-1930 ornament — cabriole legs, scrollwork, dark polished wood.",
+  boho_organic: "Layered natural texture — rattan, macramé, plants, warm global eclectic.",
+  rustic_farmhouse: "Distressed wood, mason-jar Americana, chunky weathered construction.",
+  traditional_classic: "Symmetric formal design — crown molding, turned legs, dark cherry/mahogany.",
+  japandi_wabi: "Japanese-Scandinavian restraint — low profile, asymmetry, raw imperfect natural surfaces.",
+  eclectic_quirky: "Deliberately unusual/one-off — novelty shapes, upcycled, maximalist.",
+  utilitarian_generic: "Pure function, no aesthetic claim — wire racks, plastic bins, dorm furniture."
+};
+
+const CRAFT_TIER_OPTIONS = ["heirloom_designer", "solid_craft", "everyday_decent", "budget_flatpack", "diy_salvage"] as const;
+const CRAFT_TIER_DESCRIPTIONS: Record<string, string> = {
+  heirloom_designer: "Recognizable designer/maker or true heirloom build — dovetail joinery, solid timber, branded quality.",
+  solid_craft: "Well-built non-designer — solid wood or real construction, screws not staples, built to last.",
+  everyday_decent: "Ordinary serviceable quality — the median used item; works fine, nothing special.",
+  budget_flatpack: "Flatpack/disposable class — IKEA Lack, particle board, cam-lock assembly.",
+  diy_salvage: "Homemade, cobbled, or parts-grade — a project, not a finished object."
+};
+
+const COLOR_PALETTE_OPTIONS = [
+  "warm_wood", "dark_wood", "light_wood", "black_charcoal", "white_cream", "neutral_gray_beige",
+  "earth_tone", "brass_gold", "chrome_steel", "bold_color", "clear_glass", "multicolor"
+] as const;
+const COLOR_PALETTE_DESCRIPTIONS: Record<string, string> = {
+  warm_wood: "Honey/amber wood tones — oak, teak, pine warmth.",
+  dark_wood: "Espresso/walnut/mahogany — dark stained wood.",
+  light_wood: "Birch, maple, raw pale wood.",
+  black_charcoal: "Black or near-black dominant surface.",
+  white_cream: "White, ivory, cream dominant.",
+  neutral_gray_beige: "Gray, greige, taupe, beige — the neutral middle.",
+  earth_tone: "Terracotta, olive, rust, sand — warm mineral colors.",
+  brass_gold: "Brass, gold, copper metallic accents or frames.",
+  chrome_steel: "Polished chrome, steel, silver metal.",
+  bold_color: "Saturated red/blue/green — a deliberate color statement.",
+  clear_glass: "Predominantly transparent glass/acrylic.",
+  multicolor: "No single dominant — patterned or several strong colors."
+};
+
+const SURFACE_FINISH_OPTIONS = [
+  "matte", "glossy", "natural_raw", "woven_rattan", "upholstered_plush",
+  "leather_patina", "painted", "metal_brushed", "ceramic_stone", "distressed"
+] as const;
+const SURFACE_FINISH_DESCRIPTIONS: Record<string, string> = {
+  matte: "Flat non-reflective finish — matte paint, powder coat, honed stone.",
+  glossy: "High-sheen reflective — lacquer, gloss paint, polished surfaces.",
+  natural_raw: "Unsealed or oiled natural material — raw wood, unfinished texture.",
+  woven_rattan: "Woven cane/rattan/wicker surface.",
+  upholstered_plush: "Soft textile-covered — velvet, bouclé, padded fabric.",
+  leather_patina: "Leather surface, often aged — grain and creasing.",
+  painted: "Painted solid color over wood/metal — the paint IS the finish.",
+  metal_brushed: "Brushed/satin metal — stainless, nickel, aluminum.",
+  ceramic_stone: "Ceramic, marble, granite, concrete surface.",
+  distressed: "Intentionally aged/worn — chipped paint, weathered, shabby."
+};
+
+const SILHOUETTE_OPTIONS = [
+  "sleek_low_profile", "sculptural_statement", "clean_geometric", "plush_bulky",
+  "ornate_detailed", "compact_slim", "modular_stackable"
+] as const;
+const SILHOUETTE_DESCRIPTIONS: Record<string, string> = {
+  sleek_low_profile: "Low horizontal lines — platform bed, low credenza, low-slung sofa.",
+  sculptural_statement: "The form IS the statement — curved, asymmetric, art-object furniture.",
+  clean_geometric: "Rectilinear orderly form — boxy shelves, square tables, right angles.",
+  plush_bulky: "Overstuffed voluminous — big recliner, deep sofa, rolled arms.",
+  ornate_detailed: "Busy carved/curved form — scrollwork, turned legs, decorative silhouette.",
+  compact_slim: "Narrow footprint — console, ladder shelf, apartment-scale.",
+  modular_stackable: "Component form — cube storage, sectional pieces, stackers."
+};
+
+const ROOM_CONTEXT_OPTIONS = [
+  "living_room", "dining", "bedroom", "home_office", "kitchen_coffee",
+  "entryway", "nursery_kids", "patio_garden", "garage_workshop", "hobby_creative"
+] as const;
+const ROOM_CONTEXT_DESCRIPTIONS: Record<string, string> = {
+  living_room: "Sofa, coffee table, TV stand, lounge seating.",
+  dining: "Dining table, dining chairs, sideboard, bar.",
+  bedroom: "Bed, dresser, nightstand, wardrobe.",
+  home_office: "Desk, office chair, bookshelf, filing.",
+  kitchen_coffee: "Kitchen items, appliances, cookware, coffee gear.",
+  entryway: "Console, coat rack, shoe bench, mirror.",
+  nursery_kids: "Crib, changing table, toys, kids' furniture.",
+  patio_garden: "Outdoor furniture, planters, grill, garden tools.",
+  garage_workshop: "Tools, workbench, shelving, garage storage.",
+  hobby_creative: "Craft/sewing/art supplies, easels, hobby gear."
+};
+
+const DISASSEMBLES_OPTIONS = ["already_disassembled", "yes_easy", "no_rigid"] as const;
+const DISASSEMBLES_DESCRIPTIONS: Record<string, string> = {
+  already_disassembled: "Comes apart already — flat-packed, legs off, in pieces.",
+  yes_easy: "Breaks down with basic tools — removable legs, IKEA-style bolts.",
+  no_rigid: "One rigid piece — welded, solid, won't fit a small car as-is."
+};
+
+const FRAGILITY_OPTIONS = ["rugged", "standard", "fragile_glass_ceramic"] as const;
+const FRAGILITY_DESCRIPTIONS: Record<string, string> = {
+  rugged: "Survives rough handling — metal, solid wood, plastic.",
+  standard: "Normal care — no special fragility.",
+  fragile_glass_ceramic: "Glass, mirror, ceramic, marble — breaks if mishandled."
+};
+
+const SETUP_COST_OPTIONS = [
+  "plug_and_play", "heavy_assembly", "wall_mount_or_drill", "hardwired_or_plumbed", "needs_part_or_consumable"
+] as const;
+const SETUP_COST_DESCRIPTIONS: Record<string, string> = {
+  plug_and_play: "Ready to use as-is — set it down, plug it in, done.",
+  heavy_assembly: "Significant assembly — flatpack build, missing instructions possible.",
+  wall_mount_or_drill: "Needs mounting or drilling — shelves, TVs, curtain hardware.",
+  hardwired_or_plumbed: "Electrical or plumbing work — light fixtures, dishwashers, hardwired appliances.",
+  needs_part_or_consumable: "Useless without a missing part/consumable — no charger, missing ink, needs a crib mattress."
+};
+
+const HANDOFF_OPTIONS = [
+  "curb_fcfs", "porch_held_contactless", "driveway_or_garage", "inside_home_entry", "public_meetup"
+] as const;
+const HANDOFF_DESCRIPTIONS: Record<string, string> = {
+  curb_fcfs: "Left on curb/driveway first-come-first-served — no coordination, whoever gets there first.",
+  porch_held_contactless: "Held on a porch/doorstep — claimed by arrangement but no indoor contact.",
+  driveway_or_garage: "Pick up from a driveway or garage — outdoor private property handoff.",
+  inside_home_entry: "Taker must enter the giver's home — upstairs apartment, inside pickup.",
+  public_meetup: "Meet at a public spot — parking lot, café, station."
+};
+
+const ENVIRONMENT_EXPOSURE_OPTIONS = [
+  "pet_smoke_free_stated", "pets_present", "smoke_or_odor", "outdoor_or_damp_stored"
+] as const;
+const ENVIRONMENT_EXPOSURE_DESCRIPTIONS: Record<string, string> = {
+  pet_smoke_free_stated: "Post explicitly says pet-free and/or smoke-free home — a stated positive.",
+  pets_present: "Pets stated or evident — 'from a home with cats', pet hair context.",
+  smoke_or_odor: "Smoking household, odor, mildew, or mustiness stated or evident.",
+  outdoor_or_damp_stored: "Stored outdoors, curb-weathered, garage/damp basement — exposure, not claimed-free."
+};
+
+export const TIER1_JEV_TASTE_QUESTIONS = {
+  // ---- visual dims (image-delegated via IMAGE_DELEGATED_SPINE_KEYS) ----
+  aesthetic_style_determinable: noul("The offered item's design style can be determined from the photos and text."),
+  aesthetic_style: choice(AESTHETIC_STYLE_OPTIONS, "Which design style best describes the offered item?", AESTHETIC_STYLE_DESCRIPTIONS),
+  craft_tier_determinable: noul("The offered item's build quality tier can be determined from the photos and text."),
+  craft_tier: choice(CRAFT_TIER_OPTIONS, "Which build-quality tier does the offered item belong to?", CRAFT_TIER_DESCRIPTIONS),
+  color_palette_determinable: noul("The offered item's dominant color palette can be determined from the photos and text."),
+  color_palette: choice(COLOR_PALETTE_OPTIONS, "Which color palette best describes the offered item?", COLOR_PALETTE_DESCRIPTIONS),
+  surface_finish_determinable: noul("The offered item's dominant surface finish can be determined from the photos and text."),
+  surface_finish: choice(SURFACE_FINISH_OPTIONS, "Which surface finish best describes the offered item?", SURFACE_FINISH_DESCRIPTIONS),
+  silhouette_determinable: noul("The offered item's overall form or silhouette can be determined from the photos and text."),
+  silhouette: choice(SILHOUETTE_OPTIONS, "Which silhouette best describes the offered item?", SILHOUETTE_DESCRIPTIONS),
+  room_context_determinable: noul("The room or context the offered item belongs in can be determined from the photos and text."),
+  room_context: choice(ROOM_CONTEXT_OPTIONS, "Which room or context does the offered item most naturally belong in?", ROOM_CONTEXT_DESCRIPTIONS),
+  disassembles_determinable: noul("Whether the offered item breaks down for transport can be determined."),
+  disassembles: choice(DISASSEMBLES_OPTIONS, "Does the offered item break down for transport?", DISASSEMBLES_DESCRIPTIONS),
+  fragility_determinable: noul("How physically fragile the offered item is can be determined."),
+  fragility: choice(FRAGILITY_OPTIONS, "How fragile is the offered item?", FRAGILITY_DESCRIPTIONS),
+  setup_hidden_cost_determinable: noul("Whether the offered item needs setup work or missing parts can be determined."),
+  setup_hidden_cost: choice(SETUP_COST_OPTIONS, "What setup work or hidden cost does the offered item carry?", SETUP_COST_DESCRIPTIONS),
+  // ---- stated dims (text-side — the giver's words, not the pixels) ----
+  handoff_setting_determinable: noul("The handoff arrangement for the item can be determined from the listing text."),
+  handoff_setting: choice(HANDOFF_OPTIONS, "How does the item physically change hands?", HANDOFF_DESCRIPTIONS),
+  environment_exposure_determinable: noul("The item's home environment (pets, smoke, outdoor storage) can be determined from the listing text."),
+  environment_exposure: choice(ENVIRONMENT_EXPOSURE_OPTIONS, "What home environment does the listing state or evidence?", ENVIRONMENT_EXPOSURE_DESCRIPTIONS),
+  take_all_required: noul("The listing requires the taker to take the ENTIRE lot or pile — the poster will not separate items.", {
+    true: "'Must take all', 'everything must go together', 'won't separate', 'take the whole pile'.",
+    false: "Single item, or the poster offers to separate — 'take what you want'."
+  })
+} satisfies Record<string, Experimental_DecisionQuestion>;
+
+/** Taste dims: question key → tasteSpine attr name. The companion noul
+ * `<key>_determinable` gates each choice (same pattern as the physical
+ * spine) — an undeterminable dim stays absent, never "unknown". */
+const TASTE_SPINE_DIMS = [
+  "aesthetic_style", "craft_tier", "color_palette", "surface_finish", "silhouette",
+  "room_context", "disassembles", "fragility", "setup_hidden_cost",
+  "handoff_setting", "environment_exposure"
+] as const;
 
 const CONDITION_LEVEL_TO_GRADE: Record<number, Tier1BatteryAnswers["conditionGrade"]> = {
   0: "poor",
@@ -936,6 +1143,21 @@ export class JevJudgeModelPort implements JudgeModelPort {
       renovationEffort: scoreEnumHonest(answers["renovation_effort"], RENOVATION_LABELS, RENOVATION_LEVELS)
     };
 
+    // Layer-A taste spine — measured dims land free-form under tasteSpine
+    // (draft vocabulary, §3): the companion determinable noul gates each
+    // choice and the pick must clear the top-probability floor. An
+    // undeterminable or coin-flip dim stays absent, never a confident
+    // "unknown". take_all lands only on a true vote — it flags a real
+    // friction term, absence means unstated, not false.
+    const tasteSpine: Record<string, string> = {};
+    for (const dim of TASTE_SPINE_DIMS) {
+      if (decided(answers[`${dim}_determinable`]) === true && choiceConfident(answers[dim])) {
+        const picked = choiceValue(answers[dim]);
+        if (picked) tasteSpine[dim] = picked;
+      }
+    }
+    if (decided(answers["take_all_required"]) === true) tasteSpine["take_all_required"] = "true";
+
     const refusedFields = raw.refusedQuestions;
     const refusedNote = refusedFields?.length
       ? `refused ${refusedFields.slice(0, 8).join(",")}${refusedFields.length > 8 ? `+${refusedFields.length - 8}` : ""}`
@@ -966,6 +1188,7 @@ export class JevJudgeModelPort implements JudgeModelPort {
       })(),
       ...(refusedFields?.length ? { refusedFields } : {}),
       ...(imageTextMismatch ? { imageTextMismatch } : {}),
+      ...(Object.keys(tasteSpine).length > 0 ? { tasteSpine } : {}),
       scamSignals,
       // Hazard and junk nouls removed (2026-12-10) — uninformative at ~0.04
       // on clean listings. The contract fields stay: they are the concern

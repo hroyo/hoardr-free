@@ -246,6 +246,9 @@ export type TypedJudgeAnswers = {
   modelConfidence?: number;
   /** Present only when a Tier-1 model call completed. False forces a non-keeper outcome. */
   evidenceSufficient?: boolean;
+  /** Layer-A taste spine — the measured draft vocabulary, free-form while it
+   * validates on real listings (contract attrs promotion is a separate PR). */
+  tasteSpine?: Record<string, string>;
   /** Short model reasoning notes, persisted into the receipt for audit. */
   modelNotes?: string;
   catalogExtraction?: CatalogExtraction;
@@ -585,6 +588,7 @@ export function mergeTier1Answers(deterministic: TypedJudgeAnswers, model: Tier1
     ...(model.junkSignals.length > 0 ? { modelJunkSignals: model.junkSignals.map((entry) => entry.toLowerCase()) } : {}),
     ...(model.refusedFields?.length ? { modelRefusedFields: model.refusedFields } : {}),
     ...(model.imageTextMismatch ? { modelImageTextMismatch: true } : {}),
+    ...(model.tasteSpine && Object.keys(model.tasteSpine).length > 0 ? { tasteSpine: model.tasteSpine } : {}),
     modelConfidence: model.confidence,
     evidenceSufficient: model.evidenceSufficient,
     modelNotes: model.notes,
@@ -1029,6 +1033,7 @@ export class JudgeService {
         ...(resolution.escalate ? { escalated: true } : {}),
         ...(tier1?.status === "completed" && resolution.escalate && typeof tier1.raw?.["unknownsToAskGiver"] !== "undefined" ? { unknownsToAskGiver: tier1.raw["unknownsToAskGiver"] } : {}),
         ...(layerB ? { layerB } : {}),
+        ...(answers.tasteSpine ? { tasteSpine: answers.tasteSpine } : {}),
         ...(tier1?.status === "completed" ? { modelConfidence: answers.modelConfidence, modelInputTokens: tier1.usage.inputTokens, modelOutputTokens: tier1.usage.outputTokens, modelLatencyMs: tier1.usage.latencyMs } : {})
       },
       modelCostMicros,
