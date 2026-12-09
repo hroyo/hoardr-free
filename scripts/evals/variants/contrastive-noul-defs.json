@@ -1,0 +1,86 @@
+{
+  "name": "contrastive-noul-defs",
+  "description": "Audit proposal 1b: give the worst determinability nouls contrastive true/false criteria (the same pattern take_all_required already uses — the only companion noul that doesn't dead-zone). Keep the nouls, fix the phrasing.",
+  "set": {
+    "fragility_determinable": {
+      "type": "boolean",
+      "instructions": "The offered item's fragility is visibly self-evident — the item type or its construction (glass, ceramic, joints, fabric, solid material) makes clear how much care it needs.",
+      "criteria": {
+        "true": "Item plainly visible or category makes fragility self-evident — a mattress is obviously rugged, a mirror obviously fragile, a ceramic bobblehead obviously breakable.",
+        "false": "Item occluded, distant, ambiguously constructed, or a mixed pile where fragility can't be judged."
+      }
+    },
+    "setup_hidden_cost_determinable": {
+      "type": "boolean",
+      "instructions": "Whether the offered item needs setup work or missing parts is self-evident from the photos, item type, or listing text.",
+      "criteria": {
+        "true": "Item plainly visible or category makes it obvious — a mattress obviously needs no setup, a chandelier obviously needs wiring, flatpack furniture obviously needs assembly.",
+        "false": "Item occluded or of a kind where setup genuinely can't be judged (electronics with unknown internals, partial kits)."
+      }
+    },
+    "disassembles_determinable": {
+      "type": "boolean",
+      "instructions": "Whether the offered item can be broken down for transport is self-evident from its construction or the listing text.",
+      "criteria": {
+        "true": "Construction plainly visible or category makes it obvious — a solid sofa obviously can't, flatpack obviously can, small rigid goods obviously are one piece.",
+        "false": "Item occluded or construction genuinely ambiguous in the photos."
+      }
+    },
+    "aesthetic_style_determinable": {
+      "type": "boolean",
+      "instructions": "The offered item's design style is visibly self-evident — its form, materials, and finish are plainly shown or the item type makes style legible.",
+      "criteria": {
+        "true": "Item plainly visible — style is a property of what you can see.",
+        "false": "Item occluded, shown only in a distant pile, or purely generic packaging hiding the object."
+      }
+    },
+    "craft_tier_determinable": {
+      "type": "boolean",
+      "instructions": "The offered item's build-quality tier is self-evident — joinery, materials, brand cues, or construction are plainly visible or the item type sets the tier.",
+      "criteria": {
+        "true": "Item plainly visible or category sets the tier — mass-market canisters are obviously everyday goods.",
+        "false": "Item occluded or of a kind where build quality genuinely can't be judged from what's shown."
+      }
+    },
+    "size_determinable": {
+      "type": "boolean",
+      "instructions": "The item's transport size is self-evident — item type, stated dimensions, or a scale reference in the photos make clear whether it needs hands, a car, or a truck.",
+      "criteria": {
+        "true": "Item type or visible scale settles it — a mattress is obviously truck-class, a bobblehead obviously hand-carry.",
+        "false": "No scale reference and the item type's size genuinely varies (unlabeled furniture, ambiguous piles)."
+      }
+    },
+    "quantity_determinable": {
+      "type": "boolean",
+      "instructions": "Whether the post offers a single item, a set, or a pile is stated in the text or plainly visible in the photos.",
+      "criteria": {
+        "true": "Title/text or photos clearly show one item, a named set, or a pile.",
+        "false": "Photos show an ambiguous cluster or the count genuinely can't be told apart."
+      }
+    },
+    "weight_estimable": {
+      "type": "boolean",
+      "instructions": "The item's approximate weight class is self-evident — materials, item type, or stated cues ('needs four people', 'solid oak') settle it.",
+      "criteria": {
+        "true": "Item type or visible construction settles it — a recliner is obviously heavy, canisters obviously light.",
+        "false": "Materials and type genuinely underdetermine the weight class."
+      }
+    },
+    "environment_exposure_determinable": {
+      "type": "boolean",
+      "instructions": "The listing explicitly states or clearly evidences the item's home environment — pets, smoking, or where it was stored.",
+      "criteria": {
+        "true": "Text says 'smoke-free home', 'from a house with cats', 'been sitting in the garage', 'sitting on the curb for days' — or photos plainly evidence it (pet hair, outdoor pile).",
+        "false": "The listing is silent on pets, smoke, and storage — do NOT infer from the fact that it's free or curbside."
+      }
+    },
+    "handoff_setting_determinable": {
+      "type": "boolean",
+      "instructions": "The listing states or clearly implies where the physical handoff happens — curb, porch, driveway, inside the home, or a public meetup.",
+      "criteria": {
+        "true": "Text says 'porch pickup', 'left at the curb', 'second floor apartment', 'meet at', 'bring a truck to my garage' — an arrangement is stated.",
+        "false": "The listing gives no handoff terms at all — no pickup logistics stated or implied."
+      }
+    }
+  }
+}

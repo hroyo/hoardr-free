@@ -1,0 +1,15 @@
+{
+  "name": "drop-intrinsic-determinable",
+  "description": "Audit proposal 1a (the stronger one): drop determinability nouls on INTRINSIC properties — a photographed object always has a fragility/style/craft/silhouette/finish/palette/disassembly/setup answer, so 'is it determinable' is a nonsense meta-question the model can't hold a prior on. The honesty gate moves to choiceConfident: a choice the model can't call lands low-conf and honest 'unknown' without a noul spending tokens and coin-flip-gating the dim. Stated-fact nouls (handoff_setting, environment_exposure) are KEPT — those facts can genuinely be absent from a listing. Graduating this variant needs the mapAnswers one-liner: absent noul = open gate.",
+  "drop": [
+    "aesthetic_style_determinable",
+    "craft_tier_determinable",
+    "color_palette_determinable",
+    "surface_finish_determinable",
+    "silhouette_determinable",
+    "room_context_determinable",
+    "disassembles_determinable",
+    "fragility_determinable",
+    "setup_hidden_cost_determinable"
+  ]
+}

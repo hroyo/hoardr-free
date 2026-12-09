@@ -109,6 +109,22 @@ export type Tier1BatteryInput = {
   /** Present only on the escalation pass — the reasoner port consumes it;
    * JEV ignores it (escalation is a different renderer by design). */
   escalation?: Tier1EscalationContext;
+  /**
+   * Eval-only seam (scripts/evals/battery-variant.ts): merge reworded
+   * question defs over the composed battery and/or drop questions entirely,
+   * so wording changes get A/B'd against live listings before the battery
+   * itself is edited. Production callers leave this unset. Values carry the
+   * Experimental_DecisionQuestion shape; typed loosely here to keep the port
+   * contract free of the ai package's experimental types.
+   */
+  questionVariants?: {
+    /** Question defs merged over the composed set — override by key, or add new questions. */
+    set?: Record<string, unknown>;
+    /** Question keys removed from the battery entirely (not asked, not delegated). */
+    drop?: string[];
+    /** Question keys additionally delegated to the image slice when photos exist — tests whether a dim answers better from pixels. */
+    toImage?: string[];
+  };
 };
 
 export type Tier1BatteryUsage = {

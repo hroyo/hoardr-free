@@ -1,0 +1,5 @@
+{
+  "name": "drop-exchange-kind",
+  "description": "Audit proposal 2 (cheap half): exchange_kind is a conditional question asked unconditionally — it picks 'payment' at ~0.5-0.65 on listings demanding nothing, pure noise and token spend. This variant drops it entirely to measure how much flag noise it contributes. The full fix (scoped follow-up ask gated on requires_payment firing, like beam descent) is a code change the harness can't simulate — but if dropping it loses nothing here, the conditional ask is strictly better than unconditional.",
+  "drop": ["exchange_kind"]
+}

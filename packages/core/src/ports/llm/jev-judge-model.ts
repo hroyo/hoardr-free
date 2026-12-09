@@ -796,11 +796,19 @@ export class JevJudgeModelPort implements JudgeModelPort {
     // the whole battery stays text-side.
     const lane = input.lane ?? "ingest";
     const composed = composeTier1Questions(lane) as Record<string, Experimental_DecisionQuestion>;
+    const variants = input.questionVariants;
+    const effective = variants
+      ? Object.fromEntries(Object.entries({ ...composed, ...(variants.set ?? {}) })
+        .filter(([key]) => !(variants.drop ?? []).includes(key))) as Record<string, Experimental_DecisionQuestion>
+      : composed;
     const hasImages = Boolean(input.modelImages?.length);
+    const delegated = variants?.toImage
+      ? new Set([...IMAGE_DELEGATED_SPINE_KEYS, ...variants.toImage])
+      : IMAGE_DELEGATED_SPINE_KEYS;
     const spineForImage: Record<string, Experimental_DecisionQuestion> = {};
     const textQuestions: Record<string, Experimental_DecisionQuestion> = {};
-    for (const [key, question] of Object.entries(composed)) {
-      (hasImages && IMAGE_DELEGATED_SPINE_KEYS.has(key) ? spineForImage : textQuestions)[key] = question;
+    for (const [key, question] of Object.entries(effective)) {
+      (hasImages && delegated.has(key) ? spineForImage : textQuestions)[key] = question;
     }
     const imageQuestions = hasImages
       ? { ...(TIER1_JEV_IMAGE_QUESTIONS as Record<string, Experimental_DecisionQuestion>), ...spineForImage }
@@ -836,7 +844,7 @@ export class JevJudgeModelPort implements JudgeModelPort {
         // Delegated spine answers land in `answers` under their own keys —
         // mapAnswers reads a single answer space regardless of which channel
         // measured the field.
-        for (const key of IMAGE_DELEGATED_SPINE_KEYS) {
+        for (const key of delegated) {
           const answer = outcome.answers[key];
           if (answer !== undefined) answers[key] = answer;
         }

@@ -1,0 +1,22 @@
+{
+  "name": "stated-evidence-nouls",
+  "description": "Audit proposal 3: handoff_setting and environment_exposure invent answers on silent listings because their determinable nouls are too lenient — 'curb posting implies outdoors' fires the gate, then the choice guesses. Tighten both nouls to stated-evidence phrasing so a silent listing keeps the dim honestly absent.",
+  "set": {
+    "environment_exposure_determinable": {
+      "type": "boolean",
+      "instructions": "The listing explicitly states or clearly evidences the item's home environment — pets, smoking, or where it was stored.",
+      "criteria": {
+        "true": "Text says 'smoke-free home', 'from a house with cats', 'been sitting in the garage', 'sitting on the curb for days' — or photos plainly evidence it (pet hair, outdoor pile).",
+        "false": "The listing is silent on pets, smoke, and storage. Do NOT infer exposure from the fact that it's free, curbside, or a giveaway."
+      }
+    },
+    "handoff_setting_determinable": {
+      "type": "boolean",
+      "instructions": "The listing states or clearly implies where the physical handoff happens — curb, porch, driveway, inside the home, or a public meetup.",
+      "criteria": {
+        "true": "Text gives pickup terms — 'porch pickup', 'left at the curb', '2nd floor apartment', 'meet at', 'come with a truck'.",
+        "false": "The listing gives no handoff terms at all — 'free', 'come and get it', or silent on pickup logistics."
+      }
+    }
+  }
+}
