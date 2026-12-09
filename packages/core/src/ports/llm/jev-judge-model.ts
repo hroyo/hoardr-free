@@ -70,7 +70,7 @@ const MAX_REFUSAL_ROUNDS = 3;
  * `item_kind` and `item_condition` stay text-side: the image slice already
  * carries their pixel axes (`photo_item_kind`, `photo_item_condition`) and
  * the merge rules mediate between the two channels. */
-const IMAGE_DELEGATED_SPINE_KEYS = new Set([
+export const IMAGE_DELEGATED_SPINE_KEYS = new Set([
   "size_determinable", "material_identifiable", "quantity_determinable", "weight_estimable",
   "size_class", "material", "quantity_shape", "weight_class",
   "cleanability", "renovation_effort",

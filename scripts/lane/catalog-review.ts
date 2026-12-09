@@ -2,10 +2,11 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import postgres from "postgres";
-import { decideJudgeVerdict, evaluatePreFilterGates, deterministicTypedAnswers, JudgePolicyConfigJsonSchema, mergeTier1Answers, type JudgePolicyConfig, type DeterministicGate } from "../../packages/core/src/domains/judge/service.js";
+import { decideJudgeVerdict, deriveFrictionSignals, evaluatePreFilterGates, deterministicTypedAnswers, JudgePolicyConfigJsonSchema, mergeTier1Answers, type JudgePolicyConfig, type DeterministicGate } from "../../packages/core/src/domains/judge/service.js";
 import { buildListingState, listingStateForPrompt } from "../../packages/core/src/domains/judge/listing-state.js";
 import { redactPii } from "../../packages/core/src/domains/supply/pii.js";
-import { JevJudgeModelPort, TIER1_JEV_IMAGE_QUESTIONS, TIER1_JEV_QUESTIONS, type JevAnswer, type JevRawBattery } from "../../packages/core/src/ports/llm/jev-judge-model.js";
+import { JevJudgeModelPort, IMAGE_DELEGATED_SPINE_KEYS, TIER1_JEV_IMAGE_QUESTIONS, TIER1_JEV_QUESTIONS, TIER1_JEV_TASTE_QUESTIONS, type JevAnswer, type JevRawBattery } from "../../packages/core/src/ports/llm/jev-judge-model.js";
+import { produceLayerBClaims, reproduceLayerBClaims, type LayerBFlaggedClaim } from "../../packages/core/src/ports/llm/listing-producer.js";
 import type { Tier1BatteryAnswers, Tier1BatteryInput } from "../../packages/core/src/ports/llm/judge-model-port.js";
 import { R2StoragePort } from "../../packages/core/src/ports/storage/r2.js";
 import { resolveAdminScriptLane } from "./script-lane.js";
@@ -88,6 +89,7 @@ type ReviewRow = {
   evidence_refs: JsonValue;
   typed_answers_json: JsonValue;
   deterministic_checks_json: JsonValue;
+  structured_attributes_json: JsonValue;
 };
 
 type PhotoRow = {
@@ -233,6 +235,21 @@ type LivePipeline = {
   mapped?: Tier1BatteryAnswers;
   merged?: ReturnType<typeof mergeTier1Answers>;
   listingState?: Record<string, unknown>;
+  layerB?: {
+    skippedReason?: string;
+    producerModel?: string;
+    visualSummary?: string;
+    vibeTags?: string[];
+    unverifiedVibeTags?: string[];
+    claimsVerified?: string[];
+    claimsDropped?: Array<{ claim: string; probability?: number }>;
+    claimsRefused?: string[];
+    claimsReproduced?: string[];
+    claimsProducedCount?: number;
+    costMicros?: number;
+    producedRaw?: unknown;
+  };
+  frictionSignals?: Record<string, string>;
   verdict?: { verdict: string; confidence: number; checks: CheckRow[]; explanation: string; vetoReasons: string[] };
 };
 
@@ -288,10 +305,98 @@ async function runLivePipeline(row: ReviewRow, config: JudgePolicyConfig, port: 
       explanation: decision.explanation,
       checks: decision.checks.map((check) => ({ key: check.key, passed: check.passed, detail: check.detail }))
     };
+    live.frictionSignals = deriveFrictionSignals(merged, listing as never);
+    // Layer-B cascade (rungs 0–2) — same conditions the service applies:
+    // non-reject completed battery + pixels present.
+    if (decision.verdict !== "reject" && modelImages?.length) {
+      live.layerB = await runLayerBCascade(row, merged, listingState, modelImages, port);
+    } else {
+      live.layerB = { skippedReason: decision.verdict === "reject" ? "rejects get no producer spend" : "no model.jpg pixels — producer is vision-first" };
+    }
   } catch (error) {
     live.batteryError = error instanceof Error ? error.message.slice(0, 300) : String(error);
   }
   return live;
+}
+
+/** Layer-B cascade for the anatomy — mirrors JudgeService.runLayerBProducer:
+ * producer (rung 0) → Jev per-claim verification at the ≥0.7 support floor
+ * (rung 1) → reasoner re-production of flagged claims (rung 2). */
+async function runLayerBCascade(row: ReviewRow, merged: ReturnType<typeof mergeTier1Answers>, listingState: Record<string, unknown>, modelImages: { bytes: Uint8Array; mediaType: string }[], port: JevJudgeModelPort): Promise<NonNullable<LivePipeline["layerB"]>> {
+  const produced = await produceLayerBClaims({
+    images: modelImages,
+    title: row.title,
+    description: row.description ?? "",
+    itemType: merged.catalogExtraction?.itemType,
+    conditionGrade: merged.conditionGrade
+  });
+  if (!produced) return { skippedReason: "producer returned nothing (call failed or empty output)" };
+
+  const CLAIM_SUPPORT_FLOOR = 0.7;
+  const tagClaims = produced.claims.vibeTags.map((tag) => `the item's style or construction is accurately described as "${tag.replaceAll("_", " ")}"`);
+  let verified: string[] = [];
+  let dropped: Array<{ claim: string; probability?: number }> = [];
+  let refused: string[] = [];
+  let verifiedTags = produced.claims.vibeTags;
+  let droppedTags: string[] = [];
+  if (produced.claims.claims.length > 0 || tagClaims.length > 0) {
+    try {
+      const outcome = await port.verifyClaims({
+        title: row.title,
+        description: row.description ?? "",
+        modelImages,
+        listingState,
+        claims: [...produced.claims.claims, ...tagClaims]
+      });
+      outcome.verifications.forEach((entry, index) => {
+        const isTag = index >= produced.claims.claims.length;
+        const tag = isTag ? produced.claims.vibeTags[index - produced.claims.claims.length]! : undefined;
+        if (entry.refused || entry.probability === undefined) {
+          if (tag) droppedTags.push(tag); else refused.push(entry.claim);
+          return;
+        }
+        if (entry.probability >= CLAIM_SUPPORT_FLOOR) {
+          if (!tag) verified.push(entry.claim);
+          return;
+        }
+        if (tag) droppedTags.push(tag); else dropped.push({ claim: entry.claim, probability: entry.probability });
+      });
+      verifiedTags = verifiedTags.filter((tag) => !droppedTags.includes(tag));
+    } catch (error) {
+      dropped = produced.claims.claims.map((claim) => ({ claim }));
+      droppedTags = produced.claims.vibeTags;
+      verifiedTags = [];
+      return {
+        producerModel: produced.model,
+        claimsProducedCount: produced.claims.claims.length,
+        claimsDropped: dropped,
+        skippedReason: `verification call failed — ${error instanceof Error ? error.message.slice(0, 160) : String(error)}`
+      };
+    }
+  }
+
+  // Rung 2 — flagged claims go back to the producer with their Jev verdicts.
+  const flagged: LayerBFlaggedClaim[] = [
+    ...dropped.filter((entry): entry is { claim: string; probability: number } => entry.probability !== undefined).map((entry) => ({ claim: entry.claim, judgeVerdict: entry.probability })),
+    ...refused.map((claim) => ({ claim, judgeVerdict: "refused" as const }))
+  ];
+  const re = flagged.length > 0 ? await reproduceLayerBClaims(
+    { images: modelImages, title: row.title, description: row.description ?? "", itemType: merged.catalogExtraction?.itemType, conditionGrade: merged.conditionGrade },
+    flagged
+  ) : undefined;
+
+  return {
+    producerModel: produced.model,
+    ...(produced.claims.visualSummary ? { visualSummary: produced.claims.visualSummary } : {}),
+    vibeTags: verifiedTags,
+    ...(droppedTags.length > 0 ? { unverifiedVibeTags: droppedTags } : {}),
+    claimsVerified: verified,
+    claimsDropped: dropped,
+    ...(refused.length > 0 ? { claimsRefused: refused } : {}),
+    ...(re?.claims.length ? { claimsReproduced: re.claims } : {}),
+    claimsProducedCount: produced.claims.claims.length,
+    costMicros: produced.costMicros + (re?.costMicros ?? 0)
+  };
 }
 
 /** Question display groupings — same order TIER1_JEV_QUESTIONS declares them.
@@ -302,7 +407,23 @@ const QUESTION_GROUPS: Array<[string, string[]]> = [
   ["signal nouls", ["scam_wire_transfer", "scam_shipping_or_delivery_fee"]],
   ["determinability gates", ["item_identifiable", "size_determinable", "material_identifiable", "quantity_determinable", "weight_estimable"]],
   ["catalog & extraction", ["item_kind", "size_class", "material", "quantity_shape", "weight_class", "item_condition"]],
-  ["friction & livability", ["cleanability", "renovation_effort"]]
+  ["friction & livability", ["cleanability", "renovation_effort"]],
+  ["taste spine — Layer-A measured dims", [
+    "aesthetic_style_determinable", "aesthetic_style",
+    "craft_tier_determinable", "craft_tier",
+    "color_palette_determinable", "color_palette",
+    "surface_finish_determinable", "surface_finish",
+    "silhouette_determinable", "silhouette",
+    "room_context_determinable", "room_context"
+  ]],
+  ["taste spine — handoff & friction terms", [
+    "disassembles_determinable", "disassembles",
+    "fragility_determinable", "fragility",
+    "setup_hidden_cost_determinable", "setup_hidden_cost",
+    "handoff_setting_determinable", "handoff_setting",
+    "environment_exposure_determinable", "environment_exposure",
+    "take_all_required"
+  ]]
 ];
 const GROUPED_QUESTIONS = new Set(QUESTION_GROUPS.flatMap(([, keys]) => keys));
 
@@ -644,13 +765,23 @@ function anatomyPanelHtml(row: ReviewRow, battery: BatteryView, description: str
     const raw = live.battery;
     const u = raw.usage;
     const mapped = live.mapped;
-    return `<div class="kv"><span>jev call</span><strong>${escapeHtml(u.model)} · ${compact(u.inputTokens)}+${compact(u.outputTokens)} tok · ${compact(u.latencyMs)}ms · ${compact(u.costMicros)}µ · ${Object.keys(raw.answers).length + Object.keys(raw.imageAnswers ?? {}).length} questions</strong></div>
+    // Image-delegated spine+taste keys land in imageAnswers when pixels
+    // exist — render every answered key, not just the photo_* set.
+    const imageAnswers = raw.imageAnswers ?? {};
+    const photoKeys = Object.keys(imageAnswers).filter((key) => key.startsWith("photo_"));
+    const delegatedKeys = Object.keys(imageAnswers).filter((key) => IMAGE_DELEGATED_SPINE_KEYS.has(key));
+    const otherImageKeys = Object.keys(imageAnswers).filter((key) => !key.startsWith("photo_") && !IMAGE_DELEGATED_SPINE_KEYS.has(key));
+    return `<div class="kv"><span>jev call</span><strong>${escapeHtml(u.model)} · ${compact(u.inputTokens)}+${compact(u.outputTokens)} tok · ${compact(u.latencyMs)}ms · ${compact(u.costMicros)}µ · ${Object.keys(raw.answers).length + Object.keys(imageAnswers).length} questions</strong></div>
+      ${raw.refusedQuestions?.length ? `<div class="kv"><span class="qflag">refused questions</span><strong>${escapeHtml(raw.refusedQuestions.join(", "))} — retried once without them; integrity refusals hold via model_refusal</strong></div>` : ""}
       ${live.listingState ? `<details><summary>model state — the listingState json Jev read (untrusted text omitted)</summary><pre class="statejson">${escapeHtml(JSON.stringify(live.listingState, null, 1))}</pre></details>` : ""}
       ${QUESTION_GROUPS.map(([label, keys]) => `<h4>${escapeHtml(label)}</h4>${questionRows(keys, raw.answers)}`).join("")}
       ${(() => { const ungrouped = Object.keys(raw.answers).filter((key) => !GROUPED_QUESTIONS.has(key)); return ungrouped.length > 0 ? `<h4>ungrouped</h4>${questionRows(ungrouped, raw.answers)}` : ""; })()}
       <h4>image slice — model.jpg${raw.imageAnswers ? "" : " (not attached — no jpeg rendition)"}</h4>
       ${raw.imageError ? `<div class="qsub"><strong>image error:</strong> ${escapeHtml(raw.imageError)}</div>` : ""}
-      ${raw.imageAnswers ? questionRows(Object.keys(TIER1_JEV_IMAGE_QUESTIONS), raw.imageAnswers, TIER1_JEV_IMAGE_QUESTIONS as unknown as Record<string, unknown>) : `<div class="qsub">image-axis questions skipped — this row has no stored model.jpg rendition (pre-rendition listing or no photo)</div>`}
+      ${raw.imageAnswers ? `${questionRows(photoKeys, imageAnswers, TIER1_JEV_IMAGE_QUESTIONS as unknown as Record<string, unknown>)}
+        ${delegatedKeys.length > 0 ? `<h4>delegated spine &amp; taste — answered on pixels, not text</h4>${questionRows(delegatedKeys, imageAnswers, TIER1_JEV_TASTE_QUESTIONS as unknown as Record<string, unknown>)}` : ""}
+        ${otherImageKeys.length > 0 ? `<h4>image — other</h4>${questionRows(otherImageKeys, imageAnswers)}` : ""}`
+        : `<div class="qsub">image-axis questions skipped — this row has no stored model.jpg rendition (pre-rendition listing or no photo)</div>`}
       ${raw.subcategoryAnswers ? `<h4>hierarchical subtype (beam-scoped call)</h4>${questionRows(Object.keys(raw.subcategoryAnswers), raw.subcategoryAnswers, Object.fromEntries(Object.keys(raw.subcategoryAnswers).map((k) => [k, { type: "choice", instructions: `Within the winning canonical branch, which subcategory best describes the item?` }])))}` : ""}
       ${mapped ? `<h4>mapped answers — what decideJudgeVerdict consumed</h4>
         <div class="kv"><span>composite confidence</span><strong>${escapeHtml(compact(mapped.confidence))}</strong></div>
@@ -660,13 +791,60 @@ function anatomyPanelHtml(row: ReviewRow, battery: BatteryView, description: str
         <div class="kv"><span>paymentRequired jev</span><strong>${escapeHtml(compact(mapped.paymentRequired))}</strong></div>
         <div class="kv"><span>exchangeKind jev</span><strong>${escapeHtml(compact(mapped.exchangeKind ?? "—"))}</strong></div>
         <div class="kv"><span>paymentAskCents literal</span><strong>${live.merged?.paymentAskCents !== undefined ? escapeHtml(`$${(live.merged.paymentAskCents / 100).toFixed(0)}`) : "—"}</strong></div>
+        ${mapped.refusedFields?.length ? `<div class="kv"><span class="qflag">refused fields</span><strong>${escapeHtml(mapped.refusedFields.join(", "))}</strong></div>` : ""}
+        ${mapped.imageTextMismatch ? `<div class="kv"><span class="qflag">image/text mismatch</span><strong>confident text-vs-pixel category divergence — feeds the image_text_mismatch hold gate</strong></div>` : ""}
+        ${mapped.tasteSpine && Object.keys(mapped.tasteSpine).length > 0 ? `<div class="kv"><span>tasteSpine</span><strong>${escapeHtml(Object.entries(mapped.tasteSpine).map(([k, v]) => `${k}=${v}`).join("  "))}</strong></div>` : ""}
         <div class="kv"><span>itemType</span><strong>${escapeHtml(mapped.catalog.itemType)}</strong></div>
         ${renderExtractionRows(mapped.catalog)}` : ""}`;
   })();
 
+  // Stage 4 — Layer-B cascade + zero-model derived signals. Stored copy comes
+  // from the verdict's structuredAttributesJson; the live replay runs the
+  // cascade fresh when the battery completed with pixels.
+  const stored = jsonObject(row.structured_attributes_json as Record<string, unknown>);
+  const storedLayerB = jsonObject(stored.layerB as Record<string, unknown>);
+  const storedTasteSpine = jsonObject(stored.tasteSpine as Record<string, unknown>);
+  const storedFriction = jsonObject(stored.frictionSignals as Record<string, unknown>);
+  const layerB = live?.layerB;
+  const friction = live?.frictionSignals;
+  const cascadeBody = (() => {
+    const parts: string[] = [];
+    if (layerB) {
+      if (layerB.skippedReason) {
+        parts.push(`<div class="kv"><span>layer-B cascade</span><strong>not run — ${escapeHtml(layerB.skippedReason)}</strong></div>`);
+      } else {
+        parts.push(`<div class="kv"><span>rung 0 — producer</span><strong>${escapeHtml(compact(layerB.producerModel))} · ${layerB.claimsProducedCount ?? 0} claims · ${compact(layerB.costMicros)}µ</strong></div>`);
+        if (layerB.visualSummary) parts.push(`<div class="kv"><span>visual summary</span><strong>${escapeHtml(layerB.visualSummary)}</strong></div>`);
+        parts.push(`<div class="kv"><span>vibeTags verified</span><strong>${escapeHtml((layerB.vibeTags ?? []).join(" ") || "none")}${layerB.unverifiedVibeTags?.length ? ` · dropped: ${escapeHtml(layerB.unverifiedVibeTags.join(" "))}` : ""}</strong></div>`);
+        for (const claim of layerB.claimsVerified ?? []) parts.push(`<div class="kv gate"><span>claim ✓</span><strong>${escapeHtml(claim)}</strong></div>`);
+        for (const drop of layerB.claimsDropped ?? []) parts.push(`<div class="kv gate failed"><span>claim ✗</span><strong>${escapeHtml(drop.claim)}${drop.probability !== undefined ? ` — scored ${drop.probability.toFixed(2)}` : ""}</strong></div>`);
+        for (const claim of layerB.claimsRefused ?? []) parts.push(`<div class="kv gate failed"><span>claim refused</span><strong>${escapeHtml(claim)}</strong></div>`);
+        for (const claim of layerB.claimsReproduced ?? []) parts.push(`<div class="kv gate"><span>rung 2 · re-produced</span><strong>${escapeHtml(claim)}</strong></div>`);
+      }
+    }
+    const frictionRows = Object.entries(friction ?? {}).map(([key, value]) => `<div class="kv"><span>${escapeHtml(key)}</span><strong>${escapeHtml(value)}</strong></div>`).join("");
+    if (frictionRows) parts.push(`<h4>zero-model derived friction signals — $0</h4>${frictionRows}`);
+    if (parts.length === 0) {
+      const storedBits = [
+        storedLayerB.claimsVerified ? `stored layerB: ${(storedLayerB.claimsVerified as unknown[]).length} verified claims` : "",
+        Object.keys(storedTasteSpine).length ? `stored tasteSpine: ${Object.entries(storedTasteSpine).map(([k, v]) => `${k}=${v}`).join(" ")}` : "",
+        Object.keys(storedFriction).length ? `stored friction: ${Object.entries(storedFriction).map(([k, v]) => `${k}=${v}`).join(" ")}` : ""
+      ].filter(Boolean);
+      return storedBits.length ? `<div class="kv"><span>stored</span><strong>${escapeHtml(storedBits.join(" · "))}</strong></div>` : `<div class="qsub">no layer-B / derived signals — the battery must complete before this stage runs</div>`;
+    }
+    if (storedLayerB.claimsVerified || Object.keys(storedTasteSpine).length) {
+      parts.push(`<div class="qsub">stored: ${escapeHtml(`${(storedLayerB.claimsVerified as unknown[] | undefined)?.length ?? 0} claimsVerified · ${Object.keys(storedTasteSpine).length} tasteSpine dims · ${Object.keys(storedFriction).length} friction signals`)}</div>`);
+    }
+    return parts.join("");
+  })();
+
   const decisionGates = live?.verdict ? live.verdict.checks.filter((check) => isDecisionGate(check.key)) : battery.modelGates;
+  const escalationBits = [
+    stored.escalated === true ? "escalated via System-Two lane (terminal)" : "",
+    Array.isArray(stored.unknownsToAskGiver) && (stored.unknownsToAskGiver as unknown[]).length ? `unknowns to ask giver: ${(stored.unknownsToAskGiver as unknown[]).join("; ")}` : ""
+  ].filter(Boolean);
   const storedVerdictLine = row.verdict
-    ? `<div class="kv"><span>stored receipt</span><strong>${escapeHtml(row.verdict)} · confidence ${escapeHtml(compact(row.confidence))} · ${row.model_cost_micros ?? 0}µ — ${escapeHtml((row.worth_explanation ?? "").slice(0, 140))}</strong></div>`
+    ? `<div class="kv"><span>stored receipt</span><strong>${escapeHtml(row.verdict)} · confidence ${escapeHtml(compact(row.confidence))} · ${row.model_cost_micros ?? 0}µ${escalationBits.length ? ` · ${escapeHtml(escalationBits.join(" · "))}` : ""} — ${escapeHtml((row.worth_explanation ?? "").slice(0, 140))}</strong></div>`
     : `<div class="kv"><span>stored receipt</span><strong>none — listing never judged</strong></div>`;
 
   return `<div class="flow">
@@ -677,8 +855,9 @@ function anatomyPanelHtml(row: ReviewRow, battery: BatteryView, description: str
       <details><summary>description</summary><p>${escapeHtml(description)}</p></details>`)}
     ${stage("2", gateTitle, vetoed ? "reject" : "pass", gates.map(gateRow).join(""))}
     ${stage("3", `Jev battery — raw per-question answers${live?.battery ? " · live" : ""}`, live?.battery ? "pass" : "hold", jevBody)}
-    ${stage("4", "Decision layer — post-model gates", decisionGates.some((g) => !g.passed) ? "hold" : "pass", decisionGates.length ? decisionGates.map(gateRow).join("") : '<span class="muted">no post-model gates ran</span>')}
-    ${stage("5", "Verdict — deterministic decision authority", live?.verdict ? (live.verdict.verdict === "reject" ? "reject" : live.verdict.verdict === "keeper" ? "pass" : "hold") : row.verdict === "reject" ? "reject" : row.verdict === "keeper" ? "pass" : "hold", `
+    ${stage("4", "Layer-B cascade + derived signals", layerB?.skippedReason ? "hold" : layerB ? "pass" : "", cascadeBody)}
+    ${stage("5", "Decision layer — post-model gates", decisionGates.some((g) => !g.passed) ? "hold" : "pass", decisionGates.length ? decisionGates.map(gateRow).join("") : '<span class="muted">no post-model gates ran</span>')}
+    ${stage("6", "Verdict — deterministic decision authority", live?.verdict ? (live.verdict.verdict === "reject" ? "reject" : live.verdict.verdict === "keeper" ? "pass" : "hold") : row.verdict === "reject" ? "reject" : row.verdict === "keeper" ? "pass" : "hold", `
       ${live?.verdict ? `<div class="kv"><span>fresh verdict</span><strong>${escapeHtml(live.verdict.verdict)} · confidence ${escapeHtml(compact(live.verdict.confidence))}</strong></div>
       <p class="explain">${escapeHtml(live.verdict.explanation)}</p>` : ""}
       ${storedVerdictLine}`)}
@@ -893,7 +1072,7 @@ ${warnings.length > 0 ? `<div class="warning"><strong>Generation warnings</stron
   ${Object.entries(verdictCounts).map(([key, count]) => `<span class="pill">${escapeHtml(key)}: ${count}</span>`).join("")}
   ${batterySummary ? Object.entries(batterySummary).map(([key, count]) => `<span class="pill">tier1 ${escapeHtml(key)}: ${count}</span>`).join("") : ""}
   ${categories.map((category) => `<span class="pill">${escapeHtml(category)}</span>`).join("")}
-</div>` : anatomyMode ? `<div class="notice"><strong>How to review:</strong> each card is the judge pipeline <strong>run live now</strong> — fresh Tier-0 gates → the <strong>raw Jev battery (every question's measured answer)</strong> → mapped answers → post-model gates → fresh verdict — with the stored receipt (Gemini-era where present) shown as comparison. Spot the questions whose answers look wrong or mushy: those are the battery's weak spots.</div>
+</div>` : anatomyMode ? `<div class="notice"><strong>How to review:</strong> each card is the judge pipeline <strong>run live now</strong> — fresh Tier-0 gates → the <strong>raw Jev battery (every question's measured answer)</strong> → mapped answers → <strong>Layer-B cascade + derived friction signals</strong> → post-model gates → fresh verdict — with the stored receipt shown as comparison. Spot the questions whose answers look wrong or mushy: those are the battery's weak spots.</div>
 <div class="filterbar"><label for="cardFilter" class="muted small">tier-1</label><select id="cardFilter"><option value="all" selected>all</option><option value="completed">battery ran</option><option value="vetoed">vetoed at gates</option><option value="not-completed">skipped / degraded</option></select> <button id="exportReview" type="button">copy review JSON</button> <span id="exportStatus" class="muted"></span></div>
 <div class="warning"><strong>Internal artifact:</strong> contains temporary signed photo URLs and operational detail. It is generated under gitignored <code>artifacts/</code>; do not commit or share it broadly.</div>
 ${warnings.length > 0 ? `<div class="warning"><strong>Generation warnings</strong><ul>${warnings.map((warning) => `<li>${escapeHtml(warning)}</li>`).join("")}</ul></div>` : ""}
@@ -1034,7 +1213,8 @@ try {
       r.veto_reasons,
       r.evidence_refs,
       r.typed_answers_json,
-      r.deterministic_checks_json
+      r.deterministic_checks_json,
+      v.structured_attributes_json
     from listings l
     left join sources s on s.id = l.source_id
     ${batteryMode
