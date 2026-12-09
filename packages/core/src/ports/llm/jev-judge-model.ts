@@ -837,6 +837,21 @@ export class JevJudgeModelPort implements JudgeModelPort {
       : undefined;
     const conditionLevel = photoCondition ?? textCondition;
 
+    // Image-text coherence (TASTE_MATCH_ENGINE §8 queue): the two channels
+    // answer canonical category independently — a confident divergence means
+    // the description misrepresents the photos (or the photo isn't of the
+    // item). Only fires when BOTH sides commit confidently; either side
+    // unmeasured/uncertain → no flag, honest.
+    const textCanonical = decided(answers["item_identifiable"]) === true && choiceConfident(answers["item_kind"])
+      ? pickEnum(answers["item_kind"], ITEM_KIND_OPTIONS as readonly CatalogCanonicalCategory[], "miscellaneous")
+      : undefined;
+    const photoCanonical = decided(raw.imageAnswers?.["photo_item_present"]) === true && choiceConfident(raw.imageAnswers?.["photo_item_kind"])
+      ? pickEnum(raw.imageAnswers?.["photo_item_kind"], ITEM_KIND_OPTIONS as readonly CatalogCanonicalCategory[], "miscellaneous")
+      : undefined;
+    const imageTextMismatch = textCanonical !== undefined && photoCanonical !== undefined
+      && textCanonical !== "miscellaneous" && photoCanonical !== "miscellaneous"
+      && textCanonical !== photoCanonical;
+
     const catalog = emptyTier1CatalogExtraction(itemType);
     // Companion-noul gate: a determinable=false vote reports the honest
     // catch-all without the choice answer ever being consulted
@@ -885,7 +900,8 @@ export class JevJudgeModelPort implements JudgeModelPort {
       `scam ${scamP.toFixed(2)}`,
       `condition ${conditionLevel ?? "?"}/4`,
       `kind ${itemType}`,
-      ...(refusedNote ? [refusedNote] : [])
+      ...(refusedNote ? [refusedNote] : []),
+      ...(imageTextMismatch ? [`image/text mismatch ${textCanonical}↔${photoCanonical}`] : [])
     ].join(" · ");
 
     return {
@@ -904,6 +920,7 @@ export class JevJudgeModelPort implements JudgeModelPort {
         return picked === "payment" || picked === "barter" || picked === "either" ? picked : undefined;
       })(),
       ...(refusedFields?.length ? { refusedFields } : {}),
+      ...(imageTextMismatch ? { imageTextMismatch } : {}),
       scamSignals,
       // Hazard and junk nouls removed (2026-12-10) — uninformative at ~0.04
       // on clean listings. The contract fields stay: they are the concern

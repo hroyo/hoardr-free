@@ -349,6 +349,10 @@ type NeedsReviewRescueRow = {
   tier1_status: string | null;
   verdict_photo_count: number | string | null;
   current_photo_count: number | string | null;
+  // Prior tier-1 measured state — the escalation pass's evidence. Only read
+  // when routing to the reasoner; null for degraded/skipped verdicts.
+  prior_typed_answers: Record<string, unknown> | null;
+  deterministic_checks: Array<{ key: string; passed: boolean; detail: string }> | null;
 };
 
 function numeric(value: number | string | null | undefined): number {
@@ -379,7 +383,9 @@ async function executeNeedsReviewRescueSweep(c: ApiContext): Promise<Record<stri
         when receipt.evidence_refs is null or jsonb_array_length(receipt.evidence_refs) = 0 then 0
         else greatest(jsonb_array_length(receipt.evidence_refs) - 1, 0)
       end as verdict_photo_count,
-      jsonb_array_length(listing.image_keys) as current_photo_count
+      jsonb_array_length(listing.image_keys) as current_photo_count,
+      receipt.typed_answers_json as prior_typed_answers,
+      receipt.deterministic_checks_json as deterministic_checks
     from listings listing
     inner join verdicts verdict
       on verdict.listing_id = listing.id
@@ -387,6 +393,9 @@ async function executeNeedsReviewRescueSweep(c: ApiContext): Promise<Record<stri
     left join judge_receipts receipt on receipt.verdict_id = verdict.id
     where listing.status = 'ACTIVE'
       and verdict.verdict = 'needs_review'
+      -- Escalated verdicts are terminal — the System-Two pass already ran;
+      -- re-queuing them would spin reasoner spend on unresolvable holds.
+      and coalesce((verdict.structured_attributes_json->>'escalated')::boolean, false) = false
     order by verdict.created_at asc
     limit 500
   `;
@@ -396,10 +405,13 @@ async function executeNeedsReviewRescueSweep(c: ApiContext): Promise<Record<stri
     judgedAt: iso(row.judged_at),
     tier1Status: row.tier1_status ?? "not_attempted",
     verdictPhotoCount: numeric(row.verdict_photo_count),
-    currentPhotoCount: numeric(row.current_photo_count)
+    currentPhotoCount: numeric(row.current_photo_count),
+    priorTypedAnswers: row.prior_typed_answers,
+    deterministicChecks: row.deterministic_checks ?? []
   }));
   const eligible = selectNeedsReviewRescueBatch({ candidates, intervalHours, limit: 500 });
   const selected = eligible.slice(0, limit);
+  const priorContext = new Map(candidates.map((candidate) => [candidate.listingId, { priorTypedAnswers: candidate.priorTypedAnswers, deterministicChecks: candidate.deterministicChecks }]));
 
   const dayStart = new Date();
   dayStart.setUTCHours(0, 0, 0, 0);
@@ -415,6 +427,16 @@ async function executeNeedsReviewRescueSweep(c: ApiContext): Promise<Record<stri
       break;
     }
     const hourBucket = new Date().toISOString().slice(0, 13);
+    // Route by due reason: new evidence (photos changed, gateway recovered)
+    // re-runs the JEV battery; a completed battery re-judged purely on elapsed
+    // time would return the same self-consistent answer — THAT is the
+    // System-Two escalation lane's job (reasoner + prior calibrated state).
+    const route = candidate.dueReasons.includes("photo_evidence_changed") || candidate.dueReasons.includes("gateway_recovery")
+      ? "recompute"
+      : candidate.tier1Status === "completed" ? "escalate" : "recompute";
+    const prior = priorContext.get(candidate.listingId);
+    const failedGates = (prior?.deterministicChecks ?? []).filter((check) => !check.passed).map((check) => ({ key: check.key, detail: check.detail }));
+    const priorTyped = prior?.priorTypedAnswers ?? {};
     try {
       const result = await services.runDomainCommand({
         callerScope: c.get("principal").actorId,
@@ -423,6 +445,7 @@ async function executeNeedsReviewRescueSweep(c: ApiContext): Promise<Record<stri
         commandInput: {
           listingId: candidate.listingId,
           rescue: true,
+          rescueRoute: route,
           rescueFromVerdictId: candidate.verdictId,
           rescueDueReasons: candidate.dueReasons
         },
@@ -433,6 +456,7 @@ async function executeNeedsReviewRescueSweep(c: ApiContext): Promise<Record<stri
           verdict: (response.verdict as { verdict: string }).verdict,
           confidence: (response.verdict as { confidence: number }).confidence,
           rescue: true,
+          rescueRoute: route,
           rescueFromVerdictId: candidate.verdictId,
           rescueDueReasons: candidate.dueReasons,
           occurredAt: new Date().toISOString()
@@ -440,7 +464,12 @@ async function executeNeedsReviewRescueSweep(c: ApiContext): Promise<Record<stri
         execute: async (tx) => {
           const listing = await tx.supply.getListing(candidate.listingId);
           if (!listing) throw new Error("Listing not found.");
-          const judged = await tx.judge.judgeListing(listing, { recompute: true });
+          const judged = await tx.judge.judgeListing(listing, {
+            recompute: true,
+            ...(route === "escalate" && failedGates.length > 0
+              ? { escalate: { failedGates, ...(priorTyped["jevRaw"] ? { priorRaw: priorTyped["jevRaw"] as Record<string, unknown> } : {}), priorAnswers: priorTyped } }
+              : {})
+          });
           await tx.supply.writeCatalogProjection(listing.id, catalogProjectionFromVerdict({ verdict: judged.verdict, listing }));
           if (judged.verdict.verdict === "reject") {
             await tx.supply.setListingStatus(listing.id, "REJECTED", { verifiedAt: new Date().toISOString() });
@@ -454,6 +483,7 @@ async function executeNeedsReviewRescueSweep(c: ApiContext): Promise<Record<stri
         listingId: candidate.listingId,
         rescueFromVerdictId: candidate.verdictId,
         dueReasons: candidate.dueReasons,
+        rescueRoute: route,
         verdictId: verdict.id,
         verdict: verdict.verdict,
         rescued: verdict.verdict !== "needs_review",

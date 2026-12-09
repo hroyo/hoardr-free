@@ -1,3 +1,4 @@
 export * from "./judge-model-port.js";
 export * from "./fixture-judge-model.js";
 export * from "./jev-judge-model.js";
+export * from "./escalation-model.js";

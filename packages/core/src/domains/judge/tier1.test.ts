@@ -594,4 +594,52 @@ describe("M3 shadow evaluation primitives", () => {
     expect(repository.receipts).toHaveLength(0);
     expect(port.calls).toHaveLength(0);
   });
+
+  it("routes an escalation pass through the escalation port — the cheap battery never runs twice", async () => {
+    const jev = new FixtureJudgeModelPort({ fixtures: { lst_test: goodTier1Answers() } });
+    const escalation = new FixtureJudgeModelPort({ fixtures: { lst_test: goodTier1Answers() } });
+    const repository = new InMemoryJudgeRepository();
+    const service = new JudgeService(repository, { modelPort: jev, escalationPort: escalation });
+    const result = await service.judgeListing(listing({}), {
+      recompute: true,
+      escalate: { failedGates: [{ key: "model_strictness", detail: "model confidence 0.31 below threshold" }] }
+    });
+    expect(jev.calls).toHaveLength(0);
+    expect(escalation.calls).toHaveLength(1);
+    expect(escalation.calls[0]?.escalation?.failedGates[0]?.key).toBe("model_strictness");
+    expect(result.verdict.verdict).toBe("keeper");
+    expect(result.verdict.structuredAttributesJson.escalated).toBe(true);
+  });
+
+  it("admits under the escalation terminal rule when only uncertainty holds survive", async () => {
+    const jev = new FixtureJudgeModelPort({});
+    // The reasoner still can't resolve it — insufficient evidence is the only
+    // surviving hold. Terminal rule: admit with flags rather than park forever.
+    const escalation = new FixtureJudgeModelPort({ fixtures: { lst_test: goodTier1Answers({ confidence: 0.3, evidenceSufficient: false }) } });
+    const repository = new InMemoryJudgeRepository();
+    const service = new JudgeService(repository, { modelPort: jev, escalationPort: escalation });
+    const result = await service.judgeListing(listing({}), {
+      recompute: true,
+      escalate: { failedGates: [{ key: "model_finds_evidence_sufficient", detail: "model judged the evidence insufficient" }] }
+    });
+    expect(result.verdict.verdict).toBe("keeper");
+    expect(result.verdict.worthExplanation).toContain("Admitted under the escalation terminal rule");
+    expect(result.verdict.structuredAttributesJson.escalated).toBe(true);
+  });
+
+  it("keeps needs_review terminal when escalation surfaces a concern-class hold", async () => {
+    const jev = new FixtureJudgeModelPort({});
+    const escalation = new FixtureJudgeModelPort({ fixtures: { lst_test: goodTier1Answers({ confidence: 0.3, evidenceSufficient: false, scamSignals: ["wire transfer request"] }) } });
+    const repository = new InMemoryJudgeRepository();
+    const service = new JudgeService(repository, { modelPort: jev, escalationPort: escalation });
+    const result = await service.judgeListing(listing({}), {
+      recompute: true,
+      escalate: { failedGates: [{ key: "model_strictness", detail: "low confidence" }] }
+    });
+    // model_flags_concern is concern-class — the terminal rule must not
+    // launder it into an admit; the listing parks marked escalated (never
+    // re-queued by the rescue sweep).
+    expect(result.verdict.verdict).toBe("needs_review");
+    expect(result.verdict.structuredAttributesJson.escalated).toBe(true);
+  });
 });

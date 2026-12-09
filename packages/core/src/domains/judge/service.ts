@@ -6,11 +6,13 @@ import {
   emptyTier1CatalogExtraction,
   FixtureJudgeModelPort,
   JevJudgeModelPort,
+  ReasonerJudgeModelPort,
   Tier1BatteryAnswersSchema,
   type JudgeModelPort,
   type Tier1BatteryAnswers,
   type Tier1BatteryUsage,
-  type Tier1CatalogExtraction
+  type Tier1CatalogExtraction,
+  type Tier1EscalationContext
 } from "../../ports/llm/index.js";
 import { judgeGoldenCorpusHash, readGoldenArtifactForCorpus, stableGoldenJson, stableGoldenSha256 } from "./golden-artifact.js";
 import { buildListing, GOLDEN_FIXTURES, INJECTION_SANITIZED_DESCRIPTIONS, type GoldenCategory, type GoldenFixture } from "./golden-corpus.js";
@@ -27,7 +29,7 @@ export * from "./live-replay.js";
 
 export type { Tier1BatteryAnswers, Tier1BatteryInput, Tier1BatteryResult, Tier1BatteryUsage } from "../../ports/llm/index.js";
 export type { JudgeModelPort as Tier1JudgeModelPort } from "../../ports/llm/index.js";
-export { FixtureJudgeModelPort, JevJudgeModelPort, JEV_JUDGE_MODEL, Tier1BatteryAnswersSchema, emptyTier1CatalogExtraction, compromisedByInjectionAnswers, wrapUntrusted, estimateCostMicros } from "../../ports/llm/index.js";
+export { FixtureJudgeModelPort, JevJudgeModelPort, JEV_JUDGE_MODEL, ReasonerJudgeModelPort, JUDGE_ESCALATION_MODEL, Tier1BatteryAnswersSchema, emptyTier1CatalogExtraction, compromisedByInjectionAnswers, wrapUntrusted, estimateCostMicros } from "../../ports/llm/index.js";
 
 export type JudgePolicyConfig = {
   minKeeperConfidence: number;
@@ -226,6 +228,10 @@ export type TypedJudgeAnswers = {
   modelScamSignals?: string[];
   modelHazardSignals?: string[];
   modelJunkSignals?: string[];
+  /** Confident text-vs-pixel canonical-category divergence — the description
+   * misrepresents what the photos show. Metadata flag with a hold consequence;
+   * reject-worthy is a profile/policy decision, not a hard veto. */
+  modelImageTextMismatch?: boolean;
   /** Question ids the decision model refused after recovery — field-level
    * escalation triggers. Integrity-noul refusals hold the listing (the model
    * declined to judge its legitimacy); benign extraction refusals land as
@@ -460,6 +466,7 @@ export function decideJudgeVerdict(answers: TypedJudgeAnswers, config: JudgePoli
     { key: "model_confirmation", passed: modelConfidence !== undefined, consequence: "hold", detail: modelConfidence === undefined ? "no completed Tier-1 model confirmation" : "model call completed" },
     { key: "model_flags_concern", passed: modelConcerns.length === 0, consequence: "hold", detail: modelConcerns.length ? `model flags: ${modelConcerns.join("; ")}` : "no model-flagged concerns" },
     { key: "model_refusal", passed: refusedIntegrity.length === 0, consequence: "hold", detail: refusedIntegrity.length ? `model refused integrity questions: ${refusedIntegrity.join(", ")} — escalate, never infer false` : "no integrity refusals" },
+    { key: "image_text_mismatch", passed: answers.modelImageTextMismatch !== true, consequence: "hold", detail: answers.modelImageTextMismatch === true ? "text and photos confidently disagree on what the item is" : "no confident image-text divergence" },
     { key: "live_animal", passed: answers.offersLiveAnimal !== true || (config.liveAnimalAction ?? "ignore") === "ignore", consequence: config.liveAnimalAction === "reject" ? "reject" : "hold", detail: answers.offersLiveAnimal === true ? "listing offers a living animal — metadata flag only; the UI filter consumes it" : "no live animal offered" },
     { key: "requires_payment", passed: answers.paymentRequired !== true || exchangeAction === "ignore", consequence: exchangeAction === "reject" ? "reject" : "hold", detail: answers.paymentRequired === true ? `listing demands ${answers.exchangeKind === "barter" ? "a trade" : answers.exchangeKind === "either" ? "payment or trade" : "payment"} — not free supply` : "no payment required" },
     { key: "model_finds_evidence_sufficient", passed: answers.evidenceSufficient !== false, consequence: "hold", detail: answers.evidenceSufficient === false ? "model judged the evidence insufficient" : "no model insufficiency claim" },
@@ -572,6 +579,7 @@ export function mergeTier1Answers(deterministic: TypedJudgeAnswers, model: Tier1
     ...(model.hazardSignals.length > 0 ? { modelHazardSignals: model.hazardSignals.map((entry) => entry.toLowerCase()) } : {}),
     ...(model.junkSignals.length > 0 ? { modelJunkSignals: model.junkSignals.map((entry) => entry.toLowerCase()) } : {}),
     ...(model.refusedFields?.length ? { modelRefusedFields: model.refusedFields } : {}),
+    ...(model.imageTextMismatch ? { modelImageTextMismatch: true } : {}),
     modelConfidence: model.confidence,
     evidenceSufficient: model.evidenceSufficient,
     modelNotes: model.notes,
@@ -625,6 +633,14 @@ export type JudgeServiceOptions = {
    * `FixtureJudgeModelPort` in tests.
    */
   modelPort?: JudgeModelPort;
+  /**
+   * System-Two escalation port — a reasoner-class model re-answering the same
+   * typed battery with richer state (TASTE_MATCH_ENGINE §8 founder directive:
+   * needs_review is the LLM-escalation input queue, never a human queue).
+   * Lazily defaults to `ReasonerJudgeModelPort` (JUDGE_ESCALATION_MODEL env).
+   * Inject in tests.
+   */
+  escalationPort?: JudgeModelPort;
   /** Test seam for the cost-breaker clock. */
   now?: () => Date;
   logger?: (level: "warn", message: string, context: Record<string, unknown>) => void;
@@ -638,16 +654,18 @@ export type JudgeServiceOptions = {
 
 export class JudgeService {
   private readonly modelPortOverride: JudgeModelPort | undefined;
+  private readonly escalationPortOverride: JudgeModelPort | undefined;
   private lazyModelPort?: JudgeModelPort;
+  private lazyEscalationPort?: JudgeModelPort;
   private readonly now: () => Date;
   private readonly logger: (level: "warn", message: string, context: Record<string, unknown>) => void;
   private readonly modelImagesProvider: ((listing: Listing) => Promise<{ bytes: Uint8Array; mediaType: string }[] | undefined>) | undefined;
 
   constructor(private readonly repository: JudgeRepository, options: JudgeServiceOptions = {}) {
     this.modelPortOverride = options.modelPort;
+    this.escalationPortOverride = options.escalationPort;
     this.now = options.now ?? (() => new Date());
     this.logger = options.logger ?? ((level, message, context) => console[level](`[judge] ${message}`, context));
-    this.modelImagesProvider = options.modelImages;
     this.modelImagesProvider = options.modelImages;
   }
 
@@ -655,6 +673,12 @@ export class JudgeService {
     if (this.modelPortOverride) return this.modelPortOverride;
     this.lazyModelPort ??= new JevJudgeModelPort();
     return this.lazyModelPort;
+  }
+
+  private escalationPort(): JudgeModelPort {
+    if (this.escalationPortOverride) return this.escalationPortOverride;
+    this.lazyEscalationPort ??= new ReasonerJudgeModelPort();
+    return this.lazyEscalationPort;
   }
 
   /**
@@ -711,9 +735,9 @@ export class JudgeService {
     };
   }
 
-  async judgeListing(listing: Listing, input: { policyVersionId?: string; recompute?: boolean; lane?: "ingest" | "client"; priorExtraction?: JudgePriorExtraction } = {}): Promise<{ verdict: JudgeVerdictRecord; receipt: JudgeReceiptRecord; replayed: boolean }> {
+  async judgeListing(listing: Listing, input: { policyVersionId?: string; recompute?: boolean; lane?: "ingest" | "client"; priorExtraction?: JudgePriorExtraction; escalate?: Tier1EscalationContext } = {}): Promise<{ verdict: JudgeVerdictRecord; receipt: JudgeReceiptRecord; replayed: boolean }> {
     const { policy, config, failure } = await this.resolveProductionPolicy();
-    return this.judgeListingWithResolvedPolicy(listing, { policy, config, failure, policyVersionId: input.policyVersionId ?? policy.id, recompute: input.recompute === true, ...(input.lane ? { lane: input.lane } : {}), ...(input.priorExtraction ? { priorExtraction: input.priorExtraction } : {}) });
+    return this.judgeListingWithResolvedPolicy(listing, { policy, config, failure, policyVersionId: input.policyVersionId ?? policy.id, recompute: input.recompute === true, ...(input.lane ? { lane: input.lane } : {}), ...(input.priorExtraction ? { priorExtraction: input.priorExtraction } : {}), ...(input.escalate ? { escalate: input.escalate } : {}) });
   }
 
   /** Judge under an explicit candidate policy. Used by async shadow evaluation; never resolves or mutates production policy state. */
@@ -723,7 +747,7 @@ export class JudgeService {
     return this.judgeListingWithResolvedPolicy(listing, { policy, config: parsed.config, policyVersionId: policy.id, yieldOnCostBreaker: input.yieldOnCostBreaker === true });
   }
 
-  private async judgeListingWithResolvedPolicy(listing: Listing, resolution: { policy: PolicyVersion; config: JudgePolicyConfig; failure?: string | undefined; policyVersionId: string; yieldOnCostBreaker?: boolean; recompute?: boolean; lane?: "ingest" | "client"; priorExtraction?: JudgePriorExtraction }): Promise<{ verdict: JudgeVerdictRecord; receipt: JudgeReceiptRecord; replayed: boolean }> {
+  private async judgeListingWithResolvedPolicy(listing: Listing, resolution: { policy: PolicyVersion; config: JudgePolicyConfig; failure?: string | undefined; policyVersionId: string; yieldOnCostBreaker?: boolean; recompute?: boolean; lane?: "ingest" | "client"; priorExtraction?: JudgePriorExtraction; escalate?: Tier1EscalationContext }): Promise<{ verdict: JudgeVerdictRecord; receipt: JudgeReceiptRecord; replayed: boolean }> {
     const { policy, config, failure, policyVersionId } = resolution;
     const existing = await this.repository.findVerdict(listing.id, policyVersionId);
     if (existing && resolution.recompute !== true) {
@@ -777,7 +801,10 @@ export class JudgeService {
       } else {
         try {
           const modelImages = await this.modelImagesProvider?.(listing).catch(() => undefined);
-          const result = await this.modelPort().runTier1Battery({
+          // Escalation swaps the renderer, never the schema: the reasoner
+          // answers the same typed battery given the prior calibrated
+          // evidence; decideJudgeVerdict still owns the outcome.
+          const result = await (resolution.escalate ? this.escalationPort() : this.modelPort()).runTier1Battery({
             ...(resolution.lane ? { lane: resolution.lane } : {}),
             listingId: listing.id,
             title: listing.title,
@@ -789,6 +816,7 @@ export class JudgeService {
             hasPhotoEvidence: answers.hasPhotoEvidence,
             photoCount: listing.imageKeys.length,
             ...(modelImages?.length ? { modelImages } : {}),
+            ...(resolution.escalate ? { escalation: resolution.escalate } : {}),
             // Untrusted text stays out of the state JSON — it travels in the
             // wrapped block; the state carries declared_category only.
             listingState: listingStateForPrompt(buildListingState(listing, answers))
@@ -810,6 +838,24 @@ export class JudgeService {
     }
 
     let decision = decideJudgeVerdict(answers, config);
+
+    // Escalation terminal rule (founder lean, TASTE_MATCH_ENGINE §8): the
+    // reasoner already ran — if the only surviving holds are pure-uncertainty
+    // gates, admit with metadata flags and let per-profile UX interpret rather
+    // than parking the listing in limbo forever. Concern-class holds
+    // (model flags, integrity refusals, image-text mismatch, policy actions)
+    // stay held — escalation clarifies uncertainty, it cannot launder a concern.
+    if (resolution.escalate && tier1?.status === "completed" && decision.verdict === "needs_review") {
+      const UNCERTAINTY_HOLD_KEYS = new Set(["model_confirmation", "model_finds_evidence_sufficient", "model_strictness"]);
+      const surviving = decision.checks.filter((check) => !check.passed);
+      if (surviving.length > 0 && surviving.every((check) => UNCERTAINTY_HOLD_KEYS.has(check.key))) {
+        decision = {
+          ...decision,
+          verdict: "keeper",
+          explanation: `${decision.explanation} Admitted under the escalation terminal rule — uncertainty-only holds remained after the System-Two pass.`
+        };
+      }
+    }
 
     // The model never decides — but a KEEPER requires completed Tier-1 confirmation.
     // Deterministic-only outcomes (breaker tripped, degradation, skipped tiers) cap at needs_review.
@@ -839,6 +885,9 @@ export class JudgeService {
         hasLocation: answers.hasLocation,
         hasPhotoEvidence: answers.hasPhotoEvidence,
         tier1Status: tier1?.status ?? "not_attempted",
+        // Escalated verdicts are terminal — the rescue sweep must not re-escalate.
+        ...(resolution.escalate ? { escalated: true } : {}),
+        ...(tier1?.status === "completed" && resolution.escalate && typeof tier1.raw?.["unknownsToAskGiver"] !== "undefined" ? { unknownsToAskGiver: tier1.raw["unknownsToAskGiver"] } : {}),
         ...(tier1?.status === "completed" ? { modelConfidence: answers.modelConfidence, modelInputTokens: tier1.usage.inputTokens, modelOutputTokens: tier1.usage.outputTokens, modelLatencyMs: tier1.usage.latencyMs } : {})
       },
       modelCostMicros,
@@ -859,8 +908,11 @@ export class JudgeService {
         tier1Status: tier1?.status ?? "not_attempted",
         // The renderer's raw per-question distributions + refusals (JevRawBattery
         // for the JEV port) — persisted so downstream code and the escalation
-        // lane can read P(field=x) instead of the flattened enum.
-        ...(tier1?.status === "completed" && tier1.raw ? { jevRaw: tier1.raw } : {}),
+        // lane can read P(field=x) instead of the flattened enum. Escalation
+        // verdicts persist their own raw shape (reasoner output +
+        // unknownsToAskGiver) plus the gates that triggered the escalation.
+        ...(resolution.escalate ? { escalation: { failedGates: resolution.escalate.failedGates } } : {}),
+        ...(tier1?.status === "completed" && tier1.raw ? { [resolution.escalate ? "escalationRaw" : "jevRaw"]: tier1.raw } : {}),
         ...(tier1?.status === "completed" ? { modelUsage: tier1.usage as unknown as Record<string, unknown> } : {}),
         ...(tier1?.status === "degraded" ? { degradationError: tier1.error } : {}),
         ...(tier1?.status === "skipped_cost_breaker" ? { spentMicrosAtSkip: tier1.spentMicros } : {})

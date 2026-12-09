@@ -263,4 +263,66 @@ describe("JevJudgeModelPort", () => {
     expect(result.answers.conditionGrade).toBe("good");
     expect(result.raw?.["imageAnswers"]).toBeDefined();
   });
+
+  it("flags a confident text-vs-pixel category divergence as imageTextMismatch", async () => {
+    const port = new JevJudgeModelPort({
+      decide: (async (args: { questions: Record<string, unknown> }) => {
+        const keys = Object.keys(args.questions);
+        if (keys.some((k) => k.startsWith("item_subtype"))) {
+          return { answers: { item_subtype__electronics: { type: "choice", choice: "display", probabilities: { display: 0.9 } } }, usage: { inputTokens: 10, outputTokens: 0 } } as never;
+        }
+        if (keys.some((k) => k.startsWith("photo_"))) {
+          return {
+            answers: {
+              photo_item_present: { type: "boolean", probability: 0.97 },
+              photo_count_determinable: { type: "boolean", probability: 0.9 },
+              photo_item_count: { type: "choice", choice: "one", probabilities: { one: 0.9 } },
+              // Pixels say electronics — the text confidently said furniture.storage.
+              photo_item_kind: { type: "choice", choice: "electronics", probabilities: { electronics: 0.92 } },
+              photo_item_condition: { type: "score", score: 3.0, confidence: 0.9 }
+            },
+            usage: { inputTokens: 10, outputTokens: 0 }
+          } as never;
+        }
+        return { answers: strongKeeperAnswers, usage: { inputTokens: 10, outputTokens: 0 } } as never;
+      }) as never
+    });
+    const result = await port.runTier1Battery({
+      ...baseInput,
+      modelImages: [{ bytes: new Uint8Array([1, 2, 3]), mediaType: "image/jpeg" }]
+    });
+    expect(result.answers.imageTextMismatch).toBe(true);
+    expect(result.answers.notes).toContain("image/text mismatch");
+    // The pixel vote still wins the itemType merge — the flag is a hold
+    // signal for the decision layer, not a local re-judgment.
+    expect(result.answers.catalog.itemType).toBe("electronics.display");
+  });
+
+  it("does not flag a mismatch when either channel is uncertain", async () => {
+    const port = new JevJudgeModelPort({
+      decide: (async (args: { questions: Record<string, unknown> }) => {
+        const keys = Object.keys(args.questions);
+        if (keys.some((k) => k.startsWith("item_subtype"))) {
+          return { answers: {}, usage: { inputTokens: 10, outputTokens: 0 } } as never;
+        }
+        if (keys.some((k) => k.startsWith("photo_"))) {
+          return {
+            answers: {
+              photo_item_present: { type: "boolean", probability: 0.97 },
+              // Marginal photo read — below the picked-probability floor.
+              photo_item_kind: { type: "choice", choice: "electronics", probabilities: { electronics: 0.4, "furniture.storage": 0.35 } },
+              photo_item_condition: { type: "score", score: 3.0, confidence: 0.9 }
+            },
+            usage: { inputTokens: 10, outputTokens: 0 }
+          } as never;
+        }
+        return { answers: strongKeeperAnswers, usage: { inputTokens: 10, outputTokens: 0 } } as never;
+      }) as never
+    });
+    const result = await port.runTier1Battery({
+      ...baseInput,
+      modelImages: [{ bytes: new Uint8Array([1, 2, 3]), mediaType: "image/jpeg" }]
+    });
+    expect(result.answers.imageTextMismatch).toBeUndefined();
+  });
 });

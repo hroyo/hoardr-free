@@ -119,7 +119,10 @@ describe("golden fixture corpus", () => {
     // integrity noul now holds the listing instead of silently degrading to
     // unknown (CRITIC.md §2.D); canned fixtures never refuse so the gate
     // passes inert on all of them. Zero verdict flips.
-    expect(createHash("sha256").update(serialized).digest("hex")).toBe("916cfa12e6bcc5972b08484fbbf7e3f135471fc7a9e11cb89bc81f981ba4a554");
+    // Re-pinned: image_text_mismatch gate added — confident text-vs-pixel
+    // canonical divergence holds (TASTE_MATCH_ENGINE §8); the canned corpus
+    // carries no imageAnswers so it passes inert. Zero verdict flips.
+    expect(createHash("sha256").update(serialized).digest("hex")).toBe("e17353f4380ac536c341835cd2ccb58e469ec4ee5dab437b7ce5d59eee524809");
   }, 30_000);
 
   it("every canned Tier-1 response passes the strict output schema", () => {
