@@ -90,7 +90,7 @@ Additive closed taste enums (each ~5–12 options + honest `other`/`unknown` exi
 | **`takeAllRequired`** *(boolean `Noul` + Tier-0 regex)* | `true \| false` | Flags *"must take entire lot/pile, won't separate"* posts where a recipient inherits disposal friction for unwanted extras. |
 | **`environmentExposure`** *(1)* | `pet_smoke_free_stated`, `unknown`, `pets_present`, `smoke_or_odor`, `outdoor_or_damp_stored` | Hard veto for allergy/asthma/baby households; `"pet-free, smoke-free"` is a high-trust positive signal. |
 
-**Zero-model derived friction signals (computed deterministically in code from existing fields + Pass-A regex — no extra model questions):**
+**Zero-model derived friction signals (computed deterministically in code from existing fields + Pass-A regex — no extra model questions):** *Landed 2026-12-10 — `deriveFrictionSignals` in `domains/judge/service.ts` lands them free-form under `structuredAttributesJson.frictionSignals`.*
 - **`exitDifficulty` (white-elephant risk):** derived from `(weightClass, sizeClass, itemType)` — upright pianos, massive sectionals, mattresses, and heavy gym machines carry a $150–$400 re-disposal trap if they're a dud, so policy automatically raises the evidence/confidence floor before alerting.
 - **`fitCriticality`:** derived from `itemType` + presence of `dimensionsCm`/size specs — flags missing measurements on large furniture, bikes, or appliances before the user drives across town.
 - **`loadingAccess`:** Pass-A regex hints (`driveway`, `garage`, `alley`, `loading_dock`, `freight_elevator` vs `street_parking`, `narrow_stairs`) for dense city loading friction.
