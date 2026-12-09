@@ -642,4 +642,60 @@ describe("M3 shadow evaluation primitives", () => {
     expect(result.verdict.verdict).toBe("needs_review");
     expect(result.verdict.structuredAttributesJson.escalated).toBe(true);
   });
+
+  it("lands only Jev-verified producer claims — unsupported claims and tags drop", async () => {
+    const port = new FixtureJudgeModelPort({ fixtures: { lst_test: goodTier1Answers() } });
+    Object.assign(port, {
+      verifyClaims: async (input: { claims: string[] }) => ({
+        inputTokens: 100,
+        outputTokens: 10,
+        verifications: input.claims.map((claim) => ({
+          claim,
+          probability: claim.includes("solid wood") || claim.includes("mid century") ? 0.9 : 0.4
+        }))
+      })
+    });
+    const repository = new InMemoryJudgeRepository();
+    const service = new JudgeService(repository, {
+      modelPort: port,
+      modelImages: async () => [{ bytes: new Uint8Array([1, 2, 3]), mediaType: "image/jpeg" }],
+      layerBProducer: async () => ({
+        claims: {
+          vibeTags: ["mid_century", "chrome"],
+          visualSummary: "A mid-century oak bookshelf.",
+          claims: ["solid wood construction", "no visible damage"]
+        },
+        model: "stub/producer",
+        inputTokens: 500,
+        outputTokens: 60,
+        costMicros: 5
+      })
+    });
+    const result = await service.judgeListing(listing({}));
+    const layerB = result.verdict.structuredAttributesJson["layerB"] as Record<string, unknown>;
+    expect(layerB["claimsVerified"]).toEqual(["solid wood construction"]);
+    expect((layerB["claimsDropped"] as Array<{ claim: string }>)[0]?.claim).toBe("no visible damage");
+    expect(layerB["vibeTags"]).toEqual(["mid_century"]);
+    expect(layerB["unverifiedVibeTags"]).toEqual(["chrome"]);
+    expect(layerB["visualSummary"]).toBe("A mid-century oak bookshelf.");
+    expect(layerB["producerModel"]).toBe("stub/producer");
+  });
+
+  it("skips the producer when the verdict rejects — no layerB spend on dead listings", async () => {
+    const port = new FixtureJudgeModelPort({ fixtures: { lst_test: goodTier1Answers({ paymentRequired: true }) } });
+    let producerRan = false;
+    const repository = new InMemoryJudgeRepository();
+    const service = new JudgeService(repository, {
+      modelPort: port,
+      modelImages: async () => [{ bytes: new Uint8Array([1]), mediaType: "image/jpeg" }],
+      layerBProducer: async () => {
+        producerRan = true;
+        return undefined;
+      }
+    });
+    const result = await service.judgeListing(listing({}));
+    expect(result.verdict.verdict).toBe("reject");
+    expect(producerRan).toBe(false);
+    expect(result.verdict.structuredAttributesJson["layerB"]).toBeUndefined();
+  });
 });

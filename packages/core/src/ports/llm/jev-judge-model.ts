@@ -16,6 +16,7 @@ import {
   emptyTier1CatalogExtraction,
   estimateCostMicros,
   wrapUntrusted,
+  type ClaimVerification,
   type JudgeModelPort,
   type Tier1BatteryAnswers,
   type Tier1BatteryInput,
@@ -781,6 +782,50 @@ export class JevJudgeModelPort implements JudgeModelPort {
       usage: raw.usage,
       raw
     };
+  }
+
+  /** Cascade rung 1 (cookbooks/sde_cascade): the producer's free-text claims
+   * re-enter through the measured path — one noul per claim over the same
+   * image+text state the battery used. Refusals surface per-claim so the
+   * caller can drop them honestly instead of treating silence as support. */
+  async verifyClaims(input: {
+    title: string;
+    description: string;
+    listingState?: Record<string, unknown>;
+    modelImages?: { bytes: Uint8Array; mediaType: string }[];
+    claims: string[];
+  }): Promise<{ verifications: ClaimVerification[]; inputTokens: number; outputTokens: number }> {
+    const state = [
+      ...(input.listingState ? [{ type: "json" as const, value: input.listingState }] : []),
+      { type: "text" as const, text: wrapUntrusted(`title: ${input.title}\n\ndescription: ${input.description}`) },
+      ...(input.modelImages?.slice(0, MAX_IMAGES).map((image, index) => ({
+        type: "file" as const,
+        filename: `photo_${index + 1}`,
+        mediaType: image.mediaType,
+        data: { type: "data" as const, data: image.bytes }
+      })) ?? [])
+    ];
+    const questions: Record<string, Experimental_DecisionQuestion> = {};
+    input.claims.forEach((claim, index) => {
+      questions[`claim_${index}`] = noul(
+        `The listing's photos and text support this specific claim: "${claim}". Judge only whether the evidence supports it — not whether the claim matters.`,
+        { true: "The photos and/or text support this claim.", false: "The evidence does not support this claim, or contradicts it." }
+      );
+    });
+    const outcome = await this.decideWithRefusalRecovery({
+      state,
+      questions,
+      ...(input.modelImages?.length ? { headers: { "TypeSafe-Danger-Zone-Images": "true" } } : {})
+    });
+    const verifications = input.claims.map((claim, index) => {
+      const answer = outcome.answers[`claim_${index}`];
+      if (answer?.type === "refusal") return { claim, refused: true };
+      return {
+        claim,
+        ...(answer?.type === "boolean" ? { probability: answer.probability, ...(answer.confidence !== undefined ? { confidence: answer.confidence } : {}) } : {})
+      };
+    });
+    return { verifications, inputTokens: outcome.inputTokens, outputTokens: outcome.outputTokens };
   }
 
   /** Raw answers → the mapped Tier1BatteryAnswers contract. Exposed for the

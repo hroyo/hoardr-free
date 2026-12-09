@@ -126,12 +126,32 @@ export type Tier1BatteryResult = {
   raw?: Record<string, unknown>;
 };
 
+/** One producer claim and its measured support probability — the cascade's
+ * per-claim verification surface (per-claim nouls, never one blanket score). */
+export type ClaimVerification = {
+  claim: string;
+  /** P(evidence supports the claim). Undefined when the model refused. */
+  probability?: number;
+  confidence?: number;
+  refused?: boolean;
+};
+
 /**
  * Spend-ladder Tier-1 model port. Implementations must return schema-valid
  * typed answers or throw — they must never fabricate a verdict.
  */
 export interface JudgeModelPort {
   runTier1Battery(input: Tier1BatteryInput): Promise<Tier1BatteryResult>;
+  /** Cascade rung 1: verify free-text producer claims against the same
+   * evidence the battery saw — one measured noul per claim. Optional: ports
+   * without claim support omit it and the producer's output lands unverified. */
+  verifyClaims?(input: {
+    title: string;
+    description: string;
+    listingState?: Record<string, unknown>;
+    modelImages?: { bytes: Uint8Array; mediaType: string }[];
+    claims: string[];
+  }): Promise<{ verifications: ClaimVerification[]; inputTokens: number; outputTokens: number }>;
 }
 
 export const JUDGE_UNTRUSTED_OPEN = "<untrusted_listing_data>";
@@ -155,6 +175,7 @@ const APPROX_PRICE_PER_TOKEN_USD: Record<string, { input: number; output: number
   "typesafe-ai/jev-1.14.0": { input: 0.00000004, output: 0 },
   "openai/gpt-5-nano": { input: 0.00000005, output: 0.0000004 },
   "openai/gpt-5-mini": { input: 0.00000025, output: 0.000002 },
+  "google/gemini-2.5-flash": { input: 0.0000003, output: 0.0000025 },
   "anthropic/claude-haiku-4.5": { input: 0.000001, output: 0.000005 }
 };
 

@@ -4,11 +4,16 @@ import { z } from "zod";
 import {
   compromisedByInjectionAnswers,
   emptyTier1CatalogExtraction,
+  estimateCostMicros,
   FixtureJudgeModelPort,
   JevJudgeModelPort,
+  JEV_JUDGE_MODEL,
+  produceLayerBClaims,
   ReasonerJudgeModelPort,
   Tier1BatteryAnswersSchema,
   type JudgeModelPort,
+  type ListingProducerInput,
+  type ListingProducerResult,
   type Tier1BatteryAnswers,
   type Tier1BatteryUsage,
   type Tier1CatalogExtraction,
@@ -659,6 +664,13 @@ export type JudgeServiceOptions = {
    * battery runs text-only (image slice is best-effort, never blocking).
    */
   modelImages?: (listing: Listing) => Promise<{ bytes: Uint8Array; mediaType: string }[] | undefined>;
+  /**
+   * Layer-B producer rung (cascade §4a) — the cheap vision model that emits
+   * vibeTags/visualSummary/claims for Jev to verify. Defaults to
+   * `produceLayerBClaims`; inject a stub in tests — the default hits the
+   * gateway when a modelImages provider returns pixels.
+   */
+  layerBProducer?: (input: ListingProducerInput) => Promise<ListingProducerResult | undefined>;
 };
 
 export class JudgeService {
@@ -669,6 +681,7 @@ export class JudgeService {
   private readonly now: () => Date;
   private readonly logger: (level: "warn", message: string, context: Record<string, unknown>) => void;
   private readonly modelImagesProvider: ((listing: Listing) => Promise<{ bytes: Uint8Array; mediaType: string }[] | undefined>) | undefined;
+  private readonly layerBProducer: (input: ListingProducerInput) => Promise<ListingProducerResult | undefined>;
 
   constructor(private readonly repository: JudgeRepository, options: JudgeServiceOptions = {}) {
     this.modelPortOverride = options.modelPort;
@@ -676,6 +689,7 @@ export class JudgeService {
     this.now = options.now ?? (() => new Date());
     this.logger = options.logger ?? ((level, message, context) => console[level](`[judge] ${message}`, context));
     this.modelImagesProvider = options.modelImages;
+    this.layerBProducer = options.layerBProducer ?? produceLayerBClaims;
   }
 
   private modelPort(): JudgeModelPort {
@@ -688,6 +702,99 @@ export class JudgeService {
     if (this.escalationPortOverride) return this.escalationPortOverride;
     this.lazyEscalationPort ??= new ReasonerJudgeModelPort();
     return this.lazyEscalationPort;
+  }
+
+  /**
+   * Cascade rungs 0–1 (TASTE_MATCH_ENGINE §4a, cookbooks/sde_cascade): a
+   * cheap vision producer emits open vocabulary + checkable claims, then Jev
+   * verifies each claim with a measured noul — only supported claims and
+   * vibeTags land. Producer output never gates the verdict; the layerB block
+   * is metadata the match engine and Agent Harness rerank over. Returns
+   * undefined when pixels are absent, the day cap is spent, or the producer
+   * failed — layerB is additive spend, never a blocker.
+   */
+  private async runLayerBProducer(listing: Listing, answers: TypedJudgeAnswers, config: JudgePolicyConfig, alreadySpentMicros: number): Promise<Record<string, unknown> | undefined> {
+    const modelImages = await this.modelImagesProvider?.(listing).catch(() => undefined);
+    if (!modelImages?.length) return undefined;
+    const dayStart = new Date(this.now());
+    dayStart.setUTCHours(0, 0, 0, 0);
+    const spent = await this.repository.modelCostMicrosSince(dayStart.toISOString());
+    if (spent + alreadySpentMicros >= config.maxModelCostMicrosPerDay) return undefined;
+
+    const produced = await this.layerBProducer({
+      images: modelImages,
+      title: listing.title,
+      description: listing.description,
+      itemType: answers.catalogExtraction?.itemType,
+      conditionGrade: answers.conditionGrade
+    });
+    if (!produced) return undefined;
+
+    // Per-claim verification — one measured noul each, max-aggregate per
+    // claim (a refused claim drops, never silently lands). The threshold is
+    // TypeSafe's ≥0.7 support band; below it the claim didn't earn a landing.
+    const CLAIM_SUPPORT_FLOOR = 0.7;
+    const verify = this.modelPort().verifyClaims;
+    const tagClaims = produced.claims.vibeTags.map((tag) => `the item's style or construction is accurately described as "${tag.replaceAll("_", " ")}"`);
+    let verified: string[] = [];
+    let dropped: Array<{ claim: string; probability?: number }> = [];
+    let refused: string[] = [];
+    let verifiedTags = produced.claims.vibeTags;
+    let droppedTags: string[] = [];
+    let verifyInputTokens = 0;
+    let verifyOutputTokens = 0;
+    if (verify && (produced.claims.claims.length > 0 || tagClaims.length > 0)) {
+      try {
+        const outcome = await verify.call(this.modelPort(), {
+          title: listing.title,
+          description: listing.description,
+          modelImages,
+          listingState: listingStateForPrompt(buildListingState(listing, answers)),
+          claims: [...produced.claims.claims, ...tagClaims]
+        });
+        verifyInputTokens = outcome.inputTokens;
+        verifyOutputTokens = outcome.outputTokens;
+        outcome.verifications.forEach((entry, index) => {
+          const isTag = index >= produced.claims.claims.length;
+          const tag = isTag ? produced.claims.vibeTags[index - produced.claims.claims.length]! : undefined;
+          if (entry.refused || entry.probability === undefined) {
+            if (tag) droppedTags.push(tag); else refused.push(entry.claim);
+            return;
+          }
+          if (entry.probability >= CLAIM_SUPPORT_FLOOR) {
+            if (tag) return; // stays in verifiedTags
+            verified.push(entry.claim);
+            return;
+          }
+          if (tag) droppedTags.push(tag); else dropped.push({ claim: entry.claim, probability: entry.probability });
+        });
+        verifiedTags = verifiedTags.filter((tag) => !droppedTags.includes(tag));
+      } catch {
+        // Verification failed — claims drop to unverified, nothing lands.
+        verified = [];
+        verifiedTags = [];
+        dropped = produced.claims.claims.map((claim) => ({ claim }));
+        droppedTags = produced.claims.vibeTags;
+      }
+    } else if (!verify) {
+      // Port without claim support — producer output lands unverified but
+      // honestly labeled so consumers know nothing measured it.
+      verified = [];
+      dropped = produced.claims.claims.map((claim) => ({ claim }));
+    }
+    const verifyCostMicros = estimateCostMicros(JEV_JUDGE_MODEL, verifyInputTokens, verifyOutputTokens);
+    return {
+      producerModel: produced.model,
+      ...(produced.claims.visualSummary ? { visualSummary: produced.claims.visualSummary } : {}),
+      vibeTags: verifiedTags,
+      ...(droppedTags.length > 0 ? { unverifiedVibeTags: droppedTags } : {}),
+      claimsVerified: verified,
+      claimsDropped: dropped,
+      ...(refused.length > 0 ? { claimsRefused: refused } : {}),
+      claimsVerifiedCount: verified.length,
+      claimsProducedCount: produced.claims.claims.length,
+      costMicros: produced.costMicros + verifyCostMicros
+    };
   }
 
   /**
@@ -878,6 +985,17 @@ export class JudgeService {
       }
     }
 
+    // Layer-B producer + cascade verification (TASTE_MATCH_ENGINE §4a,
+    // cookbooks/sde_cascade): rung 0 — a cheap vision model emits open
+    // descriptors + checkable claims; rung 1 — Jev verifies each claim with a
+    // measured noul and only supported vocabulary lands. Rejects don't get a
+    // producer spend, and the escalation path skips it (the reasoner already
+    // spent — layerB rides the base pass's verdict).
+    let layerB: Record<string, unknown> | undefined;
+    if (!resolution.escalate && tier1?.status === "completed" && decision.verdict !== "reject") {
+      layerB = await this.runLayerBProducer(listing, answers, config, tier1.usage.costMicros);
+    }
+
     // The model never decides — but a KEEPER requires completed Tier-1 confirmation.
     // Deterministic-only outcomes (breaker tripped, degradation, skipped tiers) cap at needs_review.
     if (decision.verdict === "keeper" && config.requireTier1ForKeeper !== false && tier1?.status !== "completed" && tier1?.status !== "deferred_to_draft") {
@@ -889,7 +1007,8 @@ export class JudgeService {
     }
 
     const now = new Date().toISOString();
-    const modelCostMicros = tier1?.status === "completed" ? tier1.usage.costMicros : 0;
+    const layerBCostMicros = typeof layerB?.["costMicros"] === "number" ? layerB["costMicros"] : 0;
+    const modelCostMicros = (tier1?.status === "completed" ? tier1.usage.costMicros : 0) + layerBCostMicros;
     const verdict: JudgeVerdictRecord = {
       id: `ver_${randomUUID()}`,
       listingId: listing.id,
@@ -909,6 +1028,7 @@ export class JudgeService {
         // Escalated verdicts are terminal — the rescue sweep must not re-escalate.
         ...(resolution.escalate ? { escalated: true } : {}),
         ...(tier1?.status === "completed" && resolution.escalate && typeof tier1.raw?.["unknownsToAskGiver"] !== "undefined" ? { unknownsToAskGiver: tier1.raw["unknownsToAskGiver"] } : {}),
+        ...(layerB ? { layerB } : {}),
         ...(tier1?.status === "completed" ? { modelConfidence: answers.modelConfidence, modelInputTokens: tier1.usage.inputTokens, modelOutputTokens: tier1.usage.outputTokens, modelLatencyMs: tier1.usage.latencyMs } : {})
       },
       modelCostMicros,
