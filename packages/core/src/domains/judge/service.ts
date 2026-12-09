@@ -9,6 +9,8 @@ import {
   JevJudgeModelPort,
   JEV_JUDGE_MODEL,
   produceLayerBClaims,
+  reproduceLayerBClaims,
+  type LayerBFlaggedClaim,
   ReasonerJudgeModelPort,
   Tier1BatteryAnswersSchema,
   type JudgeModelPort,
@@ -675,6 +677,9 @@ export type JudgeServiceOptions = {
    * gateway when a modelImages provider returns pixels.
    */
   layerBProducer?: (input: ListingProducerInput) => Promise<ListingProducerResult | undefined>;
+  /** Cascade rung-2 seam — re-produces verifier-flagged claims. Defaults to
+   * `reproduceLayerBClaims`; inject a stub in tests. */
+  layerBReproducer?: (input: ListingProducerInput, flagged: LayerBFlaggedClaim[]) => Promise<{ claims: string[]; costMicros: number } | undefined>;
 };
 
 export class JudgeService {
@@ -686,6 +691,7 @@ export class JudgeService {
   private readonly logger: (level: "warn", message: string, context: Record<string, unknown>) => void;
   private readonly modelImagesProvider: ((listing: Listing) => Promise<{ bytes: Uint8Array; mediaType: string }[] | undefined>) | undefined;
   private readonly layerBProducer: (input: ListingProducerInput) => Promise<ListingProducerResult | undefined>;
+  private readonly layerBReproducer: (input: ListingProducerInput, flagged: LayerBFlaggedClaim[]) => Promise<{ claims: string[]; costMicros: number } | undefined>;
 
   constructor(private readonly repository: JudgeRepository, options: JudgeServiceOptions = {}) {
     this.modelPortOverride = options.modelPort;
@@ -694,6 +700,7 @@ export class JudgeService {
     this.logger = options.logger ?? ((level, message, context) => console[level](`[judge] ${message}`, context));
     this.modelImagesProvider = options.modelImages;
     this.layerBProducer = options.layerBProducer ?? produceLayerBClaims;
+    this.layerBReproducer = options.layerBReproducer ?? reproduceLayerBClaims;
   }
 
   private modelPort(): JudgeModelPort {
@@ -786,6 +793,32 @@ export class JudgeService {
       verified = [];
       dropped = produced.claims.claims.map((claim) => ({ claim }));
     }
+
+    // Cascade rung 2 — the reasoner re-produces flagged claims with the raw
+    // verdict as evidence (a low score means the pixels didn't support it:
+    // rewrite to match what's actually visible or drop). Re-produced claims
+    // land under claimsReproduced — labeled, not silently merged into
+    // claimsVerified, since only the reasoner (not Jev) vouched for them.
+    const flagged: LayerBFlaggedClaim[] = [
+      ...dropped.filter((entry): entry is { claim: string; probability: number } => entry.probability !== undefined).map((entry) => ({ claim: entry.claim, judgeVerdict: entry.probability })),
+      ...refused.map((claim) => ({ claim, judgeVerdict: "refused" as const }))
+    ];
+    let reproduced: string[] = [];
+    let reproduceCostMicros = 0;
+    if (flagged.length > 0) {
+      const re = await this.layerBReproducer({
+        images: modelImages,
+        title: listing.title,
+        description: listing.description,
+        itemType: answers.catalogExtraction?.itemType,
+        conditionGrade: answers.conditionGrade
+      }, flagged);
+      if (re) {
+        reproduced = re.claims;
+        reproduceCostMicros = re.costMicros;
+      }
+    }
+
     const verifyCostMicros = estimateCostMicros(JEV_JUDGE_MODEL, verifyInputTokens, verifyOutputTokens);
     return {
       producerModel: produced.model,
@@ -795,9 +828,10 @@ export class JudgeService {
       claimsVerified: verified,
       claimsDropped: dropped,
       ...(refused.length > 0 ? { claimsRefused: refused } : {}),
+      ...(reproduced.length > 0 ? { claimsReproduced: reproduced } : {}),
       claimsVerifiedCount: verified.length,
       claimsProducedCount: produced.claims.claims.length,
-      costMicros: produced.costMicros + verifyCostMicros
+      costMicros: produced.costMicros + verifyCostMicros + reproduceCostMicros
     };
   }
 

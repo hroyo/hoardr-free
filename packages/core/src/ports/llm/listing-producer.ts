@@ -126,3 +126,57 @@ export async function produceLayerBClaims(input: ListingProducerInput, options: 
     return undefined;
   }
 }
+
+export type LayerBFlaggedClaim = { claim: string; judgeVerdict: number | "refused" };
+
+const REPRODUCE_SYSTEM = [
+  SYSTEM,
+  "",
+  "Re-production pass: the verifier scored each claim below against the actual photos.",
+  "A low score means the pixels did NOT support the claim — rewrite it to match what is actually visible, or drop it if nothing defensible remains.",
+  "Respond with the same JSON shape but ONLY the claims array: {\"claims\": [...]} — revised claims grounded in the photos, nothing re-asserted without new evidence."
+].join("\n");
+
+/**
+ * Cascade rung 2 — the reasoner re-produces claims the Jev verifier flagged,
+ * with the raw verdict as evidence. Returns revised claims grounded in what
+ * the photos actually support; a claim with no defensible revision is dropped.
+ */
+export async function reproduceLayerBClaims(input: ListingProducerInput, flagged: LayerBFlaggedClaim[], options: { model?: string | undefined } = {}): Promise<{ claims: string[]; costMicros: number } | undefined> {
+  if (flagged.length === 0) return undefined;
+  const model = options.model ?? process.env.LISTING_PRODUCER_MODEL ?? LISTING_PRODUCER_MODEL;
+  const flaggedText = flagged.map((flag) => `- "${flag.claim}" — verifier scored ${flag.judgeVerdict === "refused" ? "refused (could not judge)" : `${flag.judgeVerdict.toFixed(2)}/1.00`}`).join("\n");
+  const prompt = [
+    `title: ${input.title}\n\ndescription: ${input.description}\n\nflagged claims:\n${flaggedText}`
+  ].join("");
+  try {
+    const result = await generateText({
+      model: model as never,
+      system: REPRODUCE_SYSTEM,
+      messages: [
+        {
+          role: "user" as const,
+          content: [
+            { type: "text" as const, text: prompt },
+            ...input.images.slice(0, 4).map((image) => ({
+              type: "image" as const,
+              image: image.bytes,
+              mediaType: image.mediaType
+            }))
+          ]
+        }
+      ],
+      maxRetries: 1
+    });
+    const parsed = parseProducerJson(result.text);
+    const claims = normalizeLayerBClaims(parsed ?? {}).claims;
+    if (claims.length === 0) return { claims: [], costMicros: 0 };
+    const inputTokens = result.usage?.inputTokens ?? 0;
+    const outputTokens = result.usage?.outputTokens ?? 0;
+    return { claims, costMicros: estimateCostMicros(model, inputTokens, outputTokens) };
+  } catch (error) {
+    const detail = error instanceof Error ? `${error.constructor.name}: ${error.message}` : String(error);
+    console.warn(`[listing-producer] re-production failed model=${model}: ${detail.slice(0, 400)}`);
+    return undefined;
+  }
+}
