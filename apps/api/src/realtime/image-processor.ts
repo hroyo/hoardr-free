@@ -132,11 +132,36 @@ async function encodeVariant(raw: { data: Buffer; width: number; height: number 
 
 async function encodeModelJpeg(raw: { data: Buffer; width: number; height: number }, targetWidth: number): Promise<ProcessedImageVariant> {
   const sharp = await loadSharp();
+  // TypeSafe image constraints: BOTH dimensions must fit inside the long-edge
+  // cap (a width-only resize lets tall panoramas through and 413s the batch),
+  // and mozjpeg must be pinned to baseline — it defaults to progressive scan,
+  // which the image API rejects.
   const { data, info } = await sharp(raw.data, { raw: { width: raw.width, height: raw.height, channels: 4 } })
-    .resize({ width: targetWidth, withoutEnlargement: true })
+    .resize({ width: targetWidth, height: targetWidth, fit: "inside", withoutEnlargement: true })
     .flatten({ background: "#ffffff" })
-    .jpeg({ quality: 82, mozjpeg: true })
+    .jpeg({ quality: 82, mozjpeg: true, progressive: false })
     .toBuffer({ resolveWithObject: true });
+  // Small-dimension floor: sources below the provider minimum pass through
+  // withoutEnlargement at native size. Upscale the short edge to the floor —
+  // a mild upscale beats a hard provider rejection of the whole battery.
+  const MIN_MODEL_DIM = 280;
+  if (Math.min(info.width, info.height) < MIN_MODEL_DIM) {
+    // One-sided resize scales proportionally: the short edge reaches the
+    // floor without cropping. Extreme-aspect sources can theoretically still
+    // violate one constraint or the other — no transform satisfies both for
+    // a 40:1 panorama — but that input class was never supportable.
+    const upscale = await sharp(data)
+      .resize(info.width <= info.height ? { width: MIN_MODEL_DIM } : { height: MIN_MODEL_DIM })
+      .jpeg({ quality: 82, mozjpeg: true, progressive: false })
+      .toBuffer({ resolveWithObject: true });
+    return {
+      variant: "model",
+      bytes: new Uint8Array(upscale.data),
+      width: upscale.info.width,
+      height: upscale.info.height,
+      contentType: "image/jpeg"
+    };
+  }
   return {
     variant: "model",
     bytes: new Uint8Array(data),
