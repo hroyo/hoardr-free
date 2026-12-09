@@ -3,14 +3,16 @@ import { ActivityIndicator, Image, Pressable, RefreshControl, ScrollView, Text, 
 import { Stack, useFocusEffect, useRouter } from "expo-router";
 import { fontFamilyTokens, radiusTokens, typeScaleTokens } from "@hoardr/brand";
 import { Chip, KeeperCard, useColorTokens } from "@hoardr/ui";
-import { fetchProjects, type ProjectSummaryView } from "@/lib/api";
+import type { Want } from "@hoardr/contracts";
+import { fetchProjects, fetchWants, updateWantStatus, type ProjectSummaryView } from "@/lib/api";
 import { ErrorText } from "@/components/controls";
 import { NativeEmptyState } from "@/components/native-empty-state";
 
 const starterTemplates = [
-  { key: "furnish", label: "Furnish a place", prompt: "I'm moving and need to furnish a new place." },
-  { key: "baby", label: "New baby", prompt: "I'm expecting a baby and need baby gear." },
-  { key: "workshop", label: "Workshop", prompt: "I'm setting up a workshop and need tools and workbenches." }
+  { key: "furnish", label: "Furnish a place", prompt: "I'm moving in and need to furnish an empty place" },
+  { key: "baby", label: "New baby", prompt: "New baby on the way — I need baby gear" },
+  { key: "office", label: "Home office", prompt: "I'm setting up a home office from scratch" },
+  { key: "workshop", label: "Workshop / hobby", prompt: "I'm building out a workshop / hobby setup" }
 ] as const;
 
 function tierPaws(tier: string): string {
@@ -68,21 +70,57 @@ function ProjectCard({ summary, onPress }: { summary: ProjectSummaryView; onPres
   );
 }
 
+function StandaloneWantRow({ want, onStatus }: { want: Want; onStatus: (wantId: string, status: "ACTIVE" | "PAUSED" | "FILLED") => void }) {
+  const colorTokens = useColorTokens();
+  const statusLabel = want.status === "FILLED" ? "found ✓" : want.status === "PAUSED" ? "paused" : "watching";
+  return (
+    <KeeperCard tone="surface" padding={4}>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 10, padding: 4 }}>
+        <View style={{ flex: 1, gap: 3 }}>
+          <Text style={{ color: colorTokens.ink, fontFamily: fontFamilyTokens.brandSans, fontWeight: "700", fontSize: typeScaleTokens.body.size }}>{want.query}</Text>
+          <Text style={{ color: colorTokens.inkMuted, fontFamily: fontFamilyTokens.functionalMono, fontSize: typeScaleTokens.caption.size }}>
+            {[statusLabel, want.category, tierPaws(want.strictnessTier)].filter(Boolean).join(" · ")}
+          </Text>
+        </View>
+        {want.status === "ACTIVE" ? (
+          <View style={{ flexDirection: "row", gap: 10 }}>
+            <Pressable onPress={() => onStatus(want.id, "FILLED")} accessibilityRole="button" accessibilityLabel={`Mark ${want.query} as filled`} style={{ minHeight: 36, justifyContent: "center" }}>
+              <Text style={{ color: colorTokens.freeGreen, fontFamily: fontFamilyTokens.brandSans, fontWeight: "700", fontSize: typeScaleTokens.caption.size }}>got one</Text>
+            </Pressable>
+            <Pressable onPress={() => onStatus(want.id, "PAUSED")} accessibilityRole="button" accessibilityLabel={`Pause ${want.query}`} style={{ minHeight: 36, justifyContent: "center" }}>
+              <Text style={{ color: colorTokens.inkMuted, fontFamily: fontFamilyTokens.brandSans, fontWeight: "700", fontSize: typeScaleTokens.caption.size }}>pause</Text>
+            </Pressable>
+          </View>
+        ) : want.status === "PAUSED" ? (
+          <Pressable onPress={() => onStatus(want.id, "ACTIVE")} accessibilityRole="button" accessibilityLabel={`Resume ${want.query}`} style={{ minHeight: 36, justifyContent: "center" }}>
+            <Text style={{ color: colorTokens.scanCyan, fontFamily: fontFamilyTokens.brandSans, fontWeight: "700", fontSize: typeScaleTokens.caption.size }}>resume</Text>
+          </Pressable>
+        ) : null}
+      </View>
+    </KeeperCard>
+  );
+}
+
 /** Tab 2 — Projects. Free-stuff demand happens in life chapters, not isolated
  * searches: furnishing a studio, prepping for a baby, setting up a workshop.
  * Each project is a bundle of standing wants sharing one brief — area, carry
- * physics, strictness — with a durable Scout thread steering the whole hunt. */
+ * physics, strictness — with a durable Scout thread steering the whole hunt.
+ * Standalone wants declared in chat sit below as one-offs. */
 export default function ProjectsScreen() {
   const colorTokens = useColorTokens();
   const router = useRouter();
   const [projects, setProjects] = useState<ProjectSummaryView[]>([]);
+  const [standaloneWants, setStandaloneWants] = useState<Want[]>([]);
+  const [wantsExpanded, setWantsExpanded] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
 
   const load = useCallback(async () => {
     setError(undefined);
     try {
-      setProjects(await fetchProjects());
+      const [nextProjects, nextWants] = await Promise.all([fetchProjects(), fetchWants()]);
+      setProjects(nextProjects);
+      setStandaloneWants(nextWants.filter((want) => !want.bundleId && want.status !== "WITHDRAWN"));
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not load projects.");
     } finally {
@@ -97,8 +135,19 @@ export default function ProjectsScreen() {
   );
 
   const startProject = (prompt?: string) => {
-  const colorTokens = useColorTokens();
-    router.push({ pathname: "/scout", params: { kind: "project", ...(prompt ? { prefill: prompt } : {}) } });
+    router.push({
+      pathname: "/scout",
+      params: { surface: "project_intake", ...(prompt ? { prefill: prompt } : {}) }
+    });
+  };
+
+  const setWantStatus = async (wantId: string, status: "ACTIVE" | "PAUSED" | "FILLED") => {
+    try {
+      await updateWantStatus(wantId, status);
+      void load();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not update the item.");
+    }
   };
 
   return (
@@ -157,6 +206,30 @@ export default function ProjectsScreen() {
           >
             <Text style={{ color: colorTokens.scanCyan, fontFamily: fontFamilyTokens.brandSans, fontWeight: "700", fontSize: typeScaleTokens.body.size }}>+ Start another project</Text>
           </Pressable>
+        ) : null}
+
+        {standaloneWants.length > 0 ? (
+          <View style={{ gap: 8 }}>
+            <Pressable
+              onPress={() => setWantsExpanded((current) => !current)}
+              accessibilityRole="button"
+              accessibilityState={{ expanded: wantsExpanded }}
+              accessibilityLabel={`${wantsExpanded ? "Collapse" : "Expand"} one-off wants`}
+              style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", minHeight: 44 }}
+            >
+              <Text style={{ color: colorTokens.inkMuted, fontFamily: fontFamilyTokens.functionalMono, fontSize: typeScaleTokens.caption.size, letterSpacing: 0.4 }}>
+                one-off wants — {standaloneWants.length}
+              </Text>
+              <Text style={{ color: colorTokens.scanCyan, fontSize: typeScaleTokens.headline.size }}>{wantsExpanded ? "−" : "+"}</Text>
+            </Pressable>
+            {wantsExpanded ? (
+              <View style={{ gap: 8 }}>
+                {standaloneWants.map((want) => (
+                  <StandaloneWantRow key={want.id} want={want} onStatus={(wantId, status) => void setWantStatus(wantId, status)} />
+                ))}
+              </View>
+            ) : null}
+          </View>
         ) : null}
       </ScrollView>
     </View>

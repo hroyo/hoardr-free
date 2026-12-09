@@ -2,11 +2,13 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Image, Pressable, ScrollView, Text, TextInput, View, type ScrollViewInstance } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { colorTokens, radiusTokens, typeScaleTokens } from "@hoardr/brand";
-import { fetchLatestThread, fetchThreadMessages, fetchWants, photoUrl } from "@/lib/api";
+import { Renderer, type ActionEvent } from "@openuidev/react-lang";
+import { createProject, fetchLatestThread, fetchThreadMessages, fetchWants, photoUrl } from "@/lib/api";
 import { authCredentialHeaders } from "@/lib/auth-credentials";
 import type { AgentChatMatchCard, AgentChatStreamEvent } from "@/lib/chat-contract";
 import { agentChatApiBaseUrl } from "@/lib/chat-config";
 import { streamAgentChat } from "@/lib/chat-stream";
+import { hoardrChatLibrary } from "@/lib/openui/library";
 
 type ChatMessageView = {
   id: string;
@@ -41,6 +43,13 @@ function freshnessLabel(card: AgentChatMatchCard): string {
 
 function updateMessage(messages: ChatMessageView[], id: string, update: (message: ChatMessageView) => ChatMessageView): ChatMessageView[] {
   return messages.map((message) => (message.id === id ? update(message) : message));
+}
+
+// openui-lang replies are programs (`root = Answer([...])`, `name = Comp(...)`);
+// plain prose never starts with an assignment, so this cheaply separates
+// streamed programs from legacy plain-text history rows.
+function looksLikeProgram(content: string): boolean {
+  return /^\s*[A-Za-z_$][\w$]*\s*=/.test(content);
 }
 
 function ChatMatchCardView({ card, onOpen }: { card: AgentChatMatchCard; onOpen: () => void }) {
@@ -103,8 +112,9 @@ function ChatMatchCardView({ card, onOpen }: { card: AgentChatMatchCard; onOpen:
 
 export default function AgentChatScreen() {
   const router = useRouter();
-  const params = useLocalSearchParams<{ kind?: string; bundleId?: string; prefill?: string; title?: string }>();
-  const threadKind = params.kind === "project" || params.kind === "give" ? params.kind : "general";
+  const params = useLocalSearchParams<{ kind?: string; bundleId?: string; prefill?: string; title?: string; surface?: string }>();
+  const intake = params.surface === "project_intake";
+  const threadKind = intake || params.kind === "project" ? "project" : params.kind === "give" ? "give" : "general";
   const bundleId = params.bundleId || undefined;
   const scrollRef = useRef<ScrollViewInstance | null>(null);
   const activeRequestRef = useRef<AbortController | undefined>(undefined);
@@ -196,8 +206,8 @@ export default function AgentChatScreen() {
     patchAssistant(assistantLocalId, (message) => ({ ...message, pending: false, status: undefined, error: event.message }));
   }, [patchAssistant]);
 
-  const send = useCallback(async () => {
-    const text = draft.trim();
+  const send = useCallback(async (overrideText?: string) => {
+    const text = (overrideText ?? draft).trim();
     if (!token || text.length < 2 || streaming) return;
 
     const userLocalId = localMessageId("user");
@@ -225,7 +235,7 @@ export default function AgentChatScreen() {
           clientMessageId,
           message: text,
           ...(threadId ? {} : { kind: threadKind, ...(bundleId ? { bundleId } : {}) }),
-          context: { surface: "mobile_chat" }
+          context: { surface: intake ? "mobile_project_intake" : "mobile_chat" }
         },
         onEvent: (event) => handleStreamEvent(assistantLocalId, event)
       });
@@ -237,7 +247,50 @@ export default function AgentChatScreen() {
       if (activeRequestRef.current === controller) activeRequestRef.current = undefined;
       if (mountedRef.current) setStreaming(false);
     }
-  }, [draft, handleStreamEvent, patchAssistant, streaming, threadId, token]);
+  }, [draft, handleStreamEvent, intake, patchAssistant, streaming, threadId, token]);
+
+  // Blueprint card confirm — the model proposes, the human's tap is the write.
+  // The card's edited state arrives as params; the REST create stays the
+  // idempotent authority (same split as draft-listing-from-photos).
+  const handleAction = useCallback((event: ActionEvent) => {
+    if (event.type === "CreateProject") {
+      const params = event.params as {
+        title?: string;
+        goalPrompt?: string;
+        items?: { query: string; category?: string }[];
+        areaLabel?: string;
+        radiusKm?: number;
+        strictnessTier?: "chill" | "picky" | "full_raccoon";
+        constraintsJson?: { exclusions?: string[] };
+      };
+      if (!params.title || !params.items?.length) return;
+      setScreenError(undefined);
+      setStreaming(true);
+      createProject({
+        title: params.title,
+        goalPrompt: params.goalPrompt,
+        items: params.items,
+        areaLabel: params.areaLabel,
+        radiusKm: params.radiusKm,
+        strictnessTier: params.strictnessTier,
+      })
+        .then((created) => {
+          if (!mountedRef.current) return;
+          router.replace({ pathname: "/project/[id]", params: { id: created.project.id } });
+        })
+        .catch((cause) => {
+          if (mountedRef.current) setScreenError(cause instanceof Error ? cause.message : "Could not create the project. Try again.");
+        })
+        .finally(() => {
+          if (mountedRef.current) setStreaming(false);
+        });
+      return;
+    }
+    // Built-in conversation actions (Callout follow-ups etc.) post back as the
+    // user's next turn.
+    const followUp = event.humanFriendlyMessage?.trim();
+    if (followUp) void send(followUp);
+  }, [router, send]);
 
   const usePrompt = (prompt: string) => {
     setDraft(prompt);
@@ -267,7 +320,7 @@ export default function AgentChatScreen() {
             <Pressable onPress={() => router.back()} accessibilityRole="button" style={{ minHeight: 44, justifyContent: "center" }}>
               <Text style={{ color: colorTokens.scanCyan, fontSize: typeScaleTokens.label.size }}>← Back</Text>
             </Pressable>
-            <Text style={{ color: colorTokens.inkMuted, fontSize: typeScaleTokens.caption.size }}>{params.title ? `scout · ${params.title}` : threadKind === "give" ? "scout · give" : "agent chat"}</Text>
+            <Text style={{ color: colorTokens.inkMuted, fontSize: typeScaleTokens.caption.size }}>{params.title ? `scout · ${params.title}` : intake ? "scout · new project" : threadKind === "give" ? "scout · give" : "agent chat"}</Text>
           </View>
 
           <View style={{ gap: 6 }}>
@@ -300,23 +353,40 @@ export default function AgentChatScreen() {
             <View style={{ alignSelf: "flex-start", width: "100%", backgroundColor: colorTokens.surface, borderColor: colorTokens.borderSubtle, borderWidth: 1, borderRadius: radiusTokens.card, padding: 18, gap: 12 }}>
               <Text style={{ color: colorTokens.scanCyan, fontSize: typeScaleTokens.caption.size, fontWeight: "800" }}>hoardr</Text>
               <Text style={{ color: colorTokens.ink, fontSize: typeScaleTokens.headline.size, lineHeight: typeScaleTokens.headline.lineHeight, fontWeight: "700" }}>
-                {wantsCount === 0 ? "What free thing should I watch for?" : "What should I check first?"}
+                {intake ? "What chapter are we hunting for?" : wantsCount === 0 ? "What free thing should I watch for?" : "What should I check first?"}
               </Text>
               <Text style={{ color: colorTokens.inkMuted, fontSize: typeScaleTokens.body.size, lineHeight: typeScaleTokens.body.lineHeight }}>
-                {wantsCount === 0
-                  ? "Start with the item. Add where you can pick up, what condition you will accept, and what counts as junk. I’ll save it as a standing want."
-                  : "I can open with what changed, compare fresh matches, or sharpen one of your standing wants."}
+                {intake
+                  ? "Describe it in one line — a move, a new baby, a gift, a clear-out. I’ll draft a checklist you can edit before the hunt starts."
+                  : wantsCount === 0
+                    ? "Start with the item. Add where you can pick up, what condition you will accept, and what counts as junk. I’ll save it as a standing want."
+                    : "I can open with what changed, compare fresh matches, or sharpen one of your standing wants."}
               </Text>
               <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-                {(wantsCount === 0
-                  ? ["a crib within 10 km, good condition", "free woodworking tools I can pick up on weekends"]
-                  : ["What changed since I last checked?", "Which keeper is most worth the trip?"]
+                {(intake
+                  ? [
+                    "I’m moving and need to furnish an empty studio",
+                    "New parent — I need baby gear",
+                    "A birthday is coming up",
+                    "The holidays are coming up",
+                    "I need a wedding gift"
+                  ]
+                  : wantsCount === 0
+                    ? ["a crib within 10 km, good condition", "free woodworking tools I can pick up on weekends"]
+                    : ["What changed since I last checked?", "Which keeper is most worth the trip?"]
                 ).map((prompt) => (
-                  <Pressable key={prompt} onPress={() => usePrompt(prompt)} style={{ borderColor: colorTokens.borderSubtle, borderWidth: 1, borderRadius: radiusTokens.chip, paddingHorizontal: 12, minHeight: 36, justifyContent: "center" }}>
+                  <Pressable key={prompt} onPress={() => (intake ? void send(prompt) : usePrompt(prompt))} style={{ borderColor: colorTokens.borderSubtle, borderWidth: 1, borderRadius: radiusTokens.chip, paddingHorizontal: 12, minHeight: 36, justifyContent: "center" }}>
                     <Text style={{ color: colorTokens.scanCyan, fontSize: typeScaleTokens.caption.size, fontWeight: "700" }}>{prompt}</Text>
                   </Pressable>
                 ))}
               </View>
+              {intake ? (
+                <Pressable onPress={() => router.push("/project/new")} accessibilityRole="button">
+                  <Text style={{ color: colorTokens.inkMuted, fontSize: typeScaleTokens.caption.size }}>
+                    Prefer a form? Fill the blueprint yourself →
+                  </Text>
+                </Pressable>
+              ) : null}
             </View>
           ) : null}
 
@@ -338,7 +408,14 @@ export default function AgentChatScreen() {
               <Text style={{ color: message.role === "user" ? colorTokens.inkMuted : colorTokens.scanCyan, fontSize: typeScaleTokens.caption.size, fontWeight: "800" }}>
                 {message.role === "user" ? "you" : "hoardr"}
               </Text>
-              {message.content ? (
+              {message.role === "assistant" && intake && looksLikeProgram(message.content) ? (
+                <Renderer
+                  response={message.content}
+                  library={hoardrChatLibrary}
+                  isStreaming={message.pending === true}
+                  onAction={handleAction}
+                />
+              ) : message.content ? (
                 <Text style={{ color: colorTokens.ink, fontSize: typeScaleTokens.body.size, lineHeight: typeScaleTokens.body.lineHeight }}>
                   {message.content}
                 </Text>

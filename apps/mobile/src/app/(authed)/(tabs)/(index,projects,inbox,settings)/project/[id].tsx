@@ -114,7 +114,6 @@ export default function ProjectWorkspaceScreen() {
   const filled = wants.filter((want) => want.status === "FILLED").length;
 
   const openScout = () => {
-  const colorTokens = useColorTokens();
     router.push({ pathname: "/scout", params: { kind: "project", bundleId: projectId ?? "", title: project?.title ?? "" } });
   };
 

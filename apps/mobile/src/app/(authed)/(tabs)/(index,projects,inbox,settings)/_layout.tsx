@@ -42,7 +42,18 @@ export default function SharedTabStackLayout({ segment }: { segment: string }) {
       }}
     >
       <Stack.Screen name={tab.name} options={{ title: tab.title, headerLargeTitleEnabled: true }} />
+      <Stack.Screen name="listing/[id]" options={{ title: "Find", headerLargeTitleEnabled: false }} />
       <Stack.Screen name="project/[id]" options={{ title: "Project", headerLargeTitleEnabled: false }} />
+      <Stack.Screen
+        name="project/new"
+        options={{
+          title: "New project",
+          presentation: "formSheet",
+          sheetGrabberVisible: true,
+          sheetAllowedDetents: [0.9, 1],
+          headerLargeTitleEnabled: false
+        }}
+      />
       <Stack.Screen
         name="scout"
         options={{

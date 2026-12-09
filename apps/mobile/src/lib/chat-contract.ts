@@ -39,7 +39,7 @@ export type AgentChatStreamRequest = {
   clientMessageId: string;
   message: string;
   context: {
-    surface: "mobile_chat";
+    surface: "mobile_chat" | "mobile_project_intake";
   };
 };
 

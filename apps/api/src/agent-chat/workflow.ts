@@ -1,7 +1,8 @@
 import { WorkflowAgent, type ModelCallStreamPart } from "@ai-sdk/workflow";
 import { createHook, getWritable } from "workflow";
-import type { AgentChatControlChunk, AgentChatTurn } from "./contract.js";
+import type { AgentChatControlChunk, AgentChatSurface, AgentChatTurn } from "./contract.js";
 import { userSafeAgentError } from "./contract.js";
+import { projectIntakeInstructions } from "./openui-catalog.js";
 import { agentChatTools } from "./tools.js";
 import {
   closeAgentChatWorkflowStream,
@@ -16,7 +17,7 @@ export type AgentChatWorkflowInput = {
   hookToken: string;
   userId: string;
   model: string;
-  surface: "mobile_chat";
+  surface: AgentChatSurface;
   initialTurn: AgentChatTurn;
 };
 
@@ -169,7 +170,7 @@ export async function agentChatWorkflow(input: AgentChatWorkflowInput): Promise<
     try {
       const agent = new WorkflowAgent({
         model: input.model as never,
-        instructions: agentChatInstructions,
+        instructions: input.surface === "mobile_project_intake" ? projectIntakeInstructions : agentChatInstructions,
         tools: agentChatTools as never,
         stopWhen: ({ steps }: { steps: unknown[] }) => steps.length >= maxAgentStepsPerTurn,
         maxOutputTokens: 1_200,

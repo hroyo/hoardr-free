@@ -25,6 +25,7 @@
     "@img/sharp-linux-x64": "0.34.5",
     "@modelcontextprotocol/ext-apps": "2.0.4",
     "@modelcontextprotocol/server": "2.4.0",
+    "@openuidev/lang-core": "~1.2.0",
     "@vercel/functions": "3.12.1",
     "better-auth": "1.7.29",
     "hono": "4.13.23",

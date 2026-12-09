@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { Hono, type Context } from "hono";
+import { modelIdFor } from "@hoardr/core";
 import { getHookByToken, getRun, resumeHook, start } from "workflow/api";
 import { HookConflictError, HookNotFoundError } from "workflow/errors";
 import type { AuthVariables } from "../middleware/auth.js";
@@ -7,11 +8,13 @@ import {
   agentChatHookToken,
   agentChatMessageIds,
   agentChatStreamRequestSchema,
+  agentChatSurfaces,
   agentChatThreadId,
   sseFrame,
   sseHeartbeat,
   type AgentChatStreamEvent,
   type AgentChatStreamRequest,
+  type AgentChatSurface,
   type AgentChatTurn
 } from "./contract.js";
 import { adaptAgentChatRunStream, type AdaptedStreamItem, type AgentChatDurableChunk } from "./stream-adapter.js";
@@ -82,7 +85,7 @@ async function getOwnedAgentChatHook(
     || metadata.agentChat !== true
     || metadata.userId !== ownership.userId
     || metadata.threadId !== ownership.threadId
-    || metadata.surface !== "mobile_chat") {
+    || !agentChatSurfaces.includes(metadata.surface as AgentChatSurface)) {
     throw new AgentChatHookOwnershipError();
   }
   return { runId: hook.runId };
@@ -274,7 +277,7 @@ export function createAgentChatRoutes(runtime: AgentChatRuntime = {}) {
   const resumeWorkflowHook = runtime.resumeWorkflowHook ?? resumeWorkflowHookDefault;
   const getWorkflowRun = runtime.getWorkflowRun ?? getWorkflowRunDefault;
   const gatewayConfigured = runtime.gatewayConfigured ?? defaultGatewayConfigured;
-  const model = runtime.model ?? process.env.AGENT_CHAT_MODEL ?? "google/gemini-2.5-flash";
+  const model = runtime.model ?? modelIdFor("agentChat");
   const hookSecret = runtime.hookSecret ?? process.env.AGENT_CHAT_HOOK_SECRET;
 
   // Plan 19 — thread resume: the Scout/Give/project surfaces re-enter the

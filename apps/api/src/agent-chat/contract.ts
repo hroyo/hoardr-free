@@ -4,6 +4,9 @@ import type { Listing, Match, Want } from "@hoardr/contracts";
 
 export const agentChatStreamPath = "/v1/agent/chat/stream" as const;
 
+export const agentChatSurfaces = ["mobile_chat", "mobile_project_intake"] as const;
+export type AgentChatSurface = (typeof agentChatSurfaces)[number];
+
 export const agentChatStreamRequestSchema = z.object({
   threadId: z.string().min(8).max(160).optional(),
   clientMessageId: z.string().min(1).max(128),
@@ -11,7 +14,7 @@ export const agentChatStreamRequestSchema = z.object({
   kind: z.enum(["general", "project", "give"]).optional(),
   bundleId: z.string().min(1).max(160).optional(),
   context: z.object({
-    surface: z.literal("mobile_chat")
+    surface: z.enum(agentChatSurfaces)
   }).strict()
 }).strict();
 
