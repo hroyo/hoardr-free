@@ -427,6 +427,10 @@ const QUESTION_GROUPS: Array<[string, string[]]> = [
 ];
 const GROUPED_QUESTIONS = new Set(QUESTION_GROUPS.flatMap(([, keys]) => keys));
 
+/** All question metadata for instruction/type/level-label lookup — the
+ * battery composes questions from several maps (spine, image, taste). */
+const ALL_QUESTIONS: Record<string, unknown> = { ...TIER1_JEV_QUESTIONS, ...TIER1_JEV_IMAGE_QUESTIONS, ...TIER1_JEV_TASTE_QUESTIONS };
+
 /** Tier-0 deterministic gate keys — the fixed pre-filter set. Every other
  * check key is a model-side decision gate; new gates (requires_payment,
  * live_animal) must render without a filter update. */
@@ -765,22 +769,27 @@ function anatomyPanelHtml(row: ReviewRow, battery: BatteryView, description: str
     const raw = live.battery;
     const u = raw.usage;
     const mapped = live.mapped;
-    // Image-delegated spine+taste keys land in imageAnswers when pixels
-    // exist — render every answered key, not just the photo_* set.
+    // Image-delegated spine+taste keys are asked ONCE on the pixel channel,
+    // then copied into raw.answers for mapAnswers' single answer space —
+    // keys present in imageAnswers render only under the image slice below.
     const imageAnswers = raw.imageAnswers ?? {};
+    const onPixel = (key: string) => key in imageAnswers;
     const photoKeys = Object.keys(imageAnswers).filter((key) => key.startsWith("photo_"));
     const delegatedKeys = Object.keys(imageAnswers).filter((key) => IMAGE_DELEGATED_SPINE_KEYS.has(key));
     const otherImageKeys = Object.keys(imageAnswers).filter((key) => !key.startsWith("photo_") && !IMAGE_DELEGATED_SPINE_KEYS.has(key));
-    return `<div class="kv"><span>jev call</span><strong>${escapeHtml(u.model)} · ${compact(u.inputTokens)}+${compact(u.outputTokens)} tok · ${compact(u.latencyMs)}ms · ${compact(u.costMicros)}µ · ${Object.keys(raw.answers).length + Object.keys(imageAnswers).length} questions</strong></div>
+    const textGroups = QUESTION_GROUPS.map(([label, keys]) => [label, keys.filter((key) => !onPixel(key))] as [string, string[]]).filter(([, keys]) => keys.length > 0);
+    const ungrouped = Object.keys(raw.answers).filter((key) => !GROUPED_QUESTIONS.has(key) && !onPixel(key));
+    const uniqueQuestions = new Set([...Object.keys(raw.answers), ...Object.keys(imageAnswers)]).size;
+    return `<div class="kv"><span>jev call</span><strong>${escapeHtml(u.model)} · ${compact(u.inputTokens)}+${compact(u.outputTokens)} tok · ${compact(u.latencyMs)}ms · ${compact(u.costMicros)}µ · ${uniqueQuestions} unique questions${delegatedKeys.length > 0 ? ` (${delegatedKeys.length} answered on pixels)` : ""}</strong></div>
       ${raw.refusedQuestions?.length ? `<div class="kv"><span class="qflag">refused questions</span><strong>${escapeHtml(raw.refusedQuestions.join(", "))} — retried once without them; integrity refusals hold via model_refusal</strong></div>` : ""}
       ${live.listingState ? `<details><summary>model state — the listingState json Jev read (untrusted text omitted)</summary><pre class="statejson">${escapeHtml(JSON.stringify(live.listingState, null, 1))}</pre></details>` : ""}
-      ${QUESTION_GROUPS.map(([label, keys]) => `<h4>${escapeHtml(label)}</h4>${questionRows(keys, raw.answers)}`).join("")}
-      ${(() => { const ungrouped = Object.keys(raw.answers).filter((key) => !GROUPED_QUESTIONS.has(key)); return ungrouped.length > 0 ? `<h4>ungrouped</h4>${questionRows(ungrouped, raw.answers)}` : ""; })()}
+      ${textGroups.map(([label, keys]) => `<h4>${escapeHtml(label)}</h4>${questionRows(keys, raw.answers, ALL_QUESTIONS)}`).join("")}
+      ${ungrouped.length > 0 ? `<h4>ungrouped</h4>${questionRows(ungrouped, raw.answers, ALL_QUESTIONS)}` : ""}
       <h4>image slice — model.jpg${raw.imageAnswers ? "" : " (not attached — no jpeg rendition)"}</h4>
       ${raw.imageError ? `<div class="qsub"><strong>image error:</strong> ${escapeHtml(raw.imageError)}</div>` : ""}
-      ${raw.imageAnswers ? `${questionRows(photoKeys, imageAnswers, TIER1_JEV_IMAGE_QUESTIONS as unknown as Record<string, unknown>)}
-        ${delegatedKeys.length > 0 ? `<h4>delegated spine &amp; taste — answered on pixels, not text</h4>${questionRows(delegatedKeys, imageAnswers, TIER1_JEV_TASTE_QUESTIONS as unknown as Record<string, unknown>)}` : ""}
-        ${otherImageKeys.length > 0 ? `<h4>image — other</h4>${questionRows(otherImageKeys, imageAnswers)}` : ""}`
+      ${raw.imageAnswers ? `${questionRows(photoKeys, imageAnswers, ALL_QUESTIONS)}
+        ${delegatedKeys.length > 0 ? `<h4>delegated spine &amp; taste — answered on pixels, not text</h4>${questionRows(delegatedKeys, imageAnswers, ALL_QUESTIONS)}` : ""}
+        ${otherImageKeys.length > 0 ? `<h4>image — other</h4>${questionRows(otherImageKeys, imageAnswers, ALL_QUESTIONS)}` : ""}`
         : `<div class="qsub">image-axis questions skipped — this row has no stored model.jpg rendition (pre-rendition listing or no photo)</div>`}
       ${raw.subcategoryAnswers ? `<h4>hierarchical subtype (beam-scoped call)</h4>${questionRows(Object.keys(raw.subcategoryAnswers), raw.subcategoryAnswers, Object.fromEntries(Object.keys(raw.subcategoryAnswers).map((k) => [k, { type: "choice", instructions: `Within the winning canonical branch, which subcategory best describes the item?` }])))}` : ""}
       ${mapped ? `<h4>mapped answers — what decideJudgeVerdict consumed</h4>
