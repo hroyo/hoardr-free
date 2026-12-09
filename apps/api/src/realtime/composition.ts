@@ -64,8 +64,10 @@ export function modelImagesProviderFor(repo: SqlSupplyRepository, storage: Stora
     const keys = photos.flatMap((photo) => {
       const model = photo.variants["model"];
       // The decision model rejects degenerate shapes (banner crops, thumbnails
-      // < ~256px on a side) — skip them instead of failing the whole slice.
-      return model && Math.min(model.width, model.height) >= 256 ? [model.key] : [];
+      // < 280px on a side — the provider floor) — skip them instead of failing
+      // the whole slice. encodeModelJpeg upscales short edges to 280, so a
+      // variant below the floor is a legacy pre-fix artifact.
+      return model && Math.min(model.width, model.height) >= 280 ? [model.key] : [];
     }).slice(0, 4);
     if (keys.length === 0) return undefined;
     const fetched = await Promise.all(keys.map(async (key) => {

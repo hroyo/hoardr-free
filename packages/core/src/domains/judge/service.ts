@@ -226,6 +226,11 @@ export type TypedJudgeAnswers = {
   modelScamSignals?: string[];
   modelHazardSignals?: string[];
   modelJunkSignals?: string[];
+  /** Question ids the decision model refused after recovery — field-level
+   * escalation triggers. Integrity-noul refusals hold the listing (the model
+   * declined to judge its legitimacy); benign extraction refusals land as
+   * honest unknowns. */
+  modelRefusedFields?: string[];
   /** Present only when a Tier-1 model call completed: the model's own confidence. Caps the decision confidence. */
   modelConfidence?: number;
   /** Present only when a Tier-1 model call completed. False forces a non-keeper outcome. */
@@ -347,9 +352,13 @@ export function deterministicTypedAnswers(listing: Listing): TypedJudgeAnswers &
   const hasPhotoEvidence = listing.imageKeys.length > 0 || Array.isArray(listing.attributesJson.photos) && listing.attributesJson.photos.length > 0 || Array.isArray(externalImageUrls) && externalImageUrls.length > 0;
   const hasLocation = Boolean(listing.neighborhood) || (listing.latitude !== undefined && listing.longitude !== undefined);
   const injectionAttempt = INJECTION_PATTERN.test(text);
-  // Structural fact, zero-false-positive by construction: a WANTED post is not
-  // supply at all — someone asking for an item, not giving one away.
-  const notSupply = /^\s*wanted\b/i.test(listing.title);
+  // Structural fact, near-zero-false-positive by construction: a WANTED post
+  // is not supply at all — someone asking for an item, not giving one away.
+  // Craigslist demand markers beyond bare "wanted": ISO ("in search of"),
+  // WTB ("want to buy"), LF, "looking for", "in search of", "searching for",
+  // "seeking", "need a". The "looking for a good/new/loving/forever home"
+  // phrasing is animal rehoming — supply, not demand — so it's carved out.
+  const notSupply = /^\s*(?:wanted\b|iso\b|wtb\b|lf\b|in search of\b|searching for\b|seeking\b|looking for\b(?!\s+a\s+(?:good|new|loving|forever)\s+home)|need(?:ed|s)?\s+(?:a|an|the|some|one|free)\b|anyone\s+(?:have|got|selling)\b)/i.test(listing.title);
   const sourcePostedAt = typeof listing.attributesJson.sourcePostedAt === "string" ? listing.attributesJson.sourcePostedAt : undefined;
   const postedAtMs = new Date(sourcePostedAt ?? listing.createdAt).getTime();
   const ingestedAtMs = new Date(listing.createdAt).getTime();
@@ -438,9 +447,19 @@ export function decideJudgeVerdict(answers: TypedJudgeAnswers, config: JudgePoli
   // (goods-for-goods may still belong) — it reads barterAction; payment and
   // either read paymentRequiredAction. Absent → flag only.
   const exchangeAction = answers.exchangeKind === "barter" ? (config.barterAction ?? "ignore") : (config.paymentRequiredAction ?? "ignore");
+  // A refusal on an integrity/safety noul means the model declined to judge
+  // legitimacy — that must never read as "false" and wave a keeper through.
+  // Hold for the System-Two escalation lane; benign extraction refusals
+  // (material, size…) already land as honest unknowns and don't gate.
+  const REFUSAL_ESCALATION_KEYS = new Set([
+    "scam_or_commercial", "requires_payment", "scam_wire_transfer",
+    "scam_shipping_or_delivery_fee", "offers_live_animal"
+  ]);
+  const refusedIntegrity = (answers.modelRefusedFields ?? []).filter((id) => REFUSAL_ESCALATION_KEYS.has(id));
   const modelGates: DeterministicGate[] = [
     { key: "model_confirmation", passed: modelConfidence !== undefined, consequence: "hold", detail: modelConfidence === undefined ? "no completed Tier-1 model confirmation" : "model call completed" },
     { key: "model_flags_concern", passed: modelConcerns.length === 0, consequence: "hold", detail: modelConcerns.length ? `model flags: ${modelConcerns.join("; ")}` : "no model-flagged concerns" },
+    { key: "model_refusal", passed: refusedIntegrity.length === 0, consequence: "hold", detail: refusedIntegrity.length ? `model refused integrity questions: ${refusedIntegrity.join(", ")} — escalate, never infer false` : "no integrity refusals" },
     { key: "live_animal", passed: answers.offersLiveAnimal !== true || (config.liveAnimalAction ?? "ignore") === "ignore", consequence: config.liveAnimalAction === "reject" ? "reject" : "hold", detail: answers.offersLiveAnimal === true ? "listing offers a living animal — metadata flag only; the UI filter consumes it" : "no live animal offered" },
     { key: "requires_payment", passed: answers.paymentRequired !== true || exchangeAction === "ignore", consequence: exchangeAction === "reject" ? "reject" : "hold", detail: answers.paymentRequired === true ? `listing demands ${answers.exchangeKind === "barter" ? "a trade" : answers.exchangeKind === "either" ? "payment or trade" : "payment"} — not free supply` : "no payment required" },
     { key: "model_finds_evidence_sufficient", passed: answers.evidenceSufficient !== false, consequence: "hold", detail: answers.evidenceSufficient === false ? "model judged the evidence insufficient" : "no model insufficiency claim" },
@@ -552,6 +571,7 @@ export function mergeTier1Answers(deterministic: TypedJudgeAnswers, model: Tier1
     ...(model.scamSignals.length > 0 ? { modelScamSignals: model.scamSignals.map((entry) => entry.toLowerCase()) } : {}),
     ...(model.hazardSignals.length > 0 ? { modelHazardSignals: model.hazardSignals.map((entry) => entry.toLowerCase()) } : {}),
     ...(model.junkSignals.length > 0 ? { modelJunkSignals: model.junkSignals.map((entry) => entry.toLowerCase()) } : {}),
+    ...(model.refusedFields?.length ? { modelRefusedFields: model.refusedFields } : {}),
     modelConfidence: model.confidence,
     evidenceSufficient: model.evidenceSufficient,
     modelNotes: model.notes,
@@ -584,7 +604,7 @@ export type JudgePriorExtraction = {
 };
 
 export type JudgePipelineTier1 =
-  | { status: "completed"; usage: Tier1BatteryUsage }
+  | { status: "completed"; usage: Tier1BatteryUsage; raw?: Record<string, unknown> }
   | { status: "deferred_to_draft" }
   | { status: "skipped_veto" }
   | { status: "skipped_insufficient_evidence" }
@@ -774,7 +794,7 @@ export class JudgeService {
             listingState: listingStateForPrompt(buildListingState(listing, answers))
           });
           answers = mergeTier1Answers(answers, result.answers);
-          tier1 = { status: "completed", usage: result.usage };
+          tier1 = { status: "completed", usage: result.usage, ...(result.raw ? { raw: result.raw } : {}) };
         } catch (error) {
           // Graceful degradation: gateway unreachable/unauthenticated/misconfigured
           // must never throw into listing creation/ingestion.
@@ -837,6 +857,10 @@ export class JudgeService {
       typedAnswersJson: {
         ...(answers as unknown as Record<string, unknown>),
         tier1Status: tier1?.status ?? "not_attempted",
+        // The renderer's raw per-question distributions + refusals (JevRawBattery
+        // for the JEV port) — persisted so downstream code and the escalation
+        // lane can read P(field=x) instead of the flattened enum.
+        ...(tier1?.status === "completed" && tier1.raw ? { jevRaw: tier1.raw } : {}),
         ...(tier1?.status === "completed" ? { modelUsage: tier1.usage as unknown as Record<string, unknown> } : {}),
         ...(tier1?.status === "degraded" ? { degradationError: tier1.error } : {}),
         ...(tier1?.status === "skipped_cost_breaker" ? { spentMicrosAtSkip: tier1.spentMicros } : {})

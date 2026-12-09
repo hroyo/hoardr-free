@@ -812,10 +812,11 @@ export const supplyRoutes = new Hono<{ Variables: Variables }>()
     }
 
     // Model-variant bytes — the same <=4-image slice the judge consumes.
+    // 280px is the provider floor (images.md): smaller variants 400 the batch.
     const images: { bytes: Uint8Array; mediaType: string }[] = [];
     for (const photo of photos.slice(0, 4)) {
       const model = photo.variants["model"];
-      if (!model || Math.min(model.width, model.height) < 256) continue;
+      if (!model || Math.min(model.width, model.height) < 280) continue;
       const bytes = await services.storage.getObject(model.key).catch(() => undefined);
       if (bytes) images.push({ bytes, mediaType: "image/jpeg" });
     }

@@ -242,7 +242,8 @@ function modelVariantKeys(photoRows: PhotoRow[] | undefined): string[] {
     if (typeof model !== "object" || model === null) return [];
     const { key, width, height } = model as Record<string, unknown>;
     // The decision model rejects degenerate shapes — skip them up front.
-    return typeof key === "string" && key.length > 0 && Number(width) >= 256 && Number(height) >= 256 ? [key] : [];
+    // 280px is the provider floor (images.md): smaller variants 400 the batch.
+    return typeof key === "string" && key.length > 0 && Number(width) >= 280 && Number(height) >= 280 ? [key] : [];
   }).slice(0, 4);
 }
 

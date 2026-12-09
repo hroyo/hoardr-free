@@ -115,7 +115,11 @@ describe("golden fixture corpus", () => {
     // requires_payment noul measures the fact (stated fee/price/deposit)
     // separately from scam malice; verbatim paymentAskCents captures the
     // amount. Zero verdict flips, fixtures emit paymentRequired: false.
-    expect(createHash("sha256").update(serialized).digest("hex")).toBe("0273f61c13c303bbbafc390abc550fb75153197de601ae27d17ab58364f423f7");
+    // Re-pinned: model_refusal gate added — a decision-model refusal on an
+    // integrity noul now holds the listing instead of silently degrading to
+    // unknown (CRITIC.md §2.D); canned fixtures never refuse so the gate
+    // passes inert on all of them. Zero verdict flips.
+    expect(createHash("sha256").update(serialized).digest("hex")).toBe("916cfa12e6bcc5972b08484fbbf7e3f135471fc7a9e11cb89bc81f981ba4a554");
   }, 30_000);
 
   it("every canned Tier-1 response passes the strict output schema", () => {

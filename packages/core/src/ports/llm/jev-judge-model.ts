@@ -1,4 +1,4 @@
-import { experimental_decide as decide, type Experimental_DecisionQuestion } from "ai";
+import { experimental_decide as decide, Experimental_DecisionRefusalError, type Experimental_DecisionQuestion } from "ai";
 import {
   CatalogCanonicalCategorySchema,
   CatalogMaterialSchema,
@@ -49,6 +49,32 @@ export type JevAnswer =
  * (cookbooks/classification_using_confidence: ≥0.9 → 93% vs 50% accurate). */
 const LOW_CONFIDENCE = 0.5;
 
+/** Choice-answer honesty gate: the probability the model placed on its own
+ * picked option. TypeSafe confidence.md prescribes thresholding the acted-on
+ * option's probability rather than a flat confidence across arities —
+ * confidence 0.5 means p_max 0.67 on a 3-way Choice but ~0.55 on an 11-way.
+ * A picked option under 0.5 is a minority pick and must not be written into
+ * attrs as fact. */
+const CHOICE_P_FLOOR = 0.5;
+
+/** experimental_decide throws the whole batch away on the first refusal —
+ * recovery re-asks the remaining questions. Bounded so a pathological input
+ * can't spin spend; each round drops the newly refused ids. */
+const MAX_REFUSAL_ROUNDS = 3;
+
+/** Questions that read the item's physical reality — when photos exist they
+ * move into the image slice, which already pays image tokens and sees the
+ * pixels (the cheap §2.A fix: not a second image request, a bigger question
+ * set on the one that exists). Without photos they stay in the text battery.
+ * `item_kind` and `item_condition` stay text-side: the image slice already
+ * carries their pixel axes (`photo_item_kind`, `photo_item_condition`) and
+ * the merge rules mediate between the two channels. */
+const IMAGE_DELEGATED_SPINE_KEYS = new Set([
+  "size_determinable", "material_identifiable", "quantity_determinable", "weight_estimable",
+  "size_class", "material", "quantity_shape", "weight_class",
+  "cleanability", "renovation_effort"
+]);
+
 /** Raw battery output — per-question answers exactly as the decision model
  * returned them, before the mapped-boolean bridge flattens them into
  * Tier1BatteryAnswers. The worksheet + future probability-native routing
@@ -61,6 +87,10 @@ export type JevRawBattery = {
   imageError?: string;
   /** Raw answers from the scoped subcategory call, when it ran. */
   subcategoryAnswers?: Record<string, JevAnswer>;
+  /** Question ids the model refused across all slices — the Stage-2
+   * escalation lane's field-level trigger list. Refused entries also appear
+   * in `answers`/`imageAnswers` as `{type:"refusal"}` markers. */
+  refusedQuestions?: string[];
   itemType: CatalogItemType;
   usage: Tier1BatteryUsage;
 };
@@ -93,6 +123,98 @@ const MATERIAL_OPTIONS = CatalogMaterialSchema.options.filter((o) => o !== "unkn
 const QUANTITY_SHAPE_OPTIONS = CatalogQuantityShapeSchema.options.filter((o) => o !== "unknown");
 const WEIGHT_CLASS_OPTIONS = CatalogWeightClassSchema.options.filter((o) => o !== "unknown");
 const PHOTO_ITEM_COUNT_OPTIONS = ["none", "one", "several"] as const;
+
+/** Contrastive criteria for the catalog Choices (§3.3 — TypeSafe
+ * primitives/advanced: each option carries `what` it is plus a `not_for`
+ * boundary against its nearest confusable). For `item_kind` the criteria
+ * also carry the taxonomy subtree — each branch's children — so cross-branch
+ * confusion resolves for free instead of surviving to the beam descent. */
+const ITEM_KIND_DESCRIPTIONS: Record<string, string> = {
+  "furniture.seating": "Things a person sits on — children: sofa, chair, sectional, recliner, stool, bench. Not surfaces (desk/table) or sleep furniture.",
+  "furniture.sleeping": "Sleep furniture — children: bed_frame, mattress, crib, futon. Not bedding textiles (home_goods) or seating.",
+  "furniture.storage": "Storage furniture — children: dresser, bookshelf, wardrobe, cabinet, shelving. Not decor or raw materials.",
+  "furniture.surface": "Work/eat surfaces — children: desk, dining_table, coffee_table, nightstand, side_table, console_table. Not seating or storage.",
+  appliance: "Powered home machines — children: kitchen (fridge, stove, microwave, dishwasher), laundry (washer, dryer), climate (AC, heater, fan), other. Not consumer electronics.",
+  electronics: "Powered devices — children: computer, display (TV, monitor), audio (speaker, receiver), camera, other. Not home appliances.",
+  baby_kids: "Children's items — children: gear (stroller, car seat, high chair), toys, clothing_lot.",
+  outdoor: "Yard, garage, and outdoor items — children: bike, garden, sports, patio, tools. Not indoor furniture.",
+  home_goods: "Household goods — children: decor, kitchenware, bedding, lamp, rug. Not furniture or appliances.",
+  materials: "Raw supplies rather than finished goods — children: moving_boxes, lumber, soil, scrap, fixtures."
+};
+
+const MATERIAL_DESCRIPTIONS: Record<string, string> = {
+  solid_wood: "Real timber — visible grain, heavy for its size; oak, pine, walnut. Not printed veneer or laminate.",
+  veneer_laminate: "Thin wood-look layer over a substrate — peeling edges, printed grain, laminate sheen.",
+  particle_board: "Compressed chip/fiber core — flatpack-class; swells when wet, crumbly at screw holes.",
+  metal: "Steel, iron, aluminum — frames, filing cabinets, railings, appliance shells.",
+  plastic: "Molded polymer — bins, patio chairs, kids' items, housings.",
+  fabric: "Upholstered textile surface — sofa covering, cushions, curtains, padding.",
+  leather: "Real or bonded leather — grain, creasing, patina; upholstery only.",
+  glass: "Glass tops, panels, mirrors, jars — transparent or fragile surfaces.",
+  wicker_rattan: "Woven natural fiber — baskets, patio sets, rattan seats.",
+  mixed: "No single dominant material — wood+metal frame, glass+steel table.",
+  other: "A real identifiable material outside this list — stone, marble, ceramic, concrete."
+};
+
+const QUANTITY_SHAPE_DESCRIPTIONS: Record<string, string> = {
+  single_item: "One item — 'free couch', 'desk'.",
+  pair: "Two matching items meant to go together — nightstands, lamps, chairs.",
+  set: "A coordinated multi-piece group — dining set, bedroom set, dish set.",
+  lot: "Several distinct items offered together — 'everything must go', a mixed box.",
+  pile: "An unsorted curb or driveway heap — items loosely stacked, not enumerated."
+};
+
+/** Per-leaf descriptions for the beam-descent subcategory Choices — one entry
+ * per CatalogTaxonomy leaf across all branches. */
+const SUBTYPE_DESCRIPTIONS: Record<string, string> = {
+  sofa: "Multi-seat couch — not a single chair.",
+  chair: "Single seat — armchair, dining chair, office chair.",
+  sectional: "Multi-piece L/U-shaped sofa.",
+  recliner: "Seat that reclines — recliner chair or sofa.",
+  stool: "Backless seat — bar stool, counter stool.",
+  bench: "Long shared seat — entryway, dining bench.",
+  bed_frame: "Frame only — rails/headboard, no mattress.",
+  mattress: "Mattress or box spring only — not the frame.",
+  crib: "Baby/toddler bed.",
+  futon: "Convertible sofa-bed.",
+  dresser: "Chest of drawers.",
+  bookshelf: "Open book storage.",
+  wardrobe: "Clothes-hanging cabinet — armoire.",
+  cabinet: "Enclosed storage — kitchen, bathroom, file.",
+  shelving: "Open utility shelves or racks.",
+  desk: "Work surface — office/study.",
+  dining_table: "Eating table.",
+  coffee_table: "Low living-room table.",
+  nightstand: "Bedside table.",
+  side_table: "Accent or end table.",
+  console_table: "Narrow hallway/sofa-back table.",
+  kitchen: "Cooking or cold storage — fridge, stove, microwave, dishwasher.",
+  laundry: "Washer or dryer.",
+  climate: "AC, heater, fan, humidifier.",
+  computer: "Desktop, laptop, tablet, or peripherals.",
+  display: "TV, monitor, projector.",
+  audio: "Speaker, receiver, turntable, headphones.",
+  camera: "Photo or video camera.",
+  gear: "Stroller, car seat, high chair, playpen.",
+  toys: "Playthings, games, puzzles.",
+  clothing_lot: "Kids' clothes/shoes batch.",
+  bike: "Bicycle or bike accessories.",
+  garden: "Plants, planters, pots, hoses.",
+  sports: "Exercise or sporting equipment.",
+  patio: "Outdoor furniture — chairs, table, umbrella.",
+  tools: "Power, hand, or yard tools; hardware.",
+  decor: "Wall art, frames, vases, decorative mirrors.",
+  kitchenware: "Dishes, pots, pans, utensils, small countertop appliances.",
+  bedding: "Sheets, pillows, blankets, comforters.",
+  lamp: "Lighting fixture.",
+  rug: "Area rug or carpet remnant.",
+  moving_boxes: "Boxes, tape, packing supplies.",
+  lumber: "Wood — boards, plywood, trim.",
+  soil: "Dirt, mulch, gravel, compost.",
+  scrap: "Metal or parts valued for salvage.",
+  fixtures: "Installed-hardware leftovers — sinks, faucets, doors, tiles.",
+  other: "A real identifiable member of the branch outside the listed leaves."
+};
 
 /** Key for the scoped subcategory question under a canonical branch —
  * ASCII-only so the same shape ports to providers with stricter key rules. */
@@ -212,18 +334,18 @@ export const TIER1_JEV_QUESTIONS = {
   weight_estimable: noul("The item's approximate weight can be judged from materials, item type, or stated weight cues ('needs four people', 'solid oak')."),
   // ---- catalog choices over contract enums (catch-alls stripped; the
   // companion nouls above own the "cannot tell" exit) ----
-  item_kind: choice(ITEM_KIND_OPTIONS, "Which canonical category best describes the item being offered?"),
+  item_kind: choice(ITEM_KIND_OPTIONS, "Which canonical category best describes the item being offered?", ITEM_KIND_DESCRIPTIONS),
   size_class: choice(SIZE_CLASS_OPTIONS, "What transport size class does the item require?", {
     hand_carry: "One person can carry it away easily.",
     car_fit: "Fits in a normal car with seats folded or trunk space.",
     truck_required: "Needs a truck, van, or multiple strong carriers."
   }),
-  material: choice(MATERIAL_OPTIONS, "What is the item's primary material?"),
+  material: choice(MATERIAL_OPTIONS, "What is the item's primary material?", MATERIAL_DESCRIPTIONS),
   // `completeness` removed (2026-12-10): needs reasoning about what an item
   // *should* contain vs what the listing shows — Jev answered unknown 0.94
   // honestly and earned nothing. Missing-parts signal lives in
   // item_condition + renovation_effort.
-  quantity_shape: choice(QUANTITY_SHAPE_OPTIONS, "Is the post offering a single item, a pair/set, or a lot/pile?"),
+  quantity_shape: choice(QUANTITY_SHAPE_OPTIONS, "Is the post offering a single item, a pair/set, or a lot/pile?", QUANTITY_SHAPE_DESCRIPTIONS),
   // `carry_crew` removed (2026-12-10): derivable from the two measured axes —
   // weight carries the muscle signal, size covers bulk (a light mattress still
   // needs two). mapAnswers' deriveCarryCrew owns it; literal stated crew
@@ -362,10 +484,20 @@ function pickEnum<T extends string>(answer: JevAnswer | undefined, options: read
   return value && (options as readonly string[]).includes(value) ? value as T : fallback;
 }
 
+/** Choice honesty gate — thresholds the probability the model placed on its
+ * own picked option (confidence.md: "the probability of the option your code
+ * will act on"), which is arity-free where a flat confidence is not. Falls
+ * back to model confidence when the distribution is absent. */
+function choiceConfident(answer: JevAnswer | undefined): boolean {
+  if (answer?.type !== "choice") return false;
+  const pickedP = answer.probabilities?.[answer.choice];
+  return pickedP !== undefined ? pickedP >= CHOICE_P_FLOOR : (answer.confidence ?? 1) >= LOW_CONFIDENCE;
+}
+
 /** pickEnum + the honesty gate — a low-confidence pick reports the fallback
  * ("unknown") instead of writing a coin-flip into attrs as if it were fact. */
 function pickEnumHonest<T extends string>(answer: JevAnswer | undefined, options: readonly T[], fallback: T): T {
-  if ((answer?.confidence ?? 1) < LOW_CONFIDENCE) return fallback;
+  if (!choiceConfident(answer)) return fallback;
   return pickEnum(answer, options, fallback);
 }
 
@@ -450,35 +582,71 @@ export class JevJudgeModelPort implements JudgeModelPort {
       }))]
       : state;
 
+    // Question split: when photos exist the physical spine rides the image
+    // slice — that call already sees the pixels, so material/size/friction
+    // stop being text-blind for free (§2.A routing decision). Without photos
+    // the whole battery stays text-side.
+    const lane = input.lane ?? "ingest";
+    const composed = composeTier1Questions(lane) as Record<string, Experimental_DecisionQuestion>;
+    const hasImages = Boolean(input.modelImages?.length);
+    const spineForImage: Record<string, Experimental_DecisionQuestion> = {};
+    const textQuestions: Record<string, Experimental_DecisionQuestion> = {};
+    for (const [key, question] of Object.entries(composed)) {
+      (hasImages && IMAGE_DELEGATED_SPINE_KEYS.has(key) ? spineForImage : textQuestions)[key] = question;
+    }
+    const imageQuestions = hasImages
+      ? { ...(TIER1_JEV_IMAGE_QUESTIONS as Record<string, Experimental_DecisionQuestion>), ...spineForImage }
+      : undefined;
+
     // Text battery and image slice race in parallel — they are independent
     // evidence channels, and serializing them doubles wall-clock latency for
     // zero dependency. A failure of the image slice degrades to imageError:
-    // the text battery still lands.
-    const imagePromise = input.modelImages?.length
-      ? this.decide({
-        model: this.model as never,
-        state: imageState as never,
-        questions: TIER1_JEV_IMAGE_QUESTIONS as never,
+    // the text battery still lands, and the delegated spine falls back to a
+    // text-only pass rather than going unmeasured.
+    const imagePromise = imageQuestions
+      ? this.decideWithRefusalRecovery({
+        state: imageState,
+        questions: imageQuestions,
         headers: { "TypeSafe-Danger-Zone-Images": "true" }
-      } as never).then((result) => ({ answers: withConfidence(result.answers as Record<string, JevAnswer>, result.providerMetadata), usage: result.usage }), (error: unknown) => ({ error: error instanceof Error ? error.message : String(error) }))
+      }).then((outcome) => ({ outcome }), (error: unknown) => ({ error: error instanceof Error ? error.message : String(error) }))
       : undefined;
-    const first = await this.decide({ model: this.model as never, state: state as never, questions: composeTier1Questions(input.lane ?? "ingest") as never });
-    const answers = withConfidence(first.answers as Record<string, JevAnswer>, first.providerMetadata);
-    const usage = {
-      inputTokens: first.usage?.inputTokens ?? 0,
-      outputTokens: first.usage?.outputTokens ?? 0
-    };
+    const first = await this.decideWithRefusalRecovery({ state, questions: textQuestions });
+    const answers = first.answers;
+    const refused = [...first.refusedQuestions];
+    const usage = { inputTokens: first.inputTokens, outputTokens: first.outputTokens };
 
     let imageAnswers: Record<string, JevAnswer> | undefined;
     let imageError: string | undefined;
     if (imagePromise) {
       const supported = await imagePromise;
-      if ("answers" in supported) {
-        imageAnswers = Object.keys(supported.answers).length > 0 ? supported.answers : undefined;
-        usage.inputTokens += supported.usage?.inputTokens ?? 0;
-        usage.outputTokens += supported.usage?.outputTokens ?? 0;
+      if ("outcome" in supported) {
+        const outcome = supported.outcome;
+        imageAnswers = Object.keys(outcome.answers).length > 0 ? outcome.answers : undefined;
+        refused.push(...outcome.refusedQuestions);
+        usage.inputTokens += outcome.inputTokens;
+        usage.outputTokens += outcome.outputTokens;
+        // Delegated spine answers land in `answers` under their own keys —
+        // mapAnswers reads a single answer space regardless of which channel
+        // measured the field.
+        for (const key of IMAGE_DELEGATED_SPINE_KEYS) {
+          const answer = outcome.answers[key];
+          if (answer !== undefined) answers[key] = answer;
+        }
       } else {
         imageError = supported.error;
+        // Image call died — don't leave the physical spine unmeasured:
+        // fall back to a text-only pass over just those questions.
+        if (Object.keys(spineForImage).length > 0) {
+          try {
+            const fallback = await this.decideWithRefusalRecovery({ state, questions: spineForImage });
+            Object.assign(answers, fallback.answers);
+            refused.push(...fallback.refusedQuestions);
+            usage.inputTokens += fallback.inputTokens;
+            usage.outputTokens += fallback.outputTokens;
+          } catch {
+            // The spine stays unmeasured — unknown fields + 0.5 priors, honest.
+          }
+        }
       }
     }
 
@@ -495,7 +663,7 @@ export class JevJudgeModelPort implements JudgeModelPort {
       : undefined;
     const kindAnswer = photoKind ?? answers["item_kind"];
     const identifiable = photoKind !== undefined || decided(answers["item_identifiable"]) === true;
-    const canonical = identifiable && (kindAnswer?.confidence ?? 1) >= LOW_CONFIDENCE
+    const canonical = identifiable && choiceConfident(kindAnswer)
       ? pickEnum(kindAnswer, ITEM_KIND_OPTIONS as readonly CatalogCanonicalCategory[], "miscellaneous")
       : "miscellaneous";
     let itemType: CatalogItemType = "miscellaneous";
@@ -516,29 +684,34 @@ export class JevJudgeModelPort implements JudgeModelPort {
           .slice(0, MAX_BEAM - 1)
           .map(([k]) => k as CatalogCanonicalCategory)
       ];
-      const second = await this.decide({
-        model: this.model as never,
-        state: imageState as never,
-        headers: { "TypeSafe-Danger-Zone-Images": "true" },
-        questions: Object.fromEntries(candidates.map((c) => [
-          subtypeKey(c),
-          choice([...CatalogTaxonomy[c]], `Within "${c}", which subcategory best describes the item?`)
-        ])) as never
-      });
-      usage.inputTokens += second.usage?.inputTokens ?? 0;
-      usage.outputTokens += second.usage?.outputTokens ?? 0;
-      subcategoryAnswers = withConfidence(second.answers as Record<string, JevAnswer>, second.providerMetadata);
-      let best: { itemType: CatalogItemType; pathScore: number } | undefined;
-      for (const c of candidates) {
-        const subtypeAnswer = subcategoryAnswers[subtypeKey(c)];
-        const picked = (subtypeAnswer?.confidence ?? 1) >= LOW_CONFIDENCE ? choiceValue(subtypeAnswer) : undefined;
-        if (!picked || !(CatalogTaxonomy[c] as readonly string[]).includes(picked)) continue;
-        const pKind = kindProbs[c] ?? 0;
-        const pSub = (subtypeAnswer?.type === "choice" ? subtypeAnswer.probabilities?.[picked] : undefined) ?? 0;
-        const pathScore = Math.sqrt(pKind * pSub);
-        if (!best || pathScore > best.pathScore) best = { itemType: `${c}.${picked}` as CatalogItemType, pathScore };
+      try {
+        const second = await this.decideWithRefusalRecovery({
+          state: imageState,
+          headers: { "TypeSafe-Danger-Zone-Images": "true" },
+          questions: Object.fromEntries(candidates.map((c) => [
+            subtypeKey(c),
+            choice([...CatalogTaxonomy[c]], `Within "${c}", which subcategory best describes the item?`, SUBTYPE_DESCRIPTIONS)
+          ]))
+        });
+        usage.inputTokens += second.inputTokens;
+        usage.outputTokens += second.outputTokens;
+        subcategoryAnswers = second.answers;
+        refused.push(...second.refusedQuestions);
+        let best: { itemType: CatalogItemType; pathScore: number } | undefined;
+        for (const c of candidates) {
+          const subtypeAnswer = subcategoryAnswers[subtypeKey(c)];
+          const picked = choiceConfident(subtypeAnswer) ? choiceValue(subtypeAnswer) : undefined;
+          if (!picked || !(CatalogTaxonomy[c] as readonly string[]).includes(picked)) continue;
+          const pKind = kindProbs[c] ?? 0;
+          const pSub = (subtypeAnswer?.type === "choice" ? subtypeAnswer.probabilities?.[picked] : undefined) ?? 0;
+          const pathScore = Math.sqrt(pKind * pSub);
+          if (!best || pathScore > best.pathScore) best = { itemType: `${c}.${picked}` as CatalogItemType, pathScore };
+        }
+        if (best) itemType = best.itemType;
+      } catch {
+        // Beam failure loses only subcategory precision — the coarse pick and
+        // the rest of the battery still land.
       }
-      if (best) itemType = best.itemType;
     }
 
     return {
@@ -546,16 +719,67 @@ export class JevJudgeModelPort implements JudgeModelPort {
       ...(imageAnswers ? { imageAnswers } : {}),
       ...(imageError ? { imageError } : {}),
       ...(subcategoryAnswers ? { subcategoryAnswers } : {}),
+      ...(refused.length > 0 ? { refusedQuestions: refused } : {}),
       itemType,
       usage: this.usage(started, usage)
     };
+  }
+
+  /**
+   * decide() wrapper that survives per-question refusals. The SDK throws
+   * Experimental_DecisionRefusalError and discards EVERY answer when any one
+   * question refuses (the error carries only questionIds — verified
+   * ai@7.0.188). Recovery: drop the refused questions and re-ask the rest,
+   * salvaging the valid answers; refused ids keep a `{type:"refusal"}`
+   * marker so mapAnswers falls back honestly and the raw battery preserves
+   * the trigger list for the escalation lane. A battery where EVERY
+   * question refused has nothing to salvage — the last error rethrows and
+   * the caller degrades.
+   */
+  private async decideWithRefusalRecovery(params: {
+    state: unknown;
+    questions: Record<string, Experimental_DecisionQuestion>;
+    headers?: Record<string, string>;
+  }): Promise<{ answers: Record<string, JevAnswer>; refusedQuestions: string[]; inputTokens: number; outputTokens: number }> {
+    const pending = { ...params.questions };
+    const asked = Object.keys(pending).length;
+    const refusedQuestions: string[] = [];
+    const answers: Record<string, JevAnswer> = {};
+    let inputTokens = 0;
+    let outputTokens = 0;
+    let lastRefusal: Experimental_DecisionRefusalError | undefined;
+    for (let attempt = 0; attempt < MAX_REFUSAL_ROUNDS && Object.keys(pending).length > 0; attempt++) {
+      try {
+        const result = await this.decide({
+          model: this.model as never,
+          state: params.state as never,
+          questions: pending as never,
+          ...(params.headers ? { headers: params.headers } : {})
+        } as never);
+        inputTokens += result.usage?.inputTokens ?? 0;
+        outputTokens += result.usage?.outputTokens ?? 0;
+        Object.assign(answers, withConfidence(result.answers as Record<string, JevAnswer>, result.providerMetadata));
+        break;
+      } catch (error) {
+        if (!Experimental_DecisionRefusalError.isInstance(error)) throw error;
+        lastRefusal = error;
+        const fresh = error.questionIds.filter((id) => id in pending);
+        if (fresh.length === 0) break;
+        refusedQuestions.push(...fresh);
+        for (const id of fresh) delete pending[id];
+      }
+    }
+    if (Object.keys(answers).length === 0 && refusedQuestions.length >= asked && lastRefusal) throw lastRefusal;
+    for (const id of refusedQuestions) answers[id] = { type: "refusal" };
+    return { answers, refusedQuestions, inputTokens, outputTokens };
   }
 
   async runTier1Battery(input: Tier1BatteryInput): Promise<Tier1BatteryResult> {
     const raw = await this.runRawBattery(input);
     return {
       answers: this.mapAnswers(input, raw),
-      usage: raw.usage
+      usage: raw.usage,
+      raw
     };
   }
 
@@ -606,7 +830,12 @@ export class JevJudgeModelPort implements JudgeModelPort {
       && (raw.imageAnswers?.["photo_item_condition"]?.confidence ?? 1) >= LOW_CONFIDENCE
       ? scoreLevel(raw.imageAnswers?.["photo_item_condition"], CONDITION_LABELS)
       : undefined;
-    const conditionLevel = photoCondition ?? scoreLevel(answers["item_condition"], CONDITION_LABELS);
+    // The text-side condition score carries the same honesty gate as the
+    // photo override — an ungated low-confidence read was §3.2's gap.
+    const textCondition = (answers["item_condition"]?.confidence ?? 1) >= LOW_CONFIDENCE
+      ? scoreLevel(answers["item_condition"], CONDITION_LABELS)
+      : undefined;
+    const conditionLevel = photoCondition ?? textCondition;
 
     const catalog = emptyTier1CatalogExtraction(itemType);
     // Companion-noul gate: a determinable=false vote reports the honest
@@ -647,11 +876,16 @@ export class JevJudgeModelPort implements JudgeModelPort {
       renovationEffort: scoreEnumHonest(answers["renovation_effort"], RENOVATION_LABELS, RENOVATION_LEVELS)
     };
 
+    const refusedFields = raw.refusedQuestions;
+    const refusedNote = refusedFields?.length
+      ? `refused ${refusedFields.slice(0, 8).join(",")}${refusedFields.length > 8 ? `+${refusedFields.length - 8}` : ""}`
+      : undefined;
     const noted = [
       `evidence ${evidenceP.toFixed(2)}`,
       `scam ${scamP.toFixed(2)}`,
       `condition ${conditionLevel ?? "?"}/4`,
-      `kind ${itemType}`
+      `kind ${itemType}`,
+      ...(refusedNote ? [refusedNote] : [])
     ].join(" · ");
 
     return {
@@ -666,9 +900,10 @@ export class JevJudgeModelPort implements JudgeModelPort {
         if (fired === false) return "free";
         if (fired !== true) return undefined;
         const answer = answers["exchange_kind"];
-        const picked = (answer?.confidence ?? 1) >= LOW_CONFIDENCE ? choiceValue(answer) : undefined;
+        const picked = choiceConfident(answer) ? choiceValue(answer) : undefined;
         return picked === "payment" || picked === "barter" || picked === "either" ? picked : undefined;
       })(),
+      ...(refusedFields?.length ? { refusedFields } : {}),
       scamSignals,
       // Hazard and junk nouls removed (2026-12-10) — uninformative at ~0.04
       // on clean listings. The contract fields stay: they are the concern
