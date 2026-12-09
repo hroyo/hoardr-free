@@ -171,6 +171,23 @@ async function encodeModelJpeg(raw: { data: Buffer; width: number; height: numbe
   };
 }
 
+/** Re-encode a stored variant through the model-jpeg transform — the
+ * backfill path for photos processed before the `model` rendition existed.
+ * Decodes whatever variant bytes are available (full/card) and produces
+ * the exact same provider-conformant rendition `processListingImage` emits. */
+export async function modelVariantFromImageBytes(input: Uint8Array): Promise<ProcessedImageVariant> {
+  const sharp = await loadSharp();
+  const decoded = await sharp(Buffer.from(input), { failOn: "truncated" })
+    .rotate()
+    .ensureAlpha()
+    .raw()
+    .toBuffer({ resolveWithObject: true });
+  if (!decoded.info.width || !decoded.info.height) {
+    throw new Error("Source image could not be decoded.");
+  }
+  return encodeModelJpeg({ data: decoded.data, width: decoded.info.width, height: decoded.info.height }, 768);
+}
+
 export async function processListingImage(input: Uint8Array): Promise<ProcessedImage> {
   if (input.byteLength === 0) throw new Error("Image upload was empty.");
   if (input.byteLength > MAX_INPUT_BYTES) throw new Error("Image uploads are limited to 8 MB.");
