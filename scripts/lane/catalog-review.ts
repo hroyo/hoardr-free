@@ -445,21 +445,54 @@ function probBar(p: number, threshold: number, warnWhenAbove: boolean): string {
 /** Per-question health flag — the "is Jev actually answering this" signal.
  * Dead-zone nouls and flat distributions carry no information; flagged in the
  * worksheet so weak questions are visible at a glance. */
-function questionFlag(answer: JevAnswer | undefined): string {
-  if (!answer) return "";
-  if (answer.type === "refusal") return `<span class="qflag">refused</span>`;
-  if (answer.type === "boolean" && Math.abs(answer.probability - 0.5) < 0.15) return `<span class="qflag">dead zone</span>`;
+function questionFlagKind(answer: JevAnswer | undefined): string | undefined {
+  if (!answer) return undefined;
+  if (answer.type === "refusal") return "refused";
+  if (answer.type === "boolean" && Math.abs(answer.probability - 0.5) < 0.15) return "dead zone";
   // The model's own confidence (typesafe providerMetadata) is the calibrated
   // signal; the top-2 margin is the fallback when confidence wasn't returned.
   if ((answer.type === "choice" || answer.type === "score" || answer.type === "box") && answer.confidence !== undefined) {
-    if (answer.confidence < 0.5) return `<span class="qflag">low conf</span>`;
-  } else if ((answer.type === "choice" || answer.type === "score") && answer.probabilities) {
-    const probs = Object.values(answer.probabilities).sort((a, b) => b - a);
-    if (probs.length > 1 && probs[0]! - probs[1]! < 0.15) return `<span class="qflag">flat</span>`;
-    return `<span class="qflag dim">no conf</span>`;
+    if (answer.confidence < 0.5) return "low conf";
+    return undefined;
   }
-  if ((answer.type === "choice" || answer.type === "score") && !answer.probabilities) return `<span class="qflag dim">no dist</span>`;
-  return "";
+  if ((answer.type === "choice" || answer.type === "score") && answer.probabilities) {
+    const probs = Object.values(answer.probabilities).sort((a, b) => b - a);
+    if (probs.length > 1 && probs[0]! - probs[1]! < 0.15) return "flat";
+    return "no conf";
+  }
+  if ((answer.type === "choice" || answer.type === "score") && !answer.probabilities) return "no dist";
+  return undefined;
+}
+function questionFlag(answer: JevAnswer | undefined): string {
+  const kind = questionFlagKind(answer);
+  return kind ? `<span class="qflag${kind === "no conf" || kind === "no dist" ? " dim" : ""}">${escapeHtml(kind)}</span>` : "";
+}
+
+/** Run-level tally — question key → flag kind → listing ids. Delegated keys
+ * count once per card (the answers/imageAnswers copy is the same object). */
+const flagTally = new Map<string, Map<string, Set<string>>>();
+function tallyFlags(listingId: string, raw: JevRawBattery): void {
+  const seen = new Map<string, JevAnswer>(Object.entries(raw.answers));
+  for (const [key, answer] of Object.entries(raw.imageAnswers ?? {})) seen.set(key, answer);
+  for (const [key, answer] of Object.entries(raw.subcategoryAnswers ?? {})) seen.set(`subtype:${key}`, answer);
+  for (const [key, answer] of seen) {
+    const flag = questionFlagKind(answer);
+    if (!flag) continue;
+    const byFlag = flagTally.get(key) ?? new Map<string, Set<string>>();
+    const ids = byFlag.get(flag) ?? new Set<string>();
+    ids.add(listingId);
+    byFlag.set(flag, ids);
+    flagTally.set(key, byFlag);
+  }
+}
+function flagSummaryHtml(): string {
+  if (flagTally.size === 0) return "";
+  const rows = [...flagTally.entries()].flatMap(([key, byFlag]) => [...byFlag.entries()].map(([flag, ids]) => ({ key, flag, count: ids.size, ids: [...ids].slice(0, 8) })));
+  rows.sort((a, b) => b.count - a.count || a.key.localeCompare(b.key) || a.flag.localeCompare(b.flag));
+  return `<section class="detpanel"><h3><span class="stage-num">⚑</span> Question health — every flagged answer across the run</h3>
+    <table class="flagtable"><thead><tr><th>question</th><th>flag</th><th>n</th><th>listings</th></tr></thead><tbody>
+    ${rows.map((row) => `<tr><td><code>${escapeHtml(row.key)}</code></td><td>${escapeHtml(row.flag)}</td><td>${row.count}</td><td class="muted small">${row.ids.map((id) => escapeHtml(id.slice(4, 12))).join(" ")}</td></tr>`).join("")}
+    </tbody></table></section>`;
 }
 
 function confLabel(answer: JevAnswer): string {
@@ -1054,6 +1087,9 @@ button { border:1px solid #42633f; background:#1f351f; color:var(--green); paddi
 .qpick { color:var(--green); font-weight:650; }
 .qflag { font:600 9px/1.6 ui-monospace,SFMono-Regular,monospace; text-transform:uppercase; letter-spacing:.07em; color:var(--warn,#e0a43c); background:rgb(224 164 60 / .14); border:1px solid rgb(224 164 60 / .4); border-radius:4px; padding:1px 5px; }
 .qflag.dim { color:var(--dim); background:rgb(140 140 140 / .1); border-color:var(--line); }
+.flagtable { width:100%; border-collapse:collapse; font-size:12px; }
+.flagtable th { text-align:left; color:var(--muted); font-size:11px; text-transform:uppercase; letter-spacing:.06em; padding:3px 10px 3px 0; }
+.flagtable td { border-top:1px solid rgb(255 255 255 / .055); padding:4px 10px 4px 0; vertical-align:top; }
 .qrow.flagged { border-left:2px solid rgb(224 164 60 / .55); padding-left:7px; margin-left:-9px; }
 .statejson { white-space:pre-wrap; color:var(--ink); font-size:12px; max-height:340px; overflow:auto; background:#0e110e; border:1px solid var(--line); border-radius:8px; padding:10px; }
 .stage-num { display:inline-block; min-width:22px; height:22px; line-height:22px; text-align:center; border-radius:50%; background:var(--cyan); color:#0b0d0b; font-size:12px; margin-right:6px; }
@@ -1089,7 +1125,8 @@ ${warnings.length > 0 ? `<div class="warning"><strong>Generation warnings</stron
   ${Object.entries(verdictCounts).map(([key, count]) => `<span class="pill">${escapeHtml(key)}: ${count}</span>`).join("")}
   ${batterySummary ? Object.entries(batterySummary).map(([key, count]) => `<span class="pill">tier1 ${escapeHtml(key)}: ${count}</span>`).join("") : ""}
   ${categories.map((category) => `<span class="pill">${escapeHtml(category)}</span>`).join("")}
-</div>` : `<div class="notice"><strong>How to review:</strong> compare the source evidence and photos with the judge decision and extracted catalog fields. For each card choose an extraction assessment, a judge-decision assessment, and write the shortest useful note. Entries save in this browser's local storage. Use “copy review JSON” when finished and paste the result back to the agent.</div>
+</div>
+${flagSummaryHtml()}` : `<div class="notice"><strong>How to review:</strong> compare the source evidence and photos with the judge decision and extracted catalog fields. For each card choose an extraction assessment, a judge-decision assessment, and write the shortest useful note. Entries save in this browser's local storage. Use “copy review JSON” when finished and paste the result back to the agent.</div>
 <div class="warning"><strong>Internal artifact:</strong> contains temporary signed photo URLs and operational detail. It is generated under gitignored <code>artifacts/</code>; do not commit or share it broadly.</div>
 ${warnings.length > 0 ? `<div class="warning"><strong>Generation warnings</strong><ul>${warnings.map((warning) => `<li>${escapeHtml(warning)}</li>`).join("")}</ul></div>` : ""}
 <div class="summary">
@@ -1317,6 +1354,7 @@ try {
           liveMap!.set(row.id, await runLivePipeline(row, promotedConfig, port, modelImages.length > 0 ? modelImages : undefined));
         }
       }));
+      for (const [listingId, live] of liveMap) if (live.battery) tallyFlags(listingId, live.battery);
       const called = [...liveMap.values()].filter((live) => live.battery).length;
       const errors = [...liveMap.values()].filter((live) => live.batteryError).length;
       const cost = [...liveMap.values()].reduce((sum, live) => sum + (live.battery?.usage.costMicros ?? 0), 0);
