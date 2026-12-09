@@ -15,7 +15,6 @@ export const JudgeCorpusListingSchema = z.object({
 }).passthrough();
 
 export const JudgeCorpusExpectedSchema = z.strictObject({
-  normalizedCategory: z.string().min(1).max(60).optional(),
   itemType: CatalogItemTypeSchema.optional(),
   physical: CatalogPhysicalExtractionSchema.partial().optional(),
   logistics: CatalogLogisticsExtractionSchema.partial().optional(),

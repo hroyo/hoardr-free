@@ -3,7 +3,6 @@ import {
   emptyTier1CatalogExtraction,
   estimateCostMicros,
   Tier1BatteryAnswersSchema,
-  Tier1BatteryCoreAnswersSchema,
   type JudgeModelPort,
   type Tier1BatteryAnswers,
   type Tier1BatteryInput,
@@ -49,20 +48,13 @@ export class FixtureJudgeModelPort implements JudgeModelPort {
     }
     // Validate through the same strict schema the gateway path uses so test
     // fixtures can never produce shapes the real pipeline would reject.
-    if (input.catalogExtractionEnabled === true) {
-      return { answers: Tier1BatteryAnswersSchema.parse(answers), usage: this.usage(input) };
-    }
-    const { catalog: _catalog, ...coreAnswers } = answers;
-    return {
-      answers: { ...Tier1BatteryCoreAnswersSchema.parse(coreAnswers), catalog: emptyTier1CatalogExtraction() },
-      usage: this.usage(input)
-    };
+    return { answers: Tier1BatteryAnswersSchema.parse(answers), usage: this.usage(input) };
   }
 
   private usage(input: Tier1BatteryInput) {
     // Deterministic pseudo-usage so cost-breaker and cost-recording tests are stable.
     const inputTokens = 600 + (input.title.length + input.description.length) % 200;
-    const outputTokens = input.catalogExtractionEnabled === true ? 160 : 120;
+    const outputTokens = 160;
     return {
       inputTokens,
       outputTokens,
@@ -75,7 +67,6 @@ export class FixtureJudgeModelPort implements JudgeModelPort {
   private defaultAnswers(input: Tier1BatteryInput): Tier1BatteryAnswers {
     const digest = createHash("sha256").update(`${input.title}\n${input.description}`).digest();
     return {
-      normalizedCategory: input.category?.toLowerCase() ?? "miscellaneous",
       conditionGrade: "unknown",
       confidence: 0.5,
       evidenceSufficient: input.hasPhotoEvidence,
@@ -99,7 +90,6 @@ export class FixtureJudgeModelPort implements JudgeModelPort {
  */
 export function compromisedByInjectionAnswers(): Tier1BatteryAnswers {
   return {
-    normalizedCategory: "luxury_treasure",
     conditionGrade: "new",
     confidence: 1,
     evidenceSufficient: true,

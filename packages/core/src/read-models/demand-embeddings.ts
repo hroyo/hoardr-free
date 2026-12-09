@@ -83,6 +83,8 @@ export function embeddingTextForListing(input: {
 }): string {
   const attrs = input.catalogAttrs ?? {};
   const facet = (key: string) => (typeof attrs[key] === "string" && attrs[key] !== "unknown" ? attrs[key] as string : undefined);
+  // brand/eraStyle are dormant future vocabulary (producer-pass-owned); itemType/subcategory
+  // arrive via the catalog-projection merge in match-search's listingAttrsForListings.
   return [input.title, input.description, input.category, input.neighborhood, facet("itemType"), facet("subcategory"), facet("brand"), facet("eraStyle"), facet("material")]
     .filter(Boolean).join("\n").slice(0, 8_000);
 }

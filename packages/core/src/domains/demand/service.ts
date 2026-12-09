@@ -36,10 +36,8 @@ import {
   assessWorth,
   geoEligible,
   haversineMeters,
-  keywordFit,
   listingIsDigital,
   listingIsFirstParty,
-  strictnessThresholdFor,
   type WorthAssessment
 } from "./worth.js";
 
@@ -187,13 +185,22 @@ function compactUndefined<T extends Record<string, unknown>>(value: T): T {
   return Object.fromEntries(Object.entries(value).filter(([, entry]) => entry !== undefined)) as T;
 }
 
-/** Map catalog `attrs` to FulfillmentPort listingPhysicals — enum-validated, unknowns dropped. */
+/** Map catalog `attrs` to FulfillmentPort listingPhysicals — enum-validated, unknowns dropped.
+ * `stairs`, `disassembles`, `fragility`, `loadingAccess`, `handoffSetting`, `environmentExposure`,
+ * `setupAndHiddenCost` and `takeAllRequired` are dormant open-vocabulary facets: no current
+ * producer emits them. They are producer-pass-owned future vocabulary (TASTE_MATCH_ENGINE §8) —
+ * the mapping stays wired so the channel activates the moment the producer lands. */
 export function fulfillmentPhysicalsFromAttrs(attrs: Record<string, unknown>): FulfillmentRequest["listingPhysicals"] {
   const pick = <T extends string>(key: string, allowed: readonly T[]): T | undefined => {
     const value = attrs[key];
     return typeof value === "string" && (allowed as readonly string[]).includes(value) ? value as T : undefined;
   };
   const sizeClass = pick("sizeClass", ["hand_carry", "car_fit", "truck_required", "unknown"]);
+  const weightClass = pick("weightClass", ["under_10kg_light", "10_25kg_medium", "25_60kg_heavy", "over_60kg_very_heavy", "unknown"]);
+  const rawDimensions = attrs.dimensionsCm;
+  const dimensionsCm = rawDimensions && typeof rawDimensions === "object" && !Array.isArray(rawDimensions)
+    ? Object.fromEntries(Object.entries(rawDimensions as Record<string, unknown>).filter(([, value]) => typeof value === "number")) as { widthCm?: number; depthCm?: number; heightCm?: number }
+    : undefined;
   const carryCrew = pick("carryCrew", ["one_person", "two_person", "crew_or_movers", "unknown"]);
   const stairs = pick("stairs", ["none", "up", "down", "up_and_down", "elevator_available", "unknown"]);
   const cleanability = pick("cleanability", ["hard_to_sanitize", "spot_or_steam_clean", "machine_washable", "wipe_or_dishwasher", "unknown"]);
@@ -205,6 +212,8 @@ export function fulfillmentPhysicalsFromAttrs(attrs: Record<string, unknown>): F
   const environmentExposure = pick("environmentExposure", ["pet_smoke_free_stated", "unknown", "pets_present", "smoke_or_odor", "outdoor_or_damp_stored"]);
   return {
     ...(sizeClass ? { sizeClass } : {}),
+    ...(weightClass ? { weightClass } : {}),
+    ...(dimensionsCm && Object.keys(dimensionsCm).length > 0 ? { dimensionsCm } : {}),
     ...(carryCrew ? { carryCrew } : {}),
     ...(stairs ? { stairs } : {}),
     ...(cleanability ? { cleanability } : {}),
@@ -232,34 +241,6 @@ function listingTextInput(listing: {
     ...(listing.category != null ? { category: listing.category } : {}),
     ...(listing.neighborhood != null ? { neighborhood: listing.neighborhood } : {}),
     ...(listing.catalogAttrs !== undefined ? { catalogAttrs: listing.catalogAttrs } : {})
-  };
-}
-
-/**
- * Legacy deterministic scorer retained as the thin-slice compatibility
- * fallback. New matching uses assessWorth so semantic, distance, value, and
- * strictness components are explicit and explainable.
- */
-export function scoreWantAgainstListing(want: Want, listing: Listing): { score: number; explanation: string } | undefined {
-  if (listing.status !== "ACTIVE" || listing.quantityRemaining <= 0) return undefined;
-  if (listing.ownerUserId && listing.ownerUserId === want.userId) return undefined;
-  if (listing.askPriceCents > want.maxPriceCents) return undefined;
-  if (want.category && listing.category && want.category.toLowerCase() !== listing.category.toLowerCase()) return undefined;
-
-  const keyword = keywordFit(want, listing);
-  if (!keyword.exactPhrase && keyword.matchedTerms.length === 0) return undefined;
-  const score = keyword.score;
-  const strictnessFloor = strictnessThresholdFor(want.strictnessTier);
-  if (score < strictnessFloor) return undefined;
-
-  const why = keyword.exactPhrase
-    ? `exactly matches your “${want.query}” want`
-    : `matches ${keyword.matchedTerms.join(", ")} from your “${want.query}” want`;
-  const price = listing.askPriceCents === 0 ? "it is free" : `it is within your $${(want.maxPriceCents / 100).toFixed(0)} cap`;
-  const place = listing.neighborhood ? ` in ${listing.neighborhood}` : "";
-  return {
-    score,
-    explanation: `Worth a look because it ${why}, ${price}${place}.`
   };
 }
 
@@ -839,10 +820,6 @@ export class DemandService {
       created.push(...await this.insertScoredMatches(want, ranked));
     }
     return created;
-  }
-
-  async evaluateListingAgainstWants(listing: Listing): Promise<Match[]> {
-    return this.matchListingAgainstWants(listing);
   }
 
   async searchJudgedSupply(userId: string, input: SearchJudgedSupplyInput): Promise<JudgedSupplySearchResult[]> {

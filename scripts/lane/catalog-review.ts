@@ -268,7 +268,6 @@ async function runLivePipeline(row: ReviewRow, config: JudgePolicyConfig, port: 
     askPriceCents: row.ask_price_cents ?? 0,
     hasPhotoEvidence: deterministic.hasPhotoEvidence,
     photoCount: listing.imageKeys.length,
-    catalogExtractionEnabled: true,
     listingState,
     ...(modelImages?.length ? { modelImages } : {})
   };
@@ -276,7 +275,7 @@ async function runLivePipeline(row: ReviewRow, config: JudgePolicyConfig, port: 
   try {
     const raw = await port.runRawBattery(input);
     const mapped = port.mapAnswers(input, raw);
-    const merged = mergeTier1Answers(deterministic, mapped, { catalogExtractionEnabled: true });
+    const merged = mergeTier1Answers(deterministic, mapped);
     const decision = decideJudgeVerdict(merged, config);
     live.battery = raw;
     live.mapped = mapped;
@@ -594,8 +593,7 @@ function batteryPanelHtml(row: ReviewRow, battery: BatteryView): string {
     ["injection attempt", answers.injectionAttempt],
     ["live animal", answers.offersLiveAnimal],
     ["payment required", answers.paymentRequired],
-    ["payment ask $", answers.paymentAskCents !== undefined ? answers.paymentAskCents / 100 : undefined],
-    ["normalized category", answers.normalizedCategory]
+    ["payment ask $", answers.paymentAskCents !== undefined ? answers.paymentAskCents / 100 : undefined]
   ];
   const signalRows: Array<[string, unknown]> = [
     ["scam signals", answers.modelScamSignals],

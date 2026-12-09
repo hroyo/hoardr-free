@@ -7,7 +7,7 @@ import { buildJudgeRegressionAlarmCommand, judgeGoldenCorpusHash, runJudgeRegres
 async function passingRow(): Promise<JudgePolicyRegressionRow> {
   // Baseline matches the currently promoted semantics — fixture expectations
   // assert no-photo rejects, so a v1-shape config would diverge on purpose.
-  const configJson: Record<string, unknown> = seedJudgePolicyConfigJson({ minKeeperConfidence: 0.68, maxModelCostMicrosPerDay: 5_000_000, missingPhotoAction: "reject", requireTier1ForKeeper: true, catalogExtractionEnabled: true });
+  const configJson: Record<string, unknown> = seedJudgePolicyConfigJson();
   const policy = {
     id: "pol_regression_test",
     domain: "judge",
@@ -43,7 +43,7 @@ describe("judge regression backcheck", () => {
     // prompt_injection, is_supply, and photo_policy can veto.
     // Re-pinned: paymentRequired joined the canned battery answers (the
     // requires_payment noul — fact, not malice); zero verdict flips.
-    expect(judgeGoldenCorpusHash()).toBe("1f9bd0123ef3a96e");
+    expect(judgeGoldenCorpusHash()).toBe("323b783ea24e3aa9");
   });
 
   it("passes when offline replay exactly matches the immutable golden artifact", async () => {

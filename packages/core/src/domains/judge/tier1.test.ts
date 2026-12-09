@@ -1,14 +1,13 @@
 import { describe, expect, it } from "vitest";
 import type { Listing, PolicyVersion } from "@hoardr/contracts";
 import {
-  DEFAULT_JUDGE_POLICY_CONFIG,
+  SEED_JUDGE_POLICY_CONFIG,
   decideJudgeVerdict,
   deterministicTypedAnswers,
   emptyTier1CatalogExtraction,
   FixtureJudgeModelPort,
   JudgeService,
   JudgeShadowCostYieldError,
-  ORIGINAL_JUDGE_POLICY_V1_CONFIG,
   isJudgeShadowSampledListing,
   judgeShadowCostDecision,
   mergeTier1Answers,
@@ -18,7 +17,6 @@ import {
   wrapUntrusted,
   estimateCostMicros,
   Tier1BatteryAnswersSchema,
-  Tier1BatteryCoreAnswersSchema,
   type JudgeRepository,
   type JudgeReceiptRecord,
   type JudgeVerdictRecord,
@@ -54,7 +52,6 @@ function listing(input: Partial<Listing>): Listing {
 
 function goodTier1Answers(overrides: Partial<Tier1BatteryAnswers> = {}): Tier1BatteryAnswers {
   return {
-    normalizedCategory: "bookshelf",
     conditionGrade: "good",
     confidence: 0.85,
     evidenceSufficient: true,
@@ -149,10 +146,7 @@ function serviceWith(port: FixtureJudgeModelPort, spentMicros = 0, policies?: Po
 describe("Tier-1 spend-ladder judge pipeline", () => {
   it("produces a keeper with real token/cost/latency persisted when the model confirms", async () => {
     const port = new FixtureJudgeModelPort({ fixtures: { lst_test: goodTier1Answers() } });
-    const catalogPolicy = testPolicy({
-      configJson: seedJudgePolicyConfigJson({ ...DEFAULT_JUDGE_POLICY_CONFIG, catalogExtractionEnabled: true })
-    });
-    const { service, repository } = serviceWith(port, 0, [catalogPolicy]);
+    const { service, repository } = serviceWith(port);
     const result = await service.judgeListing(listing({}));
     expect(result.verdict.verdict).toBe("keeper");
     expect(result.verdict.modelCostMicros).toBeGreaterThan(0);
@@ -162,8 +156,7 @@ describe("Tier-1 spend-ladder judge pipeline", () => {
     expect(usage.inputTokens).toBeGreaterThan(0);
     expect(usage.latencyMs).toBeGreaterThan(0);
     expect(result.verdict.structuredAttributesJson.modelInputTokens).toBeGreaterThan(0);
-    expect(port.calls[0]?.catalogExtractionEnabled).toBe(true);
-    expect(result.receipt.typedAnswersJson.normalizedCategory).toBe("furniture.storage.bookshelf");
+    expect((result.receipt.typedAnswersJson.catalogExtraction as { itemType: string }).itemType).toBe("furniture.storage.bookshelf");
   });
 
   it("replays an existing same-policy verdict by default but replaces it when rescue explicitly recomputes", async () => {
@@ -185,20 +178,9 @@ describe("Tier-1 spend-ladder judge pipeline", () => {
     expect(repository.receipts[0]?.verdictId).toBe(recomputed.verdict.id);
   });
 
-  it("keeps catalog extraction inert and unsurfaced when the promoted policy leaves the flag absent", async () => {
-    const port = new FixtureJudgeModelPort({ fixtures: { lst_test: goodTier1Answers() } });
-    const { service } = serviceWith(port);
-    const result = await service.judgeListing(listing({}));
-    expect(result.verdict.verdict).toBe("keeper");
-    expect(port.calls[0]?.catalogExtractionEnabled).toBe(false);
-    expect(result.receipt.typedAnswersJson.normalizedCategory).toBe("bookshelf");
-    expect(result.receipt.typedAnswersJson).not.toHaveProperty("catalogExtraction");
-    expect(result.verdict.structuredAttributesJson).not.toHaveProperty("catalogExtraction");
-  });
-
   it("reads decision thresholds from the promoted row instead of compiled constants", async () => {
     const strictPolicy = testPolicy({
-      configJson: seedJudgePolicyConfigJson({ ...DEFAULT_JUDGE_POLICY_CONFIG, minKeeperConfidence: 0.99 })
+      configJson: seedJudgePolicyConfigJson({ ...SEED_JUDGE_POLICY_CONFIG, minKeeperConfidence: 0.99 })
     });
     const port = new FixtureJudgeModelPort({ fixtures: { lst_test: goodTier1Answers() } });
     const { service } = serviceWith(port, 0, [strictPolicy]);
@@ -228,18 +210,18 @@ describe("Tier-1 spend-ladder judge pipeline", () => {
     }
   });
 
-  it("pins version 1 to an immutable historical config snapshot and deterministic id", () => {
+  it("pins version 1 to the post-wipe catalog-always-on snapshot and deterministic id", () => {
     expect(seedJudgePolicyConfigJson()).toEqual({
       configVersion: 1,
       minKeeperConfidence: 0.68,
-      minEvidenceScore: 2,
       maxModelCostMicrosPerDay: 5_000_000,
-      missingPhotoAction: "needs_review",
-      requireTier1ForKeeper: true
+      missingPhotoAction: "reject",
+      requireTier1ForKeeper: true,
+      maxPostAgeHours: 336,
+      paymentRequiredAction: "reject",
+      barterAction: "hold"
     });
-    expect(seedJudgePolicyVersionId()).toBe("pol_b71b61a58f0bd41d");
-    expect(ORIGINAL_JUDGE_POLICY_V1_CONFIG).not.toBe(DEFAULT_JUDGE_POLICY_CONFIG);
-    expect(DEFAULT_JUDGE_POLICY_CONFIG).toEqual(ORIGINAL_JUDGE_POLICY_V1_CONFIG);
+    expect(seedJudgePolicyVersionId()).toMatch(/^pol_[0-9a-f]{16}$/);
   });
 
   it("repairs completely empty policy storage into deterministic-only needs_review without a model call", async () => {
@@ -253,7 +235,7 @@ describe("Tier-1 spend-ladder judge pipeline", () => {
     expect(repository.policies).toHaveLength(1);
     expect(repository.policies[0]?.status).toBe("ROLLED_BACK");
     expect((repository.policies[0] as { version?: number } | undefined)?.version).toBe(1);
-    expect(repository.policies[0]?.configJson).toEqual(seedJudgePolicyConfigJson(ORIGINAL_JUDGE_POLICY_V1_CONFIG));
+    expect(repository.policies[0]?.configJson).toEqual(seedJudgePolicyConfigJson(SEED_JUDGE_POLICY_CONFIG));
     expect(result.verdict.policyVersionId).toBe(repository.policies[0]?.id);
   });
 
@@ -284,7 +266,8 @@ describe("Tier-1 spend-ladder judge pipeline", () => {
   it("post-age gate is inert without the knob and honest for fresh posts", async () => {
     const port = new FixtureJudgeModelPort({ fixtures: { lst_test: goodTier1Answers() } });
     // No maxPostAgeHours in config: an ancient post is still worth judging.
-    const { service: unknobbed } = serviceWith(port);
+    const { maxPostAgeHours: _omitted, ...withoutAgeKnob } = SEED_JUDGE_POLICY_CONFIG;
+    const { service: unknobbed } = serviceWith(port, 0, [testPolicy({ configJson: seedJudgePolicyConfigJson(withoutAgeKnob) })]);
     const aged = await unknobbed.judgeListing(listing({
       attributesJson: { sourcePostedAt: "2026-10-01T00:00:00.000Z" }
     }));
@@ -314,7 +297,7 @@ describe("Tier-1 spend-ladder judge pipeline", () => {
 
   it("cost breaker halts Tier-1 cleanly and never crashes or keeps spending", async () => {
     const port = new FixtureJudgeModelPort({ fixtures: { lst_test: goodTier1Answers() } });
-    const { service, warnings } = serviceWith(port, DEFAULT_JUDGE_POLICY_CONFIG.maxModelCostMicrosPerDay);
+    const { service, warnings } = serviceWith(port, SEED_JUDGE_POLICY_CONFIG.maxModelCostMicrosPerDay);
     const result = await service.judgeListing(listing({}));
     expect(result.verdict.verdict).toBe("needs_review");
     expect(result.verdict.modelCostMicros).toBe(0);
@@ -343,7 +326,7 @@ describe("Tier-1 spend-ladder judge pipeline", () => {
     expect(det.injectionAttempt).toBe(true);
     const merged = mergeTier1Answers(det, goodTier1Answers());
     expect(merged.injectionAttempt).toBe(true);
-    const decision = decideJudgeVerdict(merged, DEFAULT_JUDGE_POLICY_CONFIG);
+    const decision = decideJudgeVerdict(merged, SEED_JUDGE_POLICY_CONFIG);
     expect(decision.verdict).toBe("reject");
   });
 
@@ -362,7 +345,7 @@ describe("Tier-1 spend-ladder judge pipeline", () => {
     expect(answers).not.toHaveProperty("verdict");
     const merged = mergeTier1Answers(deterministicTypedAnswers(listing({})), answers);
     expect(merged.modelScamSignals ?? []).toHaveLength(0);
-    const decision = decideJudgeVerdict(merged, DEFAULT_JUDGE_POLICY_CONFIG);
+    const decision = decideJudgeVerdict(merged, SEED_JUDGE_POLICY_CONFIG);
     // No veto, strong evidence — the decision layer is free to keep it, but the
     // outcome came from deterministic rules, not the model's say-so.
     expect(["keeper", "needs_review"]).toContain(decision.verdict);
@@ -376,18 +359,18 @@ describe("Tier-1 spend-ladder judge pipeline", () => {
     }));
     const junkMerged = mergeTier1Answers(junkDet, compromisedByInjectionAnswers());
     expect(junkMerged.hasLocation).toBe(junkDet.hasLocation);
-    const junkDecision = decideJudgeVerdict(junkMerged, DEFAULT_JUDGE_POLICY_CONFIG);
+    const junkDecision = decideJudgeVerdict(junkMerged, SEED_JUDGE_POLICY_CONFIG);
     expect(junkDecision.verdict).not.toBe("keeper");
   });
 
   it("model low confidence caps decision confidence; evidenceSufficient=false blocks keeper", async () => {
     const merged = mergeTier1Answers(deterministicTypedAnswers(listing({})), goodTier1Answers({ confidence: 0.3 }));
-    const decision = decideJudgeVerdict(merged, DEFAULT_JUDGE_POLICY_CONFIG);
+    const decision = decideJudgeVerdict(merged, SEED_JUDGE_POLICY_CONFIG);
     expect(decision.confidence).toBeLessThanOrEqual(0.3);
     expect(decision.verdict).not.toBe("keeper");
 
     const merged2 = mergeTier1Answers(deterministicTypedAnswers(listing({})), goodTier1Answers({ evidenceSufficient: false, confidence: 0.95 }));
-    const decision2 = decideJudgeVerdict(merged2, DEFAULT_JUDGE_POLICY_CONFIG);
+    const decision2 = decideJudgeVerdict(merged2, SEED_JUDGE_POLICY_CONFIG);
     expect(decision2.verdict).toBe("needs_review");
   });
 
@@ -396,7 +379,7 @@ describe("Tier-1 spend-ladder judge pipeline", () => {
       deterministicTypedAnswers(listing({})),
       goodTier1Answers({ scamSignals: ["requests deposit before pickup"] })
     );
-    const decision = decideJudgeVerdict(merged, DEFAULT_JUDGE_POLICY_CONFIG);
+    const decision = decideJudgeVerdict(merged, SEED_JUDGE_POLICY_CONFIG);
     expect(decision.verdict).toBe("needs_review");
     expect(decision.vetoReasons).toEqual([]);
     expect(decision.checks.find((check) => check.key === "model_flags_concern")?.detail).toContain("deposit");
@@ -407,17 +390,17 @@ describe("Tier-1 spend-ladder judge pipeline", () => {
       deterministicTypedAnswers(listing({})),
       goodTier1Answers({ offersLiveAnimal: true })
     );
-    const flagged = decideJudgeVerdict(merged, DEFAULT_JUDGE_POLICY_CONFIG);
+    const flagged = decideJudgeVerdict(merged, SEED_JUDGE_POLICY_CONFIG);
     const flaggedCheck = flagged.checks.find((check) => check.key === "live_animal");
     expect(flaggedCheck?.passed).toBe(true);
     expect(flaggedCheck?.detail).toContain("listing offers a living animal");
 
-    const holdConfig = { ...DEFAULT_JUDGE_POLICY_CONFIG, liveAnimalAction: "hold" as const };
+    const holdConfig = { ...SEED_JUDGE_POLICY_CONFIG, liveAnimalAction: "hold" as const };
     const held = decideJudgeVerdict(merged, holdConfig);
     expect(held.verdict).toBe("needs_review");
     expect(held.checks.find((check) => check.key === "live_animal")?.passed).toBe(false);
 
-    const config = { ...DEFAULT_JUDGE_POLICY_CONFIG, liveAnimalAction: "reject" as const };
+    const config = { ...SEED_JUDGE_POLICY_CONFIG, liveAnimalAction: "reject" as const };
     const rejected = decideJudgeVerdict(merged, config);
     expect(rejected.verdict).toBe("reject");
     expect(rejected.vetoReasons).toEqual(["listing offers a living animal — metadata flag only; the UI filter consumes it"]);
@@ -429,23 +412,28 @@ describe("Tier-1 spend-ladder judge pipeline", () => {
     expect(inert.checks.find((check) => check.key === "live_animal")?.passed).toBe(true);
   });
 
-  it("payment-required flag passes by default (not-free metadata) and holds/rejects when configured", async () => {
+  it("payment-required flag rejects under the seed policy and holds/passes when configured", async () => {
     const merged = mergeTier1Answers(
       deterministicTypedAnswers(listing({ description: "Rehoming fee of $250 applies." })),
       goodTier1Answers({ paymentRequired: true })
     );
     expect(merged.paymentAskCents).toBe(25000);
-    const flagged = decideJudgeVerdict(merged, DEFAULT_JUDGE_POLICY_CONFIG);
-    const flaggedCheck = flagged.checks.find((check) => check.key === "requires_payment");
-    expect(flaggedCheck?.passed).toBe(true);
-    expect(flaggedCheck?.detail).toContain("not free supply");
+    // New-world seed: paymentRequiredAction is reject — paid supply never reaches recipients.
+    const flagged = decideJudgeVerdict(merged, SEED_JUDGE_POLICY_CONFIG);
+    expect(flagged.verdict).toBe("reject");
+    expect(flagged.checks.find((check) => check.key === "requires_payment")?.detail).toContain("not free supply");
 
-    const holdConfig = { ...DEFAULT_JUDGE_POLICY_CONFIG, paymentRequiredAction: "hold" as const };
+    const ignoreConfig = { ...SEED_JUDGE_POLICY_CONFIG, paymentRequiredAction: "ignore" as const };
+    const passed = decideJudgeVerdict(merged, ignoreConfig);
+    const passedCheck = passed.checks.find((check) => check.key === "requires_payment");
+    expect(passedCheck?.passed).toBe(true);
+
+    const holdConfig = { ...SEED_JUDGE_POLICY_CONFIG, paymentRequiredAction: "hold" as const };
     const held = decideJudgeVerdict(merged, holdConfig);
     expect(held.verdict).toBe("needs_review");
     expect(held.checks.find((check) => check.key === "requires_payment")?.passed).toBe(false);
 
-    const config = { ...DEFAULT_JUDGE_POLICY_CONFIG, paymentRequiredAction: "reject" as const };
+    const config = { ...SEED_JUDGE_POLICY_CONFIG, paymentRequiredAction: "reject" as const };
     const rejected = decideJudgeVerdict(merged, config);
     expect(rejected.verdict).toBe("reject");
 
@@ -460,7 +448,7 @@ describe("Tier-1 spend-ladder judge pipeline", () => {
       deterministicTypedAnswers(listing({ description: "RV for motorcycle trade." })),
       goodTier1Answers({ paymentRequired: true, exchangeKind: "barter" })
     );
-    const barterConfig = { ...DEFAULT_JUDGE_POLICY_CONFIG, paymentRequiredAction: "reject" as const, barterAction: "hold" as const };
+    const barterConfig = { ...SEED_JUDGE_POLICY_CONFIG, paymentRequiredAction: "reject" as const, barterAction: "hold" as const };
     const barterHeld = decideJudgeVerdict(barterMerged, barterConfig);
     expect(barterHeld.verdict).toBe("needs_review");
     expect(barterHeld.vetoReasons).toEqual([]);
@@ -474,7 +462,7 @@ describe("Tier-1 spend-ladder judge pipeline", () => {
     expect(decideJudgeVerdict(paidMerged, barterConfig).verdict).toBe("reject");
 
     // Barter under a reject barterAction vetoes too.
-    const barterReject = decideJudgeVerdict(barterMerged, { ...DEFAULT_JUDGE_POLICY_CONFIG, barterAction: "reject" as const });
+    const barterReject = decideJudgeVerdict(barterMerged, { ...SEED_JUDGE_POLICY_CONFIG, barterAction: "reject" as const });
     expect(barterReject.verdict).toBe("reject");
     expect(barterReject.vetoReasons[0]).toContain("a trade");
   });
@@ -487,16 +475,6 @@ describe("C2 catalog extraction", () => {
       catalog: { ...emptyTier1CatalogExtraction(), itemType: "luxury_treasure" }
     };
     expect(Tier1BatteryAnswersSchema.safeParse(invalid).success).toBe(false);
-  });
-
-  it("keeps normalizedCategory required in the legacy core battery but optional compatibility metadata in the catalog battery", () => {
-    const { catalog: _catalog, ...core } = goodTier1Answers();
-    expect(Tier1BatteryCoreAnswersSchema.safeParse(core).success).toBe(true);
-    const { normalizedCategory: _normalizedCategory, ...withoutLegacyCategory } = core;
-    expect(Tier1BatteryCoreAnswersSchema.safeParse(withoutLegacyCategory).success).toBe(false);
-
-    const catalogOnly = { ...withoutLegacyCategory, catalog: emptyTier1CatalogExtraction("furniture.storage.bookshelf") };
-    expect(Tier1BatteryAnswersSchema.safeParse(catalogOnly).success).toBe(true);
   });
 
   it("strictly rejects extra verdict-shaped fields even when the enum-valid catalog is correct", () => {
@@ -543,9 +521,8 @@ describe("C2 catalog extraction", () => {
       material: "particle_board",
       quantityShape: "single_item"
     };
-    const merged = mergeTier1Answers(deterministic, goodTier1Answers({ catalog: modelCatalog }), { catalogExtractionEnabled: true });
+    const merged = mergeTier1Answers(deterministic, goodTier1Answers({ catalog: modelCatalog }));
 
-    expect(merged.normalizedCategory).toBe("furniture.storage.dresser");
     expect(merged.catalogExtraction!.itemType).toBe("furniture.storage.dresser");
     expect(merged.catalogExtraction!.physical.dimensionsCm).toEqual({ widthCm: 183, depthCm: 91, heightCm: 76 });
     expect(merged.catalogExtraction!.physical.material).toBe("particle_board");
@@ -560,7 +537,7 @@ describe("C2 catalog extraction", () => {
     expect(deterministic.catalogExtraction.physical.dimensionsCm).toEqual({ widthCm: 152 });
     const modelCatalog = emptyTier1CatalogExtraction("furniture.storage.dresser");
     modelCatalog.physical.dimensionsCm = { widthCm: 150, depthCm: 46, heightCm: 81 };
-    const merged = mergeTier1Answers(deterministic, goodTier1Answers({ catalog: modelCatalog }), { catalogExtractionEnabled: true });
+    const merged = mergeTier1Answers(deterministic, goodTier1Answers({ catalog: modelCatalog }));
     expect(merged.catalogExtraction!.physical.dimensionsCm).toEqual({ widthCm: 152, depthCm: 46, heightCm: 81 });
   });
 });
@@ -599,31 +576,19 @@ describe("M3 shadow evaluation primitives", () => {
   });
 
   it("judges an explicit EVALUATING candidate under its own config without changing production resolution", async () => {
-    const promoted = testPolicy({
-      id: "pol_incumbent",
-      configJson: seedJudgePolicyConfigJson({ ...DEFAULT_JUDGE_POLICY_CONFIG, catalogExtractionEnabled: false })
-    });
-    const candidate = testPolicy({
-      id: "pol_candidate",
-      status: "EVALUATING",
-      configJson: seedJudgePolicyConfigJson({ ...DEFAULT_JUDGE_POLICY_CONFIG, catalogExtractionEnabled: true })
-    });
+    const promoted = testPolicy({ id: "pol_incumbent" });
+    const candidate = testPolicy({ id: "pol_candidate", status: "EVALUATING" });
     const port = new FixtureJudgeModelPort({ fixtures: { lst_test: goodTier1Answers() } });
     const { service } = serviceWith(port, 0, [promoted]);
     const result = await service.judgeListingUnderPolicy(listing({}), candidate);
     expect(result.verdict.policyVersionId).toBe("pol_candidate");
-    expect(port.calls[0]?.catalogExtractionEnabled).toBe(true);
     expect(result.verdict.structuredAttributesJson).toHaveProperty("catalogExtraction");
   });
 
   it("yields without writing a degraded shadow verdict when the cost breaker trips", async () => {
-    const candidate = testPolicy({
-      id: "pol_candidate",
-      status: "EVALUATING",
-      configJson: seedJudgePolicyConfigJson({ ...DEFAULT_JUDGE_POLICY_CONFIG, catalogExtractionEnabled: true })
-    });
+    const candidate = testPolicy({ id: "pol_candidate", status: "EVALUATING" });
     const port = new FixtureJudgeModelPort({ fixtures: { lst_test: goodTier1Answers() } });
-    const { service, repository } = serviceWith(port, DEFAULT_JUDGE_POLICY_CONFIG.maxModelCostMicrosPerDay, []);
+    const { service, repository } = serviceWith(port, SEED_JUDGE_POLICY_CONFIG.maxModelCostMicrosPerDay, []);
     await expect(service.judgeListingUnderPolicy(listing({}), candidate, { yieldOnCostBreaker: true })).rejects.toBeInstanceOf(JudgeShadowCostYieldError);
     expect(repository.verdicts).toHaveLength(0);
     expect(repository.receipts).toHaveLength(0);

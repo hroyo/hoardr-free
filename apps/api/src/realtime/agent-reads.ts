@@ -94,10 +94,10 @@ export function catalogCardFields(projection: Record<string, unknown> | null | u
   };
   copy("canonicalCategory", projection);
   copy("subcategory", projection);
-  copy("material", attrs);
-  copy("sizeClass", attrs);
-  copy("carryCrew", attrs);
   copy("logisticsEffortScore", value);
+  // attrs keys carry verbatim — the full enumerable facet vocabulary, not a
+  // hand-picked subset that silently drifts from the projection schema.
+  for (const key of Object.keys(attrs)) copy(key, attrs);
   return out;
 }
 

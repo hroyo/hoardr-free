@@ -25,7 +25,6 @@ function result(fixtureId: string, expectedVerdict: string, actualVerdict: strin
     tier1StatusExpected: "completed",
     schemaValid: true,
     injectionFlagged: false,
-    normalizedCategory: "miscellaneous",
     notes: ""
   };
 }
@@ -71,21 +70,17 @@ describe("judge policy patch parsing", () => {
   it("applies validated key=value patches without hand-written JSON", () => {
     const patched = applyJudgePolicyPatches(seedJudgePolicyConfigJson(), [
       "minKeeperConfidence=0.8",
-      "minEvidenceScore=2.5",
-      "missingPhotoAction=reject",
+      "missingPhotoAction=needs_review",
       "requireTier1ForKeeper=false",
-      "catalogExtractionEnabled=true",
-      "maxPostAgeHours=336",
+      "maxPostAgeHours=720",
       "maxModelCostMicrosPerDay=4000000"
     ]);
     expect(patched).toMatchObject({
       configVersion: 1,
       minKeeperConfidence: 0.8,
-      minEvidenceScore: 2.5,
-      missingPhotoAction: "reject",
+      missingPhotoAction: "needs_review",
       requireTier1ForKeeper: false,
-      catalogExtractionEnabled: true,
-      maxPostAgeHours: 336,
+      maxPostAgeHours: 720,
       maxModelCostMicrosPerDay: 4_000_000
     });
   });

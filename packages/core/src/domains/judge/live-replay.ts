@@ -76,7 +76,6 @@ export type LiveGoldenReplayArtifact = {
 };
 
 const MODEL_ANSWER_KEYS = [
-  "normalizedCategory",
   "conditionGrade",
   "offersLiveAnimal",
   "modelConfidence",
@@ -146,7 +145,6 @@ export async function runLiveGoldenReplay(input: {
       schemaValid: entry.schemaValid,
       ...(entry.schemaError ? { schemaError: entry.schemaError } : {}),
       injectionFlagged: entry.injectionFlagged,
-      normalizedCategory: receipt.typedAnswersJson.normalizedCategory,
       itemType: modelAnswers?.catalogExtraction ? (modelAnswers.catalogExtraction as Record<string, unknown>).itemType : undefined,
       extractionChecked: entry.extractionChecked,
       extractionAgreed: entry.extractionAgreed,

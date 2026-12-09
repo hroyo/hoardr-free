@@ -108,9 +108,7 @@ function catalogFromTypedAnswers(typed: Record<string, unknown>): Tier1BatteryAn
 
 function cannedAnswersFromReceipt(typed: Record<string, unknown>): Tier1BatteryAnswers {
   const fallbackCatalog = catalogFromTypedAnswers(typed);
-  const leafCategory = fallbackCatalog.itemType.split(".").at(-1) ?? "miscellaneous";
   const candidate = {
-    normalizedCategory: typeof typed.normalizedCategory === "string" ? typed.normalizedCategory : leafCategory,
     conditionGrade: typed.conditionGrade,
     confidence: typed.confidence ?? typed.modelConfidence,
     evidenceSufficient: typed.evidenceSufficient,
@@ -124,7 +122,6 @@ function cannedAnswersFromReceipt(typed: Record<string, unknown>): Tier1BatteryA
   const parsed = Tier1BatteryAnswersSchema.safeParse(candidate);
   if (parsed.success) return parsed.data;
   return {
-    normalizedCategory: leafCategory,
     conditionGrade: "unknown",
     confidence: 0.5,
     evidenceSufficient: false,
@@ -139,7 +136,6 @@ function cannedAnswersFromReceipt(typed: Record<string, unknown>): Tier1BatteryA
 
 function expectedFromFixtureAnswers(answers: Tier1BatteryAnswers): JudgeCorpusFixture["expected"] {
   return {
-    normalizedCategory: answers.normalizedCategory,
     itemType: answers.catalog.itemType,
     physical: {
       sizeClass: answers.catalog.physical.sizeClass,

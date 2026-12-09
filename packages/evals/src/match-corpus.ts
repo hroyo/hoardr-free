@@ -11,6 +11,15 @@ import type { Listing, Want } from "@hoardr/contracts";
  * (want, listing) pair is labeled not-relevant. That makes personalization
  * falsifiable from day 1 — most listings are relevant to exactly one
  * persona, so the scorer must both admit and withhold correctly per pair.
+ *
+ * NOTE on listing `attrs`: several fixtures carry eraStyle/brand and other
+ * open-vocabulary facets the closed-spine catalog projection does not emit.
+ * That is deliberate synthetic FUTURE vocabulary — it exercises the open
+ * descriptor surface the taste ledger and embeddings are wired to consume
+ * once a producer pass lands (TASTE_MATCH_ENGINE §8). Production shape also
+ * differs in one respect: itemType/subcategory live at the projection top
+ * level, not inside attrs; the read-side merge into catalog_attrs
+ * (match-search.ts) is what makes them visible to consumers here.
  */
 
 export type MatchPersona = "design_hatchback" | "tinkerer_truck" | "new_parent" | "college_mover" | "plant_person";

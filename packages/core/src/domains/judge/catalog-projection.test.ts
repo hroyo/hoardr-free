@@ -115,7 +115,7 @@ describe("catalog projection", () => {
   it("reflects promoted verdict extraction exactly and returns undefined for a policy flip to non-catalog verdicts", () => {
     const catalog = extraction({ physical: { material: "solid_wood" } });
     const catalogVerdict = verdict({ catalogExtraction: catalog });
-    const legacyVerdict = verdict({ normalizedCategory: "bookshelf" });
+    const legacyVerdict = verdict({});
 
     const enabledProjection = catalogProjectionFromVerdict({ verdict: catalogVerdict, listing: listingWindow, now: "2026-12-07T12:00:00.000Z" });
     const disabledProjection = catalogProjectionFromVerdict({ verdict: legacyVerdict, listing: listingWindow, now: "2026-12-07T12:00:00.000Z" });

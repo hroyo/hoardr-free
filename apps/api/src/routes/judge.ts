@@ -601,7 +601,6 @@ async function executeWorldDriftCheck(c: ApiContext): Promise<Record<string, unk
       select
         coalesce(
           nullif(structured_attributes_json->'catalogExtraction'->>'itemType', ''),
-          nullif(structured_attributes_json->>'normalizedCategory', ''),
           'uncategorized'
         ) as raw_item_type,
         created_at

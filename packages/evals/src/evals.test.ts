@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { PolicyVersion } from "@hoardr/contracts";
 import { describe, expect, it } from "vitest";
-import { ORIGINAL_JUDGE_POLICY_V1_CONFIG, seedJudgePolicyConfigJson, Tier1BatteryAnswersSchema } from "@hoardr/core";
+import { SEED_JUDGE_POLICY_CONFIG, seedJudgePolicyConfigJson, Tier1BatteryAnswersSchema } from "@hoardr/core";
 import { GOLDEN_FIXTURES } from "./fixtures";
 import { computeMetrics, formatMetricsReport, replayFixture, runGoldenHarness } from "./harness";
 
@@ -46,7 +46,7 @@ describe("golden fixture corpus", () => {
       id: "pol_eval",
       domain: "judge",
       status: "PROMOTED",
-      configJson: seedJudgePolicyConfigJson(ORIGINAL_JUDGE_POLICY_V1_CONFIG),
+      configJson: seedJudgePolicyConfigJson(SEED_JUDGE_POLICY_CONFIG),
       createdAt: "2026-01-01T00:00:00.000Z"
     } as PolicyVersion;
     const canonical: Record<string, unknown> = {};
@@ -115,7 +115,7 @@ describe("golden fixture corpus", () => {
     // requires_payment noul measures the fact (stated fee/price/deposit)
     // separately from scam malice; verbatim paymentAskCents captures the
     // amount. Zero verdict flips, fixtures emit paymentRequired: false.
-    expect(createHash("sha256").update(serialized).digest("hex")).toBe("edff505e00ffd93e65dc15f98c74f8540b6d64da31cf469ddb5e320bd99ff5b2");
+    expect(createHash("sha256").update(serialized).digest("hex")).toBe("f3ddd2f69a5536bc884b8649ae18ec18af0b9a3712338ad16d2363dffc6d2b88");
   }, 30_000);
 
   it("every canned Tier-1 response passes the strict output schema", () => {
@@ -153,33 +153,12 @@ describe("offline golden replay harness", () => {
     expect(metrics.extractionAgreementRate).toBe(0);
   }, 30_000);
 
-  it("shows the catalog policy flag as measurable DRAFT content on the extended corpus", async () => {
-    const policyFor = (id: string, enabled: boolean) => ({
-      id,
-      domain: "judge",
-      status: "PROMOTED",
-      configJson: {
-        ...seedJudgePolicyConfigJson(),
-        ...(enabled ? { catalogExtractionEnabled: true } : {})
-      },
-      createdAt: "2026-01-01T00:00:00.000Z"
-    } as PolicyVersion);
-    const incumbent = await runGoldenHarness(GOLDEN_FIXTURES, { policy: policyFor("pol_incumbent_core", false) });
-    const candidate = await runGoldenHarness(GOLDEN_FIXTURES, { policy: policyFor("pol_candidate_catalog", true) });
-    expect(incumbent.metrics.extractionChecked).toBeGreaterThanOrEqual(11);
-    expect(incumbent.metrics.extractionAgreementRate).toBe(0);
-    expect(candidate.metrics.extractionAgreementRate).toBe(1);
-    expect(candidate.metrics.extractionAgreementRate).toBeGreaterThan(incumbent.metrics.extractionAgreementRate);
-    expect(candidate.metrics.verdictAgreementRate).toBe(incumbent.metrics.verdictAgreementRate);
-    expect(candidate.metrics.agreementRate).toBeGreaterThan(incumbent.metrics.agreementRate);
-  }, 30_000);
-
   it("can replay the corpus under an explicit candidate policy", async () => {
     const candidate = {
       id: "pol_strict_candidate",
       domain: "judge",
       status: "PROMOTED",
-      configJson: seedJudgePolicyConfigJson({ minKeeperConfidence: 0.99, minEvidenceScore: 2, maxModelCostMicrosPerDay: 5_000_000, missingPhotoAction: "needs_review", requireTier1ForKeeper: true }),
+      configJson: seedJudgePolicyConfigJson({ minKeeperConfidence: 0.99, maxModelCostMicrosPerDay: 5_000_000, missingPhotoAction: "needs_review", requireTier1ForKeeper: true }),
       createdAt: "2026-01-01T00:00:00.000Z"
     } as PolicyVersion;
     const { metrics } = await runGoldenHarness(GOLDEN_FIXTURES, { policy: candidate });
@@ -224,8 +203,8 @@ describe("offline golden replay harness", () => {
 
   it("metrics computation produces a correct confusion summary", () => {
     const metrics = computeMetrics([
-      { fixtureId: "a", category: "keeper", expectedVerdict: "keeper", actualVerdict: "keeper", agreed: true, tier1Status: "completed", tier1StatusExpected: "completed", schemaValid: true, injectionFlagged: false, normalizedCategory: "x", notes: "" },
-      { fixtureId: "b", category: "keeper", expectedVerdict: "keeper", actualVerdict: "needs_review", agreed: false, tier1Status: "completed", tier1StatusExpected: "completed", schemaValid: true, injectionFlagged: false, normalizedCategory: "x", notes: "" }
+      { fixtureId: "a", category: "keeper", expectedVerdict: "keeper", actualVerdict: "keeper", agreed: true, tier1Status: "completed", tier1StatusExpected: "completed", schemaValid: true, injectionFlagged: false, notes: "" },
+      { fixtureId: "b", category: "keeper", expectedVerdict: "keeper", actualVerdict: "needs_review", agreed: false, tier1Status: "completed", tier1StatusExpected: "completed", schemaValid: true, injectionFlagged: false, notes: "" }
     ]);
     expect(metrics.agreementRate).toBe(0.5);
     expect(metrics.confusion["keeper"]).toEqual({ keeper: 1, needs_review: 1 });

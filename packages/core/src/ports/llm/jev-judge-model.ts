@@ -604,7 +604,6 @@ export class JevJudgeModelPort implements JudgeModelPort {
     ].join(" · ");
 
     return {
-      normalizedCategory: itemType,
       conditionGrade: conditionLevel === undefined ? "unknown" : (CONDITION_LEVEL_TO_GRADE[conditionLevel] ?? "unknown"),
       confidence,
       evidenceSufficient: evidenceP >= 0.5,

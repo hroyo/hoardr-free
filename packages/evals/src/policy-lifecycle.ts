@@ -80,20 +80,18 @@ export type PolicyComparison = {
 
 const PATCHABLE_KEYS = new Set([
   "minKeeperConfidence",
-  "minEvidenceScore",
   "maxModelCostMicrosPerDay",
   "missingPhotoAction",
   "requireTier1ForKeeper",
-  "catalogExtractionEnabled",
   "maxPostAgeHours",
   "liveAnimalAction",
   "paymentRequiredAction",
   "barterAction"
 ]);
-// Deprecated keys may be removed from a candidate outright: patch them with an
-// empty value (`minEvidenceScore=`) and the key is dropped from the new config.
-const REMOVABLE_KEYS = new Set(["minEvidenceScore", "maxPostAgeHours", "liveAnimalAction", "paymentRequiredAction", "barterAction"]);
-const BOOLEAN_KEYS = new Set(["requireTier1ForKeeper", "catalogExtractionEnabled"]);
+// Optional keys may be removed from a candidate outright: patch them with an
+// empty value (`maxPostAgeHours=`) and the key is dropped from the new config.
+const REMOVABLE_KEYS = new Set(["maxPostAgeHours", "liveAnimalAction", "paymentRequiredAction", "barterAction"]);
+const BOOLEAN_KEYS = new Set(["requireTier1ForKeeper"]);
 const ENUM_VALUES: Record<string, readonly string[]> = {
   missingPhotoAction: ["reject", "needs_review", "ignore"],
   liveAnimalAction: ["hold", "reject"],

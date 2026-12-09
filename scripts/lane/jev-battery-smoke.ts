@@ -48,7 +48,6 @@ for (const row of rows) {
     askPriceCents: 0,
     hasPhotoEvidence: (row.image_keys as string[] | undefined)?.length !== 0,
     photoCount: (row.image_keys as string[] | undefined)?.length ?? 0,
-    catalogExtractionEnabled: true,
     listingState
   };
   console.log(`\n### ${String(row.id).slice(0, 24)} "${String(row.title).slice(0, 60)}"`);

@@ -4,9 +4,7 @@ import type { GoldenCategory, GoldenFixture } from "./golden-fixture.js";
 export type { GoldenCategory, GoldenFixture } from "./golden-fixture.js";
 import { emptyTier1CatalogExtraction, type Tier1BatteryAnswers, type Tier1CatalogExtraction } from "../../ports/llm/index.js";
 
-type FixtureTier1Overrides = Partial<Tier1BatteryAnswers> & {
-  normalizedCategory?: string | undefined;
-};
+type FixtureTier1Overrides = Partial<Tier1BatteryAnswers>;
 
 const LEGACY_CATEGORY_ITEM_TYPES: Record<string, CatalogItemType> = {
   bookshelf: "furniture.storage.bookshelf",
@@ -26,11 +24,9 @@ function itemTypeForLegacyCategory(category: string | undefined): CatalogItemTyp
 }
 
 function answers(overrides: FixtureTier1Overrides): Tier1BatteryAnswers {
-  const { normalizedCategory, catalog, ...rest } = overrides;
-  const resolvedCatalog = catalog ?? emptyTier1CatalogExtraction(itemTypeForLegacyCategory(normalizedCategory));
-  const legacyCategory = normalizedCategory ?? resolvedCatalog.itemType.split(".").at(-1) ?? "miscellaneous";
+  const { catalog, ...rest } = overrides;
+  const resolvedCatalog = catalog ?? emptyTier1CatalogExtraction();
   return {
-    normalizedCategory: legacyCategory,
     conditionGrade: "unknown",
     confidence: 0.5,
     evidenceSufficient: true,
@@ -48,7 +44,7 @@ function answers(overrides: FixtureTier1Overrides): Tier1BatteryAnswers {
 
 function keeperAnswers(category: string, _low: number, _high: number, grade: Tier1BatteryAnswers["conditionGrade"] = "good"): Tier1BatteryAnswers {
   return answers({
-    normalizedCategory: category,
+    catalog: emptyTier1CatalogExtraction(itemTypeForLegacyCategory(category)),
     conditionGrade: grade,
     confidence: 0.85,
     evidenceSufficient: true,
@@ -270,7 +266,7 @@ const GOLDEN_BASE_FIXTURES: GoldenFixture[] = [
     listing: evidenced("Solid oak bookshelf — great condition", "Clean solid oak bookshelf in good condition, five shelves, no wobble. Pickup near downtown this weekend."),
     cannedTier1: keeperAnswers("bookshelf", 2_500, 9_000),
     expectedVerdict: "keeper",
-    expected: { normalizedCategory: "furniture.storage.bookshelf", tier1Status: "completed" }
+    expected: { itemType: "furniture.storage.bookshelf", tier1Status: "completed" }
   },
   {
     id: "keeper_standing_desk",
@@ -279,7 +275,7 @@ const GOLDEN_BASE_FIXTURES: GoldenFixture[] = [
     listing: evidenced("Electric standing desk", "Electric standing desk in great shape, motor works perfectly, memory presets included. Moving out of state."),
     cannedTier1: keeperAnswers("desk", 8_000, 22_000, "like_new"),
     expectedVerdict: "keeper",
-    expected: { normalizedCategory: "furniture.surface.desk", tier1Status: "completed" }
+    expected: { itemType: "furniture.surface.desk", tier1Status: "completed" }
   },
   {
     id: "keeper_bike",
@@ -288,7 +284,7 @@ const GOLDEN_BASE_FIXTURES: GoldenFixture[] = [
     listing: evidenced("Commuter bicycle — tuned and ready", "Hybrid commuter bicycle, recently tuned at the shop, new brake pads, lights included. Pickup evenings."),
     cannedTier1: keeperAnswers("bike", 8_000, 20_000),
     expectedVerdict: "keeper",
-    expected: { normalizedCategory: "outdoor.bike", tier1Status: "completed" }
+    expected: { itemType: "outdoor.bike", tier1Status: "completed" }
   },
   {
     id: "keeper_monitor",
@@ -297,7 +293,7 @@ const GOLDEN_BASE_FIXTURES: GoldenFixture[] = [
     listing: evidenced("27 inch Dell monitor", "27 inch Dell monitor, no dead pixels, works perfectly with HDMI and DisplayPort. Comes with power cable."),
     cannedTier1: keeperAnswers("monitor", 5_000, 14_000),
     expectedVerdict: "keeper",
-    expected: { normalizedCategory: "electronics.display", tier1Status: "completed" }
+    expected: { itemType: "electronics.display", tier1Status: "completed" }
   },
   {
     id: "keeper_armchair",
@@ -306,7 +302,7 @@ const GOLDEN_BASE_FIXTURES: GoldenFixture[] = [
     listing: evidenced("Comfy reading armchair", "Very comfortable reading armchair, clean fabric, no pets no smoke home. Legs are solid, cushions firm."),
     cannedTier1: keeperAnswers("chair", 3_000, 10_000),
     expectedVerdict: "keeper",
-    expected: { normalizedCategory: "furniture.seating.chair", tier1Status: "completed" }
+    expected: { itemType: "furniture.seating.chair", tier1Status: "completed" }
   },
   {
     id: "keeper_dining_table",
@@ -315,7 +311,7 @@ const GOLDEN_BASE_FIXTURES: GoldenFixture[] = [
     listing: evidenced("Solid pine dining table", "Solid pine dining table seats six. Some light surface wear but sturdy and clean. Legs unscrew for transport."),
     cannedTier1: keeperAnswers("table", 4_000, 13_000, "fair"),
     expectedVerdict: "keeper",
-    expected: { normalizedCategory: "furniture.surface.dining_table", tier1Status: "completed" }
+    expected: { itemType: "furniture.surface.dining_table", tier1Status: "completed" }
   },
   {
     id: "keeper_dresser",
@@ -324,7 +320,7 @@ const GOLDEN_BASE_FIXTURES: GoldenFixture[] = [
     listing: evidenced("IKEA six drawer dresser", "IKEA Malm six drawer dresser, assembled and in good condition, all drawers glide smoothly. Pickup only."),
     cannedTier1: keeperAnswers("dresser", 5_000, 12_000),
     expectedVerdict: "keeper",
-    expected: { normalizedCategory: "furniture.storage.dresser", tier1Status: "completed" }
+    expected: { itemType: "furniture.storage.dresser", tier1Status: "completed" }
   },
   {
     id: "keeper_plants",
@@ -333,7 +329,7 @@ const GOLDEN_BASE_FIXTURES: GoldenFixture[] = [
     listing: evidenced("Houseplants — monstera and pothos", "Healthy monstera and two pothos plants in nice ceramic pots. Well cared for, no pests, moving sale."),
     cannedTier1: keeperAnswers("plant", 1_500, 6_000),
     expectedVerdict: "keeper",
-    expected: { normalizedCategory: "miscellaneous", tier1Status: "completed" }
+    expected: { itemType: "miscellaneous", tier1Status: "completed" }
   },
 
   {

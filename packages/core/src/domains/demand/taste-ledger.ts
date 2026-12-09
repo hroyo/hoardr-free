@@ -7,7 +7,7 @@ import { classifyCatalogItemType, type CatalogItemType } from "@hoardr/contracts
  * accumulate instead of diffusing through free text. Tag dimensions come from
  * the catalog spine (canonical_category/subcategory derived from itemType,
  * era_style, material, brand) plus additive extraction fields when they exist
- * (style/craft/color/silhouette/finish/cleanability/renovation). All folds are
+ * (style/craft/color/silhouette/finish/cleanability/renovation_effort). All folds are
  * deterministic — the model extracts tags upstream; the ledger never interprets.
  */
 
@@ -52,7 +52,7 @@ const MAX_TAG_EXEMPLARS = 8;
 /** Dimensions a style-reasoned pass may penalize — never the coarse category. */
 const STYLE_TAG_DIMENSIONS = new Set([
   "subcategory", "era_style", "material", "brand",
-  "style", "craft", "color", "silhouette", "finish", "cleanability", "renovation"
+  "style", "craft", "color", "silhouette", "finish", "cleanability", "renovation_effort"
 ]);
 
 export function emptyTasteProfile(): TasteProfileDocument {
@@ -78,9 +78,15 @@ export function countableTags(attrs: Record<string, unknown> | null | undefined)
     if (typeof value === "string" && value.length > 0 && value !== "unknown") tags.add(`${dimension}:${value}`);
   };
   scalar("material", "material");
+  scalar("cleanability", "cleanability");
+  scalar("renovation_effort", "renovationEffort");
+  // Dormant open-vocabulary facets — nothing in the closed-spine projection
+  // emits these yet. They are producer-pass-owned future vocabulary
+  // (TASTE_MATCH_ENGINE §8); eval corpora inject them deliberately to exercise
+  // the open surface, so the readers stay wired for when the producer lands.
   scalar("era_style", "eraStyle");
   scalar("brand", "brand");
-  for (const key of ["style", "craft", "color", "silhouette", "finish", "cleanability", "renovation"]) {
+  for (const key of ["style", "craft", "color", "silhouette", "finish"]) {
     const value = attrs[key];
     if (typeof value === "string" && value.length > 0 && value !== "unknown") tags.add(`${key}:${value}`);
   }

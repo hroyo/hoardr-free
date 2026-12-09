@@ -22,6 +22,14 @@ describe("countableTags", () => {
     expect(countableTags({ material: "unknown", sizeClass: "car_fit" })).toEqual([]);
     expect(countableTags(null)).toEqual([]);
   });
+
+  it("counts the live friction keys the projection actually emits", () => {
+    // Regression pin for the renovation/renovationEffort key mismatch — the
+    // projection emits renovationEffort, so the ledger must read exactly that.
+    const tags = countableTags({ cleanability: "machine_washable", renovationEffort: "zero_work" });
+    expect(tags).toContain("cleanability:machine_washable");
+    expect(tags).toContain("renovation_effort:zero_work");
+  });
 });
 
 describe("applyPileSignal", () => {

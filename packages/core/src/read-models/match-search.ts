@@ -147,7 +147,14 @@ export async function searchMatchCandidates(
         l.latitude,
         l.longitude,
         l.attributes_json,
-        l.attrs as catalog_attrs,
+        -- itemType/subcategory live at the projection top level, not in attrs —
+        -- merge them at the read boundary so the taste ledger's canonical_category
+        -- spine and the embedding facets actually see them. attrs itself stays
+        -- the strict 8-key facet subset per contract.
+        (l.attrs || jsonb_strip_nulls(jsonb_build_object(
+          'itemType', l.catalog_projection->>'itemType',
+          'subcategory', l.catalog_projection->>'subcategory'
+        ))) as catalog_attrs,
         (
           coalesce(l.attributes_json->>'kind', l.attributes_json->>'listingKind', l.attributes_json->>'type', '') = 'digital'
           or lower(coalesce(l.category, '')) = 'digital'
@@ -618,7 +625,12 @@ export async function listingAttrsForListings(
   const result = new Map<string, Record<string, unknown>>();
   if (listingIds.length === 0) return result;
   const rows = await sql<{ id: string; attrs: Record<string, unknown> | string | null }>`
-    select id, attrs from listings where id = any(${listingIds})
+    select id,
+      (attrs || jsonb_strip_nulls(jsonb_build_object(
+        'itemType', catalog_projection->>'itemType',
+        'subcategory', catalog_projection->>'subcategory'
+      ))) as attrs
+    from listings where id = any(${listingIds})
   `;
   for (const row of rows) {
     if (!row.attrs) continue;

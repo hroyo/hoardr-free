@@ -52,7 +52,7 @@ try {
     if (seedIdRow) throw new Error(`Seed id ${generatedSeedId} is already attached to version ${seedIdRow.version}; refusing to rewrite history.`);
   }
   if (versionOne && !isSeedJudgePolicyDecisionConfig(jsonObject(versionOne.config_json))) {
-    throw new Error("Existing judge policy version 1 does not match ORIGINAL_JUDGE_POLICY_V1_CONFIG; refusing to overwrite operator-authored policy state.");
+    throw new Error("Existing judge policy version 1 does not match the seed config; refusing to overwrite operator-authored policy state.");
   }
 
   const now = new Date().toISOString();

@@ -57,7 +57,6 @@ try {
     lane,
     apply,
     promotedPolicyVersionId: policy.id,
-    catalogExtractionEnabled: parsedConfig.config.catalogExtractionEnabled === true,
     activeListingsSelected: listings.length,
     explicitListingCount: explicitListingIds.length,
     listingIds: listings.map((row) => row.id)

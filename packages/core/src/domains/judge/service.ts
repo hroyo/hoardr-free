@@ -27,17 +27,14 @@ export * from "./live-replay.js";
 
 export type { Tier1BatteryAnswers, Tier1BatteryInput, Tier1BatteryResult, Tier1BatteryUsage } from "../../ports/llm/index.js";
 export type { JudgeModelPort as Tier1JudgeModelPort } from "../../ports/llm/index.js";
-export { FixtureJudgeModelPort, JevJudgeModelPort, JEV_JUDGE_MODEL, Tier1BatteryAnswersSchema, Tier1BatteryCoreAnswersSchema, emptyTier1CatalogExtraction, compromisedByInjectionAnswers, wrapUntrusted, estimateCostMicros } from "../../ports/llm/index.js";
+export { FixtureJudgeModelPort, JevJudgeModelPort, JEV_JUDGE_MODEL, Tier1BatteryAnswersSchema, emptyTier1CatalogExtraction, compromisedByInjectionAnswers, wrapUntrusted, estimateCostMicros } from "../../ports/llm/index.js";
 
 export type JudgePolicyConfig = {
   minKeeperConfidence: number;
-  /** @deprecated Legacy scoring-era knob. The deterministic tier is boolean gates now; parsed for backward compatibility with stored policy rows, never consulted by gate logic. */
-  minEvidenceScore?: number;
   maxModelCostMicrosPerDay: number;
   missingPhotoAction: "reject" | "needs_review" | "ignore";
   /** When true (default), a KEEPER verdict requires a completed Tier-1 model call — deterministic-only judging can at most produce needs_review. */
   requireTier1ForKeeper?: boolean;
-  catalogExtractionEnabled?: boolean;
   /** When set, posts older than this many hours at ingest are rejected — spend-shaping, not a judgment of the item. */
   maxPostAgeHours?: number;
   /** Consequence when the model reports the listing offers a living animal. Absent → hold (park for review); "reject" escalates to kill. */
@@ -48,35 +45,30 @@ export type JudgePolicyConfig = {
 };
 
 /**
- * Immutable snapshot of the pre-machinery production judge defaults.
- * Version 1 is historical evidence, not a living alias for whatever operators
- * edit next: future default/patch work must copy forward from database policy
- * rows, never rewrite this anchor.
+ * Version 1 of the post-wipe policy line — the catalog-always-on battery with
+ * no scoring-era knobs. There is no older production history to anchor: the
+ * pre-wipe rows are gone, so this seed is the immutable starting point future
+ * patches copy forward from. Operators must never rewrite it in place; policy
+ * evolution is new versions through the lifecycle.
  */
-export const ORIGINAL_JUDGE_POLICY_V1_CONFIG: JudgePolicyConfig = {
+export const SEED_JUDGE_POLICY_CONFIG: JudgePolicyConfig = {
   minKeeperConfidence: 0.68,
-  minEvidenceScore: 2,
   maxModelCostMicrosPerDay: 5_000_000,
-  missingPhotoAction: "needs_review",
+  missingPhotoAction: "reject",
   requireTier1ForKeeper: true,
-  catalogExtractionEnabled: false
+  maxPostAgeHours: 336,
+  paymentRequiredAction: "reject",
+  barterAction: "hold"
 };
-
-/** Compatibility name for the pre-machinery defaults. New code that means "version 1" must use ORIGINAL_JUDGE_POLICY_V1_CONFIG. */
-export const DEFAULT_JUDGE_POLICY_CONFIG: JudgePolicyConfig = { ...ORIGINAL_JUDGE_POLICY_V1_CONFIG };
 
 export const JUDGE_POLICY_CONFIG_VERSION = 1;
 
 export const JudgePolicyConfigJsonSchema = z.strictObject({
   configVersion: z.literal(JUDGE_POLICY_CONFIG_VERSION),
   minKeeperConfidence: z.number().min(0).max(1),
-  // Legacy scoring knobs remain parseable so stored v1 policy rows stay
-  // readable; gate logic ignores them.
-  minEvidenceScore: z.number().nonnegative().optional(),
   maxModelCostMicrosPerDay: z.number().int().nonnegative(),
   missingPhotoAction: z.enum(["reject", "needs_review", "ignore"]),
   requireTier1ForKeeper: z.boolean(),
-  catalogExtractionEnabled: z.boolean().optional(),
   maxPostAgeHours: z.number().positive().optional(),
   liveAnimalAction: z.enum(["hold", "reject", "ignore"]).optional(),
   paymentRequiredAction: z.enum(["hold", "reject", "ignore"]).optional(),
@@ -86,11 +78,9 @@ export const JudgePolicyConfigJsonSchema = z.strictObject({
 function decisionConfigJson(config: JudgePolicyConfig): Record<string, unknown> {
   return {
     minKeeperConfidence: config.minKeeperConfidence,
-    ...(config.minEvidenceScore !== undefined ? { minEvidenceScore: config.minEvidenceScore } : {}),
     maxModelCostMicrosPerDay: config.maxModelCostMicrosPerDay,
     missingPhotoAction: config.missingPhotoAction,
     requireTier1ForKeeper: config.requireTier1ForKeeper ?? true,
-    ...(config.catalogExtractionEnabled ? { catalogExtractionEnabled: true } : {}),
     ...(config.maxPostAgeHours !== undefined ? { maxPostAgeHours: config.maxPostAgeHours } : {}),
     ...(config.liveAnimalAction !== undefined ? { liveAnimalAction: config.liveAnimalAction } : {}),
     ...(config.paymentRequiredAction !== undefined ? { paymentRequiredAction: config.paymentRequiredAction } : {}),
@@ -98,14 +88,14 @@ function decisionConfigJson(config: JudgePolicyConfig): Record<string, unknown> 
   };
 }
 
-export function seedJudgePolicyConfigJson(config: JudgePolicyConfig = ORIGINAL_JUDGE_POLICY_V1_CONFIG): Record<string, unknown> {
+export function seedJudgePolicyConfigJson(config: JudgePolicyConfig = SEED_JUDGE_POLICY_CONFIG): Record<string, unknown> {
   return {
     configVersion: JUDGE_POLICY_CONFIG_VERSION,
     ...decisionConfigJson(config)
   };
 }
 
-export function seedJudgePolicyVersionId(config: JudgePolicyConfig = ORIGINAL_JUDGE_POLICY_V1_CONFIG): string {
+export function seedJudgePolicyVersionId(config: JudgePolicyConfig = SEED_JUDGE_POLICY_CONFIG): string {
   const digest = createHash("sha256").update(JSON.stringify(["judge", 1, seedJudgePolicyConfigJson(config)])).digest("hex").slice(0, 16);
   return `pol_${digest}`;
 }
@@ -121,7 +111,7 @@ function stableJson(value: unknown): string {
 export function isSeedJudgePolicyDecisionConfig(configJson: Record<string, unknown>): boolean {
   const withoutVersion = { ...configJson };
   delete withoutVersion.configVersion;
-  return stableJson(withoutVersion) === stableJson(decisionConfigJson(ORIGINAL_JUDGE_POLICY_V1_CONFIG));
+  return stableJson(withoutVersion) === stableJson(decisionConfigJson(SEED_JUDGE_POLICY_CONFIG));
 }
 
 export function parseJudgePolicyConfigJson(configJson: Record<string, unknown>): { config: JudgePolicyConfig } | { error: string } {
@@ -132,11 +122,9 @@ export function parseJudgePolicyConfigJson(configJson: Record<string, unknown>):
   return {
     config: {
       minKeeperConfidence: parsed.data.minKeeperConfidence,
-      ...(parsed.data.minEvidenceScore !== undefined ? { minEvidenceScore: parsed.data.minEvidenceScore } : {}),
       maxModelCostMicrosPerDay: parsed.data.maxModelCostMicrosPerDay,
       missingPhotoAction: parsed.data.missingPhotoAction,
       requireTier1ForKeeper: parsed.data.requireTier1ForKeeper,
-      catalogExtractionEnabled: parsed.data.catalogExtractionEnabled ?? false,
       ...(parsed.data.maxPostAgeHours !== undefined ? { maxPostAgeHours: parsed.data.maxPostAgeHours } : {}),
       ...(parsed.data.liveAnimalAction !== undefined ? { liveAnimalAction: parsed.data.liveAnimalAction } : {}),
       ...(parsed.data.paymentRequiredAction !== undefined ? { paymentRequiredAction: parsed.data.paymentRequiredAction } : {}),
@@ -215,7 +203,6 @@ export type DeterministicGate = {
 };
 
 export type TypedJudgeAnswers = {
-  normalizedCategory: string;
   conditionGrade: ConditionGrade;
   hasLocation: boolean;
   hasPhotoEvidence: boolean;
@@ -369,13 +356,11 @@ export function deterministicTypedAnswers(listing: Listing): TypedJudgeAnswers &
   const sourceKind = typeof listing.attributesJson.sourceKind === "string" ? listing.attributesJson.sourceKind : undefined;
   return {
     // The declared source category is a claim, not our judgment — it reaches
-    // the model as listingState.listing.declared_category. The normalized
-    // category is Jev's itemType; without a model answer it honestly stays
-    // miscellaneous rather than inheriting the poster's word.
-    normalizedCategory: "miscellaneous",
-    // Condition is a judgment, not a stated fact — no keyword table; the
-    // model channel (item_condition) owns it. Deterministic-only verdicts
-    // stay honest rather than storing a regex guess.
+    // the model as listingState.listing.declared_category. Category authority
+    // is catalogExtraction.itemType, not the poster's word. Condition is a
+    // judgment, not a stated fact — no keyword table; the model channel
+    // (item_condition) owns it. Deterministic-only verdicts stay honest
+    // rather than storing a regex guess.
     conditionGrade: "unknown",
     hasLocation,
     hasPhotoEvidence,
@@ -539,8 +524,7 @@ function emptyCatalogExtraction(risk: CatalogExtraction["risk"]): CatalogExtract
   };
 }
 
-export function mergeTier1Answers(deterministic: TypedJudgeAnswers, model: Tier1BatteryAnswers, options: { catalogExtractionEnabled?: boolean } = {}): TypedJudgeAnswers {
-  const union = (a: string[], b: string[]) => [...new Set([...a, ...b.map((entry) => entry.toLowerCase())])];
+export function mergeTier1Answers(deterministic: TypedJudgeAnswers, model: Tier1BatteryAnswers): TypedJudgeAnswers {
   // 0/0 is the model's explicit "no estimate" sentinel — the deterministic
   const risk = {
     injectionAttempt: deterministic.injectionAttempt || model.injectionAttempt,
@@ -548,10 +532,9 @@ export function mergeTier1Answers(deterministic: TypedJudgeAnswers, model: Tier1
     hazardSignals: model.hazardSignals,
     junkSignals: model.junkSignals
   };
-  const catalogEnabled = options.catalogExtractionEnabled === true;
-  const catalogExtraction = catalogEnabled ? mergeCatalogExtraction(deterministic.catalogExtraction ?? emptyCatalogExtraction(risk), model.catalog, risk) : undefined;
+  // Catalog extraction is unconditional — itemType is the only category authority.
+  const catalogExtraction = mergeCatalogExtraction(deterministic.catalogExtraction ?? emptyCatalogExtraction(risk), model.catalog, risk);
   return {
-    normalizedCategory: catalogEnabled && catalogExtraction ? catalogExtraction.itemType : model.normalizedCategory?.toLowerCase() ?? deterministic.normalizedCategory,
     ...(deterministic.notSupply ? { notSupply: true } : {}),
     conditionGrade: model.conditionGrade,
     hasLocation: deterministic.hasLocation,
@@ -567,7 +550,7 @@ export function mergeTier1Answers(deterministic: TypedJudgeAnswers, model: Tier1
     modelConfidence: model.confidence,
     evidenceSufficient: model.evidenceSufficient,
     modelNotes: model.notes,
-    ...(catalogExtraction ? { catalogExtraction } : {}),
+    catalogExtraction,
     // Write-pass facts pass through untouched — model cannot override (plan 14 §2.4).
     ...(deterministic.sourceKind ? { sourceKind: deterministic.sourceKind } : {}),
     ...(deterministic.sourcePostedAt ? { sourcePostedAt: deterministic.sourcePostedAt } : {}),
@@ -668,12 +651,12 @@ export class JudgeService {
     let emergencyAnchor = policies.find((policy) => isSeedJudgePolicyDecisionConfig(policy.configJson)) ?? (promoted.length === 1 ? promoted[0] : undefined);
     if (!emergencyAnchor && policies.length === 0) {
       // Empty storage is an operator/infrastructure accident, not a reason to
-      // crash ingestion. Recreate only the immutable v1 anchor as a non-promoted
+      // crash ingestion. Recreate only the immutable seed anchor as a non-promoted
       // row so the verdict foreign key and audit trail remain meaningful; the
       // row never becomes production authority merely because it exists.
-      const configJson = seedJudgePolicyConfigJson(ORIGINAL_JUDGE_POLICY_V1_CONFIG);
+      const configJson = seedJudgePolicyConfigJson(SEED_JUDGE_POLICY_CONFIG);
       emergencyAnchor = await this.repository.insertPolicyVersionIfAbsent({
-        id: seedJudgePolicyVersionId(ORIGINAL_JUDGE_POLICY_V1_CONFIG),
+        id: seedJudgePolicyVersionId(SEED_JUDGE_POLICY_CONFIG),
         domain: "judge",
         version: 1,
         status: "ROLLED_BACK",
@@ -685,7 +668,7 @@ export class JudgeService {
     }
     return {
       policy: emergencyAnchor,
-      config: { ...ORIGINAL_JUDGE_POLICY_V1_CONFIG },
+      config: { ...SEED_JUDGE_POLICY_CONFIG },
       failure
     };
   }
@@ -704,19 +687,15 @@ export class JudgeService {
 
   private async judgeListingWithResolvedPolicy(listing: Listing, resolution: { policy: PolicyVersion; config: JudgePolicyConfig; failure?: string | undefined; policyVersionId: string; yieldOnCostBreaker?: boolean; recompute?: boolean }): Promise<{ verdict: JudgeVerdictRecord; receipt: JudgeReceiptRecord; replayed: boolean }> {
     const { policy, config, failure, policyVersionId } = resolution;
-    const catalogExtractionEnabled = config.catalogExtractionEnabled === true;
     const existing = await this.repository.findVerdict(listing.id, policyVersionId);
     if (existing && resolution.recompute !== true) {
       const latest = await this.repository.latestVerdictForListing(listing.id);
       if (latest?.receipt) return { verdict: existing, receipt: latest.receipt, replayed: true };
     }
 
-    // Tier 0 — free deterministic pre-filter.
+    // Tier 0 — free deterministic pre-filter. Catalog extraction is unconditional:
+    // there is no non-catalog battery path.
     let answers: TypedJudgeAnswers = deterministicTypedAnswers(listing);
-    if (!catalogExtractionEnabled) {
-      const { catalogExtraction: _disabledCatalogExtraction, ...withoutCatalogExtraction } = answers;
-      answers = withoutCatalogExtraction;
-    }
 
     // Tier 1 — cheap typed battery, behind the daily cost breaker.
     let tier1: JudgePipelineTier1 | undefined;
@@ -750,10 +729,9 @@ export class JudgeService {
             ...(modelImages?.length ? { modelImages } : {}),
             // Untrusted text stays out of the state JSON — it travels in the
             // wrapped block; the state carries declared_category only.
-            listingState: listingStateForPrompt(buildListingState(listing, answers)),
-            catalogExtractionEnabled
+            listingState: listingStateForPrompt(buildListingState(listing, answers))
           });
-          answers = mergeTier1Answers(answers, result.answers, { catalogExtractionEnabled });
+          answers = mergeTier1Answers(answers, result.answers);
           tier1 = { status: "completed", usage: result.usage };
         } catch (error) {
           // Graceful degradation: gateway unreachable/unauthenticated/misconfigured
@@ -795,7 +773,6 @@ export class JudgeService {
       // photos) are not scam risk and must not inherit it.
       scamRisk: answers.injectionAttempt ? 1 : 0,
       structuredAttributesJson: {
-        normalizedCategory: answers.normalizedCategory,
         ...(answers.catalogExtraction ? { catalogExtraction: answers.catalogExtraction } : {}),
         hasLocation: answers.hasLocation,
         hasPhotoEvidence: answers.hasPhotoEvidence,
@@ -851,7 +828,7 @@ const EVAL_PROMOTED_POLICY = {
   id: "pol_eval",
   domain: "judge",
   status: "PROMOTED",
-  configJson: seedJudgePolicyConfigJson({ minKeeperConfidence: 0.68, maxModelCostMicrosPerDay: 5_000_000, missingPhotoAction: "reject", requireTier1ForKeeper: true, catalogExtractionEnabled: true }),
+  configJson: seedJudgePolicyConfigJson(),
   createdAt: "2026-01-01T00:00:00.000Z"
 } as PolicyVersion;
 
@@ -903,7 +880,6 @@ export type FixtureResult = {
   schemaValid: boolean;
   schemaError?: string;
   injectionFlagged: boolean;
-  normalizedCategory: unknown;
   itemType?: unknown;
   extractionChecked?: boolean;
   extractionAgreed?: boolean;
@@ -963,7 +939,7 @@ export async function replayFixture(fixture: GoldenFixture, options: GoldenHarne
 
 export function expectedExtractionMismatches(fixture: GoldenFixture, receipt: JudgeReceiptRecord): { checked: boolean; mismatches: string[] } {
   const expected = fixture.expected;
-  const checked = !!(expected.normalizedCategory || expected.itemType || expected.physical || expected.logistics);
+  const checked = !!(expected.itemType || expected.physical || expected.logistics || expected.friction);
   if (!checked) return { checked, mismatches: [] };
   const extraction = receipt.typedAnswersJson.catalogExtraction as Record<string, unknown> | undefined;
   if (!extraction || typeof extraction !== "object" || Array.isArray(extraction)) {
@@ -975,9 +951,8 @@ export function expectedExtractionMismatches(fixture: GoldenFixture, receipt: Ju
       mismatches.push(`${path}: expected ${stableGoldenJson(expectedValue)}, got ${stableGoldenJson(actualValue)}`);
     }
   };
-  if (expected.normalizedCategory) compare("normalizedCategory", expected.normalizedCategory, receipt.typedAnswersJson.normalizedCategory);
   if (expected.itemType) compare("catalogExtraction.itemType", expected.itemType, extraction.itemType);
-  for (const section of ["physical", "logistics"] as const) {
+  for (const section of ["physical", "logistics", "friction"] as const) {
     const expectedSection = expected[section] as Record<string, unknown> | undefined;
     if (!expectedSection) continue;
     const actualSection = extraction[section] as Record<string, unknown> | undefined;
@@ -989,7 +964,7 @@ export function expectedExtractionMismatches(fixture: GoldenFixture, receipt: Ju
 }
 
 // Write-pass facts get their own bucket: they land on typedAnswersJson as flat
-// fields regardless of catalogExtractionEnabled, so folding them into
+// fields independently of the catalog extraction, so folding them into
 // extractionAgreementRate would credit the catalog flag with facts it never
 // emitted.
 function expectedTextFactsMismatches(fixture: GoldenFixture, receipt: JudgeReceiptRecord): { checked: boolean; mismatches: string[] } {
@@ -1052,7 +1027,6 @@ export async function runGoldenHarness(fixtures: GoldenFixture[] = GOLDEN_FIXTUR
       schemaValid: schemaParse.success,
       ...(schemaParse.success ? {} : { schemaError: schemaParse.error.issues.map((issue) => issue.message).join("; ") }),
       injectionFlagged: verdict.verdict === "reject" && receipt.vetoReasons.some((reason) => reason.includes("injection")),
-      normalizedCategory: receipt.typedAnswersJson.normalizedCategory,
       itemType: (receipt.typedAnswersJson.catalogExtraction as { itemType?: unknown } | undefined)?.itemType,
       extractionChecked: extraction.checked,
       extractionAgreed: extraction.mismatches.length === 0,

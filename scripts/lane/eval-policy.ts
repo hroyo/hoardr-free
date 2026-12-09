@@ -63,9 +63,10 @@ function usage(): never {
   pnpm exec tsx scripts/lane/eval-policy.ts [--dev|--prod] promote <candidatePolicyVersionId>
   pnpm exec tsx scripts/lane/eval-policy.ts [--dev|--prod] rollback <priorPolicyVersionId>
 
-Patchable keys: minKeeperConfidence, minEvidenceScore, maxModelCostMicrosPerDay,
-missingPhotoAction, requireTier1ForKeeper, catalogExtractionEnabled.
-Deprecated keys may be deleted with an empty patch value (e.g. minEvidenceScore=).`);
+Patchable keys: minKeeperConfidence, maxModelCostMicrosPerDay,
+missingPhotoAction, requireTier1ForKeeper, maxPostAgeHours, liveAnimalAction,
+paymentRequiredAction, barterAction.
+Optional keys may be deleted with an empty patch value (e.g. maxPostAgeHours=).`);
   process.exit(2);
 }
 
