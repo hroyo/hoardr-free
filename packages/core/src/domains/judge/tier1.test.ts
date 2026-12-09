@@ -213,7 +213,7 @@ describe("Tier-1 spend-ladder judge pipeline", () => {
   it("pins version 1 to the post-wipe catalog-always-on snapshot and deterministic id", () => {
     expect(seedJudgePolicyConfigJson()).toEqual({
       configVersion: 1,
-      minKeeperConfidence: 0.68,
+      minKeeperConfidence: 0.25,
       maxModelCostMicrosPerDay: 5_000_000,
       missingPhotoAction: "reject",
       requireTier1ForKeeper: true,
@@ -364,9 +364,9 @@ describe("Tier-1 spend-ladder judge pipeline", () => {
   });
 
   it("model low confidence caps decision confidence; evidenceSufficient=false blocks keeper", async () => {
-    const merged = mergeTier1Answers(deterministicTypedAnswers(listing({})), goodTier1Answers({ confidence: 0.3 }));
+    const merged = mergeTier1Answers(deterministicTypedAnswers(listing({})), goodTier1Answers({ confidence: 0.2 }));
     const decision = decideJudgeVerdict(merged, SEED_JUDGE_POLICY_CONFIG);
-    expect(decision.confidence).toBeLessThanOrEqual(0.3);
+    expect(decision.confidence).toBeLessThanOrEqual(0.2);
     expect(decision.verdict).not.toBe("keeper");
 
     const merged2 = mergeTier1Answers(deterministicTypedAnswers(listing({})), goodTier1Answers({ evidenceSufficient: false, confidence: 0.95 }));

@@ -52,7 +52,12 @@ export type JudgePolicyConfig = {
  * evolution is new versions through the lifecycle.
  */
 export const SEED_JUDGE_POLICY_CONFIG: JudgePolicyConfig = {
-  minKeeperConfidence: 0.68,
+  // 0.25 — permissive floor, not a quality gate: measured composites cluster
+  // ~0.30–0.42 on real listings, so 0.68 parked everything at needs_review.
+  // Interpretation of uncertain-but-admitted items is a per-profile UX concern
+  // (founder decision 2026-12-10); the gate now catches only genuine
+  // bottom-of-distribution model uncertainty. Recalibrate from labeled evidence.
+  minKeeperConfidence: 0.25,
   maxModelCostMicrosPerDay: 5_000_000,
   missingPhotoAction: "reject",
   requireTier1ForKeeper: true,

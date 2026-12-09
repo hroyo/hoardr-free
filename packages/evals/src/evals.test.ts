@@ -115,7 +115,7 @@ describe("golden fixture corpus", () => {
     // requires_payment noul measures the fact (stated fee/price/deposit)
     // separately from scam malice; verbatim paymentAskCents captures the
     // amount. Zero verdict flips, fixtures emit paymentRequired: false.
-    expect(createHash("sha256").update(serialized).digest("hex")).toBe("f3ddd2f69a5536bc884b8649ae18ec18af0b9a3712338ad16d2363dffc6d2b88");
+    expect(createHash("sha256").update(serialized).digest("hex")).toBe("0273f61c13c303bbbafc390abc550fb75153197de601ae27d17ab58364f423f7");
   }, 30_000);
 
   it("every canned Tier-1 response passes the strict output schema", () => {
