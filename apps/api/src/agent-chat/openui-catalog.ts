@@ -87,20 +87,13 @@ const intakePreamble = [
 
 const blueprintExample = `root = Answer([
   Prose("A studio is a fun one — here's a first pass. Edit anything before we start watching."),
-  ProjectBlueprint({
-    title: "SF studio furnish",
-    brief: "Furnishing an empty studio in San Francisco.",
-    items: [
-      { query: "bed frame full or queen", selected: true },
-      { query: "desk", note: "small footprint", selected: true },
-      { query: "desk chair", selected: true },
-      { query: "floor lamp", selected: true },
-      { query: "kitchen table for two", selected: true }
-    ],
-    areaLabel: "San Francisco",
-    radiusKm: 15,
-    strictnessTier: "chill"
-  })
+  ProjectBlueprint("SF studio furnish", "Furnishing an empty studio in San Francisco.", [
+    { query: "bed frame full or queen", selected: true },
+    { query: "desk", note: "small footprint", selected: true },
+    { query: "desk chair", selected: true },
+    { query: "floor lamp", selected: true },
+    { query: "kitchen table for two", selected: true }
+  ], "San Francisco", 15, "chill")
 ])`;
 
 export const projectIntakeInstructions = generateSystemPrompt({
@@ -112,7 +105,8 @@ export const projectIntakeInstructions = generateSystemPrompt({
     bindings: false,
     additionalRules: [
       "Emit exactly one program per reply. Do not wrap it in a code fence.",
-      "Prefer Prose + one Callout('question', ...) over interrogating with several questions."
+      "Component arguments are positional, in signature order — ProjectBlueprint(title, brief, items, areaLabel, radiusKm, strictnessTier). Never write name=value or { name: value } as component arguments; object literals are only for items inside a list prop.",
+      "Prefer Prose + one Callout(\"question\", ...) over interrogating with several questions."
     ]
   }
 });
