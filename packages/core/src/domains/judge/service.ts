@@ -619,6 +619,15 @@ export type JudgePipelineTier1 =
   | { status: "skipped_cost_breaker"; spentMicros: number }
   | { status: "degraded"; error: string };
 
+/** A Tier-1 battery that already ran outside the judging transaction — the
+ * ingest path batteries listings concurrently before the short write tx
+ * (per-listing decide() calls holding a pooled connection was the serialized
+ * bottleneck). The verdict write consumes the measured answers without
+ * re-spending; a failed battery hands over an honest degraded marker. */
+export type PrecomputedTier1 =
+  | { status: "completed"; answers: Tier1BatteryAnswers; usage: Tier1BatteryUsage; raw?: Record<string, unknown> }
+  | { status: "degraded"; error: string };
+
 type ProductionPolicyResolution = {
   policy: PolicyVersion;
   config: JudgePolicyConfig;
@@ -735,9 +744,9 @@ export class JudgeService {
     };
   }
 
-  async judgeListing(listing: Listing, input: { policyVersionId?: string; recompute?: boolean; lane?: "ingest" | "client"; priorExtraction?: JudgePriorExtraction; escalate?: Tier1EscalationContext } = {}): Promise<{ verdict: JudgeVerdictRecord; receipt: JudgeReceiptRecord; replayed: boolean }> {
+  async judgeListing(listing: Listing, input: { policyVersionId?: string; recompute?: boolean; lane?: "ingest" | "client"; priorExtraction?: JudgePriorExtraction; escalate?: Tier1EscalationContext; precomputedTier1?: PrecomputedTier1 } = {}): Promise<{ verdict: JudgeVerdictRecord; receipt: JudgeReceiptRecord; replayed: boolean }> {
     const { policy, config, failure } = await this.resolveProductionPolicy();
-    return this.judgeListingWithResolvedPolicy(listing, { policy, config, failure, policyVersionId: input.policyVersionId ?? policy.id, recompute: input.recompute === true, ...(input.lane ? { lane: input.lane } : {}), ...(input.priorExtraction ? { priorExtraction: input.priorExtraction } : {}), ...(input.escalate ? { escalate: input.escalate } : {}) });
+    return this.judgeListingWithResolvedPolicy(listing, { policy, config, failure, policyVersionId: input.policyVersionId ?? policy.id, recompute: input.recompute === true, ...(input.lane ? { lane: input.lane } : {}), ...(input.priorExtraction ? { priorExtraction: input.priorExtraction } : {}), ...(input.escalate ? { escalate: input.escalate } : {}), ...(input.precomputedTier1 ? { precomputedTier1: input.precomputedTier1 } : {}) });
   }
 
   /** Judge under an explicit candidate policy. Used by async shadow evaluation; never resolves or mutates production policy state. */
@@ -747,7 +756,7 @@ export class JudgeService {
     return this.judgeListingWithResolvedPolicy(listing, { policy, config: parsed.config, policyVersionId: policy.id, yieldOnCostBreaker: input.yieldOnCostBreaker === true });
   }
 
-  private async judgeListingWithResolvedPolicy(listing: Listing, resolution: { policy: PolicyVersion; config: JudgePolicyConfig; failure?: string | undefined; policyVersionId: string; yieldOnCostBreaker?: boolean; recompute?: boolean; lane?: "ingest" | "client"; priorExtraction?: JudgePriorExtraction; escalate?: Tier1EscalationContext }): Promise<{ verdict: JudgeVerdictRecord; receipt: JudgeReceiptRecord; replayed: boolean }> {
+  private async judgeListingWithResolvedPolicy(listing: Listing, resolution: { policy: PolicyVersion; config: JudgePolicyConfig; failure?: string | undefined; policyVersionId: string; yieldOnCostBreaker?: boolean; recompute?: boolean; lane?: "ingest" | "client"; priorExtraction?: JudgePriorExtraction; escalate?: Tier1EscalationContext; precomputedTier1?: PrecomputedTier1 }): Promise<{ verdict: JudgeVerdictRecord; receipt: JudgeReceiptRecord; replayed: boolean }> {
     const { policy, config, failure, policyVersionId } = resolution;
     const existing = await this.repository.findVerdict(listing.id, policyVersionId);
     if (existing && resolution.recompute !== true) {
@@ -789,6 +798,18 @@ export class JudgeService {
         catalog: prior.catalog as never
       });
       tier1 = { status: "deferred_to_draft" };
+    }
+    // Precomputed battery (ingest concurrency seam): the decide() call already
+    // happened outside this tx — merge its answers, record its usage, spend
+    // zero inside the transaction.
+    if (!tier1 && resolution.precomputedTier1) {
+      const pre = resolution.precomputedTier1;
+      if (pre.status === "completed") {
+        answers = mergeTier1Answers(answers, pre.answers);
+        tier1 = { status: "completed", usage: pre.usage, ...(pre.raw ? { raw: pre.raw } : {}) };
+      } else {
+        tier1 = { status: "degraded", error: pre.error };
+      }
     }
     if (!tier1) {
       const dayStart = new Date(this.now());

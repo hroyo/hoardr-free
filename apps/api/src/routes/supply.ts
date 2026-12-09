@@ -17,10 +17,17 @@ import {
   selectCraigslistDetailFetches,
   supplyAutomationConfigFromEnv,
   browseLocalInventory,
+  buildListingState,
+  deterministicTypedAnswers,
+  evaluatePreFilterGates,
+  listingStateForPrompt,
+  parseJudgePolicyConfigJson,
   sqlExecutorFromRepository,
   JevJudgeModelPort,
   generateListingCopy,
   type IngestExternalListingsResult,
+  type JudgePolicyConfig,
+  type PrecomputedTier1,
   type SupplyAutomationConfig
 } from "@hoardr/core";
 import type { ListingPhoto } from "@hoardr/core";
@@ -28,7 +35,8 @@ import { SqlSupplyRepository } from "../realtime/sql-supply-repository.js";
 import { processListingImage } from "../realtime/image-processor.js";
 import type { AuthVariables } from "../middleware/auth.js";
 import type { TraceVariables } from "../middleware/trace.js";
-import { getApiServices } from "../realtime/composition.js";
+import { getApiServices, modelImagesProviderFor } from "../realtime/composition.js";
+import { SqlJudgeRepository } from "../realtime/sql-judge-repository.js";
 import { latestVerdictsForListings } from "../realtime/agent-reads.js";
 
 type Variables = AuthVariables & TraceVariables;
@@ -255,23 +263,112 @@ async function prepareExternalListingImages(input: IngestExternalListingsBody, c
   return { input: { ...input, listings: prepared }, photosByExternalKey, pipelineErrors };
 }
 
+/** Bounded fan-out for the battery phase — the cookbooks' tested pattern:
+ * model calls parallelize, the pool doesn't melt. */
+const INGEST_BATTERY_CONCURRENCY = 4;
+
+async function mapBounded<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let cursor = 0;
+  const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
+    for (; ;) {
+      const index = cursor;
+      cursor += 1;
+      if (index >= items.length) return;
+      results[index] = await fn(items[index]!);
+    }
+  });
+  await Promise.all(workers);
+  return results;
+}
+
+/**
+ * Tier-1 batteries for a freshly ingested batch — run OUTSIDE the write
+ * transaction (the serialized decide() calls were holding a pooled
+ * connection for ~a minute). Same logic the judge applies inside: tier-0
+ * pre-filter decides whether the call is worth spending, model images ride
+ * the slice, a failed battery hands the write tx an honest degraded marker
+ * (the rescue sweep's gateway_recovery path picks it back up).
+ */
+async function precomputeIngestBatteries(listings: Listing[]): Promise<Map<string, PrecomputedTier1>> {
+  const services = getApiServices();
+  const precomputed = new Map<string, PrecomputedTier1>();
+  if (listings.length === 0) return precomputed;
+
+  // Resolve the promoted config once for the worth-calling pre-check. When it
+  // can't resolve, skip precompute — judgeListing fails closed on its own.
+  const policies = await services.judge.listPolicies("judge");
+  const promoted = policies.filter((policy) => policy.status === "PROMOTED");
+  if (promoted.length !== 1) return precomputed;
+  const parsedConfig = parseJudgePolicyConfigJson(promoted[0]!.configJson);
+  if ("error" in parsedConfig) return precomputed;
+  const config: JudgePolicyConfig = parsedConfig.config;
+
+  // Daily cost breaker, checked once for the batch — listings that skip
+  // precompute here hit the same breaker inside judgeListing and record
+  // skipped_cost_breaker honestly.
+  const dayStart = new Date();
+  dayStart.setUTCHours(0, 0, 0, 0);
+  const spent = await new SqlJudgeRepository(services.client).modelCostMicrosSince(dayStart.toISOString());
+  if (spent >= config.maxModelCostMicrosPerDay) return precomputed;
+
+  const port = new JevJudgeModelPort();
+  const imagesFor = modelImagesProviderFor(new SqlSupplyRepository(services.client), services.storage);
+  const results = await mapBounded(listings, INGEST_BATTERY_CONCURRENCY, async (listing): Promise<[string, PrecomputedTier1 | undefined]> => {
+    try {
+      const tier0 = deterministicTypedAnswers(listing);
+      if (evaluatePreFilterGates(tier0, config).outcome !== "pass") return [listing.id, undefined];
+      const modelImages = await imagesFor(listing).catch(() => undefined);
+      const result = await port.runTier1Battery({
+        listingId: listing.id,
+        title: listing.title,
+        description: listing.description,
+        category: listing.category,
+        neighborhood: listing.neighborhood,
+        pricingMode: listing.pricingMode,
+        askPriceCents: listing.askPriceCents,
+        hasPhotoEvidence: tier0.hasPhotoEvidence,
+        photoCount: listing.imageKeys.length,
+        ...(modelImages?.length ? { modelImages } : {}),
+        listingState: listingStateForPrompt(buildListingState(listing, tier0))
+      });
+      return [listing.id, {
+        status: "completed",
+        answers: result.answers,
+        usage: result.usage,
+        ...(result.raw ? { raw: result.raw } : {})
+      }];
+    } catch (error) {
+      return [listing.id, { status: "degraded", error: (error instanceof Error ? error.message : String(error)).slice(0, 300) }];
+    }
+  });
+  for (const [listingId, entry] of results) {
+    if (entry) precomputed.set(listingId, entry);
+  }
+  return precomputed;
+}
+
 async function runExternalIngestionCommand(c: ApiContext, input: IngestExternalListingsBody, idempotencyKey: string, prepared?: Awaited<ReturnType<typeof prepareExternalListingImages>>) {
   const principal = c.get("principal");
+  const services = getApiServices();
   const imageData = prepared ?? await prepareExternalListingImages(input, automationConfig());
-  return getApiServices().runDomainCommand({
+  // Command 1 — ingest + photo attach only. The judgment phase runs in a
+  // second short tx so the ~a-minute battery fan-out never holds a pooled
+  // connection; a crash between the two leaves unjudged listings the
+  // unjudged sweep picks back up.
+  const ingestResult = await services.runDomainCommand<{ ingestion: IngestExternalListingsResult; imageAttachmentErrors: Array<{ listingId: string; reason: string }> }>({
     callerScope: principal.actorId,
     commandName: "supply.ingestExternalListings",
     idempotencyKey,
     commandInput: imageData.input,
     eventType: "supply.external_listings_ingested",
     eventPayload: (response) => {
-      const ingestion = (response as { ingestion: IngestExternalListingsResult }).ingestion;
+      const ingestion = response.ingestion;
       return {
         sourceId: ingestion.sourceId,
         insertedCount: ingestion.insertedCount,
         updatedCount: ingestion.updatedCount,
         skippedCount: ingestion.skippedCount,
-        matchCount: (response as { matchCount: number }).matchCount,
         listingIds: ingestion.newListings.map((listing) => listing.id),
         imagePipelineErrorCount: imageData.pipelineErrors.length,
         occurredAt: new Date().toISOString()
@@ -291,10 +388,38 @@ async function runExternalIngestionCommand(c: ApiContext, input: IngestExternalL
           imageAttachmentErrors.push({ listingId: listing.id, reason: error instanceof Error ? error.message : String(error) });
         }
       }
+      return { ingestion, imageAttachmentErrors };
+    }
+  });
+  const { ingestion, imageAttachmentErrors } = ingestResult.response;
+
+  // Battery fan-out outside any tx — concurrent, cost-capped, honest on
+  // failure. Skipped when the ingest command replayed (verdicts exist
+  // already; judgeListing returns them).
+  const precomputed = ingestResult.replayed
+    ? new Map<string, PrecomputedTier1>()
+    : await precomputeIngestBatteries(ingestion.newListings);
+
+  // Command 2 — short write tx: verdicts + projections + want-matching.
+  const judgeResult = await services.runDomainCommand<{ matchCount: number; judgeResults: Array<{ listingId: string; verdict: string; confidence: number }> }>({
+    callerScope: principal.actorId,
+    commandName: "supply.judgeIngestedListings",
+    idempotencyKey: `${idempotencyKey}-judge`,
+    commandInput: { listingIds: ingestion.newListings.map((listing) => listing.id) },
+    eventType: "supply.ingested_listings_judged",
+    eventPayload: (response) => ({
+      matchCount: response.matchCount,
+      listingIds: ingestion.newListings.map((listing) => listing.id),
+      occurredAt: new Date().toISOString()
+    }),
+    execute: async (tx) => {
       let matchCount = 0;
       const judgeResults = [];
       for (const listing of ingestion.newListings) {
-        const judged = await tx.judge.judgeListing(listing);
+        const pre = precomputed.get(listing.id);
+        const judged = await tx.judge.judgeListing(listing, {
+          ...(pre ? { precomputedTier1: pre } : {})
+        });
         await tx.supply.writeCatalogProjection(listing.id, catalogProjectionFromVerdict({ verdict: judged.verdict, listing }));
         judgeResults.push({ listingId: listing.id, verdict: judged.verdict.verdict, confidence: judged.verdict.confidence });
         if (judged.verdict.verdict === "reject") {
@@ -304,9 +429,20 @@ async function runExternalIngestionCommand(c: ApiContext, input: IngestExternalL
         const matches = await tx.demand.matchListingAgainstWants(listing);
         matchCount += matches.length;
       }
-      return { ingestion, matchCount, judgeResults, imageAttachmentErrors, imagePipelineErrors: imageData.pipelineErrors };
+      return { matchCount, judgeResults };
     }
   });
+
+  return {
+    ...judgeResult,
+    response: {
+      ingestion,
+      matchCount: judgeResult.response.matchCount,
+      judgeResults: judgeResult.response.judgeResults,
+      imageAttachmentErrors,
+      imagePipelineErrors: imageData.pipelineErrors
+    }
+  };
 }
 
 async function expiredActiveListingIds(limit: number): Promise<string[]> {

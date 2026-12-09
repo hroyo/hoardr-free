@@ -522,6 +522,122 @@ async function needsReviewRescueHandler(c: ApiContext): Promise<Response> {
   return c.json({ ...result, verifiedAt: new Date().toISOString() }, 200);
 }
 
+/**
+ * Unjudged-listing sweep (TASTE_MATCH_ENGINE §8 — the retry story for
+ * in-request judging): a decide() throw or a crash between the ingest and
+ * judge commands parks a listing with NO verdict row — nothing else retries
+ * it. This sweep re-judges ACTIVE listings missing a verdict under the
+ * promoted policy once they're past the in-flight grace window.
+ */
+async function executeUnjudgedListingSweep(c: ApiContext): Promise<Record<string, unknown>> {
+  const services = getApiServices();
+  const url = new URL(c.req.url);
+  const limit = boundedInteger(url.searchParams.get("limit"), 10, 1, 50);
+  // Grace window: a listing younger than this may simply be mid-pipeline
+  // (the ingest command and the judge command are separate transactions now).
+  const minAgeMinutes = boundedInteger(url.searchParams.get("minAgeMinutes"), 15, 1, 60 * 24 * 7);
+  const policies = await services.judge.listPolicies("judge");
+  const promoted = policies.filter((policy) => policy.status === "PROMOTED");
+  if (promoted.length !== 1) {
+    return { status: "refused_invalid_promoted_state", promotedCount: promoted.length, selectedCount: 0, processedCount: 0 };
+  }
+  const policy = promoted[0]!;
+
+  const cutoff = new Date(Date.now() - minAgeMinutes * 60 * 1000).toISOString();
+  const rows = await services.client.sql<Array<{ id: string }>>`
+    select listing.id
+    from listings listing
+    left join verdicts verdict
+      on verdict.listing_id = listing.id
+      and verdict.policy_version_id = ${policy.id}
+    where listing.status = 'ACTIVE'
+      and verdict.id is null
+      and listing.created_at <= ${cutoff}
+    order by listing.created_at asc
+    limit ${limit}
+  `;
+
+  const dayStart = new Date();
+  dayStart.setUTCHours(0, 0, 0, 0);
+  const costRepository = new SqlJudgeRepository(services.client);
+  let spentMicros = await costRepository.modelCostMicrosSince(dayStart.toISOString());
+  const parsedConfig = parseJudgePolicyConfigJson(policy.configJson);
+  const capMicros = "error" in parsedConfig ? Number.POSITIVE_INFINITY : parsedConfig.config.maxModelCostMicrosPerDay;
+
+  const results: Array<Record<string, unknown>> = [];
+  const errors: Array<Record<string, unknown>> = [];
+  let costYield: Record<string, unknown> | undefined;
+
+  for (const row of rows) {
+    if (spentMicros >= capMicros) {
+      costYield = { reason: "daily_cost_breaker", spentMicros, dailyCapMicros: capMicros };
+      break;
+    }
+    const hourBucket = new Date().toISOString().slice(0, 13);
+    try {
+      const result = await services.runDomainCommand({
+        callerScope: c.get("principal").actorId,
+        commandName: "judge.judgeListing",
+        idempotencyKey: `unjudged-sweep-${row.id}-${hourBucket}`,
+        commandInput: { listingId: row.id, unjudgedSweep: true },
+        eventType: "judge.listing_judged",
+        eventPayload: (response) => ({
+          listingId: row.id,
+          verdictId: (response.verdict as { id: string }).id,
+          verdict: (response.verdict as { verdict: string }).verdict,
+          confidence: (response.verdict as { confidence: number }).confidence,
+          unjudgedSweep: true,
+          occurredAt: new Date().toISOString()
+        }),
+        execute: async (tx) => {
+          const listing = await tx.supply.getListing(row.id);
+          if (!listing) throw new Error("Listing not found.");
+          const judged = await tx.judge.judgeListing(listing);
+          await tx.supply.writeCatalogProjection(listing.id, catalogProjectionFromVerdict({ verdict: judged.verdict, listing }));
+          if (judged.verdict.verdict === "reject") {
+            await tx.supply.setListingStatus(listing.id, "REJECTED", { verifiedAt: new Date().toISOString() });
+          }
+          return judged;
+        }
+      });
+      const verdict = (result.response as { verdict?: Record<string, unknown> }).verdict ?? {};
+      spentMicros += Number(verdict.modelCostMicros ?? 0);
+      results.push({
+        listingId: row.id,
+        verdictId: verdict.id,
+        verdict: verdict.verdict,
+        commandReplayed: result.replayed,
+        modelCostMicros: Number(verdict.modelCostMicros ?? 0),
+        tier1Status: (verdict.structuredAttributesJson as Record<string, unknown> | undefined)?.tier1Status
+      });
+      if ((verdict.structuredAttributesJson as Record<string, unknown> | undefined)?.tier1Status === "skipped_cost_breaker") {
+        costYield = { reason: "daily_cost_breaker", spentMicros, dailyCapMicros: capMicros };
+        break;
+      }
+    } catch (error) {
+      errors.push({ listingId: row.id, error: error instanceof Error ? error.message.slice(0, 300) : String(error).slice(0, 300) });
+    }
+  }
+
+  return {
+    status: costYield ? "yielded_under_cost_pressure" : errors.length > 0 ? "completed_with_errors" : "completed",
+    promotedPolicyVersionId: policy.id,
+    minAgeMinutes,
+    selectedCount: rows.length,
+    processedCount: results.length,
+    results,
+    errors,
+    ...(costYield ? { costYield } : {})
+  };
+}
+
+async function unjudgedSweepHandler(c: ApiContext): Promise<Response> {
+  const denied = internalWorkerOnly(c);
+  if (denied) return denied;
+  const result = await executeUnjudgedListingSweep(c);
+  return c.json({ ...result, verifiedAt: new Date().toISOString() }, 200);
+}
+
 type WorldDriftAggregateRow = {
   current_total: number | string;
   baseline_total: number | string;
@@ -703,11 +819,12 @@ async function regressionBackcheckHandler(c: ApiContext): Promise<Response> {
   }));
   const backcheck = await runJudgeRegressionBackcheck(regressionRows);
   const rescue = await executeNeedsReviewRescueSweep(c);
+  const unjudged = await executeUnjudgedListingSweep(c);
   const worldDrift = await executeWorldDriftCheck(c);
   const shadow = await executeShadowSweep(c);
   if (backcheck.status === "passed") {
     const worldDriftFailed = worldDrift.status === "failed";
-    return c.json({ status: worldDriftFailed ? "world_drift_detected" : "passed", ...regressionResponseShape(backcheck), rescue, worldDrift, shadow, verifiedAt: new Date().toISOString() }, worldDriftFailed ? 500 : 200);
+    return c.json({ status: worldDriftFailed ? "world_drift_detected" : "passed", ...regressionResponseShape(backcheck), rescue, unjudged, worldDrift, shadow, verifiedAt: new Date().toISOString() }, worldDriftFailed ? 500 : 200);
   }
 
   const alarmCommand = buildJudgeRegressionAlarmCommand(backcheck);
@@ -733,6 +850,7 @@ async function regressionBackcheckHandler(c: ApiContext): Promise<Response> {
     alarmReplayed: alarm.replayed,
     alarmNotification: notification,
     rescue,
+    unjudged,
     worldDrift,
     shadow,
     verifiedAt: new Date().toISOString()
@@ -802,6 +920,8 @@ export const judgeRoutes = new Hono<{ Variables: Variables }>()
   .get("/internal/shadow-sweep", shadowSweepHandler)
   .post("/internal/needs-review-rescue", needsReviewRescueHandler)
   .get("/internal/needs-review-rescue", needsReviewRescueHandler)
+  .post("/internal/unjudged-sweep", unjudgedSweepHandler)
+  .get("/internal/unjudged-sweep", unjudgedSweepHandler)
   .post("/internal/world-drift-check", worldDriftHandler)
   .get("/internal/world-drift-check", worldDriftHandler)
   .post("/internal/regression-backcheck", regressionBackcheckHandler)
