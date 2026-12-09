@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ActivityIndicator, Image, Pressable, RefreshControl, ScrollView, Text, View } from "react-native";
 import { Stack, useRouter } from "expo-router";
-import { fontFamilyTokens, radiusTokens, typeScaleTokens } from "@hoardr/brand";
+import { fontFamilyTokens, radiusTokens, typeScaleTokens, shadowInkToken } from "@hoardr/brand";
 import { Chip, KeeperCard, useColorTokens } from "@hoardr/ui";
 import { browseListings, photoUrl, type BrowseFilters, type ListingWithPhotos } from "@/lib/api";
 import { readApproximateArea } from "@/lib/device-location";
@@ -231,14 +231,14 @@ export default function FindsScreen() {
 
       {/* Docked Scout bar — agent search and snap-to-give live one tap away
           from browsing, without turning the feed into a chat window. */}
-      <View style={{ position: "absolute", left: 16, right: 16, bottom: 24, flexDirection: "row", alignItems: "center", gap: 10, backgroundColor: colorTokens.surfaceRaised, borderColor: colorTokens.borderStrong, borderWidth: 1, borderRadius: radiusTokens.chip, paddingLeft: 8, paddingRight: 16, minHeight: 52, shadowColor: "#000", shadowOpacity: 0.25, shadowRadius: 12, shadowOffset: { width: 0, height: 4 } }}>
+      <View style={{ position: "absolute", left: 16, right: 16, bottom: 24, flexDirection: "row", alignItems: "center", gap: 10, backgroundColor: colorTokens.surfaceRaised, borderColor: colorTokens.borderStrong, borderWidth: 1, borderRadius: radiusTokens.chip, paddingLeft: 8, paddingRight: 16, minHeight: 52, shadowColor: shadowInkToken, shadowOpacity: 0.25, shadowRadius: 12, shadowOffset: { width: 0, height: 4 } }}>
         <Pressable
           onPress={openGive}
           accessibilityRole="button"
           accessibilityLabel="Snap photos to give something away"
           style={{ width: 44, height: 44, borderRadius: radiusTokens.chip, alignItems: "center", justifyContent: "center", backgroundColor: colorTokens.surface }}
         >
-          <Text style={{ fontSize: 18 }}>📷</Text>
+          <Text style={{ fontSize: typeScaleTokens.headline.size }}>📷</Text>
         </Pressable>
         <Pressable onPress={openScout} accessibilityRole="button" accessibilityLabel="Ask Scout" style={{ flex: 1, minHeight: 44, justifyContent: "center" }}>
           <Text style={{ color: colorTokens.inkMuted, fontFamily: fontFamilyTokens.brandSans, fontSize: typeScaleTokens.body.size }}>

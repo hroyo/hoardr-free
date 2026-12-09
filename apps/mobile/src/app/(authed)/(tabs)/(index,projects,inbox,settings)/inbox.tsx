@@ -72,7 +72,7 @@ function SegmentControl({ segment, onChange, unreadCount }: { segment: "pickups"
         </Text>
         {key === "alerts" && unreadCount > 0 ? (
           <View style={{ backgroundColor: colorTokens.scanCyan, borderRadius: radiusTokens.chip, minWidth: 18, height: 18, alignItems: "center", justifyContent: "center", paddingHorizontal: 5 }}>
-            <Text style={{ color: colorTokens.background, fontFamily: fontFamilyTokens.functionalMono, fontSize: 10, fontWeight: "800" }}>{unreadCount}</Text>
+            <Text style={{ color: colorTokens.background, fontFamily: fontFamilyTokens.functionalMono, fontSize: typeScaleTokens.caption.size, fontWeight: "800" }}>{unreadCount}</Text>
           </View>
         ) : null}
       </Pressable>

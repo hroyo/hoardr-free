@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import type { Listing } from "@hoardr/contracts";
-import { decideJudgeVerdict, deterministicTypedAnswers, DEFAULT_JUDGE_POLICY_CONFIG } from "../../packages/core/src/domains/judge/service";
+import { decideJudgeVerdict, deterministicTypedAnswers, SEED_JUDGE_POLICY_CONFIG as DEFAULT_JUDGE_POLICY_CONFIG } from "../../packages/core/src/domains/judge/service";
 import { processListingImage } from "../../apps/api/src/realtime/image-processor";
 
 function listing(input: Partial<Listing>): Listing {

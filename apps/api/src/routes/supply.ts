@@ -1200,6 +1200,18 @@ export const supplyRoutes = new Hono<{ Variables: Variables }>()
     if (!ownerUserId) return c.json({ type: "untrusted_sender", message: "First-party listing creation requires a human session." }, 403);
     const input = await parseBody(c, createFirstPartyListingSchema);
     if (input instanceof Response) return input;
+    // Draft handoff pre-validation — outside the tx so a bad/expired draft id
+    // is a clean 409 instead of a rolled-back 500.
+    if (input.draftId) {
+      const probe = await getApiServices().client.sql`
+        select 1 from listing_drafts
+        where id = ${input.draftId} and user_id = ${ownerUserId} and consumed_at is null
+        limit 1
+      `;
+      if (probe.length === 0) {
+        return c.json({ type: "invalid_arguments", message: "Draft not found, already posted, or belongs to another account — re-draft from the photos." }, 409);
+      }
+    }
     const idempotencyKey = c.req.header("idempotency-key")!;
     const result = await getApiServices().runDomainCommand({
       callerScope: ownerUserId,

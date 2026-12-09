@@ -189,7 +189,7 @@ export default function GiveScreen() {
         {photos.length === 0 ? (
           <KeeperCard tone="surface" padding={5}>
             <View style={{ gap: 14, alignItems: "center", paddingVertical: 18 }}>
-              <Text style={{ fontSize: 44 }}>📷</Text>
+              <Text style={{ fontSize: typeScaleTokens.display.size }}>📷</Text>
               <Text style={{ color: colorTokens.ink, fontFamily: fontFamilyTokens.brandSans, fontSize: typeScaleTokens.headline.size, fontWeight: "800", textAlign: "center" }}>
                 Snap it. Hoardr drafts the listing.
               </Text>
@@ -210,7 +210,7 @@ export default function GiveScreen() {
               ))}
               {photos.length < 4 ? (
                 <Pressable onPress={() => void addPhotos("library")} accessibilityRole="button" accessibilityLabel="Add another photo" style={{ width: 72, height: 72, borderRadius: radiusTokens.control, borderWidth: 1, borderStyle: "dashed", borderColor: colorTokens.borderStrong, alignItems: "center", justifyContent: "center" }}>
-                  <Text style={{ color: colorTokens.scanCyan, fontSize: 22 }}>+</Text>
+                  <Text style={{ color: colorTokens.scanCyan, fontSize: typeScaleTokens.headline.size }}>+</Text>
                 </Pressable>
               ) : null}
             </View>
