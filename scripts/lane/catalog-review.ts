@@ -7,6 +7,7 @@ import { buildListingState, listingStateForPrompt } from "../../packages/core/sr
 import { redactPii } from "../../packages/core/src/domains/supply/pii.js";
 import { JevJudgeModelPort, IMAGE_DELEGATED_SPINE_KEYS, TIER1_JEV_IMAGE_QUESTIONS, TIER1_JEV_QUESTIONS, TIER1_JEV_TASTE_QUESTIONS, type JevAnswer, type JevRawBattery } from "../../packages/core/src/ports/llm/jev-judge-model.js";
 import { produceLayerBClaims, reproduceLayerBClaims, type LayerBFlaggedClaim } from "../../packages/core/src/ports/llm/listing-producer.js";
+import { questionFlagKind } from "../evals/question-flags.js";
 import type { Tier1BatteryAnswers, Tier1BatteryInput } from "../../packages/core/src/ports/llm/judge-model-port.js";
 import { R2StoragePort } from "../../packages/core/src/ports/storage/r2.js";
 import { resolveAdminScriptLane } from "./script-lane.js";
@@ -444,25 +445,8 @@ function probBar(p: number, threshold: number, warnWhenAbove: boolean): string {
 
 /** Per-question health flag — the "is Jev actually answering this" signal.
  * Dead-zone nouls and flat distributions carry no information; flagged in the
- * worksheet so weak questions are visible at a glance. */
-function questionFlagKind(answer: JevAnswer | undefined): string | undefined {
-  if (!answer) return undefined;
-  if (answer.type === "refusal") return "refused";
-  if (answer.type === "boolean" && Math.abs(answer.probability - 0.5) < 0.15) return "dead zone";
-  // The model's own confidence (typesafe providerMetadata) is the calibrated
-  // signal; the top-2 margin is the fallback when confidence wasn't returned.
-  if ((answer.type === "choice" || answer.type === "score" || answer.type === "box") && answer.confidence !== undefined) {
-    if (answer.confidence < 0.5) return "low conf";
-    return undefined;
-  }
-  if ((answer.type === "choice" || answer.type === "score") && answer.probabilities) {
-    const probs = Object.values(answer.probabilities).sort((a, b) => b - a);
-    if (probs.length > 1 && probs[0]! - probs[1]! < 0.15) return "flat";
-    return "no conf";
-  }
-  if ((answer.type === "choice" || answer.type === "score") && !answer.probabilities) return "no dist";
-  return undefined;
-}
+ * worksheet so weak questions are visible at a glance. Kind logic is shared
+ * with scripts/evals/question-health.ts. */
 function questionFlag(answer: JevAnswer | undefined): string {
   const kind = questionFlagKind(answer);
   return kind ? `<span class="qflag${kind === "no conf" || kind === "no dist" ? " dim" : ""}">${escapeHtml(kind)}</span>` : "";
