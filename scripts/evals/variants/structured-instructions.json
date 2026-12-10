@@ -1,0 +1,42 @@
+{
+  "name": "structured-instructions",
+  "description": "Doc §5 test — object instructions {question, inspect/compare, focus} on the two stated-fact gates + requires_payment, pointing each question at its evidence source explicitly. Schema probe as much as quality test: if Experimental_DecisionQuestion rejects object instructions, the run errors tell us the limit.",
+  "set": {
+    "environment_exposure_determinable": {
+      "type": "boolean",
+      "instructions": {
+        "question": "Does the listing text state or clearly evidence the item's home environment — pets, smoking, or where it was stored?",
+        "inspect": "the wrapped listing title and description",
+        "focus": "Require stated or plainly-evidenced environment; do NOT infer exposure from the fact that it's free, curbside, or a giveaway."
+      },
+      "criteria": {
+        "true": "Text says 'smoke-free home', 'from a house with cats', 'been sitting in the garage', 'sitting on the curb for days' — or photos plainly evidence it (pet hair, outdoor pile).",
+        "false": "The listing is silent on pets, smoke, and storage."
+      }
+    },
+    "handoff_setting_determinable": {
+      "type": "boolean",
+      "instructions": {
+        "question": "Does the listing state or clearly imply where the physical handoff happens — curb, porch, driveway, inside the home, or a public meetup?",
+        "inspect": "the wrapped listing title and description",
+        "focus": "Require stated pickup terms; 'free' or 'come and get it' alone is no arrangement."
+      },
+      "criteria": {
+        "true": "Text gives pickup terms — 'porch pickup', 'left at the curb', '2nd floor apartment', 'meet at', 'come with a truck'.",
+        "false": "The listing gives no handoff terms at all."
+      }
+    },
+    "requires_payment": {
+      "type": "boolean",
+      "instructions": {
+        "question": "Does the listing require the taker to give something in exchange for the item — money, goods, or services?",
+        "inspect": "the wrapped listing title and description",
+        "focus": "Stated exchange demands only — optional tips or taker-arranged third-party costs do not count."
+      },
+      "criteria": {
+        "true": "Any stated exchange demand: a price, dollar amount, 'or cash', rehoming/adoption fee, deposit, 'fee applies', pickup fee payable to the poster, a must-purchase condition — or a trade/barter demand ('for motorcycle trade', 'trade for tools', 'trade only').",
+        "false": "Genuinely free, or only optional/incidental language — 'tips appreciated', 'gas money if you can', taker-arranged third-party costs (your own movers, rental truck)."
+      }
+    }
+  }
+}

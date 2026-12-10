@@ -2,6 +2,7 @@ import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 
 export function parseEnvFile(path) {
+  /** @type {Record<string, string>} */
   const values = {};
   if (!existsSync(path)) return values;
   for (const rawLine of readFileSync(path, "utf8").split(/\r?\n/)) {

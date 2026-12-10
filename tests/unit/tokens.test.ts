@@ -28,7 +28,15 @@ const allowMarker = "tokens:allow";
 // not product UI tokens. Keep this exemption caged to the machine directory and
 // its full-page collage stylesheet; page chrome, forms, copy, and product screens
 // still use brand tokens.
-const artworkExemptPrefixes = ["apps/web/src/components/machine/", "apps/web/src/app/(marketing)/marketing-v2.css"];
+// The OpenUI chat kit (model-composed cards for Scout) carries a deliberately
+// denser micro type/radius band (10–15px, radii 5/10/12) that has no stops in
+// typeScaleTokens/radiusTokens — exempted pending a design-system pass on that
+// scale rather than fake-mapped to wrong-sized tokens.
+const artworkExemptPrefixes = [
+  "apps/web/src/components/machine/",
+  "apps/web/src/app/(marketing)/marketing-v2.css",
+  "apps/mobile/src/lib/openui/"
+];
 
 const rules: { name: string; re: RegExp; hint: string }[] = [
   {
@@ -66,6 +74,11 @@ const rules: { name: string; re: RegExp; hint: string }[] = [
     name: "font-family-literal",
     re: /fontFamily:\s*"[^"]+"/,
     hint: "hardcoded font family — use fontFamilyTokens (Geist Mono for facts, never system monospace)"
+  },
+  {
+    name: "bg-colored-flex-root",
+    re: /styles\.flex,\s*\{\s*backgroundColor:\s*colorTokens\.background/,
+    hint: "bg-colored screen-root wrapper defeats RN view flattening and kills iOS nav-bar scroll tracking — the Stack contentStyle already paints this color (AGENTS.md Scars)"
   }
 ];
 
@@ -126,21 +139,10 @@ function contrastRatio(foregroundValue: string, backgroundValue: string) {
   return (lighter + 0.05) / (darker + 0.05);
 }
 
-const legacyMobileStaticColorTokenUsage = {
-  "apps/mobile/src/app/(authed)/(tabs)/(index,projects,inbox,settings)/exchange/[claimId].tsx": 87,
-  "apps/mobile/src/app/(authed)/(tabs)/(index,projects,inbox,settings)/post.tsx": 1,
-  "apps/mobile/src/app/(authed)/agent-keys.tsx": 43,
-  "apps/mobile/src/app/(authed)/(tabs)/(index,projects,inbox,settings)/scout.tsx": 56,
-  "apps/mobile/src/app/(guest)/listing/[id].tsx": 20,
-  "apps/mobile/src/app/(guest)/onboarding.tsx": 31,
-  "apps/mobile/src/app/(guest)/sign-in.tsx": 5,
-  "apps/mobile/src/components/auth-chooser.tsx": 11,
-  "apps/mobile/src/components/controls.tsx": 17,
-  "apps/mobile/src/components/native-empty-state.ios.tsx": 2,
-  "apps/mobile/src/components/native-empty-state.tsx": 2,
-  "apps/mobile/src/components/post-form.tsx": 2,
-  "apps/mobile/src/components/sign-in-form.ios.tsx": 6
-} as const;
+// All mobile files now consume useColorTokens() — the map is empty and acts as
+// a pure ratchet: any file that starts importing static colorTokens again is an
+// offender. Re-add an entry only as a documented grandfathered baseline.
+const legacyMobileStaticColorTokenUsage = {} as const;
 
 
 describe("design token discipline (DS-7)", () => {
@@ -194,7 +196,7 @@ describe("design token discipline (DS-7)", () => {
   });
 
   it("keeps brand and filled status colors fixed across schemes", () => {
-    for (const key of ["brandBlue", "brandPaper", "brandOrange", "keeperPink", "freeGreen", "scanCyan", "dangerRed"] as const) {
+    for (const key of ["brandBlue", "brandPaper", "brandOrange", "keeperPink", "freeGreen", "scanCyan", "dangerRed", "onFreeGreen", "onScanCyan"] as const) {
       expect(lightColorTokens[key]).toBe(darkColorTokens[key]);
     }
     expect(lightColorTokens.inkInverse).toBe("#000000");
@@ -230,7 +232,9 @@ describe("design token discipline (DS-7)", () => {
         [tokens.freeGreenText, tokens.background, 4.5],
         [tokens.scanCyanText, tokens.background, 4.5],
         [tokens.dangerRedText, tokens.background, 4.5],
-        [tokens.inkInverse, tokens.brandOrange, 4.5]
+        [tokens.inkInverse, tokens.brandOrange, 4.5],
+        [tokens.onFreeGreen, tokens.freeGreen, 4.5],
+        [tokens.onScanCyan, tokens.scanCyan, 4.5]
       ];
       for (const [foreground, background, minimum] of pairs) {
         expect(contrastRatio(foreground, background), `${foreground} on ${background}`).toBeGreaterThanOrEqual(minimum);

@@ -1,6 +1,55 @@
 import type { Listing, Match, Want, WantBundle } from "@hoardr/contracts";
 import type { HoardrDbClient } from "@hoardr/db/client";
-import type { DemandRepository, MatchWithContext, TasteProfileRow } from "@hoardr/core/domains/demand/service";
+import type { DemandRepository, MatchWithContext, TasteProfileRow, UserListingStateRow } from "@hoardr/core/domains/demand/service";
+
+type UserListingStateDbRow = {
+  user_id: string;
+  listing_id: string;
+  first_seen_at: Date | string;
+  last_seen_at: Date | string;
+  seen_count: number;
+  seen_ms: number;
+  opened_at: Date | string | null;
+  saved_at: Date | string | null;
+  unsaved_at: Date | string | null;
+  passed_at: Date | string | null;
+  pass_reason: UserListingStateRow["passReason"];
+  claimed_at: Date | string | null;
+  suppressed_at: Date | string | null;
+  suppressed_reason: string | null;
+  last_served_at: Date | string | null;
+  last_served_position: number | null;
+  last_served_lens: UserListingStateRow["lastServedLens"];
+  last_served_ranker: string | null;
+  wildcard_impressions: number;
+  wildcard_taps: number;
+};
+
+function asUserListingState(row: UserListingStateDbRow): UserListingStateRow {
+  const t = (value: Date | string | null): string | null => (value == null ? null : value instanceof Date ? value.toISOString() : new Date(value).toISOString());
+  return {
+    userId: row.user_id,
+    listingId: row.listing_id,
+    firstSeenAt: t(row.first_seen_at) ?? new Date().toISOString(),
+    lastSeenAt: t(row.last_seen_at) ?? new Date().toISOString(),
+    seenCount: row.seen_count,
+    seenMs: row.seen_ms,
+    openedAt: t(row.opened_at),
+    savedAt: t(row.saved_at),
+    unsavedAt: t(row.unsaved_at),
+    passedAt: t(row.passed_at),
+    passReason: row.pass_reason,
+    claimedAt: t(row.claimed_at),
+    suppressedAt: t(row.suppressed_at),
+    suppressedReason: row.suppressed_reason,
+    lastServedAt: t(row.last_served_at),
+    lastServedPosition: row.last_served_position,
+    lastServedLens: row.last_served_lens,
+    lastServedRanker: row.last_served_ranker,
+    wildcardImpressions: row.wildcard_impressions,
+    wildcardTaps: row.wildcard_taps
+  };
+}
 
 type WantBundleRow = {
   id: string;
@@ -316,6 +365,58 @@ export class SqlDemandRepository implements DemandRepository {
         updated_signal_cursor = excluded.updated_signal_cursor,
         updated_at = excluded.updated_at
     `;
+  }
+
+  async getUserListingState(userId: string, listingId: string): Promise<UserListingStateRow | undefined> {
+    const rows = await this.sql<UserListingStateDbRow[]>`
+      select * from user_listing_state where user_id = ${userId} and listing_id = ${listingId} limit 1
+    `;
+    return rows[0] ? asUserListingState(rows[0]) : undefined;
+  }
+
+  async upsertUserListingState(row: UserListingStateRow): Promise<void> {
+    await this.sql`
+      insert into user_listing_state (
+        user_id, listing_id, first_seen_at, last_seen_at, seen_count, seen_ms,
+        opened_at, saved_at, unsaved_at, passed_at, pass_reason, claimed_at,
+        suppressed_at, suppressed_reason,
+        last_served_at, last_served_position, last_served_lens, last_served_ranker,
+        wildcard_impressions, wildcard_taps
+      ) values (
+        ${row.userId}, ${row.listingId}, ${row.firstSeenAt}, ${row.lastSeenAt}, ${row.seenCount}, ${row.seenMs},
+        ${row.openedAt}, ${row.savedAt}, ${row.unsavedAt}, ${row.passedAt}, ${row.passReason}, ${row.claimedAt},
+        ${row.suppressedAt}, ${row.suppressedReason},
+        ${row.lastServedAt}, ${row.lastServedPosition}, ${row.lastServedLens}, ${row.lastServedRanker},
+        ${row.wildcardImpressions}, ${row.wildcardTaps}
+      )
+      on conflict (user_id, listing_id) do update set
+        first_seen_at = excluded.first_seen_at,
+        last_seen_at = excluded.last_seen_at,
+        seen_count = excluded.seen_count,
+        seen_ms = excluded.seen_ms,
+        opened_at = excluded.opened_at,
+        saved_at = excluded.saved_at,
+        unsaved_at = excluded.unsaved_at,
+        passed_at = excluded.passed_at,
+        pass_reason = excluded.pass_reason,
+        claimed_at = excluded.claimed_at,
+        suppressed_at = excluded.suppressed_at,
+        suppressed_reason = excluded.suppressed_reason,
+        last_served_at = excluded.last_served_at,
+        last_served_position = excluded.last_served_position,
+        last_served_lens = excluded.last_served_lens,
+        last_served_ranker = excluded.last_served_ranker,
+        wildcard_impressions = excluded.wildcard_impressions,
+        wildcard_taps = excluded.wildcard_taps
+    `;
+  }
+
+  async listUserListingStatesForUser(userId: string, limit: number): Promise<UserListingStateRow[]> {
+    const rows = await this.sql<UserListingStateDbRow[]>`
+      select * from user_listing_state where user_id = ${userId}
+      order by last_seen_at desc limit ${limit}
+    `;
+    return rows.map(asUserListingState);
   }
 
   async insertWantBundle(bundle: WantBundle): Promise<void> {

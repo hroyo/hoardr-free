@@ -1,0 +1,64 @@
+{
+  "name": "combined-c",
+  "description": "combined-a plus STRICT stated-evidence nouls on the two stated-fact dims (handoff_setting, environment_exposure) — the F4 production fix. Measured solo it read flags +9/gatedOff +1, but that is largely a scoreboard artifact: the harness asks gated choices unconditionally, so a decisively-closed gate still leaves the choice's low-conf answer in the flag count. In production mapAnswers suppresses the dim. This run prices the correctness-vs-score trade-off on top of the winners.",
+  "drop": [
+    "aesthetic_style_determinable",
+    "craft_tier_determinable",
+    "color_palette_determinable",
+    "surface_finish_determinable",
+    "silhouette_determinable",
+    "room_context_determinable",
+    "disassembles_determinable",
+    "fragility_determinable",
+    "setup_hidden_cost_determinable",
+    "exchange_kind"
+  ],
+  "set": {
+    "setup_hidden_cost": {
+      "type": "choice",
+      "instructions": "What setup work or hidden cost does the offered item carry? Judge only positive evidence — a part visibly missing or stated needed, not hypothetical wear.",
+      "criteria": {
+        "plug_and_play": "Ready to use as-is — set it down, plug it in, done.",
+        "heavy_assembly": "Significant assembly — flatpack build, missing instructions possible.",
+        "wall_mount_or_drill": "Needs mounting or drilling — shelves, TVs, curtain hardware.",
+        "hardwired_or_plumbed": "Electrical or plumbing work — light fixtures, dishwashers, hardwired appliances.",
+        "needs_part_or_consumable": "A required part is VISIBLY missing or the listing STATES one is needed — 'no charger', 'needs a mattress', 'missing the remote'. Not hypothetical: ordinary wear or 'might need cleaning' is plug_and_play."
+      }
+    },
+    "cleanability": {
+      "type": "score",
+      "instructions": "How hard is this item to clean or sanitize before use? Judge the surface or cover the taker would actually handle — a wipeable waterproof cover is easy even on a mattress; bare foam or fabric is not.",
+      "criteria": [
+        "hard to sanitize — porous absorbent material with no removable washable cover: bare foam, mattresses, pillows, upholstered fabric, cardboard/paper, unfinished wood; or visibly soiled",
+        "spot or steam clean — fixed upholstery, rugs, padded surfaces you can only treat in place",
+        "machine washable — removable fabric covers, slipcovers, linens, clothing",
+        "wipe or dishwasher — non-porous surface: metal, glass, ceramic, sealed wood, plastic, wipeable/waterproof covers; a 2-minute wipe"
+      ]
+    },
+    "disassembles": {
+      "type": "choice",
+      "instructions": "Could one person break this down small enough to carry/transport? For items that are already one small piece, pick one_piece.",
+      "criteria": {
+        "one_piece": "Already a single small piece — was never assembled or is small enough as-is (mattress, canisters, cookware, decor).",
+        "yes_easy": "Breaks down with basic tools — removable legs, IKEA-style bolts, folds flat.",
+        "no_rigid": "One large rigid piece that won't come apart — welded, solid, big enough to need a vehicle as-is."
+      }
+    },
+    "environment_exposure_determinable": {
+      "type": "boolean",
+      "instructions": "The listing explicitly states or clearly evidences the item's home environment — pets, smoking, or where it was stored.",
+      "criteria": {
+        "true": "Text says 'smoke-free home', 'from a house with cats', 'been sitting in the garage', 'sitting on the curb for days' — or photos plainly evidence it (pet hair, outdoor pile).",
+        "false": "The listing is silent on pets, smoke, and storage. Do NOT infer exposure from the fact that it's free, curbside, or a giveaway."
+      }
+    },
+    "handoff_setting_determinable": {
+      "type": "boolean",
+      "instructions": "The listing states or clearly implies where the physical handoff happens — curb, porch, driveway, inside the home, or a public meetup.",
+      "criteria": {
+        "true": "Text gives pickup terms — 'porch pickup', 'left at the curb', '2nd floor apartment', 'meet at', 'come with a truck'.",
+        "false": "The listing gives no handoff terms at all — 'free', 'come and get it', or silent on pickup logistics."
+      }
+    }
+  }
+}

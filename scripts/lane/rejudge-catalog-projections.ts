@@ -12,6 +12,8 @@ const explicitListingIds = args.filter((arg) => arg.startsWith("--listing=")).ma
 const concurrencyArg = args.find((arg) => arg.startsWith("--concurrency="));
 const concurrency = Math.max(1, Math.min(10, Number(concurrencyArg?.slice("--concurrency=".length) ?? 4)));
 if (!Number.isFinite(concurrency)) throw new Error("--concurrency must be a finite number.");
+const nonceArg = args.find((arg) => arg.startsWith("--nonce="));
+const nonce = nonceArg?.slice("--nonce=".length) ?? "";
 
 const connectionString = values.DATABASE_URL_DIRECT;
 const apiBaseUrl = values.API_BASE_URL?.replace(/\/$/, "");
@@ -69,10 +71,10 @@ try {
     const errors: Array<Record<string, unknown>> = [];
     const queue = [...listings];
     async function worker(): Promise<void> {
-      for (;;) {
+      for (; ;) {
         const row = queue.shift();
         if (!row) return;
-        const idempotencyKey = `catalog-projection-backfill-${lane}-${policy.id}-${row.id}`;
+        const idempotencyKey = `catalog-projection-backfill-${lane}-${policy.id}-${row.id}${nonce ? `-${nonce}` : ""}`;
         try {
           const response = await fetch(`${apiBaseUrl}/v1/judge/commands/judge-listing`, {
             method: "POST",
@@ -81,7 +83,7 @@ try {
               "content-type": "application/json",
               "idempotency-key": idempotencyKey
             },
-            body: JSON.stringify({ listingId: row.id }),
+            body: JSON.stringify({ listingId: row.id, recompute: true }),
             signal: AbortSignal.timeout(180_000)
           });
           const body = await response.json().catch(() => ({})) as Record<string, unknown>;

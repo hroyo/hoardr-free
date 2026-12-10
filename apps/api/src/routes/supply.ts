@@ -24,14 +24,22 @@ import {
   parseJudgePolicyConfigJson,
   sqlExecutorFromRepository,
   JevJudgeModelPort,
+  ReasonerJudgeModelPort,
   generateListingCopy,
   type IngestExternalListingsResult,
+  rankFeed,
+  composeShelves,
+  type FeedCandidate,
+  type FeedListingState,
+  type FeedProfileSlice,
+  type RankedRow,
   type JudgePolicyConfig,
   type PrecomputedTier1,
   type SupplyAutomationConfig
 } from "@hoardr/core";
 import type { ListingPhoto } from "@hoardr/core";
 import { SqlSupplyRepository } from "../realtime/sql-supply-repository.js";
+import { SqlDemandRepository } from "../realtime/sql-demand-repository.js";
 import { processListingImage } from "../realtime/image-processor.js";
 import type { AuthVariables } from "../middleware/auth.js";
 import type { TraceVariables } from "../middleware/trace.js";
@@ -154,6 +162,53 @@ async function photosByListingId(listingIds: string[]): Promise<Map<string, Arra
 
 function withPhotos<T extends { id: string }>(listing: T, grouped: Map<string, Array<Record<string, unknown>>>): T & { photos: Array<Record<string, unknown>> } {
   return { ...listing, photos: grouped.get(listing.id) ?? [] };
+}
+
+/** Tier-1.5 desire profiles for feed hydration — one batched query, keyed by
+ * listing id. Listings the sweep hasn't scored yet (or curb-alert mystery
+ * piles, which are deliberately excluded) simply have no entry. */
+async function desireProfilesForListings(listingIds: string[]): Promise<Map<string, Record<string, unknown>>> {
+  const result = new Map<string, Record<string, unknown>>();
+  if (listingIds.length === 0) return result;
+  const rows = await getApiServices().client.sql<Array<{ id: string; desire_profile: Record<string, unknown> | string | null }>>`
+    select id, desire_profile from listings
+    where id = any(${listingIds}) and desire_profile is not null
+  `;
+  for (const row of rows) {
+    const profile = typeof row.desire_profile === "string"
+      ? JSON.parse(row.desire_profile) as Record<string, unknown>
+      : row.desire_profile;
+    if (profile) result.set(row.id, profile);
+  }
+  return result;
+}
+
+/** Full GIN attrs for feed hydration — one batched query keyed by listing id.
+ * Powers the `lacks` chip (attrs.requires), the strictness dial's countable
+ * surface, and for_you ranking inputs (plan 21 Slice 3). */
+async function attrsForListings(listingIds: string[]): Promise<Map<string, Record<string, unknown>>> {
+  const result = new Map<string, Record<string, unknown>>();
+  if (listingIds.length === 0) return result;
+  const rows = await getApiServices().client.sql<Array<{ id: string; attrs: Record<string, unknown> | null }>>`
+    select id, attrs from listings
+    where id = any(${listingIds}) and attrs is not null
+  `;
+  for (const row of rows) {
+    if (row.attrs && typeof row.attrs === "object") result.set(row.id, row.attrs);
+  }
+  return result;
+}
+
+/** Verified requirement tags — derived from the attrs map (requires
+ * sub-object the sweep route writes post-Jev-verification). */
+async function requiresForListings(listingIds: string[]): Promise<Map<string, Record<string, number>>> {
+  const attrs = await attrsForListings(listingIds);
+  const result = new Map<string, Record<string, number>>();
+  for (const [id, map] of attrs) {
+    const requires = map["requires"] as Record<string, number> | undefined;
+    if (requires && typeof requires === "object") result.set(id, requires);
+  }
+  return result;
 }
 
 function automationConfig(): SupplyAutomationConfig {
@@ -785,7 +840,14 @@ export const supplyRoutes = new Hono<{ Variables: Variables }>()
     const latitudeParam = c.req.query("latitude");
     const longitudeParam = c.req.query("longitude");
     const maxDistanceKmParam = c.req.query("maxDistanceKm");
-    const hasBrowseFilters = Boolean(lens || categoryGroup || canonicalCategory || material || maxSizeClass || maxDistanceKmParam);
+    const desireLensParam = c.req.query("desireLens");
+    const desireLens = desireLensParam && ["deals", "brands", "fixers", "weird"].includes(desireLensParam)
+      ? desireLensParam as "deals" | "brands" | "fixers" | "weird"
+      : undefined;
+    // Slice 4 — layout=shelves composes the sectioned front page over the
+    // same keeper pool; it needs a wider pool than a flat page does.
+    const layout = c.req.query("layout");
+    const hasBrowseFilters = Boolean(lens || categoryGroup || canonicalCategory || material || maxSizeClass || maxDistanceKmParam || desireLens || layout);
     if (hasBrowseFilters && !query) {
       const services = getApiServices();
       const browseInput = {
@@ -793,12 +855,13 @@ export const supplyRoutes = new Hono<{ Variables: Variables }>()
         ...(categoryGroup ? { categoryPrefix: categoryGroup } : {}),
         ...(material ? { material } : {}),
         ...(maxSizeClass ? { maxSizeClass } : {}),
+        ...(desireLens ? { desireLens } : {}),
         ...(latitudeParam && longitudeParam ? { latitude: Number(latitudeParam), longitude: Number(longitudeParam) } : {}),
         ...(maxDistanceKmParam ? { maxDistanceKm: Number(maxDistanceKmParam) } : {})
       };
       const sql = sqlExecutorFromRepository(new SqlSupplyRepository(services.client));
       if (!sql) return c.json({ type: "internal", message: "Browse requires the SQL-backed repository." }, 500);
-      const items = await browseLocalInventory(sql, browseInput, limit);
+      const items = await browseLocalInventory(sql, browseInput, layout === "shelves" ? Math.min(300, Math.max(limit, 150)) : limit);
       // Hydrate full public listings so the mobile feed keeps its existing
       // card shape; order follows the read model (newest first).
       const hydrated: Array<Record<string, unknown>> = [];
@@ -809,16 +872,86 @@ export const supplyRoutes = new Hono<{ Variables: Variables }>()
           ...publicListing(listing),
           distanceMeters: item.distanceMeters ?? undefined,
           conditionGrade: item.conditionGrade,
-          catalogProjection: item.catalogProjection ?? undefined
+          catalogProjection: item.catalogProjection ?? undefined,
+          ...(item.desire ? { desire: item.desire } : {})
         });
       }
-      const grouped = await photosByListingId(hydrated.map((listing) => listing.id as string));
-      const withPhotoMetadata = hydrated.map((listing) => withPhotos(listing as { id: string } & Record<string, unknown>, grouped));
-      return c.json({ listings: withPhotoMetadata, count: withPhotoMetadata.length, lens: lens ?? "fresh" }, 200);
+      const ids = hydrated.map((listing) => listing.id as string);
+      const attrsById = await attrsForListings(ids);
+
+      // for_you (plan 21 Slice 3): the live ranker — profile + milestone
+      // state hydrate, rankFeed orders, per-item reasons ride the response.
+      // Cold start falls back to universal order by construction.
+      let rankedById: Map<string, RankedRow> | undefined;
+      let rankerVersion: string | undefined;
+      if (lens === "for_you") {
+        const principal = c.get("principal");
+        const feedUser = principal.actorType === "human" ? principal.actorId : principal.onBehalfOfUserId;
+        if (!feedUser) return c.json({ type: "untrusted_sender", message: "The for_you lens requires a human session or delegated agent." }, 403);
+        const demand = new SqlDemandRepository(services.client);
+        const [profileRow, stateRows] = await Promise.all([
+          demand.getTasteProfile(feedUser),
+          demand.listUserListingStatesForUser(feedUser, 500)
+        ]);
+        const states = new Map<string, FeedListingState>(
+          stateRows.map((row) => [row.listingId, {
+            seenCount: row.seenCount, seenMs: row.seenMs,
+            openedAt: row.openedAt, savedAt: row.savedAt, passedAt: row.passedAt,
+            claimedAt: row.claimedAt, suppressedAt: row.suppressedAt
+          }])
+        );
+        const profile: FeedProfileSlice = {
+          tagWeights: (profileRow?.tagWeightsJson ?? {}) as FeedProfileSlice["tagWeights"],
+          physics: (profileRow?.physicsJson ?? {}) as Record<string, unknown>
+        };
+        const candidates: FeedCandidate[] = hydrated.map((listing) => ({
+          listingId: listing.id as string,
+          createdAt: String(listing.createdAt ?? new Date().toISOString()),
+          distanceMeters: listing.distanceMeters as number | undefined,
+          attrs: attrsById.get(listing.id as string) ?? {}
+        }));
+        const result = rankFeed(candidates, profile, states, { userId: feedUser, now: new Date() });
+        rankerVersion = result.rankerVersion;
+        rankedById = new Map(result.rows.map((row) => [row.listingId, row]));
+      }
+
+      const grouped = await photosByListingId(ids);
+      const withPhotoMetadata = hydrated.map((listing) => {
+        const id = listing.id as string;
+        const requires = attrsById.get(id)?.["requires"] as Record<string, number> | undefined;
+        const rank = rankedById?.get(id);
+        return {
+          ...withPhotos(listing as { id: string } & Record<string, unknown>, grouped),
+          ...(requires ? { requires } : {}),
+          ...(rank ? { feedRank: { score: rank.score, reasons: rank.reasons, wildcard: rank.wildcard, wildcardControl: rank.wildcardControl } } : {})
+        };
+      });
+      if (rankedById) withPhotoMetadata.sort((a, b) => (rankedById.get(a.id as string)!.order) - (rankedById.get(b.id as string)!.order));
+      // Slice 4 — the composed front page: named shelves claim the pool first
+      // (hide-when-empty, first-match wins), `listings` stays the leftover
+      // chronicle so flat-list clients degrade gracefully.
+      if (layout === "shelves") {
+        const { shelves, chronicle } = composeShelves(withPhotoMetadata as Array<{ id: string; createdAt?: unknown; desire?: Record<string, unknown> }>);
+        return c.json({
+          layout: "shelves",
+          listings: chronicle,
+          shelves: shelves.map((shelf) => ({ id: shelf.id, title: shelf.title, items: shelf.items })),
+          count: chronicle.length,
+          lens: lens ?? "fresh",
+          ...(rankerVersion ? { rankerVersion } : {})
+        }, 200);
+      }
+      return c.json({ listings: withPhotoMetadata, count: withPhotoMetadata.length, lens: lens ?? "fresh", ...(rankerVersion ? { rankerVersion } : {}) }, 200);
     }
     const listings = await getApiServices().supply.searchListings({ ...(query ? { query } : {}), limit });
     const grouped = await photosByListingId(listings.map((listing) => listing.id));
-    const withPhotoMetadata = listings.map((listing) => withPhotos(publicListing(listing), grouped));
+    const desireById = await desireProfilesForListings(listings.map((listing) => listing.id));
+    const requiresById = await requiresForListings(listings.map((listing) => listing.id));
+    const withPhotoMetadata = listings.map((listing) => ({
+      ...withPhotos(publicListing(listing), grouped),
+      ...(desireById.has(listing.id) ? { desire: desireById.get(listing.id) } : {}),
+      ...(requiresById.has(listing.id) ? { requires: requiresById.get(listing.id) } : {})
+    }));
     return c.json({ listings: withPhotoMetadata, count: withPhotoMetadata.length }, 200);
   })
   .get("/public/listings/:id", async (c) => {
@@ -831,6 +964,7 @@ export const supplyRoutes = new Hono<{ Variables: Variables }>()
     const withPhotoMetadata = withPhotos(redacted, grouped);
     const verdicts = await latestVerdictsForListings(getApiServices().client, [listing.id]);
     const verdict = verdicts.get(listing.id);
+    const desire = (await desireProfilesForListings([listing.id])).get(listing.id);
     const attributes = listing.attributesJson as Record<string, unknown>;
     const sourceKind = typeof attributes.sourceKind === "string" ? attributes.sourceKind : undefined;
     const external = sourceKind && sourceKind !== "first_party"
@@ -860,6 +994,7 @@ export const supplyRoutes = new Hono<{ Variables: Variables }>()
             conditionGrade: verdict.conditionGrade,
           }
         } : {}),
+        ...(desire ? { desire } : {}),
         ...(external ? { external } : {})
       }
     }, 200);
@@ -919,7 +1054,126 @@ export const supplyRoutes = new Hono<{ Variables: Variables }>()
     const listing = await getApiServices().supply.getListing(c.req.param("id"));
     if (!listing || !publiclyVisible(listing)) return c.json({ type: "domain", code: "LISTING_GONE", message: "Listing not found." }, 404);
     const grouped = await photosByListingId([listing.id]);
-    return c.json({ listing: withPhotos(publicListing(listing), grouped) }, 200);
+    // Judge-projected catalog facets (listings.attrs) — the surface the
+    // dig-deeper affordance and future badges read. Not part of the Listing
+    // contract, so the detail route joins it explicitly.
+    const attrRows = await getApiServices().client.sql<Array<{ attrs: Record<string, unknown> }>>`
+      select attrs from listings where id = ${listing.id} limit 1
+    `;
+    const response: Record<string, unknown> = { listing: withPhotos(publicListing(listing), grouped), attrs: attrRows[0]?.attrs ?? {} };
+    // ?debug=1 — founder verification surface: the full classification record
+    // (verdict + battery receipt + Curator profile + raw attrs). Opt-in so
+    // normal detail fetches don't carry receipt-sized payloads.
+    if (c.req.query("debug") === "1" || c.req.query("debug") === "true") {
+      const latest = await new SqlJudgeRepository(getApiServices().client).latestVerdictForListing(listing.id);
+      const desire = (await desireProfilesForListings([listing.id])).get(listing.id);
+      response.debug = {
+        verdict: latest
+          ? {
+            verdict: latest.verdict,
+            confidence: latest.confidence,
+            conditionGrade: latest.conditionGrade,
+            scamRisk: latest.scamRisk,
+            policyVersionId: latest.policyVersionId,
+            worthExplanation: latest.worthExplanation,
+            modelCostMicros: latest.modelCostMicros,
+            createdAt: latest.createdAt,
+            structuredAttributesJson: latest.structuredAttributesJson,
+            ...(latest.receipt
+              ? {
+                receipt: {
+                  typedAnswersJson: latest.receipt.typedAnswersJson,
+                  deterministicChecks: latest.receipt.deterministicChecks,
+                  vetoReasons: latest.receipt.vetoReasons,
+                  evidenceRefs: latest.receipt.evidenceRefs
+                }
+              }
+              : {})
+          }
+          : undefined,
+        ...(desire ? { desire } : {}),
+        requires: (attrRows[0]?.attrs as Record<string, unknown> | undefined)?.["requires"],
+        attributesJson: listing.attributesJson
+      };
+    }
+    return c.json(response, 200);
+  })
+  // Dig-deeper (JEV audit §6 — pull-escalation): a user-triggered reasoner
+  // pass on an already-judged listing. The battery's blind spots
+  // (evidence.infoGaps) are facts only the giver knows, so the reasoner's
+  // product is the questions to ask — never a re-measurement. Priors are
+  // restricted to flagged low-confidence fields (audit G9): full-distribution
+  // priors made the reasoner parrot the previous verdict; flagged-only
+  // priors keep its judgment independent.
+  .post("/listings/:id/dig-deeper", async (c) => {
+    if (!hasScope(c, "supply:read")) return forbidden(c, "supply:read");
+    const services = getApiServices();
+    const listing = await services.supply.getListing(c.req.param("id"));
+    if (!listing || !publiclyVisible(listing)) return c.json({ type: "domain", code: "LISTING_GONE", message: "Listing not found." }, 404);
+
+    // Spend guardrail — same daily breaker the ingest pre-compute honors.
+    const policies = await services.judge.listPolicies("judge");
+    const promoted = policies.filter((policy) => policy.status === "PROMOTED");
+    if (promoted.length === 1) {
+      const parsedConfig = parseJudgePolicyConfigJson(promoted[0]!.configJson);
+      if (!("error" in parsedConfig)) {
+        const dayStart = new Date();
+        dayStart.setUTCHours(0, 0, 0, 0);
+        const spent = await new SqlJudgeRepository(services.client).modelCostMicrosSince(dayStart.toISOString());
+        if (spent >= parsedConfig.config.maxModelCostMicrosPerDay) {
+          return c.json({ type: "domain", code: "MODEL_BUDGET_EXHAUSTED", message: "Model spend is capped for today — try again tomorrow." }, 429);
+        }
+      }
+    }
+
+    // Priors from the stored receipt: jevRaw carries per-question
+    // distributions with confidence — flagged fields (< 0.5) are the only
+    // priors worth sending (G9).
+    const latest = await new SqlJudgeRepository(services.client).latestVerdictForListing(listing.id);
+    const typed = latest?.receipt?.typedAnswersJson;
+    const jevRaw = (typed?.["jevRaw"] ?? typed?.["escalationRaw"]) as
+      { answers?: Record<string, { confidence?: number }>; imageAnswers?: Record<string, { confidence?: number }>; subcategoryAnswers?: Record<string, { confidence?: number }> } | undefined;
+    const flaggedOnly = (group: Record<string, { confidence?: number }> | undefined) =>
+      Object.fromEntries(Object.entries(group ?? {}).filter(([, answer]) => (answer?.confidence ?? 1) < 0.5));
+    const priorRaw = jevRaw
+      ? { ...flaggedOnly(jevRaw.answers), ...flaggedOnly(jevRaw.imageAnswers), ...flaggedOnly(jevRaw.subcategoryAnswers) }
+      : undefined;
+    const attrs = latest?.structuredAttributesJson;
+    const infoGaps = (attrs?.["evidence"] as { infoGaps?: string[] } | undefined)?.infoGaps ?? [];
+    const priorAnswers = {
+      itemType: (attrs?.["catalogExtraction"] as { itemType?: string } | undefined)?.itemType,
+      conditionGrade: latest?.conditionGrade,
+      infoGaps
+    };
+
+    const tier0 = deterministicTypedAnswers(listing);
+    const imagesFor = modelImagesProviderFor(new SqlSupplyRepository(services.client), services.storage);
+    const modelImages = await imagesFor(listing).catch(() => undefined);
+    const result = await new ReasonerJudgeModelPort().runTier1Battery({
+      listingId: listing.id,
+      title: listing.title,
+      description: listing.description,
+      category: listing.category,
+      ...(listing.neighborhood ? { neighborhood: listing.neighborhood } : {}),
+      pricingMode: listing.pricingMode,
+      askPriceCents: listing.askPriceCents,
+      hasPhotoEvidence: tier0.hasPhotoEvidence,
+      photoCount: listing.imageKeys.length,
+      ...(modelImages?.length ? { modelImages } : {}),
+      listingState: listingStateForPrompt(buildListingState(listing, tier0)),
+      escalation: {
+        failedGates: [],
+        ...(priorRaw && Object.keys(priorRaw).length > 0 ? { priorRaw } : {}),
+        priorAnswers
+      }
+    });
+    const unknownsToAskGiver = (result.raw as { unknownsToAskGiver?: string[] } | undefined)?.unknownsToAskGiver ?? [];
+    return c.json({
+      unknownsToAskGiver,
+      notes: result.answers.notes ?? "",
+      infoGaps,
+      usage: { model: result.usage.model, costMicros: result.usage.costMicros }
+    }, 200);
   })
   // Plan 19 Slice 2 — snap-to-give drafting. Unattached uploaded photos plus
   // an optional note run through the same tier-1 JEV battery the judge uses,

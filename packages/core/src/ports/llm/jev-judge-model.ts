@@ -24,8 +24,9 @@ import {
   type Tier1BatteryUsage,
   type Tier1CatalogExtraction
 } from "./judge-model-port.js";
+import { MODEL_ROLES } from "./models.js";
 
-export const JEV_JUDGE_MODEL = "typesafe-ai/jev-1.14.0";
+export const JEV_JUDGE_MODEL = MODEL_ROLES.jevBattery.model;
 
 export type JevJudgeModelOptions = {
   /** Decision model — pinned version, never jev-latest. */
@@ -58,6 +59,21 @@ const LOW_CONFIDENCE = 0.5;
  * attrs as fact. */
 const CHOICE_P_FLOOR = 0.5;
 
+/** Undisclosed-wear floor: text-minus-photo condition gap that counts as the
+ * seller underselling the damage. E[score] jitter runs ~±0.3, so the floor
+ * sits above noise but below a full grade level. */
+const WEAR_GAP_FLOOR = 0.75;
+
+/** Runner-up canonical-category mass that earns a secondaryKinds slot —
+ * below this the argmax distribution is just noise (a 0.06 appliance tail on
+ * a seating pick carries no retrieval value). */
+const SECONDARY_KIND_FLOOR = 0.2;
+
+/** Dependency-class floor: a utility_dependent noul below 0.7 is a "maybe
+ * needs a parent object" — consumers demote in the band but the class label
+ * only lands on the confident side (TypeSafe 0.7/0.3 noul banding). */
+const DEPENDENCY_CLASS_FLOOR = 0.7;
+
 /** experimental_decide throws the whole batch away on the first refusal —
  * recovery re-asks the remaining questions. Bounded so a pathological input
  * can't spin spend; each round drops the newly refused ids. */
@@ -71,20 +87,26 @@ const MAX_REFUSAL_ROUNDS = 3;
  * carries their pixel axes (`photo_item_kind`, `photo_item_condition`) and
  * the merge rules mediate between the two channels. */
 export const IMAGE_DELEGATED_SPINE_KEYS = new Set([
-  "size_determinable", "material_identifiable", "quantity_determinable", "weight_estimable",
+  "material_identifiable",
   "size_class", "material", "quantity_shape", "weight_class",
-  "cleanability", "renovation_effort",
-  // Layer-A taste spine — visual dims (style/color/silhouette are pixel
-  // questions; text is their fallback channel).
-  "aesthetic_style_determinable", "aesthetic_style",
-  "craft_tier_determinable", "craft_tier",
-  "color_palette_determinable", "color_palette",
-  "surface_finish_determinable", "surface_finish",
-  "silhouette_determinable", "silhouette",
-  "room_context_determinable", "room_context",
-  "disassembles_determinable", "disassembles",
-  "fragility_determinable", "fragility",
-  "setup_hidden_cost_determinable", "setup_hidden_cost"
+  "cleanability", "cosmetic_effort", "is_mechanical_or_powered",
+  // Layer-A taste spine — the surviving visual dims. aesthetic_style,
+  // craft_tier, color_palette, surface_finish, silhouette, disassembles and
+  // photo_quality were dropped (SERENDIPITY_DESIRE_PIPELINE_PLAN_V2 §1):
+  // 32.2% of ALL battery flags across the 411-listing live audit for zero
+  // verdict consumers, with craft_tier/aesthetic_style modal-collapsed —
+  // the Batch Vision-LLM Taste Curator owns the entire desire layer now.
+  "room_context",
+  "fragility",
+  "setup_hidden_cost",
+  // Outdoor placement + audience nouls read the pixels when photos exist;
+  // text is their fallback channel ('sitting on the curb', 'kids bike').
+  "item_outdoors",
+  "audience_infant_child", "audience_collector", "audience_professional",
+  "audience_senior", "audience_teen", "audience_pet",
+  // Ownership-dependency nouls — a photo of hearth tools or a filter
+  // cartridge settles the parent-object question faster than text.
+  "utility_dependent", "consumable_supply"
 ]);
 
 /** Raw battery output — per-question answers exactly as the decision model
@@ -114,7 +136,7 @@ const choice = (options: readonly string[], instructions: string, descriptions?:
 });
 
 type NoulCriteria = { true?: string | Readonly<Record<string, unknown>>; false?: string | Readonly<Record<string, unknown>> };
-const noul = (instructions: string, criteria?: NoulCriteria): Experimental_DecisionQuestion => ({
+const noul = (instructions: NonNullable<Experimental_DecisionQuestion["instructions"]>, criteria?: NoulCriteria): Experimental_DecisionQuestion => ({
   type: "boolean",
   instructions,
   ...(criteria ? { criteria: criteria as { true?: string | null; false?: string | null } } : {})
@@ -151,7 +173,8 @@ const ITEM_KIND_DESCRIPTIONS: Record<string, string> = {
   baby_kids: "Children's items — children: gear (stroller, car seat, high chair), toys, clothing_lot.",
   outdoor: "Yard, garage, and outdoor items — children: bike, garden, sports, patio, tools. Not indoor furniture.",
   home_goods: "Household goods — children: decor, kitchenware, bedding, lamp, rug. Not furniture or appliances.",
-  materials: "Raw supplies rather than finished goods — children: moving_boxes, lumber, soil, scrap, fixtures."
+  materials: "Raw supplies rather than finished goods — children: moving_boxes, lumber, soil, scrap, fixtures.",
+  plants_garden: "Living plants and propagation stock — children: houseplant (potted indoor plants, succulents), outdoor_plant (garden/landscape plants, shrubs, trees, starts), seeds_cuttings (seeds, bulbs, cuttings), other. Not garden tools/equipment (outdoor) or food."
 };
 
 const MATERIAL_DESCRIPTIONS: Record<string, string> = {
@@ -211,7 +234,7 @@ const SUBTYPE_DESCRIPTIONS: Record<string, string> = {
   toys: "Playthings, games, puzzles.",
   clothing_lot: "Kids' clothes/shoes batch.",
   bike: "Bicycle or bike accessories.",
-  garden: "Plants, planters, pots, hoses.",
+  garden: "Garden supplies and equipment — planters, pots, hoses, soil tools. Living plants themselves belong to plants_garden.",
   sports: "Exercise or sporting equipment.",
   patio: "Outdoor furniture — chairs, table, umbrella.",
   tools: "Power, hand, or yard tools; hardware.",
@@ -225,6 +248,9 @@ const SUBTYPE_DESCRIPTIONS: Record<string, string> = {
   soil: "Dirt, mulch, gravel, compost.",
   scrap: "Metal or parts valued for salvage.",
   fixtures: "Installed-hardware leftovers — sinks, faucets, doors, tiles.",
+  houseplant: "Potted indoor plants — succulents, monstera, snake plants, cuttings in pots.",
+  outdoor_plant: "Garden or landscape plants — shrubs, trees, seedlings and starts for the yard.",
+  seeds_cuttings: "Propagation material — seeds, bulbs, cuttings, plant starts.",
   other: "A real identifiable member of the branch outside the listed leaves."
 };
 
@@ -266,17 +292,29 @@ export const TIER1_JEV_QUESTIONS = {
     true: "A live creature changes hands — pet, livestock, aquarium fish, insect colonies.",
     false: "Pet supplies, taxidermy, plants, or animal-themed objects."
   }),
-  requires_payment: noul("The listing requires the taker to give something in exchange for the item — money, goods, or services.", {
+  // Stated-fact noul (JEV 2026-12-12 corpus edge case): the "Free. Free"
+  // expired-pantry box — text read "past the expiration date" and the only
+  // channel that could know it was text (sealed packaging looks identical
+  // expired). Emits into junkSignals → concern gate holds, never a silent
+  // veto: 'expired' phrasing false-fires on documents ("warranty expired"),
+  // so hold-for-review is the right consequence.
+  past_usable_life: noul("The listing states the offered goods are expired, spoiled, dead, or otherwise past their usable life.", {
+    true: "An explicit end-of-life statement about the goods themselves — 'past the expiration date', 'expired', 'spoiled', 'moldy', 'dead plants', 'dried up', 'no longer good'.",
+    false: "Goods described as fresh or usable, or silence on usable life. 'Expired' in a document sense does not count — an expired warranty, coupon, or license says nothing about the item."
+  }),
+  requires_payment: noul({
+    question: "Does the listing require the taker to give something in exchange for the item — money, goods, or services?",
+    inspect: "the wrapped listing title and description",
+    focus: "Stated exchange demands only — optional tips or taker-arranged third-party costs do not count."
+  }, {
     true: "Any stated exchange demand: a price, dollar amount, 'or cash', rehoming/adoption fee, deposit, 'fee applies', pickup fee payable to the poster, a must-purchase condition — or a trade/barter demand ('for motorcycle trade', 'trade for tools', 'trade only').",
     false: "Genuinely free, or only optional/incidental language — 'tips appreciated', 'gas money if you can', taker-arranged third-party costs (your own movers, rental truck)."
   }),
-  // Scoped like item_kind←item_identifiable: consumed only when the noul
-  // fired. "either" is a real fourth cell — 'TRADE or cash' offers both.
-  exchange_kind: choice(["payment", "barter", "either"], "When a listing demands something in exchange for the item, what form does the demand take?", {
-    payment: "Money only — a price, fee, deposit, or purchase condition.",
-    barter: "Goods or services only — 'for motorcycle trade', 'trade for tools', 'trade only'.",
-    either: "Both offered — 'trade or cash', 'or best offer'."
-  }),
+  // `exchange_kind` removed (2026-12-12): asked unconditionally but consumed
+  // only when requires_payment fired — a waste question on ~99% of listings.
+  // mapAnswers falls back cleanly (paymentRequired=false→"free", fired→
+  // exchangeKind undefined). The real shape is a scoped ask gated on
+  // requires_payment in runRawBattery — beam-descent machinery.
   // `evidence_sufficient` removed (2026-12-10): it was a meta-question asking
   // Jev to self-rate input quality. The per-answer `confidence` field is the
   // calibrated sufficiency measure — derived in mapAnswers from how much the
@@ -309,25 +347,51 @@ export const TIER1_JEV_QUESTIONS = {
   // ---- everyday friction (§3 Layer A — the simple risk triad; rare hazard
   // vetoes removed, answer boundaries map the ordinals to the named enums
   // once the contract fields land) ----
+  // cleanability criteria sharpened (SERENDIPITY v2 A/B, 24-listing live
+  // corpus): the sealed non-porous casing anchor cut flags 14 → 9 (−36%) —
+  // electronics/tools/metal were wobbling between levels because "how to
+  // sanitize" is awkward for a drill or a TV. Level 3 owns them decisively.
   cleanability: {
     type: "score",
-    instructions: "How hard is this item to clean or sanitize before use?",
+    instructions: "How hard is this item's outer surface to clean or sanitize before use? Judge the surface the user actually handles. Sealed non-porous casings (electronics, tools, metal, plastic, glass, sealed wood, wipeable covers) are ALWAYS level 3 (wipe or dishwasher).",
     criteria: [
-      "hard to sanitize — mattress, pillow, foam/plush, porous or soiled fabric",
-      "spot or steam clean — upholstered sofa/chair, rug",
-      "machine washable — removable slipcover, linens, clothing",
-      "wipe or dishwasher — metal, glass, ceramic, sealed wood, plastic; a 2-minute wipe"
+      "hard to sanitize — porous absorbent material with no removable washable cover: bare foam, mattresses, pillows, upholstered fabric, cardboard/paper, unfinished raw wood, living soil/plants, or visibly heavily soiled",
+      "spot or steam clean — fixed upholstery, rugs, padded surfaces, leather/faux-leather seating you treat in place",
+      "machine washable — removable fabric covers, slipcovers, linens, clothing",
+      "wipe or dishwasher — non-porous exterior: metal, glass, ceramic, sealed wood, hard plastic, electronics casings, power tools, wipeable/waterproof covers (2-minute wipe)"
     ]
   } satisfies Experimental_DecisionQuestion,
-  renovation_effort: {
+  // `renovation_effort` removed (2026-12-12, JEV audit G1): one scalar
+  // conflated two orthogonal axes — cosmetic work (photo-measurable) and
+  // functional repair (mostly text-stated). Pristine-but-dead and
+  // torn-but-working couldn't both score honestly. Decomposed into the
+  // functional-status noul set + `cosmetic_effort`; `catalog.friction.
+  // renovationEffort` is now composed from the axes in mapAnswers.
+  is_mechanical_or_powered: noul("The item's function depends on moving or powered parts whose failure would not be obvious from a quick look — motors, engines, gears, pumps, electronics, heating elements, plugged or battery devices.", {
+    true: "The item is or contains a mechanism that can fail while looking fine — appliance, vehicle, power tool, electronics, motorized furniture, geared bike, fuel engine.",
+    false: "A passive object — furniture, cookware, textiles, decor, materials, a plain mattress. Shelves and hinges are not 'functional parts' for this purpose."
+  }),
+  works_stated: noul("The listing states that the item works or functions.", {
+    true: "An explicit function claim — 'works great', 'tested', 'turns on', 'plays well', 'still runs', 'functional'. A claim about the item's PRIMARY purpose counts.",
+    false: "No function claim — silence, or only cosmetic/feature descriptions ('includes remote', 'worn', 'has buttons'). Listing features is NOT claiming they work."
+  }),
+  broken_stated: noul("The listing states or implies the item does NOT work or needs functional repair.", {
+    true: "Explicit dysfunction — 'as-is', 'for parts', 'doesn't turn on', 'needs repair/new motor/battery/hard drive', 'won't start', 'untested and suspect'. Missing parts required for function count.",
+    false: "No dysfunction stated — works claims, silence, or purely cosmetic defects ('scratched', 'needs reupholstering', 'needs a tune'). Cosmetic work is NOT functional repair."
+  }),
+  partially_working_stated: noul("The listing states the item works in some ways but not others — or works only intermittently.", {
+    true: "Mixed or intermittent function — 'occasionally won't turn on', 'massage works but heat doesn't', 'mechanically fine but console dead', 'works but the light is out', 'worked last time, untested now'.",
+    false: "Uniform function or dysfunction, or nothing stated. Pure cosmetic defects are not partial function."
+  }),
+  cosmetic_effort: {
     type: "score",
-    instructions: "How much work does this item need before it's usable?",
+    instructions: "How much COSMETIC work does this item need to look presentable — cleaning, refinishing, surface repair? Judge visible surface state only, never function.",
     criteria: [
-      "zero work — ready to use as-is",
-      "light prep — 10–30 min wipe, wash, or tighten screws",
-      "cosmetic refresh — a weekend of sanding, oiling, painting, or steam-cleaning",
-      "functional repair — tools, parts, or an electrical fix",
-      "heavy restoration or salvage — strip-down, reupholstery, raw materials/parts only"
+      "none — looks clean and presentable as-is",
+      "light — dusting, wipe-down, or a quick wash",
+      "moderate — stains to treat, touch-up paint, a steam clean, minor scuffs to buff",
+      "heavy — refinishing, reupholstery, peeling/flaking surfaces, deep staining or rust",
+      "cosmetic-only salvage — surface too far gone to restore; useful only if appearance doesn't matter"
     ]
   } satisfies Experimental_DecisionQuestion,
   // `environment_exposure` removed (2026-12-10): stated cases are regex facts
@@ -340,10 +404,12 @@ export const TIER1_JEV_QUESTIONS = {
     true: "A specific thing is being given away or left out — furniture, appliance, electronics, household goods, materials.",
     false: "Nothing identifiable is offered — scam bait, services only, an informational post, or text too vague to name any item."
   }),
-  size_determinable: noul("The item's transport size can be judged — item type, stated dimensions, or materials make clear whether one person can carry it, it fits in a car, or it needs a truck."),
+  // `size_determinable` / `quantity_determinable` / `weight_estimable` removed
+  // (2026-12-12, JEV audit §6): intrinsic-meta nouls — "can size be judged?"
+  // isn't a findable fact, the model coin-flips it, and a false vote was
+  // gating real dims off. An absent gate is open in mapAnswers; the
+  // confidence gate on the choice itself still suppresses coin-flip picks.
   material_identifiable: noul("The item's primary material is stated or can be reasonably inferred from the item type and description."),
-  quantity_determinable: noul("Whether the post offers a single item, a pair/set, or a lot/pile is clear from the listing."),
-  weight_estimable: noul("The item's approximate weight can be judged from materials, item type, or stated weight cues ('needs four people', 'solid oak')."),
   // ---- catalog choices over contract enums (catch-alls stripped; the
   // companion nouls above own the "cannot tell" exit) ----
   item_kind: choice(ITEM_KIND_OPTIONS, "Which canonical category best describes the item being offered?", ITEM_KIND_DESCRIPTIONS),
@@ -409,7 +475,6 @@ const MAX_IMAGES = 4;
 export const INGEST_ONLY_QUESTION_KEYS = new Set([
   "scam_or_commercial",
   "requires_payment",
-  "exchange_kind",
   "scam_wire_transfer",
   "scam_shipping_or_delivery_fee"
 ]);
@@ -423,12 +488,18 @@ export function composeTier1Questions(lane: "ingest" | "client"): Record<string,
 
 export const TIER1_JEV_IMAGE_QUESTIONS = {
   photo_item_present: noul("The listing photos show a clearly identifiable item being offered — not just bare rooms, street scenes, or a pile where nothing stands out."),
-  photo_count_determinable: noul("The number of distinct offered items in the listing photos can be determined."),
+  // `photo_count_determinable` removed (2026-12-12): photo count is a literal
+  // listing-state field — the meta-noul paid a model call to guess what
+  // code already knew; photo_item_count carries the item-vs-pile read itself.
   photo_item_count: choice(PHOTO_ITEM_COUNT_OPTIONS, "Across the listing photos, how many distinct items appear to be the offered goods?", {
     none: "No identifiable offered item.",
     one: "A single offered item.",
     several: "A curb pile / lot / multiple distinct offered items."
   }),
+  // photo_quality removed (SERENDIPITY v2 §1 harness catch): 45.5% flagged
+  // across the 411-listing audit — a legible/clear coin flip — with zero
+  // verdict or honesty-gate consumers (grep-verified). The Tier-1.5 Taste
+  // Curator's photoClarity repopulates attrs.photoQuality downstream.
   photo_item_kind: choice(ITEM_KIND_OPTIONS, "From the listing photos alone, which canonical category best describes the offered item?"),
   photo_item_condition: {
     type: "score",
@@ -454,88 +525,6 @@ export const TIER1_JEV_IMAGE_QUESTIONS = {
 // all) come from the giver's words and stay text-side deliberately.
 // ---------------------------------------------------------------------------
 
-const AESTHETIC_STYLE_OPTIONS = [
-  "mid_century", "scandinavian", "minimalist", "modern_contemporary", "industrial",
-  "bauhaus_brutalist", "art_deco", "vintage_retro", "antique_ornate", "boho_organic",
-  "rustic_farmhouse", "traditional_classic", "japandi_wabi", "eclectic_quirky", "utilitarian_generic"
-] as const;
-const AESTHETIC_STYLE_DESCRIPTIONS: Record<string, string> = {
-  mid_century: "Tapered legs, organic curves, warm teak/walnut — 1945–1970 shapes. Not ornate antiques or chrome industrial.",
-  scandinavian: "Light wood, pale palette, airy functional minimalism — IKEA-class Nordic. Not dark heavy traditional.",
-  minimalist: "Reduced-to-essentials form — no ornament, flat planes, monochrome. Not cold industrial or warm rustic.",
-  modern_contemporary: "Current mass-market design — clean lines with mixed materials. Less strict than minimalist, less retro than mid_century.",
-  industrial: "Raw metal, exposed structure, reclaimed wood+pipe — loft/factory character. Not polished modern.",
-  bauhaus_brutalist: "Heavy geometric mass — concrete, tubular steel, blocky monumental form.",
-  art_deco: "Glam geometric ornament — sunburst, lacquer, brass inlay, 1920s–30s luxury.",
-  vintage_retro: "Playful mid-late-century color and kitsch — Formica, vinyl, 70s–90s nostalgia.",
-  antique_ornate: "Carved pre-1930 ornament — cabriole legs, scrollwork, dark polished wood.",
-  boho_organic: "Layered natural texture — rattan, macramé, plants, warm global eclectic.",
-  rustic_farmhouse: "Distressed wood, mason-jar Americana, chunky weathered construction.",
-  traditional_classic: "Symmetric formal design — crown molding, turned legs, dark cherry/mahogany.",
-  japandi_wabi: "Japanese-Scandinavian restraint — low profile, asymmetry, raw imperfect natural surfaces.",
-  eclectic_quirky: "Deliberately unusual/one-off — novelty shapes, upcycled, maximalist.",
-  utilitarian_generic: "Pure function, no aesthetic claim — wire racks, plastic bins, dorm furniture."
-};
-
-const CRAFT_TIER_OPTIONS = ["heirloom_designer", "solid_craft", "everyday_decent", "budget_flatpack", "diy_salvage"] as const;
-const CRAFT_TIER_DESCRIPTIONS: Record<string, string> = {
-  heirloom_designer: "Recognizable designer/maker or true heirloom build — dovetail joinery, solid timber, branded quality.",
-  solid_craft: "Well-built non-designer — solid wood or real construction, screws not staples, built to last.",
-  everyday_decent: "Ordinary serviceable quality — the median used item; works fine, nothing special.",
-  budget_flatpack: "Flatpack/disposable class — IKEA Lack, particle board, cam-lock assembly.",
-  diy_salvage: "Homemade, cobbled, or parts-grade — a project, not a finished object."
-};
-
-const COLOR_PALETTE_OPTIONS = [
-  "warm_wood", "dark_wood", "light_wood", "black_charcoal", "white_cream", "neutral_gray_beige",
-  "earth_tone", "brass_gold", "chrome_steel", "bold_color", "clear_glass", "multicolor"
-] as const;
-const COLOR_PALETTE_DESCRIPTIONS: Record<string, string> = {
-  warm_wood: "Honey/amber wood tones — oak, teak, pine warmth.",
-  dark_wood: "Espresso/walnut/mahogany — dark stained wood.",
-  light_wood: "Birch, maple, raw pale wood.",
-  black_charcoal: "Black or near-black dominant surface.",
-  white_cream: "White, ivory, cream dominant.",
-  neutral_gray_beige: "Gray, greige, taupe, beige — the neutral middle.",
-  earth_tone: "Terracotta, olive, rust, sand — warm mineral colors.",
-  brass_gold: "Brass, gold, copper metallic accents or frames.",
-  chrome_steel: "Polished chrome, steel, silver metal.",
-  bold_color: "Saturated red/blue/green — a deliberate color statement.",
-  clear_glass: "Predominantly transparent glass/acrylic.",
-  multicolor: "No single dominant — patterned or several strong colors."
-};
-
-const SURFACE_FINISH_OPTIONS = [
-  "matte", "glossy", "natural_raw", "woven_rattan", "upholstered_plush",
-  "leather_patina", "painted", "metal_brushed", "ceramic_stone", "distressed"
-] as const;
-const SURFACE_FINISH_DESCRIPTIONS: Record<string, string> = {
-  matte: "Flat non-reflective finish — matte paint, powder coat, honed stone.",
-  glossy: "High-sheen reflective — lacquer, gloss paint, polished surfaces.",
-  natural_raw: "Unsealed or oiled natural material — raw wood, unfinished texture.",
-  woven_rattan: "Woven cane/rattan/wicker surface.",
-  upholstered_plush: "Soft textile-covered — velvet, bouclé, padded fabric.",
-  leather_patina: "Leather surface, often aged — grain and creasing.",
-  painted: "Painted solid color over wood/metal — the paint IS the finish.",
-  metal_brushed: "Brushed/satin metal — stainless, nickel, aluminum.",
-  ceramic_stone: "Ceramic, marble, granite, concrete surface.",
-  distressed: "Intentionally aged/worn — chipped paint, weathered, shabby."
-};
-
-const SILHOUETTE_OPTIONS = [
-  "sleek_low_profile", "sculptural_statement", "clean_geometric", "plush_bulky",
-  "ornate_detailed", "compact_slim", "modular_stackable"
-] as const;
-const SILHOUETTE_DESCRIPTIONS: Record<string, string> = {
-  sleek_low_profile: "Low horizontal lines — platform bed, low credenza, low-slung sofa.",
-  sculptural_statement: "The form IS the statement — curved, asymmetric, art-object furniture.",
-  clean_geometric: "Rectilinear orderly form — boxy shelves, square tables, right angles.",
-  plush_bulky: "Overstuffed voluminous — big recliner, deep sofa, rolled arms.",
-  ornate_detailed: "Busy carved/curved form — scrollwork, turned legs, decorative silhouette.",
-  compact_slim: "Narrow footprint — console, ladder shelf, apartment-scale.",
-  modular_stackable: "Component form — cube storage, sectional pieces, stackers."
-};
-
 const ROOM_CONTEXT_OPTIONS = [
   "living_room", "dining", "bedroom", "home_office", "kitchen_coffee",
   "entryway", "nursery_kids", "patio_garden", "garage_workshop", "hobby_creative"
@@ -553,13 +542,6 @@ const ROOM_CONTEXT_DESCRIPTIONS: Record<string, string> = {
   hobby_creative: "Craft/sewing/art supplies, easels, hobby gear."
 };
 
-const DISASSEMBLES_OPTIONS = ["already_disassembled", "yes_easy", "no_rigid"] as const;
-const DISASSEMBLES_DESCRIPTIONS: Record<string, string> = {
-  already_disassembled: "Comes apart already — flat-packed, legs off, in pieces.",
-  yes_easy: "Breaks down with basic tools — removable legs, IKEA-style bolts.",
-  no_rigid: "One rigid piece — welded, solid, won't fit a small car as-is."
-};
-
 const FRAGILITY_OPTIONS = ["rugged", "standard", "fragile_glass_ceramic"] as const;
 const FRAGILITY_DESCRIPTIONS: Record<string, string> = {
   rugged: "Survives rough handling — metal, solid wood, plastic.",
@@ -575,68 +557,180 @@ const SETUP_COST_DESCRIPTIONS: Record<string, string> = {
   heavy_assembly: "Significant assembly — flatpack build, missing instructions possible.",
   wall_mount_or_drill: "Needs mounting or drilling — shelves, TVs, curtain hardware.",
   hardwired_or_plumbed: "Electrical or plumbing work — light fixtures, dishwashers, hardwired appliances.",
-  needs_part_or_consumable: "Useless without a missing part/consumable — no charger, missing ink, needs a crib mattress."
+  needs_part_or_consumable: "A required part is VISIBLY missing or the listing STATES one is needed — 'no charger', 'needs a mattress', 'missing the remote'. Not hypothetical: ordinary wear or 'might need cleaning' is plug_and_play."
 };
 
-const HANDOFF_OPTIONS = [
-  "curb_fcfs", "porch_held_contactless", "driveway_or_garage", "inside_home_entry", "public_meetup"
-] as const;
-const HANDOFF_DESCRIPTIONS: Record<string, string> = {
-  curb_fcfs: "Left on curb/driveway first-come-first-served — no coordination, whoever gets there first.",
-  porch_held_contactless: "Held on a porch/doorstep — claimed by arrangement but no indoor contact.",
-  driveway_or_garage: "Pick up from a driveway or garage — outdoor private property handoff.",
-  inside_home_entry: "Taker must enter the giver's home — upstairs apartment, inside pickup.",
-  public_meetup: "Meet at a public spot — parking lot, café, station."
-};
+/** Stated-fact nouls → the fulfillment attr values they compose into.
+ * Per-option parallel nouls replaced the single Choices (JEV audit §7): each
+ * noul is a findable evidence claim, decisive where the multi-option choice
+ * wobbled. mapAnswers argmaxes P(true)≥0.5; all-low = the facet stays absent. */
+const HANDOFF_NOUL_TO_SETTING = {
+  handoff_curb_fcfs: "curb_fcfs",
+  handoff_porch_held: "porch_held_contactless",
+  handoff_driveway_garage: "driveway_or_garage",
+  handoff_inside_entry: "inside_home_entry",
+  handoff_public_meetup: "public_meetup"
+} as const;
+const ENV_NOUL_TO_EXPOSURE = {
+  env_pets_evident: "pets_present",
+  env_smoke_or_odor: "smoke_or_odor",
+  env_outdoor_damp_stored: "outdoor_or_damp_stored",
+  env_clean_stated: "pet_smoke_free_stated"
+} as const;
 
-const ENVIRONMENT_EXPOSURE_OPTIONS = [
-  "pet_smoke_free_stated", "pets_present", "smoke_or_odor", "outdoor_or_damp_stored"
-] as const;
-const ENVIRONMENT_EXPOSURE_DESCRIPTIONS: Record<string, string> = {
-  pet_smoke_free_stated: "Post explicitly says pet-free and/or smoke-free home — a stated positive.",
-  pets_present: "Pets stated or evident — 'from a home with cats', pet hair context.",
-  smoke_or_odor: "Smoking household, odor, mildew, or mustiness stated or evident.",
-  outdoor_or_damp_stored: "Stored outdoors, curb-weathered, garage/damp basement — exposure, not claimed-free."
-};
+/** Audience nouls → the catalog-facet keys they compose into
+ * (battery.audience.* — searchable "for-use-by" facets; only true-votes
+ * land, all-low = adult/general). */
+const AUDIENCE_NOUL_TO_FACET = {
+  audience_infant_child: "infantChild",
+  audience_collector: "collector",
+  audience_professional: "professional",
+  audience_senior: "senior",
+  audience_teen: "teen",
+  audience_pet: "pet"
+} as const;
+
 
 export const TIER1_JEV_TASTE_QUESTIONS = {
   // ---- visual dims (image-delegated via IMAGE_DELEGATED_SPINE_KEYS) ----
-  aesthetic_style_determinable: noul("The offered item's design style can be determined from the photos and text."),
-  aesthetic_style: choice(AESTHETIC_STYLE_OPTIONS, "Which design style best describes the offered item?", AESTHETIC_STYLE_DESCRIPTIONS),
-  craft_tier_determinable: noul("The offered item's build quality tier can be determined from the photos and text."),
-  craft_tier: choice(CRAFT_TIER_OPTIONS, "Which build-quality tier does the offered item belong to?", CRAFT_TIER_DESCRIPTIONS),
-  color_palette_determinable: noul("The offered item's dominant color palette can be determined from the photos and text."),
-  color_palette: choice(COLOR_PALETTE_OPTIONS, "Which color palette best describes the offered item?", COLOR_PALETTE_DESCRIPTIONS),
-  surface_finish_determinable: noul("The offered item's dominant surface finish can be determined from the photos and text."),
-  surface_finish: choice(SURFACE_FINISH_OPTIONS, "Which surface finish best describes the offered item?", SURFACE_FINISH_DESCRIPTIONS),
-  silhouette_determinable: noul("The offered item's overall form or silhouette can be determined from the photos and text."),
-  silhouette: choice(SILHOUETTE_OPTIONS, "Which silhouette best describes the offered item?", SILHOUETTE_DESCRIPTIONS),
-  room_context_determinable: noul("The room or context the offered item belongs in can be determined from the photos and text."),
+  // The 9 `*_determinable` companion nouls were removed (2026-12-12, JEV
+  // audit §6): intrinsic dims always HAVE a value, so "can style be
+  // determined?" is irreducibly confusing — the nouls dead-zoned and a false
+  // vote gated the real dim off. An absent gate is open in mapAnswers; the
+  // confidence floor on the pick itself still suppresses coin-flips.
+  // aesthetic_style / craft_tier / color_palette / surface_finish /
+  // silhouette / disassembles(choice) removed (SERENDIPITY_DESIRE_PIPELINE_
+  // PLAN_V2 §1-2, empirically validated): 32.2% of all battery flags across
+  // the 411-listing audit, modal-collapsed distributions (craft_tier 66%
+  // everyday_decent; aesthetic_style 73% utilitarian/modern), zero verdict
+  // consumers. The Batch Vision-LLM Taste Curator owns the entire desire
+  // layer — JEV keeps only the rock-solid Tier-B dims below.
   room_context: choice(ROOM_CONTEXT_OPTIONS, "Which room or context does the offered item most naturally belong in?", ROOM_CONTEXT_DESCRIPTIONS),
-  disassembles_determinable: noul("Whether the offered item breaks down for transport can be determined."),
-  disassembles: choice(DISASSEMBLES_OPTIONS, "Does the offered item break down for transport?", DISASSEMBLES_DESCRIPTIONS),
-  fragility_determinable: noul("How physically fragile the offered item is can be determined."),
   fragility: choice(FRAGILITY_OPTIONS, "How fragile is the offered item?", FRAGILITY_DESCRIPTIONS),
-  setup_hidden_cost_determinable: noul("Whether the offered item needs setup work or missing parts can be determined."),
-  setup_hidden_cost: choice(SETUP_COST_OPTIONS, "What setup work or hidden cost does the offered item carry?", SETUP_COST_DESCRIPTIONS),
+  setup_hidden_cost: choice(SETUP_COST_OPTIONS, "What setup work or hidden cost does the offered item carry? Judge only positive evidence — a part visibly missing or stated needed, not hypothetical wear.", SETUP_COST_DESCRIPTIONS),
+  // disassembles_stated replaces the disassembles Choice (29.7% flagged at
+  // N=411 — one photo can't reveal bolt-vs-glue). Stated-fact nouls are
+  // findable evidence claims: proven 8 → 0 flags on the live A/B corpus.
+  disassembles_stated: noul("The listing explicitly states that the item is already disassembled or easily comes apart for transport.", {
+    true: "Text explicitly states disassembly or breakdown — 'already disassembled', 'legs come off', 'breaks down easily', 'in pieces for transport', 'folds flat'.",
+    false: "No disassembly or folding statement in the listing text — silence is false."
+  }),
+  // stated_deadline_urgent: the feed-urgency signal (curb radar / expiring
+  // finds) — proven 0/24 flags on the live corpus.
+  stated_deadline_urgent: noul("The listing states an explicit near-term deadline or urgent removal window — must go today, tonight, by a specific hour, tomorrow, or before trash/moving pickup.", {
+    true: "An explicit tight deadline is stated — 'must go today', 'by 5pm', 'moving tomorrow', 'going to the dump tonight', 'pickup today only', 'this weekend only'.",
+    false: "No stated deadline, or vague urgency without a time bound — 'first come first served', 'free', 'come get it', 'ASAP' without a concrete window."
+  }),
+  // ---- outdoor placement + audience (image-delegated — pixels first,
+  // text fallback: 'sitting on the curb', 'kids bike') ----
+  item_outdoors: noul("The item is sitting outdoors — on a curb, sidewalk, driveway, lawn, porch, or otherwise exposed to weather. Corroborates curb_fcfs handoff and outdoor/damp exposure.", {
+    true: "Visible outdoor setting — pavement, curb edge, grass, sky, driveway, porch; or the text says it's outside.",
+    false: "Indoor setting — walls, flooring, furniture context, staged interior; or a background too indistinct to call."
+  }),
+  // Audience = who the item is FOR (a searchable facet, not a match to the
+  // searcher's demographics — anyone can look for senior or kids' gear).
+  // Parallel nouls: audience isn't exclusive, and "adult/general" needs no
+  // noul — all-low IS the default.
+  audience_infant_child: noul("The item is designed for babies or young children (roughly 0–10) — nursery gear, kids' furniture, children's toys, child-size items.", {
+    true: "Built for a child — crib, pack-n-play, high chair, kids' bike, children's books/toys, toddler sizing.",
+    false: "Adult or all-ages item — adult furniture, cookware, tools, decor. Size context matters: a small shelf is not automatically a kids' shelf."
+  }),
+  audience_collector: noul("The item is pitched or built as an adult collectible or hobby piece — memorabilia, display-grade objects, serious-enthusiast gear, vintage kept-as-collectible.", {
+    true: "Collector/hobby framing — bobbleheads and memorabilia as display pieces, AFOL-grade sets, display cases, 'collector's item', 'vintage piece'.",
+    false: "Everyday functional item or child's toy — mass cookware, worn furniture, generic toys. Do not call ordinary old things 'collectible'."
+  }),
+  audience_professional: noul("The item is trade- or professional-grade equipment — built for someone who uses it for work, not consumer DIY or home use.", {
+    true: "Contractor/industrial grade — pro power tools, commercial kitchen equipment, trade-specific gear, salon/medical/office professional equipment.",
+    false: "Consumer/home grade — household tools, home appliances, office supplies. Good quality is not professional use."
+  }),
+  audience_senior: noul("The item is designed for elderly users or accessibility needs — mobility aids, safety/adaptive equipment, senior-specific design.", {
+    true: "Mobility or accessibility gear — walker, cane, shower chair, grab bars, raised toilet seat, hospital bed, easy-grip/large-button adaptive items.",
+    false: "General adult item — ordinary furniture or equipment a senior could use but that wasn't designed for accessibility."
+  }),
+  audience_teen: noul("The item is visibly oriented to teens (roughly 11–18) — youth sizing, teen-culture design, gaming/band/anime gear, skate culture, dorm-room items.", {
+    true: "Clearly teen/youth-oriented — skateboard, gaming chair, band or anime merch, youth sports gear, 'gamer' or teen-branded items.",
+    false: "Adult-grade, child-grade, or ambiguous — when teen-vs-adult is genuinely unclear, answer false (precision over recall)."
+  }),
+  audience_pet: noul("The item is designed for an animal — pet furniture, crates, tanks, toys, feeding or habitat equipment.", {
+    true: "Animal-purpose item — dog crate, cat tree, aquarium, bird cage, pet carrier, litter/feeding station.",
+    false: "Human-purpose item — even if a pet could incidentally use it."
+  }),
   // ---- stated dims (text-side — the giver's words, not the pixels) ----
-  handoff_setting_determinable: noul("The handoff arrangement for the item can be determined from the listing text."),
-  handoff_setting: choice(HANDOFF_OPTIONS, "How does the item physically change hands?", HANDOFF_DESCRIPTIONS),
-  environment_exposure_determinable: noul("The item's home environment (pets, smoke, outdoor storage) can be determined from the listing text."),
-  environment_exposure: choice(ENVIRONMENT_EXPOSURE_OPTIONS, "What home environment does the listing state or evidence?", ENVIRONMENT_EXPOSURE_DESCRIPTIONS),
+  // The handoff/environment Choices + their determinable gates were replaced
+  // by per-option parallel nouls (JEV audit §7): each noul is a findable
+  // evidence claim, decisive where the choice dead-zoned; mapAnswers argmaxes
+  // P(true)≥0.5 into the fulfillment attrs, all-low = facet honestly absent.
+  handoff_curb_fcfs: noul("The item is left on a curb/driveway for first-come-first-served pickup — no coordination, whoever gets there first.", {
+    true: "'On the curb now', 'first come first serve', 'no holds' — a stated FCFS drop.",
+    false: "Any stated arrangement, or silent — 'free'/'come and get it' alone is not a stated FCFS drop."
+  }),
+  handoff_porch_held: noul("The item is held on a porch/doorstep — claimed by arrangement but no indoor contact.", {
+    true: "'Porch pickup', 'will leave it on the porch', 'pickup on doorstep' — a stated held-porch arrangement.",
+    false: "No porch/doorstep arrangement stated."
+  }),
+  handoff_driveway_garage: noul("The pickup happens at the giver's driveway or garage — outdoor private property handoff.", {
+    true: "'In the driveway', 'come to the garage', 'bring a truck to my garage' — a stated driveway/garage handoff.",
+    false: "No driveway/garage arrangement stated."
+  }),
+  handoff_inside_entry: noul("The taker must enter the giver's home — upstairs apartment, inside pickup.", {
+    true: "'Second floor apartment', 'pickup inside', 'you'll need to come in' — a stated indoor-entry handoff.",
+    false: "No indoor-entry requirement stated."
+  }),
+  handoff_public_meetup: noul("The handoff happens at a public spot — parking lot, café, station.", {
+    true: "'Meet at', 'can meet downtown', 'public meetup' — a stated public-location arrangement.",
+    false: "No public-meetup arrangement stated — never the default guess."
+  }),
+  env_pets_evident: noul("The listing states or evidences pets in the item's home — 'from a home with cats', pet hair visible in photos, pet context.", {
+    true: "Pets are stated or plainly evident — 'from a home with cats', 'dog house', visible pet hair.",
+    false: "No pet mention or evidence — including explicitly pet-free statements."
+  }),
+  env_smoke_or_odor: noul("The listing states or evidences smoking, odor, mildew, or mustiness in the item's home.", {
+    true: "Stated or evident — 'smoker's home', 'smells musty', 'been in a damp basement'.",
+    false: "No smoke/odor mention or evidence — including explicitly smoke-free statements."
+  }),
+  env_outdoor_damp_stored: noul("The item has been stored outdoors or in damp conditions — curb-weathered, garage, damp basement, shed.", {
+    true: "Stated or plainly evidenced outdoor/damp storage — 'been in the garage for years', 'sitting on the curb for days', visibly weathered outdoors.",
+    false: "Indoor-kept or silent — do NOT infer exposure from the fact that it's free or curbside."
+  }),
+  env_clean_stated: noul("The listing explicitly states a clean-home positive — pet-free and/or smoke-free.", {
+    true: "Text says 'smoke-free home', 'pet-free household', 'no pets no smoking' — a stated positive.",
+    false: "No such statement — silence is not a stated positive."
+  }),
+  pitched_as_gift: noul("The listing text pitches the item as a gift or occasion purchase — 'great gift', 'unwanted present', 'perfect for a dorm/wedding/nursery', 'stocking stuffer'.", {
+    true: "Stated gift/occasion framing — 'would make a great gift', 'unwanted gift', 'never opened', 'perfect for Christmas'.",
+    false: "No gift/occasion pitch in the text — the item merely COULD be a gift; that is not a stated pitch."
+  }),
   take_all_required: noul("The listing requires the taker to take the ENTIRE lot or pile — the poster will not separate items.", {
     true: "'Must take all', 'everything must go together', 'won't separate', 'take the whole pile'.",
     false: "Single item, or the poster offers to separate — 'take what you want'."
+  }),
+  // ---- ownership-dependency gate (SERENDIPITY feed plan §5 item 6) ----
+  // The only prerequisite class no field covered: objects the recipient must
+  // ALREADY OWN (fireplace for hearth tools, the device for its remote).
+  // Space/vehicle/muscle prerequisites stay with the logistics attrs
+  // (sizeClass, weightClass, apartmentFootprint, roomContext) and setup
+  // frictions stay with setup_hidden_cost — this noul owns parent-object
+  // dependency only. Parallel nouls not a Choice: accessory and consumable
+  // co-true by design (a consumable IS dependent). Raw probabilities persist
+  // in the verdict's `dependency` namespace — the 0.7/0.3 veto band is a
+  // consumer-side truth table, not a write-time threshold.
+  utility_dependent: noul("Using or enjoying this item requires the recipient to already own a specific object it serves or belongs to.", {
+    true: "The item is an accessory, attachment, part, or companion for a specific object or fixture the taker must already have — hearth tools need a fireplace, a remote needs its device, attachments/parts fit a named appliance or vehicle, a case is sized for a specific product.",
+    false: "Usable or enjoyable on its own. Generic near-universal companions are not dependencies — a mattress for a bed frame, batteries, wall space. Assembly, cleaning, and transport effort are also not ownership dependencies."
+  }),
+  consumable_supply: noul("The item is a consumable supply or replaceable part that gets used up or swapped out in service of a specific parent object.", {
+    true: "Consumed or routinely replaced by a parent device or object — vacuum bags, water/air filters, printer ink or typewriter ribbons, replacement blades, pads, hoses, or parts for a named device, fuel or gas canisters for an appliance.",
+    false: "A durable good — tools, furniture, electronics, decor. Lasting accessories (cases, covers, stands, mounts) are not consumables."
   })
 } satisfies Record<string, Experimental_DecisionQuestion>;
 
-/** Taste dims: question key → tasteSpine attr name. The companion noul
- * `<key>_determinable` gates each choice (same pattern as the physical
- * spine) — an undeterminable dim stays absent, never "unknown". */
+/** Taste dims: question key → tasteSpine attr name. An undeterminable or
+ * coin-flip dim stays absent, never "unknown" — the pick's own confidence
+ * floor is the only gate left after the determinable nouls were dropped.
+ * handoff/environment are fulfillment facets composed from their nouls
+ * (HANDOFF_NOUL_TO_SETTING / ENV_NOUL_TO_EXPOSURE), NOT taste dims. */
 const TASTE_SPINE_DIMS = [
-  "aesthetic_style", "craft_tier", "color_palette", "surface_finish", "silhouette",
-  "room_context", "disassembles", "fragility", "setup_hidden_cost",
-  "handoff_setting", "environment_exposure"
+  "room_context", "fragility", "setup_hidden_cost"
 ] as const;
 
 const CONDITION_LEVEL_TO_GRADE: Record<number, Tier1BatteryAnswers["conditionGrade"]> = {
@@ -659,6 +753,19 @@ const RENOVATION_LABELS = [
 const RENOVATION_LEVELS = [
   "zero_work", "light_prep", "cosmetic_refresh", "functional_repair", "heavy_restoration_or_salvage"
 ] as const;
+const COSMETIC_LABELS = ["none", "light", "moderate", "heavy", "cosmetic-only salvage"] as const;
+const COSMETIC_LEVELS = ["none", "light", "moderate", "heavy", "salvage"] as const;
+/** Cosmetic level → legacy renovation vocabulary. Cosmetic effort is the
+ * floor of known work — functional uncertainty stays in `functionalStatus`
+ * (`not_specified`), it is not collapsed into this scalar. */
+const COSMETIC_TO_RENOVATION: Record<string, (typeof RENOVATION_LEVELS)[number]> = {
+  none: "zero_work", light: "light_prep", moderate: "cosmetic_refresh",
+  heavy: "heavy_restoration_or_salvage", salvage: "heavy_restoration_or_salvage"
+};
+/** Functional-status composition: argmax noul wins; a second state >0.5
+ * within this margin of the winner resolves to `partial` — conflicting
+ * stated claims are the "seller hedged" reading (JEV audit §5 Test A). */
+const FUNCTIONAL_MARGIN = 0.3;
 const CONDITION_LABELS = [
   "trash", "rough", "usable", "good", "like-new"
 ] as const;
@@ -810,8 +917,14 @@ export class JevJudgeModelPort implements JudgeModelPort {
     for (const [key, question] of Object.entries(effective)) {
       (hasImages && delegated.has(key) ? spineForImage : textQuestions)[key] = question;
     }
+    // variants.drop applies to the image-axis battery too — the eval harness
+    // catch (SERENDIPITY v2 §1): photo_quality survived every trim A/B
+    // because the drop list only filtered the composed text-side set.
+    const baseImageQuestions = variants?.drop?.length
+      ? Object.fromEntries(Object.entries(TIER1_JEV_IMAGE_QUESTIONS as Record<string, Experimental_DecisionQuestion>).filter(([key]) => !variants.drop!.includes(key)))
+      : (TIER1_JEV_IMAGE_QUESTIONS as Record<string, Experimental_DecisionQuestion>);
     const imageQuestions = hasImages
-      ? { ...(TIER1_JEV_IMAGE_QUESTIONS as Record<string, Experimental_DecisionQuestion>), ...spineForImage }
+      ? { ...baseImageQuestions, ...spineForImage }
       : undefined;
 
     // Text battery and image slice race in parallel — they are independent
@@ -1043,6 +1156,50 @@ export class JevJudgeModelPort implements JudgeModelPort {
     return { verifications, inputTokens: outcome.inputTokens, outputTokens: outcome.outputTokens };
   }
 
+  /** Requirement-tag verification (feed plan 21 §5 item 6): the Curator's
+   * emitted requiresContext names are unverified drafts — one noul per name
+   * over the same image+text state decides whether the listing genuinely
+   * needs that companion object. Verified tags land as {tag: probability} on
+   * attrs.requires; refused tags never reach matching. */
+  async verifyRequirementTags(input: {
+    title: string;
+    description: string;
+    listingState?: Record<string, unknown>;
+    modelImages?: { bytes: Uint8Array; mediaType: string }[];
+    tags: string[];
+  }): Promise<{ requires: Record<string, number>; refused: string[]; inputTokens: number; outputTokens: number }> {
+    const state = [
+      ...(input.listingState ? [{ type: "json" as const, value: input.listingState }] : []),
+      { type: "text" as const, text: wrapUntrusted(`title: ${input.title}\n\ndescription: ${input.description}`) },
+      ...(input.modelImages?.slice(0, MAX_IMAGES).map((image, index) => ({
+        type: "file" as const,
+        filename: `photo_${index + 1}`,
+        mediaType: image.mediaType,
+        data: { type: "data" as const, data: image.bytes }
+      })) ?? [])
+    ];
+    const questions: Record<string, Experimental_DecisionQuestion> = {};
+    input.tags.forEach((tag, index) => {
+      questions[`req_${index}`] = noul(
+        `Using this item as normally intended genuinely requires owning or having regular access to: "${tag.replaceAll("_", " ")}". Judge the object itself — not effort or logistics (transport, tools, strength are not requirements).`,
+        { true: "The item is only useful or meaningful with this companion (e.g. pottery supplies need a kiln; a mantel needs a fireplace).", false: "The item is usable on its own, or the named thing is effort/logistics rather than a companion object." }
+      );
+    });
+    const outcome = await this.decideWithRefusalRecovery({
+      state,
+      questions,
+      ...(input.modelImages?.length ? { headers: { "TypeSafe-Danger-Zone-Images": "true" } } : {})
+    });
+    const requires: Record<string, number> = {};
+    const refused: string[] = [];
+    input.tags.forEach((tag, index) => {
+      const answer = outcome.answers[`req_${index}`];
+      if (answer?.type === "refusal") { refused.push(tag); return; }
+      if (answer?.type === "boolean") requires[tag] = answer.probability;
+    });
+    return { requires, refused, inputTokens: outcome.inputTokens, outputTokens: outcome.outputTokens };
+  }
+
   /** Raw answers → the mapped Tier1BatteryAnswers contract. Exposed for the
    * review worksheet so it can show raw→mapped without running the model twice. */
   mapAnswers(input: Tier1BatteryInput, raw: JevRawBattery): Tier1BatteryAnswers {
@@ -1062,7 +1219,7 @@ export class JevJudgeModelPort implements JudgeModelPort {
       ["item_kind", "item_identifiable"],
       ["item_condition", undefined],
       ["cleanability", undefined],
-      ["renovation_effort", undefined],
+      ["cosmetic_effort", undefined],
       ["size_class", "size_determinable"],
       ["material", "material_identifiable"],
       ["weight_class", undefined]
@@ -1071,8 +1228,6 @@ export class JevJudgeModelPort implements JudgeModelPort {
     const evidenceP = measured.length === 0
       ? 0.5
       : measured.reduce((sum, [id]) => sum + (answers[id]?.confidence ?? 0.5), 0) / measured.length;
-    const confidence = Math.min(1, Math.max(0, evidenceP * (1 - scamP)));
-
     const scamNouls: Array<[string, string]> = [
       ["scam_wire_transfer", "wire transfer or gift-card payment request"],
       ["scam_shipping_or_delivery_fee", "shipping or holding fee request"],
@@ -1112,12 +1267,32 @@ export class JevJudgeModelPort implements JudgeModelPort {
       && textCanonical !== "miscellaneous" && photoCanonical !== "miscellaneous"
       && textCanonical !== photoCanonical;
 
+    // Undisclosed-wear divergence (JEV audit G4): both channels measured
+    // condition — when photos read meaningfully worse than the text, the ad
+    // undersells the damage. Free derivation from already-measured axes.
+    const wearUndisclosed = photoCondition !== undefined && textCondition !== undefined
+      && textCondition - photoCondition >= WEAR_GAP_FLOOR;
+
+    // Secondary-kind harvest (JEV audit G5): the kind answer carries a full
+    // distribution — runner-up branches above the floor are retrieval value
+    // the argmax would discard. Photo channel wins when present (same
+    // precedence as photoCanonical); absent distribution = nothing emitted.
+    const kindDist = photoCanonical !== undefined ? raw.imageAnswers?.["photo_item_kind"] : answers["item_kind"];
+    const secondaryKinds = kindDist?.type === "choice" && kindDist.probabilities !== undefined
+      ? Object.entries(kindDist.probabilities)
+        .filter(([k, p]) => p >= SECONDARY_KIND_FLOOR && k !== kindDist.choice && (ITEM_KIND_OPTIONS as readonly string[]).includes(k))
+        .sort((a, b) => b[1] - a[1])
+        .map(([k]) => k)
+      : [];
+
     const catalog = emptyTier1CatalogExtraction(itemType);
-    // Companion-noul gate: a determinable=false vote reports the honest
-    // catch-all without the choice answer ever being consulted
-    // (patterns/companion-noul) — the choice only speaks when its gate
-    // says the attribute is determinable, then the confidence gate applies.
-    const determinable = (key: string): boolean => decided(answers[key]) === true;
+    // Companion-noul gate: an absent noul leaves the gate OPEN — the
+    // intrinsic determinable nouls were dropped in the 2026-12 battery trim
+    // (JEV audit §6). A determinable=false vote (or a refusal, where
+    // decided() returns undefined) still reports the honest catch-all
+    // without the choice answer ever being consulted (patterns/companion-
+    // noul) — then the confidence gate applies.
+    const determinable = (key: string): boolean => answers[key] === undefined || decided(answers[key]) === true;
     const sizeClass = determinable("size_determinable")
       ? pickEnumHonest(answers["size_class"], CatalogSizeClassSchema.options, "unknown") : "unknown";
     const weightClass = determinable("weight_estimable")
@@ -1127,7 +1302,7 @@ export class JevJudgeModelPort implements JudgeModelPort {
     // answers only when its determinability gate passes AND the pick is
     // confident; "none" falls through to the text side — the presence gate
     // already owns the no-item-in-frame case.
-    const photoCount = decided(raw.imageAnswers?.["photo_count_determinable"]) === true
+    const photoCount = (raw.imageAnswers?.["photo_count_determinable"] === undefined || decided(raw.imageAnswers?.["photo_count_determinable"]) === true)
       ? pickEnumHonest(raw.imageAnswers?.["photo_item_count"], PHOTO_ITEM_COUNT_OPTIONS, "none")
       : undefined;
     catalog.physical = {
@@ -1135,10 +1310,12 @@ export class JevJudgeModelPort implements JudgeModelPort {
       dimensionsCm: null, // code-verified facts own dimensions — merge prefers them
       material: determinable("material_identifiable")
         ? pickEnumHonest(answers["material"], CatalogMaterialSchema.options, "unknown") : "unknown",
+      // Photo "several" sets the fallback, not the answer — a confident
+      // text "pair"/"set" still wins (mattress+boxspring is a set, not a
+      // junk lot; corpus edge case 2026-12-12). quantity_determinable was
+      // removed (meta-noul), so the absent gate is open.
       quantityShape: photoCount === "one" ? "single_item"
-        : photoCount === "several" ? "lot"
-          : determinable("quantity_determinable")
-            ? pickEnumHonest(answers["quantity_shape"], CatalogQuantityShapeSchema.options, "unknown") : "unknown"
+        : pickEnumHonest(answers["quantity_shape"], CatalogQuantityShapeSchema.options, photoCount === "several" ? "lot" : "unknown")
     };
     catalog.logistics = {
       // Derived from the measured axes (see the question block) — stated
@@ -1146,9 +1323,35 @@ export class JevJudgeModelPort implements JudgeModelPort {
       carryCrew: deriveCarryCrew(weightClass, sizeClass),
       weightClass
     };
+    // Functional-status composition (JEV audit G1, functional-split
+    // graduation): the three stated-fact nouls vote; argmax wins, a second
+    // state clearing the floor within FUNCTIONAL_MARGIN resolves to
+    // `partial` (conflicting claims = seller hedged), all-low =
+    // `not_specified` — the honest "the ad never says", a fact about the
+    // listing rather than a measurement failure.
+    const functionalVotes = [
+      { state: "working" as const, p: bool(answers["works_stated"]) ?? 0 },
+      { state: "not_working" as const, p: bool(answers["broken_stated"]) ?? 0 },
+      { state: "partial" as const, p: bool(answers["partially_working_stated"]) ?? 0 }
+    ].sort((a, b) => b.p - a.p);
+    const functionalAnswered = ["works_stated", "broken_stated", "partially_working_stated"]
+      .some((key) => answers[key] !== undefined && answers[key]!.type !== "refusal");
+    const functionalStatus: "working" | "not_working" | "partial" | "not_specified" | undefined = !functionalAnswered ? undefined
+      : functionalVotes[0]!.p <= 0.5 ? "not_specified"
+        : functionalVotes[1]!.p > 0.5 && functionalVotes[0]!.p - functionalVotes[1]!.p < FUNCTIONAL_MARGIN ? "partial"
+          : functionalVotes[0]!.state;
+    const mechanicalOrPowered = decided(answers["is_mechanical_or_powered"]);
+
+    const cosmeticEffort = scoreEnumHonest(answers["cosmetic_effort"], COSMETIC_LABELS, COSMETIC_LEVELS);
     catalog.friction = {
       cleanability: scoreEnumHonest(answers["cleanability"], CLEANABILITY_LABELS, CLEANABILITY_LEVELS),
-      renovationEffort: scoreEnumHonest(answers["renovation_effort"], RENOVATION_LABELS, RENOVATION_LEVELS)
+      cosmeticEffort,
+      // renovationEffort is now DERIVED from the decomposed axes — a stated
+      // functional defect dominates (repair trumps cosmetic), otherwise the
+      // cosmetic floor maps the legacy vocab; functional uncertainty stays
+      // in functionalStatus, never collapses into this scalar.
+      renovationEffort: functionalStatus === "not_working" || functionalStatus === "partial" ? "functional_repair"
+        : (COSMETIC_TO_RENOVATION[cosmeticEffort] ?? "unknown")
     };
 
     // Layer-A taste spine — measured dims land free-form under tasteSpine
@@ -1159,12 +1362,118 @@ export class JevJudgeModelPort implements JudgeModelPort {
     // friction term, absence means unstated, not false.
     const tasteSpine: Record<string, string> = {};
     for (const dim of TASTE_SPINE_DIMS) {
-      if (decided(answers[`${dim}_determinable`]) === true && choiceConfident(answers[dim])) {
+      // Absent determinable noul = open gate (the nouls were dropped in the
+      // 2026-12 trim); a live false vote or refusal still suppresses the dim.
+      if ((answers[`${dim}_determinable`] === undefined || decided(answers[`${dim}_determinable`]) === true) && choiceConfident(answers[dim])) {
         const picked = choiceValue(answers[dim]);
         if (picked) tasteSpine[dim] = picked;
       }
     }
     if (decided(answers["take_all_required"]) === true) tasteSpine["take_all_required"] = "true";
+
+    // ---- consumer namespaced facets (JEV audit §8) ----
+    // fulfillment: stated-fact nouls compose the fulfillment attrs — argmax
+    // P(true)≥0.5 wins, all-low leaves the facet honestly absent. Photo
+    // corroboration: an item visibly outdoors with NO stated handoff terms
+    // implies self-serve curb_fcfs (FULFILLMENT_ENGINE §2).
+    const handoffVotes = Object.entries(HANDOFF_NOUL_TO_SETTING)
+      .map(([key, setting]) => ({ setting, p: bool(answers[key]) ?? 0 }))
+      .sort((a, b) => b.p - a.p);
+    const itemOutdoors = decided(answers["item_outdoors"]);
+    let handoffSetting = handoffVotes[0] && handoffVotes[0].p > NOUL_TRUE_THRESHOLD ? handoffVotes[0].setting : undefined;
+    if (handoffSetting === undefined && itemOutdoors === true) handoffSetting = "curb_fcfs";
+    const envVotes = Object.entries(ENV_NOUL_TO_EXPOSURE)
+      .map(([key, exposure]) => ({ exposure, p: bool(answers[key]) ?? 0 }))
+      .sort((a, b) => b.p - a.p);
+    const environmentExposure = envVotes[0] && envVotes[0].p > NOUL_TRUE_THRESHOLD ? envVotes[0].exposure : undefined;
+    // disassembles_stated / stated_deadline_urgent land only on a true vote
+    // — absence means unstated, not false (same stated-fact noul semantics
+    // as the handoff/environment set).
+    const disassemblesStated = decided(answers["disassembles_stated"]) === true;
+    const deadlineUrgent = decided(answers["stated_deadline_urgent"]) === true;
+    const fulfillment = {
+      ...(handoffSetting !== undefined ? { handoffSetting } : {}),
+      ...(environmentExposure !== undefined ? { environmentExposure } : {}),
+      ...(itemOutdoors !== undefined ? { itemOutdoors } : {}),
+      ...(functionalStatus !== undefined ? { functionalStatus } : {}),
+      ...(mechanicalOrPowered !== undefined ? { mechanicalOrPowered } : {}),
+      ...(disassemblesStated ? { disassemblesStated: true } : {}),
+      ...(deadlineUrgent ? { deadlineUrgent: true } : {})
+    };
+
+    // audience: who the item is FOR — a searchable catalog facet (any user
+    // can search "for a senior"/"for kids"), not a demographic match.
+    // Sparse: only true-votes land; all-low = adult/general default.
+    const audience: NonNullable<Tier1BatteryAnswers["audience"]> = {};
+    for (const [key, facet] of Object.entries(AUDIENCE_NOUL_TO_FACET)) {
+      if (decided(answers[key]) === true) audience[facet] = true;
+    }
+
+    // dependency: ownership prerequisites (SERENDIPITY feed plan §5 item 6)
+    // — hearth tools need a fireplace, a remote needs its device. Raw nouls
+    // persist verbatim: a declared `lacks` vetoes at ≥0.7 and mild-demotes in
+    // the 0.3–0.7 band, and those thresholds belong to consumers (feed), not
+    // to write-time. dependencyClass composes the two nouls — consumable is
+    // a dependent subtype, so it wins on co-true; no label = standalone.
+    const utilityDependentP = bool(answers["utility_dependent"]);
+    const consumableForP = bool(answers["consumable_supply"]);
+    const dependencyClass = utilityDependentP !== undefined && utilityDependentP >= DEPENDENCY_CLASS_FLOOR
+      ? (consumableForP !== undefined && consumableForP >= DEPENDENCY_CLASS_FLOOR ? "consumable_for" as const : "accessory_of" as const)
+      : undefined;
+    const dependency = {
+      ...(utilityDependentP !== undefined ? { utilityDependent: utilityDependentP } : {}),
+      ...(consumableForP !== undefined ? { consumableFor: consumableForP } : {}),
+      ...(dependencyClass !== undefined ? { dependencyClass } : {})
+    };
+
+    // Posting mode (corpus edge case 2026-12-12, "Free stuff!" curb pile):
+    // a curb-side free-for-all heap is not a degraded listing — it is a
+    // different exchange mode. Composed from measured signals: pile/lot
+    // shape ∧ outdoors-or-FCFS context ∧ the item-identifiability noul
+    // voting no (kind still gets force-picked on piles — home_goods@0.88
+    // with item_identifiable@0.09 — so identifiability, not kind, is the
+    // honest "can't name what's there" read). Mode-relative honesty: a
+    // photo-confirmed pile is COMPLETE for its mode — sufficiency and
+    // composite confidence grade "is this a real pile", not the item spine
+    // it can never extract.
+    const pileShape = catalog.physical.quantityShape === "pile" || catalog.physical.quantityShape === "lot";
+    const curbContext = handoffSetting === "curb_fcfs" || itemOutdoors === true;
+    const curbAlert = pileShape && curbContext && decided(answers["item_identifiable"]) !== true;
+    const pilePresenceP = bool(raw.imageAnswers?.["photo_item_present"]);
+    const modeEvidenceP = curbAlert ? (pilePresenceP ?? 0.5) : evidenceP;
+    const modeConfidence = Math.min(1, Math.max(0, modeEvidenceP * (1 - scamP)));
+
+    // Secondary-room harvest (same runner-up-mass pattern as secondaryKinds):
+    // the room_context choice distribution carries retrieval value the argmax
+    // would discard — a desk that reads bedroom+home_office belongs in both
+    // room filters.
+    const roomAnswer = answers["room_context"];
+    const secondaryRoomContexts = roomAnswer?.type === "choice" && roomAnswer.probabilities !== undefined
+      ? Object.entries(roomAnswer.probabilities)
+        .filter(([k, p]) => p >= SECONDARY_KIND_FLOOR && k !== roomAnswer.choice && (ROOM_CONTEXT_OPTIONS as readonly string[]).includes(k))
+        .sort((a, b) => b[1] - a[1])
+        .map(([k]) => k)
+      : [];
+    // infoGaps names the listing's blind spots in a first-class vocabulary —
+    // the derived detection behind the dig-deeper affordance (audit §6). The
+    // battery demonstrates not-knowing via stated-fact silence and channel
+    // divergence; code composes the names. Each entry is a gap only the
+    // giver or more evidence can fill. Curb alerts emit none: every gap is
+    // mode-inherent and there is no giver to ask.
+    type InfoGap = "function_unstated" | "lot_contents_unstated" | "condition_undersold" | "image_text_conflict" | "evidence_thin";
+    const infoGaps: InfoGap[] = curbAlert ? [] : [
+      functionalStatus === "not_specified" && mechanicalOrPowered === true ? "function_unstated" : undefined,
+      catalog.physical.quantityShape === "lot" || catalog.physical.quantityShape === "pile" ? "lot_contents_unstated" : undefined,
+      wearUndisclosed ? "condition_undersold" : undefined,
+      imageTextMismatch ? "image_text_conflict" : undefined,
+      evidenceP < 0.5 ? "evidence_thin" : undefined
+    ].filter((gap): gap is InfoGap => gap !== undefined);
+    const evidence = {
+      ...(wearUndisclosed ? { wearUndisclosed: true } : {}),
+      ...(secondaryKinds.length > 0 ? { secondaryKinds } : {}),
+      ...(secondaryRoomContexts.length > 0 ? { secondaryRoomContexts } : {}),
+      ...(infoGaps.length > 0 ? { infoGaps } : {})
+    };
 
     const refusedFields = raw.refusedQuestions;
     const refusedNote = refusedFields?.length
@@ -1172,17 +1481,23 @@ export class JevJudgeModelPort implements JudgeModelPort {
       : undefined;
     const noted = [
       `evidence ${evidenceP.toFixed(2)}`,
+      ...(curbAlert ? ["mode curb_alert"] : []),
       `scam ${scamP.toFixed(2)}`,
       `condition ${conditionLevel ?? "?"}/4`,
       `kind ${itemType}`,
+      ...(dependencyClass !== undefined ? [`dep ${dependencyClass}`] : []),
       ...(refusedNote ? [refusedNote] : []),
-      ...(imageTextMismatch ? [`image/text mismatch ${textCanonical}↔${photoCanonical}`] : [])
+      ...(imageTextMismatch ? [`image/text mismatch ${textCanonical}↔${photoCanonical}`] : []),
+      ...(wearUndisclosed ? [`wear undisclosed (text ${textCondition?.toFixed(1)} vs photo ${photoCondition?.toFixed(1)})`] : []),
+      ...(secondaryKinds.length > 0 ? [`2nd kinds ${secondaryKinds.join("/")}`] : []),
+      ...(infoGaps.length > 0 ? [`gaps ${infoGaps.join("/")}`] : [])
     ].join(" · ");
 
     return {
       conditionGrade: conditionLevel === undefined ? "unknown" : (CONDITION_LEVEL_TO_GRADE[conditionLevel] ?? "unknown"),
-      confidence,
-      evidenceSufficient: evidenceP >= 0.5,
+      confidence: modeConfidence,
+      evidenceSufficient: modeEvidenceP >= 0.5,
+      ...(curbAlert ? { postingMode: "curb_alert" as const } : {}),
       injectionAttempt: false, // code-owned: regex + delimiters, never asked of Jev
       offersLiveAnimal: decided(answers["offers_live_animal"]) ?? false,
       paymentRequired: decided(answers["requires_payment"]) ?? false,
@@ -1197,13 +1512,20 @@ export class JevJudgeModelPort implements JudgeModelPort {
       ...(refusedFields?.length ? { refusedFields } : {}),
       ...(imageTextMismatch ? { imageTextMismatch } : {}),
       ...(Object.keys(tasteSpine).length > 0 ? { tasteSpine } : {}),
+      ...(Object.keys(fulfillment).length > 0 ? { fulfillment } : {}),
+      ...(Object.keys(audience).length > 0 ? { audience } : {}),
+      ...(Object.keys(dependency).length > 0 ? { dependency } : {}),
+      ...(Object.keys(evidence).length > 0 ? { evidence } : {}),
+      ...(decided(answers["pitched_as_gift"]) === true ? { presentation: { giftPitched: true } } : {}),
       scamSignals,
-      // Hazard and junk nouls removed (2026-12-10) — uninformative at ~0.04
-      // on clean listings. The contract fields stay: they are the concern
-      // gate's input vocabulary (model_flags_concern consumes them, the
-      // corpus exercises that path); this battery emits none.
+      // Hazard nouls removed (2026-12-10) — uninformative at ~0.04 on clean
+      // listings. junkSignals was re-armed 2026-12-12 for past_usable_life —
+      // the stated-fact noul whose only live channel is text ("past the
+      // expiration date" never shows in pixels of sealed packages).
       hazardSignals: [],
-      junkSignals: [],
+      junkSignals: decided(answers["past_usable_life"]) === true
+        ? ["goods stated past usable life — expired, spoiled, or dead"]
+        : [],
       catalog,
       notes: `jev battery: ${noted}`
     };

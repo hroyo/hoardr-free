@@ -44,7 +44,7 @@ const strongKeeperAnswers: JevAnswers = {
   requires_payment: { type: "boolean", probability: 0.01 },
   item_condition: { type: "score", score: 3.1, probabilities: { "3": 0.7, "4": 0.3 }, confidence: 0.9 },
   cleanability: { type: "score", score: 2.8, confidence: 0.9 },
-  renovation_effort: { type: "score", score: 0.5, confidence: 0.9 },
+  cosmetic_effort: { type: "score", score: 0.5, confidence: 0.9 },
 };
 
 describe("JevJudgeModelPort", () => {
@@ -228,7 +228,7 @@ describe("JevJudgeModelPort", () => {
       quantity_shape: { type: "choice", choice: "single_item", probabilities: { single_item: 0.95 } },
       weight_class: { type: "choice", choice: "25_60kg_heavy", probabilities: { "25_60kg_heavy": 0.8 } },
       cleanability: { type: "score", score: 2.9, confidence: 0.85 },
-      renovation_effort: { type: "score", score: 0.4, confidence: 0.9 }
+      cosmetic_effort: { type: "score", score: 0.4, confidence: 0.9 }
     };
     const calls: Array<{ questions: Record<string, unknown>; headers?: Record<string, string>; state: unknown }> = [];
     const port = new JevJudgeModelPort({
@@ -254,7 +254,7 @@ describe("JevJudgeModelPort", () => {
     expect(imageCall).toBeDefined();
     // The spine questions are asked on the call that has the pixels, with the
     // danger-zone header — not text-blind anymore.
-    for (const key of ["material", "size_class", "weight_class", "cleanability", "renovation_effort", "quantity_shape"]) {
+    for (const key of ["material", "size_class", "weight_class", "cleanability", "cosmetic_effort", "quantity_shape"]) {
       expect(imageCall!.questions[key]).toBeDefined();
       expect(textCall!.questions[key]).toBeUndefined();
     }
@@ -262,6 +262,53 @@ describe("JevJudgeModelPort", () => {
     expect(result.answers.catalog.physical.material).toBe("solid_wood");
     expect(result.answers.conditionGrade).toBe("good");
     expect(result.raw?.["imageAnswers"]).toBeDefined();
+  });
+
+  it("composes the dependency namespace — raw nouls persist, class only above the floor", async () => {
+    const port = new JevJudgeModelPort({
+      decide: stubDecide({
+        ...strongKeeperAnswers,
+        // Fireplace tools: confidently dependent, clearly not a consumable.
+        utility_dependent: { type: "boolean", probability: 0.9 },
+        consumable_supply: { type: "boolean", probability: 0.08 }
+      }, { item_subtype__furniture_storage: { type: "choice", choice: "dresser" } })
+    });
+    const result = await port.runTier1Battery(baseInput);
+    expect(result.answers.dependency?.utilityDependent).toBe(0.9);
+    expect(result.answers.dependency?.consumableFor).toBe(0.08);
+    expect(result.answers.dependency?.dependencyClass).toBe("accessory_of");
+    expect(result.answers.notes).toContain("dep accessory_of");
+  });
+
+  it("a co-true consumable wins the class label; band answers persist without a class", async () => {
+    const consumable = new JevJudgeModelPort({
+      decide: stubDecide({
+        ...strongKeeperAnswers,
+        utility_dependent: { type: "boolean", probability: 0.95 },
+        consumable_supply: { type: "boolean", probability: 0.88 }
+      })
+    });
+    const consumableResult = await consumable.runTier1Battery(baseInput);
+    expect(consumableResult.answers.dependency?.dependencyClass).toBe("consumable_for");
+
+    // The 0.3–0.7 band is a consumer-side truth table — a "maybe needs a
+    // parent" read keeps its probability but earns no class label.
+    const borderline = new JevJudgeModelPort({
+      decide: stubDecide({
+        ...strongKeeperAnswers,
+        utility_dependent: { type: "boolean", probability: 0.55 },
+        consumable_supply: { type: "boolean", probability: 0.9 }
+      })
+    });
+    const borderlineResult = await borderline.runTier1Battery(baseInput);
+    expect(borderlineResult.answers.dependency?.utilityDependent).toBe(0.55);
+    expect(borderlineResult.answers.dependency?.dependencyClass).toBeUndefined();
+  });
+
+  it("an unmeasured dependency leaves no namespace — standalone is absence, not a vote", async () => {
+    const port = new JevJudgeModelPort({ decide: stubDecide(strongKeeperAnswers) });
+    const result = await port.runTier1Battery(baseInput);
+    expect(result.answers.dependency).toBeUndefined();
   });
 
   it("flags a confident text-vs-pixel category divergence as imageTextMismatch", async () => {
@@ -324,5 +371,32 @@ describe("JevJudgeModelPort", () => {
       modelImages: [{ bytes: new Uint8Array([1, 2, 3]), mediaType: "image/jpeg" }]
     });
     expect(result.answers.imageTextMismatch).toBeUndefined();
+  });
+});
+
+describe("verifyRequirementTags", () => {
+  it("maps each tag's boolean noul to a probability and drops refusals", async () => {
+    const calls: Array<{ questions: Record<string, unknown> }> = [];
+    const port = new JevJudgeModelPort({
+      decide: (async (args: { questions: Record<string, unknown> }) => {
+        calls.push(args);
+        return {
+          answers: {
+            req_0: { type: "boolean", probability: 0.94 },
+            req_1: { type: "boolean", probability: 0.2 },
+            req_2: { type: "refusal" }
+          },
+          usage: { inputTokens: 800, outputTokens: 30 }
+        } as never;
+      }) as never
+    });
+    const out = await port.verifyRequirementTags({
+      title: "Pottery kiln accessories — cones, shelves, posts",
+      description: "Full kiln furniture kit, free to a good home.",
+      tags: ["kiln", "truck", "studio_space"]
+    });
+    expect(out.requires).toEqual({ kiln: 0.94, truck: 0.2 });
+    expect(out.refused).toEqual(["studio_space"]);
+    expect(Object.keys(calls[0]!.questions)).toEqual(["req_0", "req_1", "req_2"]);
   });
 });

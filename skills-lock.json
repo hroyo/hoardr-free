@@ -245,6 +245,13 @@
       "source": "vercel/vercel-plugin",
       "sourceType": "github"
     },
+    "openui": {
+      "commit": "e900a62473992e070c5e6c5696ee7e2e4c5522eb",
+      "computedHash": "382b89b72b3b47429c4337f35b389ecd380725ba08d6192116442b752cfd149c",
+      "skillPath": "skills/openui/SKILL.md",
+      "source": "thesysdev/skills",
+      "sourceType": "github"
+    },
     "posthog-instrumentation": {
       "commit": "4122119322584efc7a3e483b9c1cc2e4903ebeec",
       "computedHash": "b5cd0a9913c6cb0ddfe0a954fa1b1061dd81dd7d44fedb53db46ba8b14437368",
@@ -292,6 +299,13 @@
       "computedHash": "49bb6427015253ce5d93f15dfa6c9ade3f8528f0fbe54769b6da1e1458f058d4",
       "skillPath": "skills/turborepo/SKILL.md",
       "source": "vercel/turborepo",
+      "sourceType": "github"
+    },
+    "typesafe-ai": {
+      "commit": "302eea662c54bca6730873fe245bec1d69ebc23d",
+      "computedHash": "a6d55f954bdee91ffcb208c42fe31cfba71594bc4d6bf63c0fed22bdb81df3d9",
+      "skillPath": "skills/typesafe-ai/SKILL.md",
+      "source": "typesafe-ai/skills",
       "sourceType": "github"
     },
     "vercel-agent": {

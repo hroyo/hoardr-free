@@ -1,5 +1,8 @@
 import React, { cloneElement, isValidElement, useState } from "react";
-import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { StyleSheet, View } from "react-native";
+import { Pressable } from "@/components/ui/Pressable";
+import { ScaledTextInput as TextInput } from "@/components/ui/ScaledTextInput";
+import { ScaledText as Text } from "@/components/ui/ScaledText";
 import { z } from "zod";
 import {
   type ComponentRenderProps,
@@ -8,6 +11,7 @@ import {
   useRenderNode,
   useTriggerAction,
 } from "@openuidev/react-lang";
+import { radiusTokens, rhythmTokens, typeScaleTokens } from "@hoardr/brand";
 import { useColorTokens } from "@hoardr/ui";
 
 // Hoardr Scout chat catalog — keep component names + props in sync with
@@ -177,7 +181,7 @@ const ProjectBlueprint = defineComponent({
                 },
               ]}
             >
-              {item.selected ? <Text style={styles.checkmark}>✓</Text> : null}
+              {item.selected ? <Text style={[styles.checkmark, { color: c.onScanCyan }]}>✓</Text> : null}
             </Pressable>
             <View style={styles.checkText}>
               <Text style={[styles.itemLabel, { color: c.ink }]}>{item.query}</Text>
@@ -251,7 +255,7 @@ const ProjectBlueprint = defineComponent({
             { backgroundColor: checked.length === 0 ? c.borderSubtle : c.scanCyan },
           ]}
         >
-          <Text style={styles.ctaText}>
+          <Text style={[styles.ctaText, { color: checked.length === 0 ? c.inkMuted : c.onScanCyan }]}>
             Start hunting · {checked.length} item{checked.length === 1 ? "" : "s"}
           </Text>
         </Pressable>
@@ -293,23 +297,23 @@ export const hoardrChatLibrary = createLibrary({
 });
 
 const styles = StyleSheet.create({
-  answer: { gap: 10 },
-  prose: { fontSize: 15, lineHeight: 21 },
+  answer: { gap: rhythmTokens.rowGap },
+  prose: { fontSize: typeScaleTokens.label.size, lineHeight: 21 },
   callout: { borderLeftWidth: 3, borderRadius: 10, padding: 10, gap: 2 },
   calloutKind: { fontSize: 10, fontWeight: "700", letterSpacing: 0.8 },
   calloutText: { fontSize: 14, lineHeight: 19 },
-  card: { borderWidth: 1, borderRadius: 12, padding: 12, gap: 6 },
-  blueprint: { borderWidth: 1.5, gap: 8 },
+  card: { borderWidth: 1, borderRadius: 12, padding: 12, gap: rhythmTokens.chipGap },
+  blueprint: { borderWidth: 1.5, gap: rhythmTokens.markerGap },
   eyebrow: { fontSize: 10, fontWeight: "700", letterSpacing: 1 },
   titleInput: {
-    fontSize: 17,
+    fontSize: typeScaleTokens.body.size,
     fontWeight: "600",
     borderBottomWidth: 1,
     paddingVertical: 4,
   },
-  brief: { fontSize: 13, lineHeight: 18 },
+  brief: { fontSize: typeScaleTokens.caption.size, lineHeight: 18 },
   sectionLabel: { fontSize: 11, fontWeight: "600", letterSpacing: 0.5, marginTop: 4 },
-  checkRow: { flexDirection: "row", alignItems: "flex-start", gap: 8 },
+  checkRow: { flexDirection: "row", alignItems: "flex-start", gap: rhythmTokens.markerGap },
   checkbox: {
     width: 20,
     height: 20,
@@ -319,15 +323,15 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     marginTop: 1,
   },
-  checkmark: { color: "#fff", fontSize: 12, fontWeight: "700" },
+  checkmark: { fontSize: 12, fontWeight: "700" },
   checkText: { flex: 1 },
-  bullet: { fontSize: 15, lineHeight: 20 },
+  bullet: { fontSize: typeScaleTokens.label.size, lineHeight: 20 },
   itemLabel: { fontSize: 14, fontWeight: "500" },
   itemDetail: { fontSize: 12, lineHeight: 16 },
-  remove: { fontSize: 13, padding: 2 },
-  metaRow: { flexDirection: "row", flexWrap: "wrap", gap: 6, marginTop: 2 },
-  chip: { borderWidth: 1, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 5 },
+  remove: { fontSize: typeScaleTokens.caption.size, padding: 2 },
+  metaRow: { flexDirection: "row", flexWrap: "wrap", gap: rhythmTokens.chipGap, marginTop: 2 },
+  chip: { borderWidth: 1, borderRadius: radiusTokens.chip, paddingHorizontal: 10, paddingVertical: 5 },
   chipText: { fontSize: 12, fontWeight: "500" },
   cta: { borderRadius: 10, paddingVertical: 11, alignItems: "center", marginTop: 4 },
-  ctaText: { color: "#fff", fontSize: 14, fontWeight: "700" },
+  ctaText: { fontSize: 14, fontWeight: "700" },
 });

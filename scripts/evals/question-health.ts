@@ -67,9 +67,9 @@ const rows = explicitIds.length > 0
       limit ${limit * 4}`);
 
 const ALL_QUESTIONS: Record<string, { type?: string; instructions?: string; criteria?: unknown }> = {
-  ...(TIER1_JEV_QUESTIONS as Record<string, never>),
-  ...(TIER1_JEV_IMAGE_QUESTIONS as Record<string, never>),
-  ...(TIER1_JEV_TASTE_QUESTIONS as Record<string, never>)
+  ...(TIER1_JEV_QUESTIONS as unknown as Record<string, never>),
+  ...(TIER1_JEV_IMAGE_QUESTIONS as unknown as Record<string, never>),
+  ...(TIER1_JEV_TASTE_QUESTIONS as unknown as Record<string, never>)
 };
 
 function jsonObject(value: unknown): Record<string, unknown> {
@@ -92,7 +92,10 @@ function distribution(answer: JevAnswer): string {
     const pick = answer.type === "choice" ? `pick=${answer.choice}` : `score=${answer.score.toFixed(1)}`;
     return `${pick} ${probs}${answer.confidence !== undefined ? ` conf=${answer.confidence.toFixed(2)}` : ""}`;
   }
-  if (answer.type === "box") return `box top=${answer.box.top.toFixed(2)} bottom=${answer.box.bottom.toFixed(2)} left=${answer.box.left.toFixed(2)} right=${answer.box.right.toFixed(2)}`;
+  if ((answer.type as string) === "box") {
+    const box = (answer as unknown as { box: { top: number; bottom: number; left: number; right: number } }).box;
+    return `box top=${box.top.toFixed(2)} bottom=${box.bottom.toFixed(2)} left=${box.left.toFixed(2)} right=${box.right.toFixed(2)}`;
+  }
   return answer.type;
 }
 

@@ -5,6 +5,10 @@ export * from "./domains/supply/service.js";
 export * from "./domains/judge/service.js";
 export * from "./domains/demand/service.js";
 export * from "./domains/transactions/service.js";
+export * from "./domains/feed/rank.js";
+export { composeShelves, SHELF_MIN_ITEMS, SHELF_MAX_ITEMS } from "./domains/feed/shelves.js";
+export type { Shelf, ShelfCandidate, ShelfComposition } from "./domains/feed/shelves.js";
+export type { FeedCandidate, FeedContext, FeedListingState, FeedProfileSlice, Estimate, RankedRow, RankResult } from "./domains/feed/types.js";
 export { createGatewayEmbeddingPort } from "./read-models/demand-embeddings.js";
 export { browseLocalInventory } from "./read-models/match-search.js";
 export type { LocalInventoryInput, LocalInventoryItem } from "./read-models/match-search.js";
@@ -13,3 +17,4 @@ export type { FulfillmentPort, FulfillmentPlan, FulfillmentRequest, FulfillmentL
 export { sqlExecutorFromRepository } from "./read-models/sql-executor.js";
 export { generateListingCopy, LISTING_COPY_MODEL } from "./domains/supply/listing-copy.js";
 export type { ListingCopyInput, ListingCopyResult } from "./domains/supply/listing-copy.js";
+export { MODEL_ROLES, MODEL_PRICING, modelIdFor, type ModelRole, type ModelRoleEntry, type ModelPricing } from "./ports/llm/models.js";

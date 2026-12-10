@@ -53,6 +53,8 @@ function memoryRepository(seedListings: Listing[] = []) {
   const matches = new Map<string, Match>();
   const contexts = new Map<string, MatchWithContext>();
   const profiles = new Map<string, TasteProfileRow>();
+  const listingStates = new Map<string, import("./service.js").UserListingStateRow>();
+  const stateKey = (userId: string, listingId: string) => `${userId}:${listingId}`;
   const repository: DemandRepository = {
     async insertWant(value) { wants.set(value.id, value); },
     async findWant(id) { return wants.get(id); },
@@ -91,9 +93,14 @@ function memoryRepository(seedListings: Listing[] = []) {
     async listWantBundlesForUser() { return []; },
     async updateWantBundle() { undefined; },
     async listWantsForBundle() { return []; },
-    async listMatchesForBundle() { return []; }
+    async listMatchesForBundle() { return []; },
+    async getUserListingState(userId, listingId) { return listingStates.get(stateKey(userId, listingId)); },
+    async upsertUserListingState(row) { listingStates.set(stateKey(row.userId, row.listingId), { ...row }); },
+    async listUserListingStatesForUser(userId, limit) {
+      return [...listingStates.values()].filter((row) => row.userId === userId).slice(0, limit);
+    }
   };
-  return { repository, wants, matches, contexts, profiles };
+  return { repository, wants, matches, contexts, profiles, listingStates };
 }
 
 
@@ -402,5 +409,80 @@ describe("ledger-affinity shadow ranking", () => {
     expect(created).toHaveLength(1);
     const components = (created[0] as Match & { worthComponentsJson: Record<string, unknown> }).worthComponentsJson;
     expect(components["ledgerAffinity"]).toBeUndefined();
+  });
+});
+
+describe("feed interactions (plan 21 Slice 2)", () => {
+  const ATTRS = { attrs: { itemType: "furniture.storage", material: "solid_wood", eraStyle: "mid_century" } };
+
+  it("seen batches accumulate exposure milestones without folding taste", async () => {
+    const item = listing({ attributesJson: ATTRS });
+    const { repository, listingStates } = memoryRepository([item]);
+    const service = new DemandService(repository, { embeddingPort: null });
+    await service.recordFeedSeen("usr_test", [
+      { listingId: item.id, seenMs: 800, servedPosition: 3, lens: "fresh", ranker: "feed-v0" },
+      { listingId: item.id, seenMs: 400 }
+    ]);
+    const row = listingStates.get(`usr_test:${item.id}`);
+    expect(row?.seenCount).toBe(2);
+    expect(row?.seenMs).toBe(1200);
+    expect(row?.lastServedPosition).toBe(3);
+    const profile = await service.getTasteProfile("usr_test");
+    expect((profile?.signalsJson ?? []).filter((s) => s.kind === "feed_interaction")).toHaveLength(0);
+  });
+
+  it("interactions fold once per milestone and return appliedFolds receipts", async () => {
+    const item = listing({ attributesJson: ATTRS });
+    const { repository, listingStates } = memoryRepository([item]);
+    const service = new DemandService(repository, { embeddingPort: null });
+    const first = await service.recordFeedInteraction("usr_test", { kind: "open", listingId: item.id });
+    expect(first.appliedFolds.length).toBeGreaterThan(0);
+    expect(listingStates.get(`usr_test:${item.id}`)?.openedAt).not.toBeNull();
+    // repeated open on the same milestone folds nothing — receipts stay honest
+    const second = await service.recordFeedInteraction("usr_test", { kind: "open", listingId: item.id });
+    expect(second.appliedFolds).toEqual([]);
+    const profile = await service.getTasteProfile("usr_test");
+    expect(profile?.tagWeightsJson["era_style:mid_century"]?.pos).toBe(2);
+  });
+
+  it("lacks_context writes declared facts via the contextTag chip — never style tags", async () => {
+    const item = listing({ attributesJson: ATTRS });
+    const { repository, listingStates } = memoryRepository([item]);
+    const service = new DemandService(repository, { embeddingPort: null });
+    const { appliedFolds } = await service.recordFeedInteraction("usr_test", {
+      kind: "pass", listingId: item.id, reason: "lacks_context", contextTag: "fireplace"
+    });
+    expect(appliedFolds[0]?.key).toBe("physics.lacks:fireplace");
+    const profile = await service.getTasteProfile("usr_test");
+    expect(profile?.physicsJson.lacks).toMatchObject({ fireplace: expect.any(String) });
+    expect(profile?.tagWeightsJson["era_style:mid_century"]).toBeUndefined();
+    expect(listingStates.get(`usr_test:${item.id}`)?.passReason).toBe("lacks_context");
+  });
+
+  it("a silent pass records the milestone but folds nothing", async () => {
+    const item = listing({ attributesJson: ATTRS });
+    const { repository, listingStates } = memoryRepository([item]);
+    const service = new DemandService(repository, { embeddingPort: null });
+    const { appliedFolds } = await service.recordFeedInteraction("usr_test", { kind: "pass", listingId: item.id });
+    expect(appliedFolds).toEqual([]);
+    expect(listingStates.get(`usr_test:${item.id}`)?.passedAt).not.toBeNull();
+    const profile = await service.getTasteProfile("usr_test");
+    expect(profile?.tagWeightsJson["era_style:mid_century"]).toBeUndefined();
+  });
+
+  it("undo reverses the last interaction's write and clears its milestone", async () => {
+    const item = listing({ attributesJson: ATTRS });
+    const { repository, listingStates } = memoryRepository([item]);
+    const service = new DemandService(repository, { embeddingPort: null });
+    await service.recordFeedInteraction("usr_test", { kind: "pass", listingId: item.id, reason: "not_my_style" });
+    const profileBefore = await service.getTasteProfile("usr_test");
+    expect(profileBefore?.tagWeightsJson["era_style:mid_century"]?.neg).toBe(3);
+    const { appliedFolds } = await service.undoFeedInteraction("usr_test", item.id);
+    expect(appliedFolds.length).toBeGreaterThan(0);
+    const profile = await service.getTasteProfile("usr_test");
+    expect(profile?.tagWeightsJson["era_style:mid_century"]?.neg).toBe(0);
+    expect(listingStates.get(`usr_test:${item.id}`)?.passedAt).toBeNull();
+    // second undo is an honest no-op
+    expect((await service.undoFeedInteraction("usr_test", item.id)).appliedFolds).toEqual([]);
   });
 });

@@ -1,0 +1,58 @@
+{
+  "name": "functional-split",
+  "description": "JEV audit G1+G2 — decompose renovation_effort into cosmetic (photo) + functional (text) axes, and add the mechanical/powered facet. Stated-fact nouls compose functionalStatus: working | not_working | partial | not_specified (all-low = the ad never says).",
+  "drop": ["renovation_effort"],
+  "set": {
+    "is_mechanical_or_powered": {
+      "type": "boolean",
+      "instructions": "The item's function depends on moving or powered parts whose failure would not be obvious from a quick look — motors, engines, gears, pumps, electronics, heating elements, plugged or battery devices.",
+      "criteria": {
+        "true": "The item is or contains a mechanism that can fail while looking fine — appliance, vehicle, power tool, electronics, motorized furniture, geared bike, fuel engine.",
+        "false": "A passive object — furniture, cookware, textiles, decor, materials, a plain mattress. Shelves and hinges are not 'functional parts' for this purpose."
+      }
+    },
+    "works_stated": {
+      "type": "boolean",
+      "instructions": "Does the listing state that the item works or functions?",
+      "criteria": {
+        "true": "An explicit function claim — 'works great', 'tested', 'turns on', 'plays well', 'still runs', 'functional'. A claim about the item's PRIMARY purpose counts.",
+        "false": "No function claim — silence, or only cosmetic/feature descriptions ('includes remote', 'worn', 'has buttons'). Listing features is NOT claiming they work."
+      }
+    },
+    "broken_stated": {
+      "type": "boolean",
+      "instructions": "Does the listing state or imply the item does NOT work or needs functional repair?",
+      "criteria": {
+        "true": "Explicit dysfunction — 'as-is', 'for parts', 'doesn't turn on', 'needs repair/new motor/battery/hard drive', 'won't start', 'untested and suspect'. Missing parts required for function count.",
+        "false": "No dysfunction stated — works claims, silence, or purely cosmetic defects ('scratched', 'needs reupholstering', 'needs a tune'). Cosmetic work is NOT functional repair."
+      }
+    },
+    "partially_working_stated": {
+      "type": "boolean",
+      "instructions": "Does the listing state the item works in some ways but not others — or works only intermittently?",
+      "criteria": {
+        "true": "Mixed or intermittent function — 'occasionally won't turn on', 'massage works but heat doesn't', 'mechanically fine but console dead', 'works but the light is out', 'worked last time, untested now'.",
+        "false": "Uniform function or dysfunction, or nothing stated. Pure cosmetic defects are not partial function."
+      }
+    },
+    "cosmetic_effort": {
+      "type": "score",
+      "instructions": "How much COSMETIC work does this item need to look presentable — cleaning, refinishing, surface repair? Judge visible surface state only, never function.",
+      "criteria": [
+        "none — looks clean and presentable as-is",
+        "light — dusting, wipe-down, or a quick wash",
+        "moderate — stains to treat, touch-up paint, a steam clean, minor scuffs to buff",
+        "heavy — refinishing, reupholstery, peeling/flaking surfaces, deep staining or rust",
+        "cosmetic-only salvage — surface too far gone to restore; useful only if appearance doesn't matter"
+      ]
+    }
+  },
+  "toImage": ["is_mechanical_or_powered", "cosmetic_effort"],
+  "consumers": {
+    "is_mechanical_or_powered": ["fulfillment", "evidence"],
+    "works_stated": ["fulfillment"],
+    "broken_stated": ["fulfillment", "integrity"],
+    "partially_working_stated": ["fulfillment", "integrity"],
+    "cosmetic_effort": ["fulfillment", "taste"]
+  }
+}

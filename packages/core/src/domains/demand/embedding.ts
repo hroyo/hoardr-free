@@ -1,3 +1,4 @@
+import { MODEL_ROLES } from "../../ports/llm/models.js";
 export type EmbeddingPort = {
   readonly model: string;
   readonly dimensions: number;
@@ -5,7 +6,7 @@ export type EmbeddingPort = {
 };
 
 export const DEMAND_EMBEDDING_DIMENSIONS = 1536;
-export const DEFAULT_DEMAND_EMBEDDING_MODEL = "google/gemini-embedding-001";
+export const DEFAULT_DEMAND_EMBEDDING_MODEL = MODEL_ROLES.demandEmbedding.model;
 
 export function vectorLiteral(embedding: number[] | undefined): string | null {
   if (!embedding || embedding.length === 0) return null;

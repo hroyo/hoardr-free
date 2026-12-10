@@ -1,4 +1,5 @@
-import type { CatalogCanonicalCategory, CatalogProjection, CatalogProjectionAttributes, CatalogSubcategory } from "@hoardr/contracts";
+import type { CatalogCanonicalCategory, CatalogProjection, CatalogProjectionAttributes, CatalogSubcategory, SupplyDesireProfile } from "@hoardr/contracts";
+import { sql } from "drizzle-orm";
 import { boolean, doublePrecision, index, integer, jsonb, pgTable, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
 import { users } from "./identity.js";
 
@@ -58,6 +59,12 @@ export const listings = pgTable("listings", {
   subcategory: text("subcategory").$type<CatalogSubcategory>(),
   attrs: jsonb("attrs").$type<CatalogProjectionAttributes>().notNull().default({}),
   catalogProjection: jsonb("catalog_projection").$type<CatalogProjection>(),
+  // Tier-1.5 Taste Curator output (SERENDIPITY v2 §3) — the Object of Desire
+  // profile. desire_profile is the source of truth; the countable subset is
+  // mirrored into GIN-indexed attrs. Null = not yet scored by the sweep.
+  desireProfile: jsonb("desire_profile").$type<SupplyDesireProfile>(),
+  desireScoredAt: timestamp("desire_scored_at", { withTimezone: true }),
+  desireEscalatedAt: timestamp("desire_escalated_at", { withTimezone: true }),
   version: integer("version").notNull().default(1),
   lastSeenAt: timestamp("last_seen_at", { withTimezone: true }).notNull().defaultNow(),
   freshUntil: timestamp("fresh_until", { withTimezone: true }).notNull(),
@@ -69,6 +76,7 @@ export const listings = pgTable("listings", {
   index("listings_status_created_idx").on(table.status, table.createdAt),
   index("listings_canonical_category_idx").on(table.canonicalCategory),
   index("listings_attrs_gin_idx").using("gin", table.attrs),
+  index("listings_desire_sweep_idx").on(table.status, table.desireScoredAt).where(sql`desire_scored_at is null`),
   index("listings_owner_idx").on(table.ownerUserId),
   index("listings_cluster_idx").on(table.clusterId),
   uniqueIndex("listings_source_external_key_unique").on(table.sourceId, table.externalKey)

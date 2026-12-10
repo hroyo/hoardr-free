@@ -176,3 +176,78 @@ Running log of judgment calls made without a human available. Canonical docs win
 **Consequences:**
 - `vetoReasons` now counts reject-consequence failures from *model* gates too — previously only pre-filter gates could veto, so a reject knob on a model gate would have parked instead of killed.
 - Operational scar recorded in AGENTS.md: promoting a config the deployed API can't parse fails closed to the v1-shaped anchor — policy promotions require an API deploy in the same window to take runtime effect.
+
+## 2026-12-10 — Feed ranking and interruption are independent engines
+
+**Decision (founder):** the serendipity feed owns only browse-time ordering; all interruption decisions — push vs digest vs quiet, alert budgets, urgency scoring, fatigue — belong to `docs/NOTIFICATION_ENGINE.md` as a fully independent engine. The earlier "feed relevance vs alert urgency as two scores in one system" framing is rejected in favor of two engines: the feed never carries an alert-urgency score, and the notification engine computes its own interruption judgment against the shared substrate (taste ledger, user brief, `user_listing_state`, desire facets).
+
+**Why:** feed ranking is measurable today (opens, saves, passes, claims inside the feed produce immediate signal); push-worthiness is not — we have no great way to know when an interruption was justified, and conflating the two would let an unmeasurable objective distort a measurable one. Independence also matches the six-engine map (Attention & Pacing is Engine 4, never part of the feed) and the `worth_alerting` lesson: desirability is per-user by construction and each engine asks its own question.
+
+**Consequences:**
+- `docs/archive/SERENDIPITY_PERSONAL_FEED.md` narrows to the feed-side (later superseded by `docs/SERENDIPITY_FEED.md`): `user_listing_state` lifecycle, query-time personal ordering, suppression/seen semantics. Its §8 "two scores" is resolved by engine split; §9 attention budget, §14 interruption-routing, and §18 Slice 4 are notification-engine scope, referenced not designed there.
+- The durable per-user projection (engine P2) loses its "routing-time delivery decisions" trigger to the notification engine — P2 now earns its machinery only when async model scoring makes read-time computation impractical.
+- `user_listing_state` is the shared interface: both engines read it, neither owns the other's score. The feed may surface "why this" explanations; it never decides to interrupt.
+- Monetization stays a blending layer downstream of organic ranking in *both* engines (X-algorithm appendix, `docs/archive/SERENDIPITY_HOMEPAGE_OPTIONS.md`).
+
+## 2026-12-10 — Feed ranking uses separable outcome estimates, never a single relevance score
+
+**Decision (founder):** the personal feed never computes one "worth your time" scalar. Each candidate carries separable outcome estimates — *open / save / claim / pass / regret* — computed as distinct components and combined by weighted sum only at display time. What matters to a user is per-user and per-outcome; a single number hides the disagreement that IS the product's information.
+
+**Why:** the outcomes genuinely diverge. A `dealShock=3` far-away item can be high-open/high-save and low-claim (logistics). A pristine `budget_flatpack` item near home can be high-claim and high-*regret* simultaneously — regretted claims are negative value a single scalar cannot express. Separable components also keep card explanations honest ("ranked for *your* solid-wood taste" vs "ranked for deal value" are different claims) and are the same shape X's production Phoenix transformer uses (per-action probabilities, weighted combination) — the formula survives unchanged when a model eventually predicts the components.
+
+**Consequences:**
+- Deterministic v1 computes each component from countable facts — no model needed: open←taste-ledger/style/category affinity + photo appeal; save←want/project overlap + dealShock; claim←pull minus fulfillment feasibility (vehicle/crew/stairs/distance/timing); pass←suppressed tags + saturation + negative weights; regret←`infoGaps`, `condition_undersold`, `wearUndisclosed`, `exitDifficulty`, fixPayoff-vs-work-tolerance mismatch.
+- Regret is a Hoardr-native outcome with no X analog — a claim that ends in abandonment burns real-world effort and trust; high-regret-risk items demote even when pull is high.
+- Component weights start as hand-tuned priors and calibrate later from `outcome_events` — never a learned global scalar.
+- Card "why" reasons name the winning component; ranking remains explainable end-to-end.
+
+## 2026-12-10 — Feed suppression reorders, it does not remove
+
+**Decision (founder):** the personal feed must not permanently hide listings. At ~30–60 keepers/metro/day the pile itself is precious — a user can read it in ~90 seconds — so removing items would make the feed feel *finished*, not curated. Personalization expresses itself as ordering, demotion, and honest explanation, not absence.
+
+**Why:** hard-hiding is a volume-filtering instinct imported from infinite-inventory feeds (X, TikTok). Hoardr's scarcity is the opposite: every real keeper has showable value to *someone*, and the same user who passed a truck-required dresser on Tuesday may rent a van on Saturday. A passed item demoted to the bottom keeps trust (the feed feels attentive) without shrinking the pile (the feed stays browsable). Inventory mortality already shrinks the pile naturally — gone items exit by status, which is not suppression, just reality.
+
+**Consequences:**
+- `user_listing_state` `passed`/`suppressed` = strong demotion (below the fold / end of personal ordering), never hard removal from candidates. Explicit user vetoes ("never show me mattresses") remain true removals — user-requested absence is different from model-guessed absence.
+- A demoted pass can re-climb when the world changes: listing materially updated, deadline/curb urgency appears, or the user's own context changes (new project, new vehicle). Pass is a *current* answer, not a tombstone.
+- `docs/archive/SERENDIPITY_PERSONAL_FEED.md` §11's "do not keep resurfacing a passed item" is amended accordingly: don't *resurface* (re-alert, re-pin near top) — demote, don't delete.
+- The strictness dial stays the sole user-facing "show me less" control; personalization never doubles as a hidden second filter.
+
+## 2026-12-10 — Wildcard slice: ~1 in 10 feed positions reserved for taste-breaking surprises
+
+**Decision (founder):** the personal ordering reserves roughly one slot in ten for wildcard candidates — items ranked by universal surprise value rather than personal fit. At ~40 active keepers that is ~4 wildcards per feed. Exploitation (show them what they already like) never consumes the whole ranking; a fixed slice is spent discovering taste the ledger doesn't know about yet.
+
+**Why:** pure exploitation collapses into a filter bubble — at small inventory the feed would keep resurfacing the same style cluster while the product's promise is serendipity. Wildcards are also the highest-value feedback signal the system can buy: a tap on an out-of-profile item teaches more than ten confirmations of known taste. 1-in-10 is a starting dial, not a law — it can adapt later (looser when the pile is thin or the user is in exploratory mode, tighter when inventory is rich), but it exists as a fixed policy from day one so exploration can't silently optimize away.
+
+**Consequences:**
+- Wildcard eligibility = universal surprise facets, not personal score: high `scrollStopper`, `dealShock`, `scarcityFeel`, `appealBreadth ∈ {taste_specific, hyper_niche}` — ranked among themselves by universal quality, interleaved into the personal order at ~every 10th position.
+- Wildcards obey the same suppression rules: a passed wildcard demotes like anything else; wildcard status buys one shot at visibility, not resurrection.
+- Wildcard feedback is tagged in `user_listing_state`/signals so `applyPileSignal` and pass folding can weight out-of-profile interactions appropriately — a wildcard tap is exploration evidence, not confirmation.
+- Consistent with PERSONAL_FEED §13 adaptive strictness: wildcards are the mechanism that keeps "the item is unusual enough that rigid rules would hide treasure" true in practice.
+
+## 2026-12-10 — Recipient physics is learned lazily, never quizzed; friction gets help offers, not gates
+
+**Decision (founder):** no onboarding/profile capture for recipient physics (vehicle, crew, stairs tolerance). Users self-select out of what they can't handle — someone without a truck simply doesn't engage truck-required items, and that's already a signal. Physics stays an *inferred* profile dimension: `logisticsBias` from `too_far_or_heavy` passes, Scout-written facts from chat, behavior-derived — never a user-facing questionnaire. Heavy-friction items get **help offers** ("needs a truck — options"), not gates: the fulfillment engine's job later is to offer ways to say yes to things they can't carry alone, not to hide them.
+
+**Why:** a physics quiz is friction cost upfront for precision the product doesn't need — users are the world's best feasibility model of their own logistics. And a quiz answer is static anyway: the same user walks today and borrows a van Saturday. Consistent with the demote-don't-hide decision: impossible-looking logistics demote at most, because help offers can convert "can't" into "can for $40."
+
+**Consequences:**
+- `physicsJson` remains an internal learned structure — populated by pass reasons, Scout `update_taste_profile`, and behavior — not a profile settings page.
+- No "what can you haul?" onboarding step; recipient physics enters the score only through learned biases and explicit user statements.
+- Fulfillment/help offers (delivery, hauling, assembly) attach at card/detail level as *opportunities* — the fulfillment engine's surface — never as pre-filters on feed visibility.
+
+## 2026-12-10 — The agent is a hoarder you train; forgetting is a feature
+
+**Decision (founder):** the user-facing relationship is "teach your Hoardr" — the personal agent is a picky hoarder pet the user trains through feed interactions. Every interaction is a visible lesson: keep/toss/reason taps write the taste ledger, the client renders `appliedFolds` verbatim (the server's fold record, never invented copy), and effects are explainable on re-rank. Forgetting is symmetric to learning — four unlearning rungs (strip undo → fact chips → unlearn-tag → factory reset), weight decay as the default fade, and a voluntary wipe as prestige moment. The daily pile is finite: "caught up" is a designed end state, not an infinite scroll.
+
+**Why:** the framing makes the actual mechanism legible — taps literally are lessons — so transparency stops being a compliance posture and becomes the product's personality. It also writes its own acceptance test: a user who declares "no fireplace" and keeps seeing hearth tools will call the framing a lie; receipts and explainers are therefore mandatory, not decorative. Decay (the Rust base-decay analogue) handles drift continuously — tastes fade unless reinforced — while the hard wipe stays user-initiated: a utility that auto-forgets its training punishes its own moat.
+
+**Consequences:**
+- `appliedFolds` rides every feed-interaction response; the server owns both the exact fold and its canonical human phrasing — fact writes (`lacks`/`owns`/`sat`) read "learned/knows", weight writes read ±N, raw tag namespaces never surface, no-ops stay silent.
+- The interaction record is milestone-based, not a single enum — see→open→save→pass→claim is a cumulative sequence, and every signal carries serving context (position, lens, ranker version) so taps always have an opportunity denominator (the "show more X → more taps on X" loop can't manufacture taste).
+- Silent passes fold weakly or not at all — "not this one" is not "less like this"; only a picked reason teaches.
+- Memory classes govern forgetting: declared facts (`lacks`, vetoes, wants) never decay; learned taste fades slowly; inferred facts (`owns`, probabilistic — never declared-fact strength) fade fastest. Decay computes at read time over retained history; no destructive weight-rewriting jobs. The wipe is a reversible "new chapter" (archived grace period), not data destruction.
+- Reaction vocabulary is steering-shaped, not rating-shaped: `eye`/`eye.slash` (more/less like this), `💎` keeper vote, `💩` = junk *reason* (`bad_condition` + judge-calibration signal), `🦝` wildcard marker. Thumbs judge items — the glyphs steer streams.
+- Claims on dependent items infer `owns` (votes never do) — the ownership graph is bidirectional.
+- The wipe boundary: learned state (tag weights, biases, pass/suppress/seen rows) resets; declared and historical data (wants, projects, claims) never does.
+- "What your hoardr learned" — the editable ledger surface hosting the unlearning ladder — is tracked as an open surface in `SERENDIPITY_FEED.md` §9; not in plan 21's ownership.

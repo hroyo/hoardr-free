@@ -1,0 +1,277 @@
+{
+  "name": "combined-e",
+  "description": "combined-d + trimming pass (drop the 4 remaining physical meta-nouls that a lookup or the spine itself beats: photo_count_determinable \u2014 photo count is a literal state field; size_determinable, quantity_determinable, weight_estimable \u2014 same intrinsic-meta disease as the taste nouls already dropped; item_identifiable KEPT as the no-item-in-photo guard) + audience-dims winner (4 parallel nouls, 0 flags/48 answers, verified semantics: bobblehead=collector 0.85, packnplay=infant 0.98). | consumers: every effective-battery key tagged with its consumer namespace (integrity/evidence/fulfillment/taste/presentation) \u2014 mapAnswers emits namespaced output so downstream pulls battery.fulfillment.*, battery.taste.* etc. instead of knowing key names.",
+  "drop": [
+    "aesthetic_style_determinable",
+    "craft_tier_determinable",
+    "color_palette_determinable",
+    "surface_finish_determinable",
+    "silhouette_determinable",
+    "room_context_determinable",
+    "disassembles_determinable",
+    "fragility_determinable",
+    "setup_hidden_cost_determinable",
+    "exchange_kind",
+    "environment_exposure",
+    "environment_exposure_determinable",
+    "handoff_setting",
+    "handoff_setting_determinable",
+    "photo_count_determinable",
+    "size_determinable",
+    "quantity_determinable",
+    "weight_estimable"
+  ],
+  "set": {
+    "setup_hidden_cost": {
+      "type": "choice",
+      "instructions": "What setup work or hidden cost does the offered item carry? Judge only positive evidence \u2014 a part visibly missing or stated needed, not hypothetical wear.",
+      "criteria": {
+        "plug_and_play": "Ready to use as-is \u2014 set it down, plug it in, done.",
+        "heavy_assembly": "Significant assembly \u2014 flatpack build, missing instructions possible.",
+        "wall_mount_or_drill": "Needs mounting or drilling \u2014 shelves, TVs, curtain hardware.",
+        "hardwired_or_plumbed": "Electrical or plumbing work \u2014 light fixtures, dishwashers, hardwired appliances.",
+        "needs_part_or_consumable": "A required part is VISIBLY missing or the listing STATES one is needed \u2014 'no charger', 'needs a mattress', 'missing the remote'. Not hypothetical: ordinary wear or 'might need cleaning' is plug_and_play."
+      }
+    },
+    "cleanability": {
+      "type": "score",
+      "instructions": "How hard is this item to clean or sanitize before use? Judge the surface or cover the taker would actually handle \u2014 a wipeable waterproof cover is easy even on a mattress; bare foam or fabric is not.",
+      "criteria": [
+        "hard to sanitize \u2014 porous absorbent material with no removable washable cover: bare foam, mattresses, pillows, upholstered fabric, cardboard/paper, unfinished wood; or visibly soiled",
+        "spot or steam clean \u2014 fixed upholstery, rugs, padded surfaces you can only treat in place",
+        "machine washable \u2014 removable fabric covers, slipcovers, linens, clothing",
+        "wipe or dishwasher \u2014 non-porous surface: metal, glass, ceramic, sealed wood, plastic, wipeable/waterproof covers; a 2-minute wipe"
+      ]
+    },
+    "disassembles": {
+      "type": "choice",
+      "instructions": "Could one person break this down small enough to carry/transport? For items that are already one small piece, pick one_piece.",
+      "criteria": {
+        "one_piece": "Already a single small piece \u2014 was never assembled or is small enough as-is (mattress, canisters, cookware, decor).",
+        "yes_easy": "Breaks down with basic tools \u2014 removable legs, IKEA-style bolts, folds flat.",
+        "no_rigid": "One large rigid piece that won't come apart \u2014 welded, solid, big enough to need a vehicle as-is."
+      }
+    },
+    "requires_payment": {
+      "type": "boolean",
+      "instructions": {
+        "question": "Does the listing require the taker to give something in exchange for the item \u2014 money, goods, or services?",
+        "inspect": "the wrapped listing title and description",
+        "focus": "Stated exchange demands only \u2014 optional tips or taker-arranged third-party costs do not count."
+      },
+      "criteria": {
+        "true": "Any stated exchange demand: a price, dollar amount, 'or cash', rehoming/adoption fee, deposit, 'fee applies', pickup fee payable to the poster, a must-purchase condition \u2014 or a trade/barter demand ('for motorcycle trade', 'trade for tools', 'trade only').",
+        "false": "Genuinely free, or only optional/incidental language \u2014 'tips appreciated', 'gas money if you can', taker-arranged third-party costs (your own movers, rental truck)."
+      }
+    },
+    "env_pets_evident": {
+      "type": "boolean",
+      "instructions": "The listing states or evidences pets in the item's home \u2014 'from a home with cats', pet hair visible in photos, pet context.",
+      "criteria": {
+        "true": "Pets are stated or plainly evident \u2014 'from a home with cats', 'dog house', visible pet hair.",
+        "false": "No pet mention or evidence \u2014 including explicitly pet-free statements."
+      }
+    },
+    "env_smoke_or_odor": {
+      "type": "boolean",
+      "instructions": "The listing states or evidences smoking, odor, mildew, or mustiness in the item's home.",
+      "criteria": {
+        "true": "Stated or evident \u2014 'smoker's home', 'smells musty', 'been in a damp basement'.",
+        "false": "No smoke/odor mention or evidence \u2014 including explicitly smoke-free statements."
+      }
+    },
+    "env_outdoor_damp_stored": {
+      "type": "boolean",
+      "instructions": "The item has been stored outdoors or in damp conditions \u2014 curb-weathered, garage, damp basement, shed.",
+      "criteria": {
+        "true": "Stated or plainly evidenced outdoor/damp storage \u2014 'been in the garage for years', 'sitting on the curb for days', visibly weathered outdoors.",
+        "false": "Indoor-kept or silent \u2014 do NOT infer exposure from the fact that it's free or curbside."
+      }
+    },
+    "env_clean_stated": {
+      "type": "boolean",
+      "instructions": "The listing explicitly states a clean-home positive \u2014 pet-free and/or smoke-free.",
+      "criteria": {
+        "true": "Text says 'smoke-free home', 'pet-free household', 'no pets no smoking' \u2014 a stated positive.",
+        "false": "No such statement \u2014 silence is not a stated positive."
+      }
+    },
+    "handoff_curb_fcfs": {
+      "type": "boolean",
+      "instructions": "The item is left on a curb/driveway for first-come-first-served pickup \u2014 no coordination, whoever gets there first.",
+      "criteria": {
+        "true": "'On the curb now', 'first come first serve', 'no holds' \u2014 a stated FCFS drop.",
+        "false": "Any stated arrangement, or silent \u2014 'free'/'come and get it' alone is not a stated FCFS drop."
+      }
+    },
+    "handoff_porch_held": {
+      "type": "boolean",
+      "instructions": "The item is held on a porch/doorstep \u2014 claimed by arrangement but no indoor contact.",
+      "criteria": {
+        "true": "'Porch pickup', 'will leave it on the porch', 'pickup on doorstep' \u2014 a stated held-porch arrangement.",
+        "false": "No porch/doorstep arrangement stated."
+      }
+    },
+    "handoff_driveway_garage": {
+      "type": "boolean",
+      "instructions": "The pickup happens at the giver's driveway or garage \u2014 outdoor private property handoff.",
+      "criteria": {
+        "true": "'In the driveway', 'come to the garage', 'bring a truck to my garage' \u2014 a stated driveway/garage handoff.",
+        "false": "No driveway/garage arrangement stated."
+      }
+    },
+    "handoff_inside_entry": {
+      "type": "boolean",
+      "instructions": "The taker must enter the giver's home \u2014 upstairs apartment, inside pickup.",
+      "criteria": {
+        "true": "'Second floor apartment', 'pickup inside', 'you'll need to come in' \u2014 a stated indoor-entry handoff.",
+        "false": "No indoor-entry requirement stated."
+      }
+    },
+    "handoff_public_meetup": {
+      "type": "boolean",
+      "instructions": "The handoff happens at a public spot \u2014 parking lot, caf\u00e9, station.",
+      "criteria": {
+        "true": "'Meet at', 'can meet downtown', 'public meetup' \u2014 a stated public-location arrangement.",
+        "false": "No public-meetup arrangement stated \u2014 never the default guess."
+      }
+    },
+    "photo_quality": {
+      "type": "score",
+      "instructions": "How clearly do the listing photos show the offered item? Judge legibility for a buyer \u2014 could they judge condition from these images?",
+      "criteria": [
+        "poor \u2014 dark, blurry, very distant, or the item is lost in clutter; condition cannot be judged",
+        "legible \u2014 item is identifiable and roughly judgeable, but detail is soft or partially occluded",
+        "clear \u2014 well-lit, in focus, item fills enough of the frame to judge condition"
+      ]
+    },
+    "item_outdoors": {
+      "type": "boolean",
+      "instructions": "The photos show the offered item sitting outdoors \u2014 on a curb, sidewalk, driveway, lawn, porch, or otherwise exposed to weather.",
+      "criteria": {
+        "true": "Visible outdoor setting \u2014 pavement, curb edge, grass, sky, driveway, porch.",
+        "false": "Indoor setting \u2014 walls, flooring, furniture context, staged interior; or a background too indistinct to call."
+      }
+    },
+    "audience_infant_child": {
+      "type": "boolean",
+      "instructions": "The item is designed for babies or young children (roughly 0\u201310) \u2014 nursery gear, kids' furniture, children's toys, child-size items.",
+      "criteria": {
+        "true": "Built for a child \u2014 crib, pack-n-play, high chair, kids' bike, children's books/toys, toddler sizing.",
+        "false": "Adult or all-ages item \u2014 adult furniture, cookware, tools, decor. Size context matters: a small shelf is not automatically a kids' shelf."
+      }
+    },
+    "audience_collector": {
+      "type": "boolean",
+      "instructions": "The item is pitched or built as an adult collectible or hobby piece \u2014 memorabilia, display-grade objects, serious-enthusiast gear, vintage kept-as-collectible.",
+      "criteria": {
+        "true": "Collector/hobby framing \u2014 bobbleheads and memorabilia as display pieces, AFOL-grade sets, display cases, 'collector's item', 'vintage piece'.",
+        "false": "Everyday functional item or child's toy \u2014 mass cookware, worn furniture, generic toys. Do not call ordinary old things 'collectible'."
+      }
+    },
+    "audience_professional": {
+      "type": "boolean",
+      "instructions": "The item is trade- or professional-grade equipment \u2014 built for someone who uses it for work, not consumer DIY or home use.",
+      "criteria": {
+        "true": "Contractor/industrial grade \u2014 pro power tools, commercial kitchen equipment, trade-specific gear, salon/medical/office professional equipment.",
+        "false": "Consumer/home grade \u2014 household tools, home appliances, office supplies. Good quality is not professional use."
+      }
+    },
+    "pitched_as_gift": {
+      "type": "boolean",
+      "instructions": "The listing text pitches the item as a gift or occasion purchase \u2014 'great gift', 'unwanted present', 'perfect for a dorm/wedding/nursery', 'stocking stuffer'.",
+      "criteria": {
+        "true": "Stated gift/occasion framing \u2014 'would make a great gift', 'unwanted gift', 'never opened', 'perfect for Christmas'.",
+        "false": "No gift/occasion pitch in the text \u2014 the item merely COULD be a gift; that is not a stated pitch."
+      }
+    }
+  },
+  "toImage": [
+    "photo_quality",
+    "item_outdoors",
+    "audience_infant_child",
+    "audience_collector",
+    "audience_professional"
+  ],
+  "consumers": {
+    "integrity": [
+      "scam_or_commercial",
+      "offers_live_animal",
+      "requires_payment",
+      "scam_wire_transfer",
+      "scam_shipping_or_delivery_fee",
+      "item_identifiable"
+    ],
+    "evidence": [
+      "material_identifiable",
+      "photo_quality",
+      "photo_item_present"
+    ],
+    "fulfillment": [
+      "size_class",
+      "weight_class",
+      "quantity_shape",
+      "disassembles",
+      "fragility",
+      "cleanability",
+      "renovation_effort",
+      "setup_hidden_cost",
+      "take_all_required",
+      "photo_item_count",
+      "item_outdoors",
+      "handoff_curb_fcfs",
+      "handoff_porch_held",
+      "handoff_driveway_garage",
+      "handoff_inside_entry",
+      "handoff_public_meetup",
+      "env_pets_evident",
+      "env_smoke_or_odor",
+      "env_outdoor_damp_stored",
+      "env_clean_stated"
+    ],
+    "taste": [
+      "item_kind",
+      "photo_item_kind",
+      "item_condition",
+      "photo_item_condition",
+      "material",
+      "aesthetic_style",
+      "craft_tier",
+      "color_palette",
+      "surface_finish",
+      "silhouette",
+      "room_context",
+      "audience_infant_child",
+      "audience_collector",
+      "audience_professional"
+    ],
+    "presentation": [
+      "item_outdoors",
+      "photo_quality",
+      "take_all_required",
+      "pitched_as_gift",
+      "quantity_shape",
+      "item_kind"
+    ],
+    "_dropped (recorded for the production edit list)": [
+      "aesthetic_style_determinable",
+      "craft_tier_determinable",
+      "color_palette_determinable",
+      "surface_finish_determinable",
+      "silhouette_determinable",
+      "room_context_determinable",
+      "disassembles_determinable",
+      "fragility_determinable",
+      "setup_hidden_cost_determinable",
+      "photo_count_determinable",
+      "size_determinable",
+      "quantity_determinable",
+      "weight_estimable",
+      "exchange_kind",
+      "handoff_setting",
+      "handoff_setting_determinable",
+      "environment_exposure",
+      "environment_exposure_determinable"
+    ]
+  }
+}

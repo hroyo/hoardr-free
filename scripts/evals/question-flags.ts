@@ -9,7 +9,7 @@ export function questionFlagKind(answer: JevAnswer | undefined): string | undefi
   if (answer.type === "boolean" && Math.abs(answer.probability - 0.5) < 0.15) return "dead zone";
   // The model's own confidence (typesafe providerMetadata) is the calibrated
   // signal; the top-2 margin is the fallback when confidence wasn't returned.
-  if ((answer.type === "choice" || answer.type === "score" || answer.type === "box") && answer.confidence !== undefined) {
+  if ((answer.type === "choice" || answer.type === "score" || (answer.type as string) === "box") && answer.confidence !== undefined) {
     if (answer.confidence < 0.5) return "low conf";
     return undefined;
   }

@@ -1,7 +1,7 @@
 import { Stack } from "expo-router";
 import { fontFamilyTokens } from "@hoardr/brand";
-import { useColorTokens } from "@hoardr/ui";
-import { ShareListingHeaderButton } from "@/components/share-listing-button";
+import { useColorSchemeName, useColorTokens } from "@hoardr/ui";
+import { ShareListingHeaderButton } from "@/components/layout/ShareListingButton";
 
 export const unstable_settings = {
   anchor: "index",
@@ -28,6 +28,7 @@ function segmentName(segment: string): TabSegment {
  * boundary; this layout owns tab chrome and shared modal/detail screens. */
 export default function SharedTabStackLayout({ segment }: { segment: string }) {
   const colorTokens = useColorTokens();
+  const scheme = useColorSchemeName();
   const tab = tabScreens[segmentName(segment)];
   return (
     <Stack
@@ -43,11 +44,26 @@ export default function SharedTabStackLayout({ segment }: { segment: string }) {
       }}
     >
       {/* Finds gets X-style compact chrome (avatar + search, no wordmark);
-          the other tabs keep their large titles. */}
+          the other tabs keep their large titles. headerTransparent is required
+          on index: UIKit only scroll-tracks a ScrollView that underlays the
+          nav bar, so with the opaque shared headerStyle the search bar can
+          never roll up. */}
       <Stack.Screen
         name={tab.name}
         options={tab.name === "index"
-          ? { title: "", headerLargeTitleEnabled: false }
+          ? {
+              title: "",
+              headerLargeTitleEnabled: false,
+              headerTransparent: true,
+              // The thonk recipe: headerTransparent alone is not enough — the
+              // shared screenOptions above set an opaque headerStyle background,
+              // which expo-router passes straight into the nav bar appearance.
+              // An opaque-appearance bar never lets the feed underlap it, so
+              // UIKit has no scroll tracking and the search bar can't roll.
+              // Blank the color AND give the bar a blur material instead.
+              headerStyle: { backgroundColor: "transparent" },
+              headerBlurEffect: scheme === "dark" ? "systemChromeMaterialDark" : "systemChromeMaterialLight"
+            }
           : { title: tab.title, headerLargeTitleEnabled: true }}
       />
       <Stack.Screen name="listing/[id]" options={{ title: "Find", headerLargeTitleEnabled: false, headerRight: () => <ShareListingHeaderButton /> }} />

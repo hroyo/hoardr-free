@@ -100,7 +100,25 @@ export default tseslint.config(
         object: "Platform",
         property: "OS",
         message: "Use platform file variants (.ios.tsx/.android.tsx/.web.tsx/.native.tsx) instead of runtime Platform.OS branching."
-      }]
+      }],
+      "no-restricted-syntax": ["error", {
+        selector: "ImportDeclaration[source.value='react-native'] > ImportSpecifier[imported.name='Text']",
+        message: "Use ScaledText from @/components/ui/ScaledText — Settings → Text size must reach every label."
+      }, {
+          selector: "ImportDeclaration[source.value='react-native'] > ImportSpecifier[imported.name='TextInput']",
+          message: "Use ScaledTextInput from @/components/ui/ScaledTextInput — typed text must follow the in-app text-size setting."
+        }, {
+          selector: "ImportDeclaration[source.value='react-native'] > ImportSpecifier[imported.name='Pressable']",
+          message: "Use Pressable from @/components/ui/Pressable — it guarantees pressed-state feedback on every tap."
+        }]
+    }
+  },
+  {
+    // Design-system layer: the canonical Scaled/Pressable implementations
+    // legitimately wrap the raw RN primitives these rules ban.
+    files: ["apps/mobile/src/components/ui/**"],
+    rules: {
+      "no-restricted-syntax": "off"
     }
   }
 );

@@ -1,0 +1,137 @@
+{
+  "name": "object-criteria",
+  "description": "Doc §5 test — upgrade the four misfiring choices + cleanability from flat string criteria to structured {what, not_for, examples} objects (the pattern item_kind/scam_or_commercial already carry, which are the least-flagged questions). Same option semantics as combined-c — the variable under test is criteria STRUCTURE.",
+  "set": {
+    "setup_hidden_cost": {
+      "type": "choice",
+      "instructions": "What setup work or hidden cost does the offered item carry? Judge only positive evidence — a part visibly missing or stated needed, not hypothetical wear.",
+      "criteria": {
+        "plug_and_play": {
+          "what": "Ready to use as-is — set it down, plug it in, done.",
+          "not_for": "Anything needing tools, mounting, wiring, or a missing part.",
+          "examples": ["a used saucepan", "a floor lamp", "a mattress"]
+        },
+        "heavy_assembly": {
+          "what": "Significant assembly — flatpack build, missing instructions possible.",
+          "not_for": "A single bolt or leg; that's still effectively plug_and_play.",
+          "examples": ["an IKEA dresser in a box", "a disassembled bed frame"]
+        },
+        "wall_mount_or_drill": {
+          "what": "Needs mounting or drilling — shelves, TVs, curtain hardware.",
+          "not_for": "Items that merely stand on a wall or shelf.",
+          "examples": ["a wall-mounted TV", "floating shelves"]
+        },
+        "hardwired_or_plumbed": {
+          "what": "Electrical or plumbing work — light fixtures, dishwashers, hardwired appliances.",
+          "not_for": "Anything with a normal plug or no hookup.",
+          "examples": ["a chandelier", "a dishwasher", "a hardwired range hood"]
+        },
+        "needs_part_or_consumable": {
+          "what": "A required part is VISIBLY missing or the listing STATES one is needed.",
+          "not_for": "Hypothetical wear, ordinary used condition, or 'might need cleaning' — that is plug_and_play.",
+          "examples": ["'no charger included'", "'needs a crib mattress'", "'missing the remote'"]
+        }
+      }
+    },
+    "cleanability": {
+      "type": "score",
+      "instructions": "How hard is this item to clean or sanitize before use? Judge the surface or cover the taker would actually handle — a wipeable waterproof cover is easy even on a mattress; bare foam or fabric is not.",
+      "criteria": [
+        {
+          "what": "Hard to sanitize — porous absorbent material with no removable washable cover, or visibly soiled.",
+          "signals": ["bare foam", "mattress/pillow", "upholstered fabric", "cardboard/paper", "unfinished wood", "stains or grime"]
+        },
+        {
+          "what": "Spot or steam clean — padded surfaces you can only treat in place.",
+          "signals": ["fixed upholstery", "rug or carpet", "padded seat with no removable cover"]
+        },
+        {
+          "what": "Machine washable — fabric that can go in a washer.",
+          "signals": ["removable slipcover", "linens", "clothing", "soft fabric goods"]
+        },
+        {
+          "what": "Wipe or dishwasher — non-porous surface, a 2-minute wipe.",
+          "signals": ["metal", "glass", "ceramic", "sealed wood", "plastic", "wipeable/waterproof cover even on a mattress or pad"]
+        }
+      ]
+    },
+    "disassembles": {
+      "type": "choice",
+      "instructions": "Could one person break this down small enough to carry/transport? For items that are already one small piece, pick one_piece.",
+      "criteria": {
+        "one_piece": {
+          "what": "Already a single small piece — was never assembled or is small enough as-is.",
+          "not_for": "Furniture or equipment that was assembled from parts.",
+          "examples": ["mattress", "canisters", "cookware", "a bobblehead"]
+        },
+        "yes_easy": {
+          "what": "Breaks down with basic tools — removable legs, IKEA-style bolts, folds flat.",
+          "not_for": "Welded or solid one-piece construction.",
+          "examples": ["table with bolt-on legs", "flatpack shelf", "folding chair"]
+        },
+        "no_rigid": {
+          "what": "One large rigid piece that won't come apart — welded, solid, big enough to need a vehicle as-is.",
+          "not_for": "Small goods or anything with removable parts.",
+          "examples": ["a solid sofa", "welded bed frame", "large garage cabinets"]
+        }
+      }
+    },
+    "environment_exposure": {
+      "type": "choice",
+      "instructions": "What home environment does the listing state or evidence? Answer only from what the text says or photos plainly show — do not infer from the fact that it's free.",
+      "criteria": {
+        "pet_smoke_free_stated": {
+          "what": "Post explicitly says pet-free and/or smoke-free home — a stated positive.",
+          "not_for": "Absence of pet/smoke mentions — silent is not stated.",
+          "examples": ["'smoke-free home'", "'pet-free household'"]
+        },
+        "pets_present": {
+          "what": "Pets stated or evident.",
+          "not_for": "Pet supplies being given away — that says nothing about exposure on THIS item unless stated.",
+          "examples": ["'from a home with cats'", "visible pet hair"]
+        },
+        "smoke_or_odor": {
+          "what": "Smoking household, odor, mildew, or mustiness stated or evident.",
+          "not_for": "A clean-looking item with no odor claims.",
+          "examples": ["'smoker's home'", "'smells a bit musty'"]
+        },
+        "outdoor_or_damp_stored": {
+          "what": "Stored outdoors, curb-weathered, garage/damp basement — exposure, not claimed-free.",
+          "not_for": "A normal indoor item that happens to be photographed near a door.",
+          "examples": ["'been in the garage for years'", "'sitting on the curb for days'"]
+        }
+      }
+    },
+    "handoff_setting": {
+      "type": "choice",
+      "instructions": "How does the item physically change hands? Answer only from pickup terms the listing states or clearly implies.",
+      "criteria": {
+        "curb_fcfs": {
+          "what": "Left on curb/driveway first-come-first-served — no coordination.",
+          "not_for": "Any stated arrangement or contact requirement.",
+          "examples": ["'on the curb now'", "'first come first serve, no holds'"]
+        },
+        "porch_held_contactless": {
+          "what": "Held on a porch/doorstep — claimed by arrangement but no indoor contact.",
+          "not_for": "A curb free-for-all or an indoor pickup.",
+          "examples": ["'porch pickup'", "'will leave it on the porch for you'"]
+        },
+        "driveway_or_garage": {
+          "what": "Pick up from a driveway or garage — outdoor private property handoff.",
+          "not_for": "Curb, porch, or indoor entry.",
+          "examples": ["'in the driveway'", "'come to the garage'"]
+        },
+        "inside_home_entry": {
+          "what": "Taker must enter the giver's home — upstairs apartment, inside pickup.",
+          "not_for": "Any outdoor handoff.",
+          "examples": ["'second floor apartment'", "'pickup inside'"]
+        },
+        "public_meetup": {
+          "what": "Meet at a public spot — parking lot, café, station.",
+          "not_for": "Any residential pickup; never the default guess.",
+          "examples": ["'meet at the Starbucks lot'", "'can meet downtown'"]
+        }
+      }
+    }
+  }
+}

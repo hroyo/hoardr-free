@@ -96,6 +96,17 @@ export interface FulfillmentPort {
 }
 ```
 
+### Where `listingPhysicals` Come From (Producer Questions)
+
+The `handoffSetting` / `environmentExposure` facets are fulfillment physics, not taste — the JEV battery questions that produce them are **stated-fact + photo-evidence nouls**, one per option, not a single multi-choice pick (JEV question audit §7: per-option nouls dead-zone ~3% where the choice wobbled chronically):
+
+- **`handoffSetting`** ← parallel text nouls `handoff_curb_fcfs` / `handoff_porch_held` / `handoff_driveway_garage` / `handoff_inside_entry` / `handoff_public_meetup` ("is this pickup term stated?"). Composition: argmax noul ≥0.5 wins; all low → facet absent (honest silence, never a confident guess).
+- **Self-serve detection** — `curb_fcfs` ("first-come-first-served, no coordination") is the self-serve case: it needs no claim, no message thread, no pickup window — just the address. Two corroborating producers: the `handoff_curb_fcfs` text noul **and** the `item_outdoors` image noul (item visibly sitting on curb/sidewalk/lawn/driveway). Photo curb evidence + silent/absent coordination terms → `curb_fcfs` with photo corroboration; text-stated FCFS alone also suffices.
+- **`environmentExposure`** ← parallel text nouls `env_pets_evident` / `env_smoke_or_odor` / `env_outdoor_damp_stored` / `env_clean_stated` (stated positives beat silence — an explicit "smoke-free home" is evidence, absence of mention is not).
+- **`photo_quality`** (image score: poor/legible/clear) rides alongside as the trust weight on photo-derived facets — a `curb_fcfs` inferred from a `photo_quality: poor` image is weaker evidence than one from a clear shot.
+
+Facets land as catalog attrs `handoffSetting` / `environmentExposure` (camelCase contract keys) — promoted into `CatalogProjectionAttributes` 2026-12-12, so `verdictFacets` → `projection.attrs` → `listings.attrs` (GIN) is the live write path, and `fulfillmentPhysicalsFromAttrs` enum-validates and forwards them into `listingPhysicals`. They do **not** belong in `tasteSpine` draft vocabulary (they were misfiled there historically as `handoff_setting`/`environment_exposure`); nothing about a porch pickup is a matter of taste.
+
 ### How Each Consumer Calls `FulfillmentPort`
 - **Taste / Match Engine (Mode A proactive alerts):** Calls `estimateBestPlan(req)` (`<1ms`, `$0`). Computes `EffectiveFriction = f(bestPlan.userEffortScore, bestPlan.totalFeeCents)` and respects `bestPlan.feasible`.
 - **Hoardr Agent Harness (Mode B `/chat` + MCP):** Calls `listPlans(req)` when a user asks *"I love #1 — how could I actually get it to my apartment and set up?"* so the agent can compare self-pickup vs. giver delivery vs. future local van/handyman options.

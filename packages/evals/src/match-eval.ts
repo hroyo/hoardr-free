@@ -87,6 +87,9 @@ function memoryRepository(seedListings: Listing[], personaPhysics: MatchCorpusPe
     async insertWantBundle(bundle) { bundles.set(bundle.id, bundle); },
     async findWantBundle(id) { return bundles.get(id); },
     async listWantBundlesForUser(userId) { return [...bundles.values()].filter((bundle) => bundle.userId === userId); },
+    async getUserListingState() { return undefined; },
+    async upsertUserListingState() { /* eval corpus — feed state inert */ },
+    async listUserListingStatesForUser() { return []; },
     async updateWantBundle(id, patch) {
       const current = bundles.get(id);
       if (current) bundles.set(id, { ...current, ...patch });
@@ -330,11 +333,11 @@ export async function runEmbeddingAblation(
           : null;
         const assessment = geoEligible(shapedWant, listing)
           ? assessWorth({
-              want: shapedWant,
-              listing,
-              semanticSimilarity: similarity ?? null,
-              distanceMeters
-            })
+            want: shapedWant,
+            listing,
+            semanticSimilarity: similarity ?? null,
+            distanceMeters
+          })
           : undefined;
         return {
           wantKey: pair.wantKey,

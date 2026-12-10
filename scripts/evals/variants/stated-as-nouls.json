@@ -1,0 +1,84 @@
+{
+  "name": "stated-as-nouls",
+  "description": "Doc §6 test — decompose the two stated-fact Choices into per-option parallel Nouls. Each option becomes its own calibrated P(true); code composes the field (argmax P, honest absence when all land low). A choice's single confidence hides WHICH option wobbles; parallel nouls make each signal independently measurable. Both choice + determinable gate dropped — the noul probabilities carry the evidence signal themselves.",
+  "drop": [
+    "environment_exposure",
+    "environment_exposure_determinable",
+    "handoff_setting",
+    "handoff_setting_determinable"
+  ],
+  "set": {
+    "env_pets_evident": {
+      "type": "boolean",
+      "instructions": "The listing states or evidences pets in the item's home — 'from a home with cats', pet hair visible in photos, pet context.",
+      "criteria": {
+        "true": "Pets are stated or plainly evident — 'from a home with cats', 'dog house', visible pet hair.",
+        "false": "No pet mention or evidence — including explicitly pet-free statements."
+      }
+    },
+    "env_smoke_or_odor": {
+      "type": "boolean",
+      "instructions": "The listing states or evidences smoking, odor, mildew, or mustiness in the item's home.",
+      "criteria": {
+        "true": "Stated or evident — 'smoker's home', 'smells musty', 'been in a damp basement'.",
+        "false": "No smoke/odor mention or evidence — including explicitly smoke-free statements."
+      }
+    },
+    "env_outdoor_damp_stored": {
+      "type": "boolean",
+      "instructions": "The item has been stored outdoors or in damp conditions — curb-weathered, garage, damp basement, shed.",
+      "criteria": {
+        "true": "Stated or plainly evidenced outdoor/damp storage — 'been in the garage for years', 'sitting on the curb for days', visibly weathered outdoors.",
+        "false": "Indoor-kept or silent — do NOT infer exposure from the fact that it's free or curbside."
+      }
+    },
+    "env_clean_stated": {
+      "type": "boolean",
+      "instructions": "The listing explicitly states a clean-home positive — pet-free and/or smoke-free.",
+      "criteria": {
+        "true": "Text says 'smoke-free home', 'pet-free household', 'no pets no smoking' — a stated positive.",
+        "false": "No such statement — silence is not a stated positive."
+      }
+    },
+    "handoff_curb_fcfs": {
+      "type": "boolean",
+      "instructions": "The item is left on a curb/driveway for first-come-first-served pickup — no coordination, whoever gets there first.",
+      "criteria": {
+        "true": "'On the curb now', 'first come first serve', 'no holds' — a stated FCFS drop.",
+        "false": "Any stated arrangement, or silent — 'free'/'come and get it' alone is not a stated FCFS drop."
+      }
+    },
+    "handoff_porch_held": {
+      "type": "boolean",
+      "instructions": "The item is held on a porch/doorstep — claimed by arrangement but no indoor contact.",
+      "criteria": {
+        "true": "'Porch pickup', 'will leave it on the porch', 'pickup on doorstep' — a stated held-porch arrangement.",
+        "false": "No porch/doorstep arrangement stated."
+      }
+    },
+    "handoff_driveway_garage": {
+      "type": "boolean",
+      "instructions": "The pickup happens at the giver's driveway or garage — outdoor private property handoff.",
+      "criteria": {
+        "true": "'In the driveway', 'come to the garage', 'bring a truck to my garage' — a stated driveway/garage handoff.",
+        "false": "No driveway/garage arrangement stated."
+      }
+    },
+    "handoff_inside_entry": {
+      "type": "boolean",
+      "instructions": "The taker must enter the giver's home — upstairs apartment, inside pickup.",
+      "criteria": {
+        "true": "'Second floor apartment', 'pickup inside', 'you'll need to come in' — a stated indoor-entry handoff.",
+        "false": "No indoor-entry requirement stated."
+      }
+    },
+    "handoff_public_meetup": {
+      "type": "boolean",
+      "instructions": "The handoff happens at a public spot — parking lot, café, station.",
+      "criteria": {
+        "true": "'Meet at', 'can meet downtown', 'public meetup' — a stated public-location arrangement.",
+        "false": "No public-meetup arrangement stated — never the default guess."
+      }
+    }
+  }
+}

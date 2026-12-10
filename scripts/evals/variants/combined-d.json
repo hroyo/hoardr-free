@@ -1,0 +1,154 @@
+{
+  "name": "combined-d",
+  "description": "Stacks every measured winner: combined-c (drop 9 intrinsic nouls + exchange_kind + wording fixes) + stated-as-nouls decomposition (environment_exposure & handoff_setting become 9 parallel nouls — solo −9 flags/−18 gatedOff) + photo-context (photo_quality score + item_outdoors noul on the image channel — item_outdoors was decisive 12/12) + object instructions on requires_payment (schema-verified). Environment/handoff determinable nouls drop too — the parallel noul probabilities carry the evidence signal.",
+  "drop": [
+    "aesthetic_style_determinable",
+    "craft_tier_determinable",
+    "color_palette_determinable",
+    "surface_finish_determinable",
+    "silhouette_determinable",
+    "room_context_determinable",
+    "disassembles_determinable",
+    "fragility_determinable",
+    "setup_hidden_cost_determinable",
+    "exchange_kind",
+    "environment_exposure",
+    "environment_exposure_determinable",
+    "handoff_setting",
+    "handoff_setting_determinable"
+  ],
+  "set": {
+    "setup_hidden_cost": {
+      "type": "choice",
+      "instructions": "What setup work or hidden cost does the offered item carry? Judge only positive evidence — a part visibly missing or stated needed, not hypothetical wear.",
+      "criteria": {
+        "plug_and_play": "Ready to use as-is — set it down, plug it in, done.",
+        "heavy_assembly": "Significant assembly — flatpack build, missing instructions possible.",
+        "wall_mount_or_drill": "Needs mounting or drilling — shelves, TVs, curtain hardware.",
+        "hardwired_or_plumbed": "Electrical or plumbing work — light fixtures, dishwashers, hardwired appliances.",
+        "needs_part_or_consumable": "A required part is VISIBLY missing or the listing STATES one is needed — 'no charger', 'needs a mattress', 'missing the remote'. Not hypothetical: ordinary wear or 'might need cleaning' is plug_and_play."
+      }
+    },
+    "cleanability": {
+      "type": "score",
+      "instructions": "How hard is this item to clean or sanitize before use? Judge the surface or cover the taker would actually handle — a wipeable waterproof cover is easy even on a mattress; bare foam or fabric is not.",
+      "criteria": [
+        "hard to sanitize — porous absorbent material with no removable washable cover: bare foam, mattresses, pillows, upholstered fabric, cardboard/paper, unfinished wood; or visibly soiled",
+        "spot or steam clean — fixed upholstery, rugs, padded surfaces you can only treat in place",
+        "machine washable — removable fabric covers, slipcovers, linens, clothing",
+        "wipe or dishwasher — non-porous surface: metal, glass, ceramic, sealed wood, plastic, wipeable/waterproof covers; a 2-minute wipe"
+      ]
+    },
+    "disassembles": {
+      "type": "choice",
+      "instructions": "Could one person break this down small enough to carry/transport? For items that are already one small piece, pick one_piece.",
+      "criteria": {
+        "one_piece": "Already a single small piece — was never assembled or is small enough as-is (mattress, canisters, cookware, decor).",
+        "yes_easy": "Breaks down with basic tools — removable legs, IKEA-style bolts, folds flat.",
+        "no_rigid": "One large rigid piece that won't come apart — welded, solid, big enough to need a vehicle as-is."
+      }
+    },
+    "requires_payment": {
+      "type": "boolean",
+      "instructions": {
+        "question": "Does the listing require the taker to give something in exchange for the item — money, goods, or services?",
+        "inspect": "the wrapped listing title and description",
+        "focus": "Stated exchange demands only — optional tips or taker-arranged third-party costs do not count."
+      },
+      "criteria": {
+        "true": "Any stated exchange demand: a price, dollar amount, 'or cash', rehoming/adoption fee, deposit, 'fee applies', pickup fee payable to the poster, a must-purchase condition — or a trade/barter demand ('for motorcycle trade', 'trade for tools', 'trade only').",
+        "false": "Genuinely free, or only optional/incidental language — 'tips appreciated', 'gas money if you can', taker-arranged third-party costs (your own movers, rental truck)."
+      }
+    },
+    "env_pets_evident": {
+      "type": "boolean",
+      "instructions": "The listing states or evidences pets in the item's home — 'from a home with cats', pet hair visible in photos, pet context.",
+      "criteria": {
+        "true": "Pets are stated or plainly evident — 'from a home with cats', 'dog house', visible pet hair.",
+        "false": "No pet mention or evidence — including explicitly pet-free statements."
+      }
+    },
+    "env_smoke_or_odor": {
+      "type": "boolean",
+      "instructions": "The listing states or evidences smoking, odor, mildew, or mustiness in the item's home.",
+      "criteria": {
+        "true": "Stated or evident — 'smoker's home', 'smells musty', 'been in a damp basement'.",
+        "false": "No smoke/odor mention or evidence — including explicitly smoke-free statements."
+      }
+    },
+    "env_outdoor_damp_stored": {
+      "type": "boolean",
+      "instructions": "The item has been stored outdoors or in damp conditions — curb-weathered, garage, damp basement, shed.",
+      "criteria": {
+        "true": "Stated or plainly evidenced outdoor/damp storage — 'been in the garage for years', 'sitting on the curb for days', visibly weathered outdoors.",
+        "false": "Indoor-kept or silent — do NOT infer exposure from the fact that it's free or curbside."
+      }
+    },
+    "env_clean_stated": {
+      "type": "boolean",
+      "instructions": "The listing explicitly states a clean-home positive — pet-free and/or smoke-free.",
+      "criteria": {
+        "true": "Text says 'smoke-free home', 'pet-free household', 'no pets no smoking' — a stated positive.",
+        "false": "No such statement — silence is not a stated positive."
+      }
+    },
+    "handoff_curb_fcfs": {
+      "type": "boolean",
+      "instructions": "The item is left on a curb/driveway for first-come-first-served pickup — no coordination, whoever gets there first.",
+      "criteria": {
+        "true": "'On the curb now', 'first come first serve', 'no holds' — a stated FCFS drop.",
+        "false": "Any stated arrangement, or silent — 'free'/'come and get it' alone is not a stated FCFS drop."
+      }
+    },
+    "handoff_porch_held": {
+      "type": "boolean",
+      "instructions": "The item is held on a porch/doorstep — claimed by arrangement but no indoor contact.",
+      "criteria": {
+        "true": "'Porch pickup', 'will leave it on the porch', 'pickup on doorstep' — a stated held-porch arrangement.",
+        "false": "No porch/doorstep arrangement stated."
+      }
+    },
+    "handoff_driveway_garage": {
+      "type": "boolean",
+      "instructions": "The pickup happens at the giver's driveway or garage — outdoor private property handoff.",
+      "criteria": {
+        "true": "'In the driveway', 'come to the garage', 'bring a truck to my garage' — a stated driveway/garage handoff.",
+        "false": "No driveway/garage arrangement stated."
+      }
+    },
+    "handoff_inside_entry": {
+      "type": "boolean",
+      "instructions": "The taker must enter the giver's home — upstairs apartment, inside pickup.",
+      "criteria": {
+        "true": "'Second floor apartment', 'pickup inside', 'you'll need to come in' — a stated indoor-entry handoff.",
+        "false": "No indoor-entry requirement stated."
+      }
+    },
+    "handoff_public_meetup": {
+      "type": "boolean",
+      "instructions": "The handoff happens at a public spot — parking lot, café, station.",
+      "criteria": {
+        "true": "'Meet at', 'can meet downtown', 'public meetup' — a stated public-location arrangement.",
+        "false": "No public-meetup arrangement stated — never the default guess."
+      }
+    },
+    "photo_quality": {
+      "type": "score",
+      "instructions": "How clearly do the listing photos show the offered item? Judge legibility for a buyer — could they judge condition from these images?",
+      "criteria": [
+        "poor — dark, blurry, very distant, or the item is lost in clutter; condition cannot be judged",
+        "legible — item is identifiable and roughly judgeable, but detail is soft or partially occluded",
+        "clear — well-lit, in focus, item fills enough of the frame to judge condition"
+      ]
+    },
+    "item_outdoors": {
+      "type": "boolean",
+      "instructions": "The photos show the offered item sitting outdoors — on a curb, sidewalk, driveway, lawn, porch, or otherwise exposed to weather.",
+      "criteria": {
+        "true": "Visible outdoor setting — pavement, curb edge, grass, sky, driveway, porch.",
+        "false": "Indoor setting — walls, flooring, furniture context, staged interior; or a background too indistinct to call."
+      }
+    }
+  },
+  "toImage": ["photo_quality", "item_outdoors"]
+}

@@ -1,8 +1,9 @@
 import { generateText } from "ai";
 import { estimateCostMicros } from "./judge-model-port.js";
+import { MODEL_ROLES, modelIdFor } from "./models.js";
 
 /** Rung-0 producer of the cascade — a cheap vision-capable chat model. */
-export const LISTING_PRODUCER_MODEL = "google/gemini-2.5-flash";
+export const LISTING_PRODUCER_MODEL = MODEL_ROLES.listingProducer.model;
 
 /** Layer-B open descriptors (TASTE_MATCH_ENGINE §4): the emergent vocabulary
  * Jev's closed spine deliberately cannot measure — design movements, makers,
@@ -85,7 +86,7 @@ export function normalizeLayerBClaims(raw: Record<string, unknown>): LayerBClaim
  * caller simply records no layerB block.
  */
 export async function produceLayerBClaims(input: ListingProducerInput, options: { model?: string | undefined } = {}): Promise<ListingProducerResult | undefined> {
-  const model = options.model ?? process.env.LISTING_PRODUCER_MODEL ?? LISTING_PRODUCER_MODEL;
+  const model = options.model ?? modelIdFor("listingProducer");
   const measured = [
     input.itemType ? `measured item type: ${input.itemType.replaceAll(".", " → ").replaceAll("_", " ")}` : undefined,
     input.conditionGrade ? `measured condition: ${input.conditionGrade.replaceAll("_", " ")}` : undefined
@@ -144,7 +145,7 @@ const REPRODUCE_SYSTEM = [
  */
 export async function reproduceLayerBClaims(input: ListingProducerInput, flagged: LayerBFlaggedClaim[], options: { model?: string | undefined } = {}): Promise<{ claims: string[]; costMicros: number } | undefined> {
   if (flagged.length === 0) return undefined;
-  const model = options.model ?? process.env.LISTING_PRODUCER_MODEL ?? LISTING_PRODUCER_MODEL;
+  const model = options.model ?? modelIdFor("listingProducer");
   const flaggedText = flagged.map((flag) => `- "${flag.claim}" — verifier scored ${flag.judgeVerdict === "refused" ? "refused (could not judge)" : `${flag.judgeVerdict.toFixed(2)}/1.00`}`).join("\n");
   const prompt = [
     `title: ${input.title}\n\ndescription: ${input.description}\n\nflagged claims:\n${flaggedText}`

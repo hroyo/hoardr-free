@@ -33,10 +33,13 @@ export * from "./rescue.js";
 export * from "./world-drift.js";
 export * from "./calibration.js";
 export * from "./live-replay.js";
+export * from "./desire-sweep.js";
 
 export type { Tier1BatteryAnswers, Tier1BatteryInput, Tier1BatteryResult, Tier1BatteryUsage } from "../../ports/llm/index.js";
 export type { JudgeModelPort as Tier1JudgeModelPort } from "../../ports/llm/index.js";
 export { FixtureJudgeModelPort, JevJudgeModelPort, JEV_JUDGE_MODEL, ReasonerJudgeModelPort, JUDGE_ESCALATION_MODEL, Tier1BatteryAnswersSchema, emptyTier1CatalogExtraction, compromisedByInjectionAnswers, wrapUntrusted, estimateCostMicros } from "../../ports/llm/index.js";
+export { runDesireBatch, assembleDesireProfile, brandGroundedInText, agentActionableFor, buildDesireBatchContent, DESIRE_BATCH_SIZE, DesireBatchItemOutputSchema } from "../../ports/llm/desire-batcher.js";
+export type { DesireBatchItem, DesireBatchResult, DesireBatchItemOutput, DesireBatchUsage } from "../../ports/llm/desire-batcher.js";
 
 export type JudgePolicyConfig = {
   minKeeperConfidence: number;
@@ -251,6 +254,23 @@ export type TypedJudgeAnswers = {
   /** Layer-A taste spine — the measured draft vocabulary, free-form while it
    * validates on real listings (contract attrs promotion is a separate PR). */
   tasteSpine?: Record<string, string>;
+  /** Consumer-namespaced battery facets (JEV audit §8): fulfillment facets
+   * composed from the stated-fact nouls (handoffSetting, environmentExposure,
+   * itemOutdoors — camelCase contract vocabulary for fulfillmentPhysicalsFromAttrs). */
+  fulfillment?: Tier1BatteryAnswers["fulfillment"];
+  /** Searchable "for-use-by" catalog facets — who the item is for, not who the searcher is. */
+  audience?: Tier1BatteryAnswers["audience"];
+  /** Evidence-quality signals (photoQuality — image-channel trust weight). */
+  evidence?: Tier1BatteryAnswers["evidence"];
+  /** Presentation signals (giftPitched). */
+  presentation?: Tier1BatteryAnswers["presentation"];
+  /** Ownership-dependency namespace (SERENDIPITY feed plan 21 §5 item 6) —
+   * raw utilityDependent/consumableFor noul probabilities + dependencyClass. */
+  dependency?: Tier1BatteryAnswers["dependency"];
+  /** Composed listing mode — "curb_alert" when the post announces an
+   * unidentifiable pile on the curb rather than a claimable item. Absent on
+   * ordinary listings (the mode is the default). */
+  postingMode?: Tier1BatteryAnswers["postingMode"];
   /** Short model reasoning notes, persisted into the receipt for audit. */
   modelNotes?: string;
   catalogExtraction?: CatalogExtraction;
@@ -646,6 +666,11 @@ export function mergeTier1Answers(deterministic: TypedJudgeAnswers, model: Tier1
     ...(model.refusedFields?.length ? { modelRefusedFields: model.refusedFields } : {}),
     ...(model.imageTextMismatch ? { modelImageTextMismatch: true } : {}),
     ...(model.tasteSpine && Object.keys(model.tasteSpine).length > 0 ? { tasteSpine: model.tasteSpine } : {}),
+    ...(model.fulfillment && Object.keys(model.fulfillment).length > 0 ? { fulfillment: model.fulfillment } : {}),
+    ...(model.audience && Object.keys(model.audience).length > 0 ? { audience: model.audience } : {}),
+    ...(model.evidence ? { evidence: model.evidence } : {}),
+    ...(model.presentation ? { presentation: model.presentation } : {}),
+    ...(model.postingMode ? { postingMode: model.postingMode } : {}),
     modelConfidence: model.confidence,
     evidenceSufficient: model.evidenceSufficient,
     modelNotes: model.notes,
@@ -1084,8 +1109,13 @@ export class JudgeService {
     // measured noul and only supported vocabulary lands. Rejects don't get a
     // producer spend, and the escalation path skips it (the reasoner already
     // spent — layerB rides the base pass's verdict).
+    // INGEST-LANE RETIREMENT (SERENDIPITY v2 §4.C): the 1-by-1 producer
+    // (~$0.00115/listing) is superseded by the Tier-1.5 batch Taste Curator,
+    // which emits vibeTags/visualSummary/brand/craft for every ingest keeper
+    // in one sweep at lower cost — layerB now runs only on the client lane,
+    // where snap-to-give needs instant metadata before the sweep exists.
     let layerB: Record<string, unknown> | undefined;
-    if (!resolution.escalate && tier1?.status === "completed" && decision.verdict !== "reject") {
+    if (!resolution.escalate && resolution.lane === "client" && tier1?.status === "completed" && decision.verdict !== "reject") {
       layerB = await this.runLayerBProducer(listing, answers, config, tier1.usage.costMicros);
     }
 
@@ -1123,6 +1153,12 @@ export class JudgeService {
         ...(tier1?.status === "completed" && resolution.escalate && typeof tier1.raw?.["unknownsToAskGiver"] !== "undefined" ? { unknownsToAskGiver: tier1.raw["unknownsToAskGiver"] } : {}),
         ...(layerB ? { layerB } : {}),
         ...(answers.tasteSpine ? { tasteSpine: answers.tasteSpine } : {}),
+        ...(answers.fulfillment ? { fulfillment: answers.fulfillment } : {}),
+        ...(answers.audience ? { audience: answers.audience } : {}),
+        ...(answers.evidence ? { evidence: answers.evidence } : {}),
+        ...(answers.presentation ? { presentation: answers.presentation } : {}),
+        ...(answers.dependency ? { dependency: answers.dependency } : {}),
+        ...(answers.postingMode ? { postingMode: answers.postingMode } : {}),
         ...(() => { const friction = deriveFrictionSignals(answers, listing); return Object.keys(friction).length > 0 ? { frictionSignals: friction } : {}; })(),
         ...(tier1?.status === "completed" ? { modelConfidence: answers.modelConfidence, modelInputTokens: tier1.usage.inputTokens, modelOutputTokens: tier1.usage.outputTokens, modelLatencyMs: tier1.usage.latencyMs } : {})
       },

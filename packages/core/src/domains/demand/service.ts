@@ -1,5 +1,6 @@
-import { randomUUID } from "node:crypto";
-import { MandateSchema, type CreateProjectInput, type Listing, type Match, type ProjectConstraints, type UpdateProjectInput, type Want, type WantBundle } from "@hoardr/contracts";
+import { createHash, randomUUID } from "node:crypto";
+import { MandateSchema, SupplyDesireProfileSchema, type CreateProjectInput, type Listing, type Match, type ProjectConstraints, type UpdateProjectInput, type Want, type WantBundle } from "@hoardr/contracts";
+import { desireEmbeddingText } from "../judge/desire-sweep.js";
 import { createGatewayEmbeddingPort, embeddingTextForListing, embeddingTextForWant } from "../../read-models/demand-embeddings.js";
 import {
   getListingEmbeddingState,
@@ -17,11 +18,17 @@ import {
 } from "../../read-models/match-search.js";
 import {
   applyAgentEdit,
+  applyFeedInteraction,
+  applyFeedUndo,
   applyMatchOutcome,
   applyPileSignal,
   applyWantDeclared,
   countableTags,
   emptyTasteProfile,
+  type AppliedFold,
+  type FeedDependencyClass,
+  type FeedInteractionKind,
+  type FeedPassReason,
   type MatchOutcomeKind,
   type PassReason,
   type PileSignalInput,
@@ -89,6 +96,45 @@ export type TasteProfileRow = {
   updatedAt: string;
 };
 
+/**
+ * One `user_listing_state` row — the feed's sensor record (plan 21 §3).
+ * Milestones are cumulative; a derived state may exist but this row is the
+ * source of truth. Scores never persist.
+ */
+export type UserListingStateRow = {
+  userId: string;
+  listingId: string;
+  firstSeenAt: string;
+  lastSeenAt: string;
+  seenCount: number;
+  seenMs: number;
+  openedAt: string | null;
+  savedAt: string | null;
+  unsavedAt: string | null;
+  passedAt: string | null;
+  passReason: FeedPassReason | null;
+  claimedAt: string | null;
+  suppressedAt: string | null;
+  suppressedReason: string | null;
+  lastServedAt: string | null;
+  lastServedPosition: number | null;
+  lastServedLens: "fresh" | "for_you" | null;
+  lastServedRanker: string | null;
+  wildcardImpressions: number;
+  wildcardTaps: number;
+};
+
+export type FeedSeenEvent = {
+  listingId: string;
+  /** viewport dwell for this impression (ms) */
+  seenMs?: number | undefined;
+  servedPosition?: number | undefined;
+  lens?: "fresh" | "for_you" | undefined;
+  ranker?: string | undefined;
+  wildcard?: boolean | undefined;
+  ts?: number | undefined;
+};
+
 export type DemandRepository = {
   insertWant(want: Want): Promise<void>;
   findWant(id: string): Promise<Want | undefined>;
@@ -110,6 +156,12 @@ export type DemandRepository = {
   /** Match rows for wants inside one bundle, with listing context — the
    * project workspace's Picks surface. */
   listMatchesForBundle(bundleId: string, limit: number): Promise<MatchWithContext[]>;
+  /** The feed sensor row for one user×listing — undefined until first seen. */
+  getUserListingState(userId: string, listingId: string): Promise<UserListingStateRow | undefined>;
+  /** Full-row upsert — the service merges milestones read-modify-write. */
+  upsertUserListingState(row: UserListingStateRow): Promise<void>;
+  /** Feed-side hydration (Slice 3): the user's recent state rows. */
+  listUserListingStatesForUser(userId: string, limit: number): Promise<UserListingStateRow[]>;
 };
 
 export type DemandServiceOptions = {
@@ -251,6 +303,25 @@ function listingTextInput(listing: {
     ...(listing.neighborhood != null ? { neighborhood: listing.neighborhood } : {}),
     ...(listing.catalogAttrs !== undefined ? { catalogAttrs: listing.catalogAttrs } : {})
   };
+}
+
+/** Desire-first embeddable content (SERENDIPITY v2 §5): a valid
+ * desire_profile replaces the raw ad text — the vector should encode the
+ * Curator's object read, not Craigslist boilerplate. The hash keys on the
+ * desire text itself, so a re-scored profile re-embeds, and both writers
+ * (write-path ensure + read-path ensure) stay consistent — the hash is the
+ * arbitration, not the writer. */
+function desireEmbedContent(desireProfile: Record<string, unknown> | string | null): { text: string; hash: string } | undefined {
+  if (!desireProfile) return undefined;
+  let raw: unknown = desireProfile;
+  if (typeof desireProfile === "string") {
+    try { raw = JSON.parse(desireProfile); } catch { return undefined; }
+  }
+  const parsed = SupplyDesireProfileSchema.safeParse(raw);
+  if (!parsed.success) return undefined;
+  const text = desireEmbeddingText(parsed.data);
+  if (!text) return undefined;
+  return { text, hash: createHash("sha256").update(text).digest("hex") };
 }
 
 export class DemandService {
@@ -482,6 +553,149 @@ export class DemandService {
     return { accepted, skipped, tagCount: Object.keys(document.tagWeightsJson).length };
   }
 
+  /* ------------------------------------------------------------------ */
+  /* Feed browse interactions — plan 21 Slice 2.                          */
+  /* ------------------------------------------------------------------ */
+
+  private emptyListingState(userId: string, listingId: string, at: string): UserListingStateRow {
+    return {
+      userId, listingId, firstSeenAt: at, lastSeenAt: at, seenCount: 0, seenMs: 0,
+      openedAt: null, savedAt: null, unsavedAt: null, passedAt: null, passReason: null,
+      claimedAt: null, suppressedAt: null, suppressedReason: null,
+      lastServedAt: null, lastServedPosition: null, lastServedLens: null, lastServedRanker: null,
+      wildcardImpressions: 0, wildcardTaps: 0
+    };
+  }
+
+  /**
+   * Batch viewability writes — the opportunity denominator, never a taste
+   * fold. served* context arrives from the client (it knows position/lens).
+   */
+  async recordFeedSeen(userId: string, events: FeedSeenEvent[]): Promise<{ recorded: number }> {
+    for (const event of events) {
+      const at = event.ts ? new Date(event.ts).toISOString() : new Date().toISOString();
+      const row = (await this.repository.getUserListingState(userId, event.listingId)) ?? this.emptyListingState(userId, event.listingId, at);
+      if (row.firstSeenAt > at) row.firstSeenAt = at;
+      if (row.lastSeenAt < at) row.lastSeenAt = at;
+      row.seenCount += 1;
+      row.seenMs += event.seenMs ?? 0;
+      row.lastServedAt = at;
+      if (event.servedPosition !== undefined) row.lastServedPosition = event.servedPosition;
+      if (event.lens !== undefined) row.lastServedLens = event.lens;
+      if (event.ranker !== undefined) row.lastServedRanker = event.ranker;
+      if (event.wildcard) row.wildcardImpressions += 1;
+      await this.repository.upsertUserListingState(row);
+    }
+    return { recorded: events.length };
+  }
+
+  /**
+   * One browse gesture → milestone write + taste-ledger fold. Dedupe on the
+   * milestone: the first pass/save/open/claim folds; repeats record nothing
+   * (a repeated pass is the same lesson). `steer_more` folds every tap.
+   * Returns `appliedFolds` — the server's fold record, rendered verbatim.
+   */
+  async recordFeedInteraction(userId: string, input: {
+    kind: FeedInteractionKind;
+    listingId: string;
+    reason?: FeedPassReason | undefined;
+    /** the item-named context chip tapped ("fireplace") for lacks_context */
+    contextTag?: string | undefined;
+    wildcard?: boolean | undefined;
+  }): Promise<{ appliedFolds: AppliedFold[] }> {
+    const at = new Date().toISOString();
+    const row = (await this.repository.getUserListingState(userId, input.listingId)) ?? this.emptyListingState(userId, input.listingId, at);
+    const milestone = { open: "openedAt", save: "savedAt", unsave: "unsavedAt", pass: "passedAt", claim: "claimedAt" } as const;
+    const key = input.kind === "steer_more" ? undefined : milestone[input.kind];
+    const alreadyRecorded = key !== undefined && row[key] !== null;
+
+    let folds: AppliedFold[] = [];
+    if (!alreadyRecorded) {
+      if (key !== undefined) {
+        if (input.kind === "open" || input.kind === "save" || input.kind === "unsave" || input.kind === "pass" || input.kind === "claim") {
+          (row as Record<string, unknown>)[key] = at;
+          if (input.kind === "pass" && input.reason) row.passReason = input.reason;
+        }
+      }
+      if (input.wildcard && input.kind === "open") row.wildcardTaps += 1;
+
+      const sql = this.sql();
+      const listing = sql ? undefined : (await this.repository.listActiveListings(500)).find((l) => l.id === input.listingId);
+      const attrsMap = sql ? await listingAttrsForListings(sql, [input.listingId]) : new Map<string, Record<string, unknown>>();
+      const attrs = attrsMap.get(input.listingId) ?? (listing?.attributesJson?.["attrs"] as Record<string, unknown> | undefined);
+      const tags = countableTags(attrs);
+
+      // dependencyClass comes from the verdict's namespace; requires comes
+      // from attrs.requires — the Curator-emitted, Jev-verified {tag: prob}
+      // map (feed plan 21 §5 item 6). Only verified tags ≥ 0.5 fuel `owns`.
+      let dependencyClass: FeedDependencyClass | undefined;
+      let contextTags: string[] | undefined;
+      const requiresMap = attrs?.["requires"] as Record<string, number> | undefined;
+      if (requiresMap && input.kind === "claim") contextTags = Object.keys(requiresMap).filter((tag) => (requiresMap[tag] ?? 0) >= 0.5);
+      if (input.kind === "claim" && sql) {
+        dependencyClass = (await this.latestDependency(sql, input.listingId))?.dependencyClass;
+      }
+      if (input.kind === "pass" && input.reason === "lacks_context" && input.contextTag) {
+        contextTags = [input.contextTag];
+      }
+
+      const document = await this.tasteProfileDocument(userId);
+      folds = applyFeedInteraction(document, {
+        kind: input.kind,
+        listingId: input.listingId,
+        tags,
+        reason: input.reason,
+        contextTags,
+        dependencyClass,
+        satEligible: claimSatEligible(attrs, dependencyClass),
+        at
+      });
+      if (folds.length > 0 || input.kind === "unsave" || input.kind === "pass") {
+        await this.persistTasteProfile(userId, document);
+      }
+    }
+    await this.repository.upsertUserListingState(row);
+    return { appliedFolds: folds };
+  }
+
+  /**
+   * The strip's undo — reverses the listing's most recent un-undone feed
+   * interaction and clears the milestone it wrote. Empty receipt when nothing
+   * applied (the honest "already forgot").
+   */
+  async undoFeedInteraction(userId: string, listingId: string): Promise<{ appliedFolds: AppliedFold[] }> {
+    const at = new Date().toISOString();
+    const document = await this.tasteProfileDocument(userId);
+    const target = [...document.signalsJson].reverse().find(
+      (s) => s.kind === "feed_interaction" && s.listingId === listingId && s.feed && !s.feed.undone
+    );
+    if (!target?.feed) return { appliedFolds: [] };
+    const folds = applyFeedUndo(document, { listingId, at });
+    await this.persistTasteProfile(userId, document);
+    const row = await this.repository.getUserListingState(userId, listingId);
+    if (row) {
+      if (target.feed.kind === "open") row.openedAt = null;
+      else if (target.feed.kind === "save") row.savedAt = null;
+      else if (target.feed.kind === "unsave") row.unsavedAt = null;
+      else if (target.feed.kind === "pass") { row.passedAt = null; row.passReason = null; }
+      else if (target.feed.kind === "claim") row.claimedAt = null;
+      await this.repository.upsertUserListingState(row);
+    }
+    return { appliedFolds: folds };
+  }
+
+  private async latestDependency(sql: SqlExecutor, listingId: string): Promise<{ dependencyClass?: FeedDependencyClass | undefined } | undefined> {
+    const rows = await sql<{ dep: { dependencyClass?: FeedDependencyClass } | string | null }>`
+      select structured_attributes_json->'dependency' as dep
+      from verdicts where listing_id = ${listingId}
+      order by created_at desc limit 1
+    `;
+    const raw = rows[0]?.dep;
+    if (!raw) return undefined;
+    const dep = typeof raw === "string" ? JSON.parse(raw) as { dependencyClass?: FeedDependencyClass } : raw;
+    return { dependencyClass: dep.dependencyClass };
+  }
+
   private async tasteProfileDocument(userId: string): Promise<TasteProfileDocument> {
     const row = await this.repository.getTasteProfile(userId);
     if (!row) return emptyTasteProfile();
@@ -682,9 +896,10 @@ export class DemandService {
     if (!this.embeddingPort) return false;
     let changed = false;
     for (const candidate of candidates.slice(0, 25)) {
-      const contentHash = listingContentHash(candidate);
+      const desireContent = desireEmbedContent(candidate.desireProfile);
+      const contentHash = desireContent?.hash ?? listingContentHash(candidate);
       if (candidate.embeddingContentHash === contentHash) continue;
-      const embedding = await this.embedText(embeddingTextForListing(listingTextInput(candidate)));
+      const embedding = await this.embedText(desireContent?.text ?? embeddingTextForListing(listingTextInput(candidate)));
       if (!embedding) continue;
       await upsertListingEmbedding(sql, {
         listingId: candidate.listingId,
@@ -701,11 +916,15 @@ export class DemandService {
   private async ensureListingEmbedding(sql: SqlExecutor, listing: Listing): Promise<void> {
     if (!this.embeddingPort) return;
     const catalogAttrs = (await listingAttrsForListings(sql, [listing.id as string]).catch(() => new Map())).get(listing.id as string) ?? null;
-    const contentHash = listingContentHash({ ...listing, catalogAttrs });
+    const profileRow = await sql<{ desire_profile: Record<string, unknown> | string | null }>`
+      select desire_profile from listings where id = ${listing.id} limit 1
+    `.then((rows) => rows[0]).catch(() => undefined);
+    const desireContent = desireEmbedContent(profileRow?.desire_profile ?? null);
+    const contentHash = desireContent?.hash ?? listingContentHash({ ...listing, catalogAttrs });
     try {
       const existing = await getListingEmbeddingState(sql, listing.id);
       if (existing?.contentHash === contentHash && existing.model === this.embeddingPort.model) return;
-      const embedding = await this.embedText(embeddingTextForListing({ ...listingTextInput(listing), catalogAttrs }));
+      const embedding = await this.embedText(desireContent?.text ?? embeddingTextForListing({ ...listingTextInput(listing), catalogAttrs }));
       if (!embedding) return;
       await upsertListingEmbedding(sql, {
         listingId: listing.id,
@@ -795,6 +1014,7 @@ export class DemandService {
         semanticSimilarity: null,
         policyThreshold: null,
         embeddingContentHash: null,
+        desireProfile: null,
         createdAt: listing.createdAt
       });
     }
@@ -980,4 +1200,20 @@ export class DemandService {
     }
     return this.repository.findWantBundle(projectId);
   }
+}
+
+/**
+ * Claim → `sat` gating (audit §3.9): saturation is not one rule. Consumables
+ * (`supplyModality: "consumable"`, `consumable_for` dependencies) never
+ * saturate — refills regenerate demand; pluralizable shapes (pair/set/lot/
+ * pile) don't saturate on one claim — people often need several. Category
+ * semantics beyond shape need real data; for now only clear non-saturating
+ * signals opt out.
+ */
+function claimSatEligible(attrs: Record<string, unknown> | undefined, dependencyClass: FeedDependencyClass | undefined): boolean {
+  if (dependencyClass === "consumable_for") return false;
+  if (attrs?.["supplyModality"] === "consumable") return false;
+  const shape = attrs?.["quantityShape"];
+  if (shape === "pair" || shape === "set" || shape === "lot" || shape === "pile") return false;
+  return true;
 }

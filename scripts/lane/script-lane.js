@@ -4,6 +4,9 @@ import { controlledInheritedEnv, loadLaneEnv, validateLaneDistinction, validateL
 
 const defaultRoot = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 
+/**
+ * @returns {{ lane: "dev" | "prod"; args: string[]; explicit: boolean; envFiles: string[]; values: Record<string, string>; env: Record<string, string | undefined>; }}
+ */
 export function resolveAdminScriptLane(argv = process.argv.slice(2), root = defaultRoot) {
   const wantsProd = argv.includes("--prod");
   const wantsDev = argv.includes("--dev");

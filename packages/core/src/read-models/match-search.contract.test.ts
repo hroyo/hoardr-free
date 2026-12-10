@@ -208,7 +208,10 @@ describe.skipIf(!RUN_CONTRACT)("demand matching ephemeral Neon contract", () => 
       async listWantBundlesForUser() { return []; },
       async updateWantBundle() { undefined; },
       async listWantsForBundle() { return []; },
-      async listMatchesForBundle() { return []; }
+      async listMatchesForBundle() { return []; },
+      async getUserListingState() { return undefined; },
+      async upsertUserListingState() { /* contract path — feed state inert */ },
+      async listUserListingStatesForUser() { return []; }
     } satisfies DemandRepository & { sql: typeof sql };
 
     const embeddingPort: EmbeddingPort = {

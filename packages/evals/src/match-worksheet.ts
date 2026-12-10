@@ -60,7 +60,10 @@ function memoryRepository(seedListings: Listing[], userId: string, physicsJson: 
     async listWantsForBundle(bundleId) { return [...wants.values()].filter((value) => value.bundleId === bundleId); },
     async listMatchesForBundle(bundleId, limit) {
       return [...contexts.values()].filter((context) => context.want.bundleId === bundleId).slice(0, limit);
-    }
+    },
+    async getUserListingState() { return undefined; },
+    async upsertUserListingState() { /* eval corpus — feed state inert */ },
+    async listUserListingStatesForUser() { return []; }
   };
   return { repository, matches, contexts };
 }

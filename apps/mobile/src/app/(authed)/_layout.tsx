@@ -52,7 +52,6 @@ export default function AuthedLayout() {
       </Stack.Protected>
       <Stack.Protected guard={setupComplete} redirectTo="/post-onboarding">
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-        <Stack.Screen name="chat" options={{ title: "Scout", headerLargeTitleEnabled: false }} />
         <Stack.Screen name="agent-keys" options={{ title: "Agent keys", headerLargeTitleEnabled: false }} />
       </Stack.Protected>
     </Stack>

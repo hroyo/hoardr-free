@@ -118,10 +118,12 @@ export function parseCraigslistDetailHtml(html: string): CraigslistDetail {
 
 export function inferCraigslistCategory(title: string, description = ""): string | undefined {
   const text = `${title} ${description}`.toLowerCase();
+  if (/\b(motorcycles?|motorbikes?|mopeds?|dirt ?bikes?|harley|triumph|ducati|kawasaki|vespa|sport ?bikes?|choppers?)\b/.test(text)) return "motorcycles";
   if (/\b(couch|sofa|chair|table|desk|dresser|futon|bed frame|bookshelf|shelf|stool|lamp)\b/.test(text)) return "furniture";
   if (/\b(fridge|refrigerator|washer|dryer|oven|stove|microwave|dishwasher|appliance)\b/.test(text)) return "appliances";
   if (/\b(tv|monitor|laptop|computer|keyboard|printer|iphone|ipad|electronics?)\b/.test(text)) return "electronics";
-  if (/\b(bike|bicycle|stroller|car seat|toys?|kids?|baby|crib|high chairs?)\b/.test(text)) return "baby-kids";
+  if (/\b(bikes?|bicycles?|mountain bikes?|road bikes?|e-?bikes?|bmx|fixies?|beach cruisers?)\b/.test(text)) return "bikes";
+  if (/\b(stroller|car seat|toys?|kids?|baby|crib|high chairs?)\b/.test(text)) return "baby-kids";
   if (/\b(tools?|saw|drill|ladder|workbench|contractor)\b/.test(text)) return "tools";
   if (/\b(plant|garden|soil|pottery|planter)\b/.test(text)) return "garden";
   if (/\b(clothes|clothing|shoes|jacket|shirt)\b/.test(text)) return "clothing";

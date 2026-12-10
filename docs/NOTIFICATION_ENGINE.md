@@ -34,8 +34,8 @@ keeper inventory (attrs from the battery)
 
 ## 4. What it reads — and never does
 
-- **Reads:** `listings.attrs` (closed spine + descriptors), `taste_ledger`, `UserTasteDocument` (physics + facets + brief), `outcome_events`.
-- **Never does:** re-judge legitimacy (the judge already decided), vote on admission, feed answers back into `decideJudgeVerdict`.
+- **Reads:** `listings.attrs` (closed spine + descriptors), `taste_ledger`, `UserTasteDocument` (physics + facets + brief), `outcome_events`, `user_listing_state` (seen/passed/saved/claimed — shared substrate, written by feed interactions).
+- **Never does:** re-judge legitimacy (the judge already decided), vote on admission, feed answers back into `decideJudgeVerdict`, or compute the browse feed's ordering — feed relevance lives in the feed read model (`docs/SERENDIPITY_FEED.md`); this engine answers only *"should we interrupt this user right now, and how?"* per the 2026-12-10 boundary decision (DECISIONS.md).
 
 ## 5. Desirability questions are per-user by construction
 

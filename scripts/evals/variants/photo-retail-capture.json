@@ -1,0 +1,18 @@
+{
+  "name": "photo-retail-capture",
+  "description": "Probe: can Jev detect retail/marketplace screenshots & catalog stock photos in the image slice? Single noul, image-routed via toImage. Motivating case: lst_c9408cac (Lower Haight headboard) — Curator emitted stock_photo_only on a screenshot with a baked-in product title bar.",
+  "set": {
+    "photo_retail_capture": {
+      "type": "boolean",
+      "instructions": "The listing photos are a retail or marketplace screenshot / catalog stock image rather than a photo the poster took of the actual item in their possession.",
+      "criteria": {
+        "true": "E-commerce capture markers: a product-listing title bar, price strip, or description text baked into the image; app UI chrome (hearts, cart or share icons, navigation bars); a seamless white or studio backdrop with professional staging; a watermark or retailer logo. Screenshot borders and text overlays count even when the product itself looks real.",
+        "false": "A photo of the real item in a lived environment — home interior, garage, curb, yard, sidewalk — even if well-lit, staged, or high quality. An amateur photo of an unopened retail box is still false: the box is physically present."
+      }
+    }
+  },
+  "toImage": ["photo_retail_capture"],
+  "consumers": {
+    "photo_retail_capture": ["evidence", "taste"]
+  }
+}

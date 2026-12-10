@@ -38,6 +38,9 @@ export type MatchSearchCandidate = {
   semanticSimilarity: number | null;
   policyThreshold: number | null;
   embeddingContentHash: string | null;
+  /** Tier-1.5 curated profile — when present it replaces the raw ad text as
+   * the embedded content (the object read, not the boilerplate). */
+  desireProfile: Record<string, unknown> | null;
   createdAt: string;
 };
 
@@ -63,6 +66,7 @@ type MatchSearchRow = {
   semantic_similarity: number | null;
   policy_threshold: number | null;
   embedding_content_hash: string | null;
+  desire_profile: Record<string, unknown> | string | null;
   created_at: Date | string;
 };
 
@@ -97,6 +101,7 @@ function asCandidate(row: MatchSearchRow): MatchSearchCandidate {
     semanticSimilarity: row.semantic_similarity,
     policyThreshold: row.policy_threshold,
     embeddingContentHash: row.embedding_content_hash,
+    desireProfile: row.desire_profile === null ? null : jsonObject(row.desire_profile),
     createdAt: iso(row.created_at)
   };
 }
@@ -180,6 +185,7 @@ export async function searchMatchCandidates(
           else null
         end as policy_threshold,
         le.content_hash as embedding_content_hash,
+        l.desire_profile,
         l.created_at
       from input w
       cross join listings l
@@ -486,6 +492,11 @@ export type LocalInventoryInput = {
   latitude?: number | undefined;
   longitude?: number | undefined;
   maxDistanceKm?: number | undefined;
+  /** Tier-1.5 desire lens — prepackaged shelf filters over the GIN-mirrored
+   * attrs keys (SERENDIPITY v2 editorial shelves, zero-LLM day-1 version):
+   * deals = dealShock≥2 · brands = any grounded brand ·
+   * fixers = fixPayoff easy_high_roi|weekend_project · weird = scrollStopper≥2. */
+  desireLens?: "deals" | "brands" | "fixers" | "weird" | undefined;
 };
 
 export type LocalInventoryItem = {
@@ -498,6 +509,9 @@ export type LocalInventoryItem = {
   catalogProjection: Record<string, unknown> | null;
   conditionGrade: string;
   worthExplanation: string;
+  /** Tier-1.5 Object-of-Desire profile when the Taste Curator sweep has
+   * scored this listing (null for curb alerts and pre-sweep inventory). */
+  desire: Record<string, unknown> | null;
 };
 
 type LocalInventoryRow = {
@@ -510,6 +524,7 @@ type LocalInventoryRow = {
   catalog_projection: Record<string, unknown> | null;
   condition_grade: string;
   worth_explanation: string;
+  desire_profile: Record<string, unknown> | string | null;
 };
 
 /**
@@ -542,7 +557,8 @@ export async function browseLocalInventory(
         ${maxSizeRank}::integer as max_size_rank,
         ${input.latitude ?? null}::float8 as latitude,
         ${input.longitude ?? null}::float8 as longitude,
-        ${distanceMeters}::float8 as distance_meters_cap
+        ${distanceMeters}::float8 as distance_meters_cap,
+        ${input.desireLens ?? null}::text as desire_lens
     )
     select
       l.id as listing_id,
@@ -550,6 +566,7 @@ export async function browseLocalInventory(
       l.category,
       l.neighborhood,
       l.catalog_projection,
+      l.desire_profile,
       l.created_at,
       v.condition_grade,
       v.worth_explanation,
@@ -579,6 +596,16 @@ export async function browseLocalInventory(
       and (w.canonical_category is null or l.catalog_projection->>'canonicalCategory' = w.canonical_category)
       and (w.category_prefix is null or l.catalog_projection->>'canonicalCategory' like w.category_prefix || '.%' or l.catalog_projection->>'canonicalCategory' = w.category_prefix)
       and (w.material is null or l.catalog_projection->'attrs'->>'material' = w.material)
+      -- Desire lenses read the l.attrs mirror (not catalog_projection.attrs):
+      -- the mirror survives projection rewrites via the sweep's re-mirror pass
+      -- and carries the GIN index. Unscored rows fail every lens naturally.
+      and (
+        w.desire_lens is null
+        or (w.desire_lens = 'deals' and coalesce((l.attrs->>'dealShock')::int, 0) >= 2)
+        or (w.desire_lens = 'brands' and l.attrs->>'brand' is not null)
+        or (w.desire_lens = 'fixers' and l.attrs->>'fixPayoff' in ('easy_high_roi', 'weekend_project'))
+        or (w.desire_lens = 'weird' and coalesce((l.attrs->>'scrollStopper')::int, 0) >= 2)
+      )
       and (
         w.max_size_rank is null
         or coalesce(
@@ -603,7 +630,16 @@ export async function browseLocalInventory(
           )
         )
       )
-    order by l.created_at desc
+    -- Slice 0 universal ordering (plan 21): dealShock/scrollStopper-weighted
+    -- freshness with quality-flag demotion instead of pure chronology — the
+    -- same formula as universalBase() in domains/feed, so 'fresh' is the exact
+    -- baseline every personalized ranking must beat.
+    order by (
+      6 * exp(-extract(epoch from (now() - l.created_at)) / 3600 / 72)
+      + 1.5 * coalesce((l.attrs->>'dealShock')::int, 0)
+      + coalesce((l.attrs->>'scrollStopper')::int, 0)
+      - 1.5 * coalesce(jsonb_array_length(l.attrs->'qualityFlags'), 0)
+    ) desc, l.created_at desc
     limit ${cappedLimit}
   `;
   return rows.map((row) => ({
@@ -615,7 +651,8 @@ export async function browseLocalInventory(
     createdAt: iso(row.created_at),
     catalogProjection: row.catalog_projection === null ? null : jsonObject(row.catalog_projection),
     conditionGrade: row.condition_grade,
-    worthExplanation: row.worth_explanation
+    worthExplanation: row.worth_explanation,
+    desire: row.desire_profile === null ? null : jsonObject(row.desire_profile)
   }));
 }
 

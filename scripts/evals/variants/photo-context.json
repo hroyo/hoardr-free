@@ -1,0 +1,24 @@
+{
+  "name": "photo-context",
+  "description": "New image-channel questions (user ask): photo_quality — are the photos good enough to judge the item (drives the 'trust the image answers' signal and future photo-quality UX); item_outdoors — is the item sitting on a curb/outside vs indoors (curb items are weather-exposed AND self-serve FCFS handoffs, a real logistics signal). Both route to the image slice via toImage.",
+  "set": {
+    "photo_quality": {
+      "type": "score",
+      "instructions": "How clearly do the listing photos show the offered item? Judge legibility for a buyer — could they judge condition from these images?",
+      "criteria": [
+        "poor — dark, blurry, very distant, or the item is lost in clutter; condition cannot be judged",
+        "legible — item is identifiable and roughly judgeable, but detail is soft or partially occluded",
+        "clear — well-lit, in focus, item fills enough of the frame to judge condition"
+      ]
+    },
+    "item_outdoors": {
+      "type": "boolean",
+      "instructions": "The photos show the offered item sitting outdoors — on a curb, sidewalk, driveway, lawn, porch, or otherwise exposed to weather.",
+      "criteria": {
+        "true": "Visible outdoor setting — pavement, curb edge, grass, sky, driveway, porch.",
+        "false": "Indoor setting — walls, flooring, furniture context, staged interior; or a background too indistinct to call."
+      }
+    }
+  },
+  "toImage": ["photo_quality", "item_outdoors"]
+}

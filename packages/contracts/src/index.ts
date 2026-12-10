@@ -5,6 +5,7 @@ export * from "./domains/identity.js";
 export * from "./domains/ledger.js";
 export * from "./domains/supply.js";
 export * from "./domains/judge.js";
+export * from "./domains/desire.js";
 export * from "./domains/demand.js";
 export * from "./domains/transactions.js";
 export * from "./domains/gtm.js";

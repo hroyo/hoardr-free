@@ -1,0 +1,40 @@
+{
+  "name": "cleanability-nouls",
+  "description": "Decompose the cleanability score into the observable facts it encodes: porous/no-cover, fixed upholstery, machine-washable fabric, non-porous wipeable. Each is its own calibrated noul — the level is derived in code. Tests whether per-fact binaries beat the 4-level ordinal that anchored on category ('mattress → hard') and flattened on cardboard.",
+  "drop": ["cleanability"],
+  "set": {
+    "clean_porous_no_cover": {
+      "type": "boolean",
+      "instructions": "The item's surface is porous absorbent material with NO removable washable cover — bare foam, upholstery, cardboard/paper, unfinished wood.",
+      "criteria": {
+        "true": "Absorbent material you can't launder — bare mattress/foam, upholstered fabric, cardboard boxes, plush.",
+        "false": "Non-porous, or porous WITH a removable washable cover."
+      }
+    },
+    "clean_fixed_upholstery": {
+      "type": "boolean",
+      "instructions": "The item is fixed upholstery, rug, or padded surface that can only be spot- or steam-cleaned in place.",
+      "criteria": {
+        "true": "Sofa, rug, carpet, fixed cushions — cleanable only in place.",
+        "false": "Removable fabric or non-porous surface."
+      }
+    },
+    "clean_machine_washable": {
+      "type": "boolean",
+      "instructions": "The item (or its cover) is fabric that can go in a washing machine.",
+      "criteria": {
+        "true": "Removable slipcover, linens, clothing, soft goods that fit a washer.",
+        "false": "Fixed upholstery, hard surfaces, or fabric too large/fixed to launder."
+      }
+    },
+    "clean_wipeable_surface": {
+      "type": "boolean",
+      "instructions": "The item's handled surface is non-porous and wipeable — metal, glass, ceramic, sealed wood, plastic, or a wipeable/waterproof cover (even on a mattress or pad).",
+      "criteria": {
+        "true": "A 2-minute wipe sanitizes it — hard surfaces, sealed finishes, wipeable vinyl or waterproof covers.",
+        "false": "Absorbent or fabric surfaces."
+      }
+    }
+  },
+  "toImage": ["clean_porous_no_cover", "clean_fixed_upholstery", "clean_machine_washable", "clean_wipeable_surface"]
+}

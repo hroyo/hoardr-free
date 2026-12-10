@@ -1,4 +1,4 @@
-import type { Claim, ExchangeTurn, ExchangeTurnPayload, Listing, Match, Want } from "@hoardr/contracts";
+import type { CatalogProjection, Claim, ExchangeTurn, ExchangeTurnPayload, Listing, Match, Want } from "@hoardr/contracts";
 import { originHeaders } from "./origin-headers";
 import { authCredentialHeaders } from "./auth-credentials";
 
@@ -36,7 +36,32 @@ export type ListingPhotoView = {
   variants: Record<string, { key: string; width: number; height: number; bytes: number; contentType: string; url: string }>;
 };
 
-export type ListingWithPhotos = Listing & { photos?: ListingPhotoView[] };
+export type ListingWithPhotos = Listing & {
+  photos?: ListingPhotoView[];
+  /** Faceted-browse extras (GET /listings browse path hydrates these per row):
+   * latest verdict grade + the judge-projected facet bag — the strictness
+   * dial's filter surface. Absent on search-path rows. */
+  conditionGrade?: "new" | "like_new" | "good" | "fair" | "poor" | "unknown";
+  catalogProjection?: CatalogProjection;
+  /** Jev-verified companion-object requirements {tag: probability} — feeds
+   * the "no fireplace" lacks chip on the pass strip (plan 21 §5 item 6). */
+  requires?: Record<string, number>;
+  /** for_you ranker output — why this row sits where it does (Slice 3). */
+  feedRank?: { score: number; reasons: string[]; wildcard: boolean; wildcardControl: boolean };
+  /** Tier-1.5 Curator profile — present only on swept keepers (never on curb
+   * alerts or pre-sweep inventory). Card rendering treats every field as
+   * optional progressive enhancement over the raw listing. */
+  desire?: {
+    pickerHook?: string;
+    heroPhotoIndex?: number;
+    brand?: string | null;
+    brandModel?: string | null;
+    craftTier?: string;
+    dealShock?: number;
+    scrollStopper?: number;
+    whyNotable?: string | null;
+  };
+};
 
 export function photoUrl(photo: ListingPhotoView | undefined, preferred: "thumb" | "card" | "full" = "card"): string | undefined {
   if (!photo) return undefined;
@@ -147,9 +172,65 @@ export async function fetchPilePhotoSample(limit = 24): Promise<PilePhotoSample[
     : [];
 }
 
-export async function fetchListing(id: string): Promise<ListingWithPhotos & { version?: number }> {
-  const data = await request<{ listing: ListingWithPhotos & { version?: number } }>(`/v1/supply/listings/${encodeURIComponent(id)}`,);
-  return data.listing;
+/** Judge-projected catalog facets joined onto the detail response (JEV §6)
+ * — `infoGaps` drives the dig-deeper affordance. */
+export type ListingAttrs = {
+  infoGaps?: string[];
+  functionalStatus?: string;
+  mechanicalOrPowered?: boolean;
+  wearUndisclosed?: boolean;
+  photoQuality?: string;
+  itemOutdoors?: boolean;
+  curbAlert?: boolean;
+};
+
+/** ?debug=1 verification payload — everything the pipeline wrote about the
+ * listing: latest verdict + battery receipt (typedAnswersJson incl. jevRaw,
+ * deterministic checks, vetoes), the Curator's desire_profile, verified
+ * requires tags, and the raw ingest attributesJson. */
+export type ListingDebugView = {
+  verdict?: {
+    verdict: string;
+    confidence: number;
+    conditionGrade: string;
+    scamRisk?: number | null;
+    policyVersionId: string;
+    worthExplanation?: string | null;
+    modelCostMicros?: number | null;
+    createdAt?: string;
+    structuredAttributesJson?: Record<string, unknown>;
+    receipt?: {
+      typedAnswersJson?: Record<string, unknown>;
+      deterministicChecks?: Array<{ key: string; passed: boolean; detail?: string }>;
+      vetoReasons?: string[];
+      evidenceRefs?: string[];
+    };
+  };
+  desire?: Record<string, unknown>;
+  requires?: Record<string, number>;
+  attributesJson?: Record<string, unknown>;
+};
+
+export async function fetchListing(id: string, options?: { debug?: boolean }): Promise<ListingWithPhotos & { version?: number; attrs?: ListingAttrs; debug?: ListingDebugView }> {
+  const suffix = options?.debug ? "?debug=1" : "";
+  const data = await request<{ listing: ListingWithPhotos & { version?: number }; attrs?: ListingAttrs; debug?: ListingDebugView }>(`/v1/supply/listings/${encodeURIComponent(id)}${suffix}`,);
+  return { ...data.listing, attrs: data.attrs, debug: data.debug };
+}
+
+export type DigDeeperResult = {
+  unknownsToAskGiver: string[];
+  notes: string;
+  infoGaps: string[];
+};
+
+/** Pull-escalation (JEV §6): user-triggered reasoner pass whose product is
+ * the questions to send the giver — never a re-measurement. */
+export async function digDeeperListing(id: string): Promise<DigDeeperResult> {
+  return request<DigDeeperResult>(`/v1/supply/listings/${encodeURIComponent(id)}/dig-deeper`, {
+    method: "POST",
+    idempotencyKey: `dig-deeper-${id}-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+    body: {}
+  });
 }
 
 export async function createListing(input: {
@@ -368,17 +449,24 @@ export async function claimListing(listingId: string, expectedListingVersion?: n
 
 export type BrowseFilters = {
   lens?: "for_you" | "fresh";
+  /** Slice 4 — shelves composes the sectioned front page server-side:
+   * named shelves + a deduped chronicle, instead of one flat list. */
+  layout?: "shelves";
   categoryGroup?: string;
   material?: string;
   maxSizeClass?: string;
   latitude?: number;
   longitude?: number;
   maxDistanceKm?: number;
+  desireLens?: "deals" | "brands" | "fixers" | "weird";
 };
 
-export async function browseListings(filters: BrowseFilters = {}, limit = 40): Promise<ListingWithPhotos[]> {
+export type FeedShelf = { id: string; title: string; items: ListingWithPhotos[] };
+
+export async function browseListings(filters: BrowseFilters = {}, limit = 40): Promise<{ listings: ListingWithPhotos[]; rankerVersion?: string; shelves?: FeedShelf[] }> {
   const params = new URLSearchParams();
   if (filters.lens) params.set("lens", filters.lens);
+  if (filters.layout) params.set("layout", filters.layout);
   if (filters.categoryGroup) params.set("categoryGroup", filters.categoryGroup);
   if (filters.material) params.set("material", filters.material);
   if (filters.maxSizeClass) params.set("maxSizeClass", filters.maxSizeClass);
@@ -387,9 +475,10 @@ export async function browseListings(filters: BrowseFilters = {}, limit = 40): P
     params.set("longitude", String(filters.longitude));
   }
   if (filters.maxDistanceKm !== undefined) params.set("maxDistanceKm", String(filters.maxDistanceKm));
+  if (filters.desireLens) params.set("desireLens", filters.desireLens);
   params.set("limit", String(limit));
-  const data = await request<{ listings: ListingWithPhotos[] }>(`/v1/supply/listings?${params.toString()}`);
-  return data.listings;
+  const data = await request<{ listings: ListingWithPhotos[]; rankerVersion?: string; shelves?: FeedShelf[] }>(`/v1/supply/listings?${params.toString()}`);
+  return { listings: data.listings, rankerVersion: data.rankerVersion, shelves: data.shelves };
 }
 
 export type WantBundleView = {
@@ -564,4 +653,61 @@ export async function draftListingFromPhotos(input: {
     idempotencyKey: `draft-${Date.now()}-${Math.random().toString(36).slice(2)}`,
     body: input
   });
+}
+
+// ---- Plan 21 Slice 2: feed browse interactions ---------------------------
+// Vocabulary mirrors packages/core/src/domains/demand/taste-ledger.ts. The
+// response's `appliedFolds` is the server's own receipt — render its `label`
+// verbatim, never compose lesson copy client-side (the type contract exists
+// so the "learned" UI can't drift from what actually folded).
+
+export type FeedInteractionKind = "open" | "steer_more" | "save" | "unsave" | "pass" | "claim";
+export type FeedPassReason = MatchPassReason | "lacks_context";
+
+export type AppliedFold = {
+  kind: "tag" | "fact";
+  key: string;
+  delta?: { pos?: number; neg?: number; sat?: number };
+  value?: unknown;
+  label: string;
+};
+
+/** One browse gesture → milestone write + taste fold. `steer_more` folds every
+ * tap (no milestone dedupe), so callers must send a unique idempotency key —
+ * which the default here does. */
+export async function sendFeedInteraction(input: {
+  kind: FeedInteractionKind;
+  listingId: string;
+  reason?: FeedPassReason;
+  contextTag?: string;
+  wildcard?: boolean;
+}): Promise<AppliedFold[]> {
+  const result = await request<{ interact: { appliedFolds: AppliedFold[] } }>("/v1/feed/commands/interact", {
+    method: "POST",
+    idempotencyKey: `feed-react-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+    body: input
+  });
+  return result.interact.appliedFolds;
+}
+
+/** Opportunity denominator — a card that reached the viewport. Batched by the
+ * caller (viewability events buffer, then flush); `seen` never folds, it only
+ * marks the chance the user had (exposure → honest tap rates, plan 21 §3). */
+export async function sendFeedSeen(events: { listingId: string; seenMs?: number; servedPosition?: number; lens?: string; ranker?: string; wildcard?: boolean }[]): Promise<void> {
+  if (events.length === 0) return;
+  await request<{ seen: unknown }>("/v1/feed/commands/seen", {
+    method: "POST",
+    body: { events }
+  });
+}
+
+/** The strip's undo — reverses the listing's most recent un-undone write and
+ * returns the reversal receipt (empty when nothing had applied). */
+export async function undoFeedInteraction(listingId: string): Promise<AppliedFold[]> {
+  const result = await request<{ undo: { appliedFolds: AppliedFold[] } }>("/v1/feed/commands/undo", {
+    method: "POST",
+    idempotencyKey: `feed-undo-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+    body: { listingId }
+  });
+  return result.undo.appliedFolds;
 }

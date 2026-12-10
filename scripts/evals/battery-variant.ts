@@ -23,9 +23,16 @@
 //   costMicros — measured spend guardrail; a variant that halves the flags
 //              but doubles the spend is not a win.
 //
+// Modes:
+//   --variants=<file> — A/B: stock battery vs the variant (pre-change testing).
+//   (no --variants)   — REVIEW: the production battery alone + mapAnswers'
+//                       composed namespaces (fulfillment/audience/evidence/
+//                       presentation/tasteSpine) dumped per listing. This is
+//                       the post-change review: the composition is what
+//                       variants could never show.
 // Usage:
 //   pnpm exec tsx scripts/evals/battery-variant.ts --dev \
-//     --variants=scripts/evals/variants/contrastive-noul-defs.json \
+//     [--variants=scripts/evals/variants/x.json] \
 //     [--limit=12] [--listing=lst_x ...] [--out=artifacts/battery-variant-x]
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
@@ -48,18 +55,18 @@ import { collectFlaggedAnswers } from "./question-flags.js";
 const { lane, values, env, args } = resolveAdminScriptLane();
 
 const variantsPath = args.find((a) => a.startsWith("--variants="))?.slice(11);
-if (!variantsPath) throw new Error("--variants=<path> required — a variant file defines the run.");
+const reviewMode = !variantsPath; // production-battery review — single side, mapped output dumped
 const limit = Math.max(1, Math.min(100, Number(args.find((a) => a.startsWith("--limit="))?.slice(8) ?? 12)));
 const explicitIds = args.filter((a) => a.startsWith("--listing=")).map((a) => a.slice(10));
-const variant = JSON.parse(await readFile(variantsPath, "utf8")) as {
+const variant = variantsPath ? JSON.parse(await readFile(variantsPath, "utf8")) as {
   name?: string;
   description?: string;
   set?: Record<string, unknown>;
   drop?: string[];
   toImage?: string[];
-};
-const variantName = variant.name ?? variantsPath.split("/").pop()!.replace(/\.json$/, "");
-const outBase = (args.find((a) => a.startsWith("--out="))?.slice(6) ?? `artifacts/battery-variant-${variantName}-${lane}`).replace(/\.(md|json)$/, "");
+} : {};
+const variantName = variant.name ?? (variantsPath ? variantsPath.split("/").pop()!.replace(/\.json$/, "") : "production");
+const outBase = (args.find((a) => a.startsWith("--out="))?.slice(6) ?? `artifacts/${reviewMode ? `battery-review` : `battery-variant-${variantName}`}-${lane}`).replace(/\.(md|json)$/, "");
 
 if (!values.DATABASE_URL_DIRECT) throw new Error(`DATABASE_URL_DIRECT required in env/${lane}.env.`);
 if (!values.R2_ACCOUNT_ID || !values.R2_BUCKET || !values.R2_ACCESS_KEY_ID || !values.R2_SECRET_ACCESS_KEY) {
@@ -116,25 +123,11 @@ async function modelImagesFor(listingId: string): Promise<{ bytes: Uint8Array; m
 
 // ---- companion-noul gates: noul key → the choice it gates. A gate blocks
 // when the noul answers P(true) <= 0.5 or refused; a noul that was dropped or
-// never asked leaves the gate OPEN (the "drop" proposal's semantics). ----
+// never asked leaves the gate OPEN. Post-trim battery: only two gates
+// survive — the rest were deleted with the meta-noul drop (audit §10). ----
 const GATE_PAIRS: Array<[noul: string, gated: string]> = [
-  ["size_determinable", "size_class"],
-  ["material_identifiable", "material"],
-  ["quantity_determinable", "quantity_shape"],
-  ["weight_estimable", "weight_class"],
-  ["photo_count_determinable", "photo_item_count"],
   ["item_identifiable", "item_kind"],
-  ["aesthetic_style_determinable", "aesthetic_style"],
-  ["craft_tier_determinable", "craft_tier"],
-  ["color_palette_determinable", "color_palette"],
-  ["surface_finish_determinable", "surface_finish"],
-  ["silhouette_determinable", "silhouette"],
-  ["room_context_determinable", "room_context"],
-  ["disassembles_determinable", "disassembles"],
-  ["fragility_determinable", "fragility"],
-  ["setup_hidden_cost_determinable", "setup_hidden_cost"],
-  ["handoff_setting_determinable", "handoff_setting"],
-  ["environment_exposure_determinable", "environment_exposure"]
+  ["material_identifiable", "material"]
 ];
 
 type BatteryScore = {
@@ -195,9 +188,9 @@ const rows = explicitIds.length > 0
       limit ${limit}`);
 
 const ALL_QUESTIONS: Record<string, { type?: string; instructions?: string; criteria?: unknown }> = {
-  ...(TIER1_JEV_QUESTIONS as Record<string, never>),
-  ...(TIER1_JEV_IMAGE_QUESTIONS as Record<string, never>),
-  ...(TIER1_JEV_TASTE_QUESTIONS as Record<string, never>),
+  ...(TIER1_JEV_QUESTIONS as unknown as Record<string, never>),
+  ...(TIER1_JEV_IMAGE_QUESTIONS as unknown as Record<string, never>),
+  ...(TIER1_JEV_TASTE_QUESTIONS as unknown as Record<string, never>),
   ...(variant.set ?? {}) as Record<string, never>
 };
 
@@ -206,8 +199,31 @@ type ListingRun = {
   id: string; title: string; description: string; verdict: string | null;
   baseline?: BatteryScore; variant?: BatteryScore;
   baselineRaw?: JevRawBattery; variantRaw?: JevRawBattery;
+  /** Review mode only — mapAnswers' composed output: the namespaces +
+   * tasteSpine the verdict and catalog projection actually consume. */
+  mapped?: Record<string, unknown>;
   error?: string;
 };
+
+/** The semantic payload of a battery run — what mapAnswers composes out of
+ * the raw per-question answers. This is the surface a post-change review
+ * must inspect: flags measure question health, THIS measures output truth. */
+function mappedSubset(mapped: ReturnType<JevJudgeModelPort["mapAnswers"]>): Record<string, unknown> {
+  return {
+    itemType: mapped.catalog.itemType,
+    friction: mapped.catalog.friction,
+    conditionGrade: mapped.conditionGrade,
+    confidence: mapped.confidence,
+    evidenceSufficient: mapped.evidenceSufficient,
+    ...(mapped.fulfillment && Object.keys(mapped.fulfillment).length > 0 ? { fulfillment: mapped.fulfillment } : {}),
+    ...(mapped.audience && Object.keys(mapped.audience).length > 0 ? { audience: mapped.audience } : {}),
+    ...(mapped.evidence ? { evidence: mapped.evidence } : {}),
+    ...(mapped.presentation && Object.keys(mapped.presentation).length > 0 ? { presentation: mapped.presentation } : {}),
+    ...(mapped.tasteSpine && Object.keys(mapped.tasteSpine).length > 0 ? { tasteSpine: mapped.tasteSpine } : {}),
+    ...(mapped.imageTextMismatch ? { imageTextMismatch: true } : {}),
+    concerns: [...mapped.scamSignals.map((s) => `scam:${s}`), ...mapped.hazardSignals.map((s) => `hazard:${s}`), ...mapped.junkSignals.map((s) => `junk:${s}`)]
+  };
+}
 const runs: ListingRun[] = [];
 for (const row of rows.slice(0, limit)) {
   const run: ListingRun = {
@@ -233,8 +249,12 @@ for (const row of rows.slice(0, limit)) {
     };
     run.baselineRaw = await port.runRawBattery(input);
     run.baseline = scoreBattery(run.baselineRaw);
-    run.variantRaw = await port.runRawBattery({ ...input, questionVariants: { set: variant.set, drop: variant.drop, toImage: variant.toImage } });
-    run.variant = scoreBattery(run.variantRaw);
+    if (reviewMode) {
+      run.mapped = mappedSubset(port.mapAnswers(input as never, run.baselineRaw));
+    } else {
+      run.variantRaw = await port.runRawBattery({ ...input, questionVariants: { set: variant.set, drop: variant.drop, toImage: variant.toImage } });
+      run.variant = scoreBattery(run.variantRaw);
+    }
   } catch (error) {
     run.error = error instanceof Error ? error.message : String(error);
   }
@@ -266,7 +286,44 @@ const totals = (side: "baseline" | "variant") => ({
 const base = totals("baseline");
 const vari = totals("variant");
 
-const lines: string[] = [
+const lines: string[] = reviewMode ? [
+  `# Production battery review — ${lane} lane`,
+  ``,
+  `generated ${new Date().toISOString()} · ${runs.length} listings · the SHIPPED battery, mapped output included`,
+  ``,
+  `## Score`,
+  ``,
+  `| metric | value |`,
+  `|---|---|`,
+  `| flagged answers | ${base.flagged} |`,
+  `| flag rate | ${(base.flagRate * 100).toFixed(1)}% |`,
+  `| gated-off dims | ${base.gatedOff} |`,
+  `| answers measured | ${base.answers} |`,
+  `| spend (µ$) | ${base.costMicros} |`,
+  ``,
+  `## Per-question flag tally`,
+  ``,
+  `| question | flag | n |`,
+  `|---|---|---|`,
+  ...[...new Map(runs.flatMap((r) => [...(r.baseline?.flagsByKey.entries() ?? [])])).entries()]
+    .map(([key, flag]) => ({ key, flag, n: runs.filter((r) => r.baseline?.flagsByKey.get(key) === flag).length }))
+    .sort((a, b) => b.n - a.n || a.key.localeCompare(b.key))
+    .map((row) => `| ${row.key} | ${row.flag} | ${row.n} |`),
+  ``,
+  `## Mapped output — what decideJudgeVerdict + the projection consume`,
+  ``,
+  `Per listing: the namespaces mapAnswers composed from the raw answers. Read`,
+  `these for TRUTH, not health — a decisive answer can still compose wrong.`,
+  ``,
+  ...runs.flatMap((run) => run.mapped ? [
+    `### ${run.id} — ${run.title}`,
+    ``,
+    "```json",
+    JSON.stringify(run.mapped, null, 1),
+    "```",
+    ``
+  ] : [])
+] : [
   `# Battery variant A/B — ${variantName} · ${lane} lane`,
   ``,
   `generated ${new Date().toISOString()} · ${runs.length} listings · variant file: \`${variantsPath}\``,
@@ -285,24 +342,30 @@ const lines: string[] = [
   `## Per-question flag delta`,
   ``,
   `| question | baseline flags | variant flags | delta |`,
-  `|---|---|---|---|`
+  `|---|---|---|---|`,
+  ...[...keyDelta.entries()].sort((a, b) => (b[1].base - b[1].var) - (a[1].base - a[1].var) || a[0].localeCompare(b[0])).map(([key, d]) => `| ${key} | ${d.base} | ${d.var} | ${d.var - d.base} |`)
 ];
-for (const [key, d] of [...keyDelta.entries()].sort((a, b) => (b[1].base - b[1].var) - (a[1].base - a[1].var) || a[0].localeCompare(b[0]))) {
-  lines.push(`| ${key} | ${d.base} | ${d.var} | ${d.var - d.base} |`);
-}
-lines.push(``, `## Per-listing`, ``, `| listing | verdict | base flags | var flags | base gated-off | var gated-off |`, `|---|---|---|---|---|---|`);
+lines.push(``, `## Per-listing`, ``, reviewMode
+  ? `| listing | verdict | flags | gated-off |`
+  : `| listing | verdict | base flags | var flags | base gated-off | var gated-off |`,
+  reviewMode ? `|---|---|---|---|` : `|---|---|---|---|---|---|`);
 for (const run of runs) {
-  lines.push(`| ${run.title.slice(0, 50)} | ${run.verdict ?? "—"} | ${run.baseline?.flagged ?? "err"} | ${run.variant?.flagged ?? "err"} | ${run.baseline?.gatedOff ?? "—"} | ${run.variant?.gatedOff ?? "—"} |`);
+  lines.push(reviewMode
+    ? `| ${run.title.slice(0, 50)} | ${run.verdict ?? "—"} | ${run.baseline?.flagged ?? "err"} | ${run.baseline?.gatedOff ?? "—"} |`
+    : `| ${run.title.slice(0, 50)} | ${run.verdict ?? "—"} | ${run.baseline?.flagged ?? "err"} | ${run.variant?.flagged ?? "err"} | ${run.baseline?.gatedOff ?? "—"} | ${run.variant?.gatedOff ?? "—"} |`);
 }
-// flagged-answer detail for questions the variant TOUCHED (set/drop/toImage keys + their gated choices)
-const touched = new Set([...Object.keys(variant.set ?? {}), ...(variant.drop ?? []), ...(variant.toImage ?? [])]);
-for (const [, gated] of GATE_PAIRS) if (touched.has(gated)) for (const [noul] of GATE_PAIRS.filter(([, g]) => touched.has(g))) touched.add(noul);
-lines.push(``, `## Touched-question detail`, ``);
+// flagged-answer detail for questions the variant TOUCHED (set/drop/toImage
+// keys + their gated choices). In review mode EVERY question is the subject,
+// and gates are checked against the production (baseline) answers.
+const touched = reviewMode ? undefined : new Set([...Object.keys(variant.set ?? {}), ...(variant.drop ?? []), ...(variant.toImage ?? [])]);
+if (touched) for (const [, gated] of GATE_PAIRS) if (touched.has(gated)) for (const [noul] of GATE_PAIRS.filter(([, g]) => touched.has(g))) touched.add(noul);
+lines.push(``, reviewMode ? `## Flagged-answer detail` : `## Touched-question detail`, ``);
 for (const run of runs) {
   const interesting = [...(run.baselineRaw ? collectFlaggedAnswers(run.baselineRaw) : []), ...(run.variantRaw ? collectFlaggedAnswers(run.variantRaw) : [])]
-    .filter((f) => touched.has(f.key));
-  const variantGates = GATE_PAIRS.filter(([noul]) => touched.has(noul))
-    .map(([noul, gated]) => ({ noul, gated, v: (run.variantRaw?.answers?.[noul] ?? run.variantRaw?.imageAnswers?.[noul]) as JevAnswer | undefined }))
+    .filter((f) => !touched || touched.has(f.key));
+  const gateSide = run.variantRaw ?? run.baselineRaw;
+  const variantGates = GATE_PAIRS.filter(([noul]) => !touched || touched.has(noul))
+    .map(([noul, gated]) => ({ noul, gated, v: (gateSide?.answers?.[noul] ?? gateSide?.imageAnswers?.[noul]) as JevAnswer | undefined }))
     .filter((g) => g.v === undefined || (g.v.type === "boolean" && g.v.probability <= 0.5) || g.v.type === "refusal");
   if (interesting.length === 0 && variantGates.length === 0) continue;
   lines.push(`### ${run.id} — ${run.title}`, ``);
@@ -314,16 +377,16 @@ for (const run of runs) {
 await mkdir(dirname(outBase), { recursive: true });
 await writeFile(`${outBase}.md`, lines.join("\n"), "utf8");
 await writeFile(`${outBase}.json`, JSON.stringify({
-  generatedAt: new Date().toISOString(), lane, variant: { name: variantName, file: variantsPath, ...variant },
-  score: { baseline: base, variant: vari },
+  generatedAt: new Date().toISOString(), lane, mode: reviewMode ? "review" : "ab", variant: { name: variantName, file: variantsPath, ...variant },
+  score: { baseline: base, variant: reviewMode ? undefined : vari },
   perQuestion: Object.fromEntries(keyDelta),
-  runs: runs.map((r) => ({ id: r.id, title: r.title, verdict: r.verdict, baseline: r.baseline && { ...r.baseline, flagsByKey: Object.fromEntries(r.baseline.flagsByKey) }, variant: r.variant && { ...r.variant, flagsByKey: Object.fromEntries(r.variant.flagsByKey) }, error: r.error }))
+  runs: runs.map((r) => ({ id: r.id, title: r.title, verdict: r.verdict, baseline: r.baseline && { ...r.baseline, flagsByKey: Object.fromEntries(r.baseline.flagsByKey) }, variant: r.variant && { ...r.variant, flagsByKey: Object.fromEntries(r.variant.flagsByKey) }, ...(r.mapped ? { mapped: r.mapped } : {}), error: r.error }))
 }, null, 1), "utf8");
 await sql.end();
 
 console.log(JSON.stringify({
-  lane, variant: variantName, listings: runs.length,
-  score: { baseline: { ...base, flagRate: +base.flagRate.toFixed(3) }, variant: { ...vari, flagRate: +vari.flagRate.toFixed(3) } },
-  improved: vari.flagged < base.flagged || (vari.flagged === base.flagged && vari.gatedOff < base.gatedOff),
+  lane, mode: reviewMode ? "review" : "ab", variant: variantName, listings: runs.length,
+  score: { baseline: { ...base, flagRate: +base.flagRate.toFixed(3) }, ...(reviewMode ? {} : { variant: { ...vari, flagRate: +vari.flagRate.toFixed(3) } }) },
+  ...(reviewMode ? {} : { improved: vari.flagged < base.flagged || (vari.flagged === base.flagged && vari.gatedOff < base.gatedOff) }),
   out: [`${outBase}.md`, `${outBase}.json`]
 }));

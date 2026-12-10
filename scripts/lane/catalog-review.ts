@@ -2,10 +2,11 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import postgres from "postgres";
-import { decideJudgeVerdict, deriveFrictionSignals, evaluatePreFilterGates, deterministicTypedAnswers, JudgePolicyConfigJsonSchema, mergeTier1Answers, type JudgePolicyConfig, type DeterministicGate } from "../../packages/core/src/domains/judge/service.js";
+import { decideJudgeVerdict, deriveFrictionSignals, evaluatePreFilterGates, deterministicTypedAnswers, JudgePolicyConfigJsonSchema, mergeTier1Answers, projectCatalogExtraction, verdictFacets, type JudgePolicyConfig, type DeterministicGate } from "../../packages/core/src/domains/judge/service.js";
 import { buildListingState, listingStateForPrompt } from "../../packages/core/src/domains/judge/listing-state.js";
 import { redactPii } from "../../packages/core/src/domains/supply/pii.js";
 import { JevJudgeModelPort, IMAGE_DELEGATED_SPINE_KEYS, TIER1_JEV_IMAGE_QUESTIONS, TIER1_JEV_QUESTIONS, TIER1_JEV_TASTE_QUESTIONS, type JevAnswer, type JevRawBattery } from "../../packages/core/src/ports/llm/jev-judge-model.js";
+import { CatalogCanonicalCategorySchema } from "../../packages/contracts/src/domains/catalog.js";
 import { produceLayerBClaims, reproduceLayerBClaims, type LayerBFlaggedClaim } from "../../packages/core/src/ports/llm/listing-producer.js";
 import { questionFlagKind } from "../evals/question-flags.js";
 import type { Tier1BatteryAnswers, Tier1BatteryInput } from "../../packages/core/src/ports/llm/judge-model-port.js";
@@ -113,7 +114,7 @@ function jsonObject(value: JsonValue | undefined): Record<string, unknown> {
       return {};
     }
   }
-  return value;
+  return value as Record<string, unknown>;
 }
 
 function jsonArray(value: JsonValue | undefined): unknown[] {
@@ -251,6 +252,11 @@ type LivePipeline = {
     producedRaw?: unknown;
   };
   frictionSignals?: Record<string, string>;
+  /** Fresh catalog projection — the exact object writeCatalogProjection
+   * would land in listings.attrs: extraction attrs + battery facets merged. */
+  projection?: ReturnType<typeof projectCatalogExtraction>;
+  projectionFacets?: ReturnType<typeof verdictFacets>;
+  projectionError?: string;
   verdict?: { verdict: string; confidence: number; checks: CheckRow[]; explanation: string; vetoReasons: string[] };
 };
 
@@ -307,6 +313,16 @@ async function runLivePipeline(row: ReviewRow, config: JudgePolicyConfig, port: 
       checks: decision.checks.map((check) => ({ key: check.key, passed: check.passed, detail: check.detail }))
     };
     live.frictionSignals = deriveFrictionSignals(merged, listing as never);
+    // The attrs write path the verdict-consumption routes take — projected
+    // fresh so the worksheet shows what would land in listings.attrs.
+    live.projectionFacets = verdictFacets(merged as unknown as Record<string, unknown>);
+    if (merged.catalogExtraction) {
+      try {
+        live.projection = projectCatalogExtraction({ extraction: merged.catalogExtraction, listing, facets: live.projectionFacets });
+      } catch (error) {
+        live.projectionError = error instanceof Error ? error.message.slice(0, 300) : String(error);
+      }
+    }
     // Layer-B cascade (rungs 0–2) — same conditions the service applies:
     // non-reject completed battery + pixels present.
     if (decision.verdict !== "reject" && modelImages?.length) {
@@ -404,25 +420,34 @@ async function runLayerBCascade(row: ReviewRow, merged: ReturnType<typeof mergeT
  * Any raw.answers key not listed here renders under "ungrouped" — a question
  * must never be asked of Jev but hidden from the anatomy. */
 const QUESTION_GROUPS: Array<[string, string[]]> = [
-  ["integrity & judgment", ["scam_or_commercial", "offers_live_animal", "requires_payment", "exchange_kind"]],
+  ["integrity & judgment", ["scam_or_commercial", "offers_live_animal", "requires_payment"]],
   ["signal nouls", ["scam_wire_transfer", "scam_shipping_or_delivery_fee"]],
-  ["determinability gates", ["item_identifiable", "size_determinable", "material_identifiable", "quantity_determinable", "weight_estimable"]],
+  ["evidence & photo", ["item_identifiable", "material_identifiable", "photo_item_present", "photo_item_count", "photo_item_kind", "photo_item_condition", "photo_quality"]],
   ["catalog & extraction", ["item_kind", "size_class", "material", "quantity_shape", "weight_class", "item_condition"]],
   ["friction & livability", ["cleanability", "renovation_effort"]],
   ["taste spine — Layer-A measured dims", [
-    "aesthetic_style_determinable", "aesthetic_style",
-    "craft_tier_determinable", "craft_tier",
-    "color_palette_determinable", "color_palette",
-    "surface_finish_determinable", "surface_finish",
-    "silhouette_determinable", "silhouette",
-    "room_context_determinable", "room_context"
+    "aesthetic_style",
+    "craft_tier",
+    "color_palette",
+    "surface_finish",
+    "silhouette",
+    "room_context"
   ]],
-  ["taste spine — handoff & friction terms", [
-    "disassembles_determinable", "disassembles",
-    "fragility_determinable", "fragility",
-    "setup_hidden_cost_determinable", "setup_hidden_cost",
-    "handoff_setting_determinable", "handoff_setting",
-    "environment_exposure_determinable", "environment_exposure",
+  ["audience — who it's for", [
+    "audience_infant_child", "audience_collector", "audience_professional",
+    "audience_senior", "audience_teen", "audience_pet"
+  ]],
+  ["fulfillment — handoff & environment", [
+    "item_outdoors",
+    "handoff_curb_fcfs", "handoff_porch_held", "handoff_driveway_garage",
+    "handoff_inside_entry", "handoff_public_meetup",
+    "env_pets_evident", "env_smoke_or_odor", "env_outdoor_damp_stored", "env_clean_stated",
+    "pitched_as_gift"
+  ]],
+  ["taste spine — friction terms", [
+    "disassembles",
+    "fragility",
+    "setup_hidden_cost",
     "take_all_required"
   ]]
 ];
@@ -492,8 +517,8 @@ function questionRows(keys: string[], answers: Record<string, JevAnswer>, questi
     const qhead = `<div class="qrow${flag ? " flagged" : ""}"><div class="qhead"><code>${escapeHtml(key)}</code><span class="qtype">${escapeHtml(question?.type ?? "?")}</span>${flag}</div><div class="qsub">${escapeHtml(instruction)}</div>`;
     if (!answer) return `${qhead}<div class="qsub">no answer returned</div></div>`;
     if (answer.type === "refusal") return `${qhead}<div class="qans"><strong>declined — model refused this question</strong></div></div>`;
-    if (answer.type === "box") {
-      const b = answer.box;
+    if ((answer.type as string) === "box") {
+      const b = (answer as unknown as { box: { top: number; bottom: number; left: number; right: number } }).box;
       return `${qhead}<div class="qans"><strong>box</strong> <span class="qsub">top ${b.top.toFixed(2)} · bottom ${b.bottom.toFixed(2)} · left ${b.left.toFixed(2)} · right ${b.right.toFixed(2)}${answer.confidence !== undefined ? ` · conf ${answer.confidence.toFixed(2)}` : ""}</span></div></div>`;
     }
     if (answer.type === "boolean") {
@@ -736,7 +761,7 @@ function batteryPanelHtml(row: ReviewRow, battery: BatteryView): string {
     ["injection attempt", answers.injectionAttempt],
     ["live animal", answers.offersLiveAnimal],
     ["payment required", answers.paymentRequired],
-    ["payment ask $", answers.paymentAskCents !== undefined ? answers.paymentAskCents / 100 : undefined]
+    ["payment ask $", typeof answers.paymentAskCents === "number" ? answers.paymentAskCents / 100 : undefined]
   ];
   const signalRows: Array<[string, unknown]> = [
     ["scam signals", answers.modelScamSignals],
@@ -797,18 +822,44 @@ function anatomyPanelHtml(row: ReviewRow, battery: BatteryView, description: str
     const textGroups = QUESTION_GROUPS.map(([label, keys]) => [label, keys.filter((key) => !onPixel(key))] as [string, string[]]).filter(([, keys]) => keys.length > 0);
     const ungrouped = Object.keys(raw.answers).filter((key) => !GROUPED_QUESTIONS.has(key) && !onPixel(key));
     const uniqueQuestions = new Set([...Object.keys(raw.answers), ...Object.keys(imageAnswers)]).size;
+
+    // Call topology — A (text) and B (image) race in parallel; C (subtype
+    // beam) is a SERIAL third call gated on item_kind committing to a branch.
+    // The parent pick and beam width are part of the anatomy, not trivia.
+    const subKeys = Object.keys(raw.subcategoryAnswers ?? {});
+    const kindAnswer = (raw.imageAnswers?.["photo_item_kind"] ?? raw.answers["item_kind"]) as JevAnswer | undefined;
+    const kindSource = raw.imageAnswers?.["photo_item_kind"] ? "photo_item_kind" : "item_kind";
+    const kindPick = kindAnswer?.type === "choice" ? kindAnswer.choice : undefined;
+    const kindProbs = kindAnswer?.type === "choice" ? kindAnswer.probabilities : undefined;
+    // item_subtype__<canonical> keys encode dots as underscores — ambiguous
+    // for names that already contain underscores (home_goods). Disambiguate
+    // by matching each suffix against the canonical enum itself.
+    const canonicalForKey = (key: string): string => {
+      const suffix = key.replace("item_subtype__", "");
+      return CatalogCanonicalCategorySchema.options.find((option) => option.replaceAll(".", "_") === suffix) ?? suffix;
+    };
+    const beamBranches = subKeys.map(canonicalForKey);
+    const textAsked = Object.keys(raw.answers).filter((key) => !(key in imageAnswers)).length;
+    const imageAsked = Object.keys(imageAnswers).length;
+
     return `<div class="kv"><span>jev call</span><strong>${escapeHtml(u.model)} · ${compact(u.inputTokens)}+${compact(u.outputTokens)} tok · ${compact(u.latencyMs)}ms · ${compact(u.costMicros)}µ · ${uniqueQuestions} unique questions${delegatedKeys.length > 0 ? ` (${delegatedKeys.length} answered on pixels)` : ""}</strong></div>
+      <div class="kv"><span>call topology</span><strong><code>A</code> text battery (${textAsked}q) ∥ <code>B</code> image slice (${imageAsked}q) → <code>C</code> subtype beam (${subKeys.length}q${kindPick ? ` — gated by ${escapeHtml(kindSource)} = ${escapeHtml(kindPick)}` : " — gated by item_kind"})</strong></div>
       ${raw.refusedQuestions?.length ? `<div class="kv"><span class="qflag">refused questions</span><strong>${escapeHtml(raw.refusedQuestions.join(", "))} — retried once without them; integrity refusals hold via model_refusal</strong></div>` : ""}
       ${live.listingState ? `<details><summary>model state — the listingState json Jev read (untrusted text omitted)</summary><pre class="statejson">${escapeHtml(JSON.stringify(live.listingState, null, 1))}</pre></details>` : ""}
+      <h4>A · text battery — asked on title/description only</h4>
       ${textGroups.map(([label, keys]) => `<h4>${escapeHtml(label)}</h4>${questionRows(keys, raw.answers, ALL_QUESTIONS)}`).join("")}
       ${ungrouped.length > 0 ? `<h4>ungrouped</h4>${questionRows(ungrouped, raw.answers, ALL_QUESTIONS)}` : ""}
-      <h4>image slice — model.jpg${raw.imageAnswers ? "" : " (not attached — no jpeg rendition)"}</h4>
+      <h4>B · image slice — model.jpg${raw.imageAnswers ? "" : " (not attached — no jpeg rendition)"}</h4>
       ${raw.imageError ? `<div class="qsub"><strong>image error:</strong> ${escapeHtml(raw.imageError)}</div>` : ""}
       ${raw.imageAnswers ? `${questionRows(photoKeys, imageAnswers, ALL_QUESTIONS)}
         ${delegatedKeys.length > 0 ? `<h4>delegated spine &amp; taste — answered on pixels, not text</h4>${questionRows(delegatedKeys, imageAnswers, ALL_QUESTIONS)}` : ""}
         ${otherImageKeys.length > 0 ? `<h4>image — other</h4>${questionRows(otherImageKeys, imageAnswers, ALL_QUESTIONS)}` : ""}`
         : `<div class="qsub">image-axis questions skipped — this row has no stored model.jpg rendition (pre-rendition listing or no photo)</div>`}
-      ${raw.subcategoryAnswers ? `<h4>hierarchical subtype (beam-scoped call)</h4>${questionRows(Object.keys(raw.subcategoryAnswers), raw.subcategoryAnswers, Object.fromEntries(Object.keys(raw.subcategoryAnswers).map((k) => [k, { type: "choice", instructions: `Within the winning canonical branch, which subcategory best describes the item?` }])))}` : ""}
+      <h4>C · subtype beam — serial call, only if A/B commits a branch</h4>
+      ${raw.subcategoryAnswers
+        ? `<div class="qsub">descends from <code>${escapeHtml(kindSource)}</code> → <strong>${escapeHtml(kindPick ?? "?")}</strong>${kindPick && kindProbs?.[kindPick] !== undefined ? ` (P=${kindProbs[kindPick].toFixed(2)})` : ""} · beam candidates: ${beamBranches.map((b) => `<code>${escapeHtml(b)}</code>`).join(" ")}</div>
+        ${questionRows(subKeys, raw.subcategoryAnswers, Object.fromEntries(subKeys.map((k) => [k, { type: "choice", instructions: `Serial second call — asked only because ${kindSource} kept "${canonicalForKey(k)}" in the beam.` }])))}`
+        : `<div class="qsub">not spent — ${kindSource} ${kindPick ? `picked ${escapeHtml(kindPick)}` : "landed miscellaneous or below the confidence floor"}; the scoped subtype call is never spent on a coin flip</div>`}
       ${mapped ? `<h4>mapped answers — what decideJudgeVerdict consumed</h4>
         <div class="kv"><span>composite confidence</span><strong>${escapeHtml(compact(mapped.confidence))}</strong></div>
         <div class="kv"><span>condition</span><strong>${escapeHtml(compact(mapped.conditionGrade))}</strong></div>
@@ -820,6 +871,9 @@ function anatomyPanelHtml(row: ReviewRow, battery: BatteryView, description: str
         ${mapped.refusedFields?.length ? `<div class="kv"><span class="qflag">refused fields</span><strong>${escapeHtml(mapped.refusedFields.join(", "))}</strong></div>` : ""}
         ${mapped.imageTextMismatch ? `<div class="kv"><span class="qflag">image/text mismatch</span><strong>confident text-vs-pixel category divergence — feeds the image_text_mismatch hold gate</strong></div>` : ""}
         ${mapped.tasteSpine && Object.keys(mapped.tasteSpine).length > 0 ? `<div class="kv"><span>tasteSpine</span><strong>${escapeHtml(Object.entries(mapped.tasteSpine).map(([k, v]) => `${k}=${v}`).join("  "))}</strong></div>` : ""}
+        ${([["fulfillment", mapped.fulfillment], ["audience", mapped.audience], ["evidence", mapped.evidence], ["presentation", mapped.presentation]] as const)
+          .filter(([, ns]) => ns && Object.keys(ns).length > 0)
+          .map(([label, ns]) => `<div class="kv"><span>${escapeHtml(label)} <span class="qsub">namespace</span></span><strong>${escapeHtml(Object.entries(ns as Record<string, unknown>).map(([k, v]) => `${k}=${compact(v)}`).join("  "))}</strong></div>`).join("")}
         <div class="kv"><span>itemType</span><strong>${escapeHtml(mapped.catalog.itemType)}</strong></div>
         ${renderExtractionRows(mapped.catalog)}` : ""}`;
   })();
@@ -831,6 +885,8 @@ function anatomyPanelHtml(row: ReviewRow, battery: BatteryView, description: str
   const storedLayerB = jsonObject(stored.layerB as Record<string, unknown>);
   const storedTasteSpine = jsonObject(stored.tasteSpine as Record<string, unknown>);
   const storedFriction = jsonObject(stored.frictionSignals as Record<string, unknown>);
+  const storedNamespaces = ["fulfillment", "audience", "evidence", "presentation"]
+    .flatMap((ns) => Object.entries(jsonObject(stored[ns] as Record<string, unknown>)).map(([k, v]) => `${ns}.${k}=${compact(v)}`));
   const layerB = live?.layerB;
   const friction = live?.frictionSignals;
   const cascadeBody = (() => {
@@ -854,13 +910,49 @@ function anatomyPanelHtml(row: ReviewRow, battery: BatteryView, description: str
       const storedBits = [
         storedLayerB.claimsVerified ? `stored layerB: ${(storedLayerB.claimsVerified as unknown[]).length} verified claims` : "",
         Object.keys(storedTasteSpine).length ? `stored tasteSpine: ${Object.entries(storedTasteSpine).map(([k, v]) => `${k}=${v}`).join(" ")}` : "",
-        Object.keys(storedFriction).length ? `stored friction: ${Object.entries(storedFriction).map(([k, v]) => `${k}=${v}`).join(" ")}` : ""
+        Object.keys(storedFriction).length ? `stored friction: ${Object.entries(storedFriction).map(([k, v]) => `${k}=${v}`).join(" ")}` : "",
+        storedNamespaces.length ? `stored facets: ${storedNamespaces.join(" ")}` : ""
       ].filter(Boolean);
       return storedBits.length ? `<div class="kv"><span>stored</span><strong>${escapeHtml(storedBits.join(" · "))}</strong></div>` : `<div class="qsub">no layer-B / derived signals — the battery must complete before this stage runs</div>`;
     }
     if (storedLayerB.claimsVerified || Object.keys(storedTasteSpine).length) {
       parts.push(`<div class="qsub">stored: ${escapeHtml(`${(storedLayerB.claimsVerified as unknown[] | undefined)?.length ?? 0} claimsVerified · ${Object.keys(storedTasteSpine).length} tasteSpine dims · ${Object.keys(storedFriction).length} friction signals`)}</div>`);
     }
+    return parts.join("");
+  })();
+
+  // Stage 5 — the GIN-indexed facet column consumers read. Fresh projection
+  // runs the exact write path (verdictFacets → projectCatalogExtraction) on
+  // the live battery output; the stored column is what the DB holds today.
+  const storedAttrs = jsonObject(row.attrs);
+  const storedProjection = jsonObject(row.catalog_projection);
+  const facetKeys = new Set(Object.keys(live?.projectionFacets ?? {}));
+  const projectionBody = (() => {
+    const parts: string[] = [];
+    if (live?.projectionError) {
+      parts.push(`<div class="kv gate failed"><span>fresh projection</span><strong>schema rejected — ${escapeHtml(live.projectionError)}</strong></div>`);
+    } else if (live?.projection) {
+      const p = live.projection;
+      parts.push(`<div class="kv"><span>fresh classification</span><strong>${escapeHtml(compact(p.itemType))} → ${escapeHtml(p.canonicalCategory)}${p.subcategory ? ` / ${escapeHtml(p.subcategory)}` : ""}</strong></div>`);
+      const attrEntries = Object.entries(p.attrs);
+      parts.push(`<h4>fresh attrs — extraction facets + battery namespaces merged</h4>`);
+      if (attrEntries.length === 0) {
+        parts.push(`<div class="qsub">attrs empty — every extraction field was unknown and no battery facet fired</div>`);
+      } else {
+        for (const [key, value] of attrEntries) {
+          parts.push(`<div class="kv"><span>${escapeHtml(key)}${facetKeys.has(key) ? ` <span class="qsub">battery facet</span>` : ` <span class="qsub">extraction</span>`}</span><strong>${escapeHtml(compact(value))}</strong></div>`);
+        }
+      }
+      parts.push(`<div class="kv"><span>value scores</span><strong>logisticsEffort ${escapeHtml(compact(p.value?.logisticsEffortScore))} · freshnessHeat ${escapeHtml(compact(p.value?.freshnessHeatScore))}</strong></div>`);
+      parts.push(`<div class="kv"><span>bundle affinity</span><strong>${renderList(Array.isArray(p.composition?.bundleAffinityKeys) ? p.composition.bundleAffinityKeys : [])}</strong></div>`);
+    } else if (live) {
+      parts.push(`<div class="qsub">no fresh projection — the battery did not complete, so nothing would be written</div>`);
+    }
+    parts.push(`<h4>stored — what consumers read from listings.attrs today</h4>`);
+    parts.push(Object.keys(storedAttrs).length > 0
+      ? renderKeyValues(storedAttrs)
+      : `<div class="qsub">attrs empty — row predates the facet promotion or has never been re-judged since</div>`);
+    parts.push(`<div class="kv"><span>stored classification</span><strong>${escapeHtml(compact(storedProjection.itemType))} → ${escapeHtml(compact(storedProjection.canonicalCategory))}${storedProjection.subcategory ? ` / ${escapeHtml(compact(storedProjection.subcategory))}` : ""}${Object.keys(storedProjection).length === 0 ? " — no projection row" : ""}</strong></div>`);
     return parts.join("");
   })();
 
@@ -882,8 +974,9 @@ function anatomyPanelHtml(row: ReviewRow, battery: BatteryView, description: str
     ${stage("2", gateTitle, vetoed ? "reject" : "pass", gates.map(gateRow).join(""))}
     ${stage("3", `Jev battery — raw per-question answers${live?.battery ? " · live" : ""}`, live?.battery ? "pass" : "hold", jevBody)}
     ${stage("4", "Layer-B cascade + derived signals", layerB?.skippedReason ? "hold" : layerB ? "pass" : "", cascadeBody)}
-    ${stage("5", "Decision layer — post-model gates", decisionGates.some((g) => !g.passed) ? "hold" : "pass", decisionGates.length ? decisionGates.map(gateRow).join("") : '<span class="muted">no post-model gates ran</span>')}
-    ${stage("6", "Verdict — deterministic decision authority", live?.verdict ? (live.verdict.verdict === "reject" ? "reject" : live.verdict.verdict === "keeper" ? "pass" : "hold") : row.verdict === "reject" ? "reject" : row.verdict === "keeper" ? "pass" : "hold", `
+    ${stage("5", "Catalog projection — what lands in listings.attrs", live?.projection ? "pass" : "hold", projectionBody)}
+    ${stage("6", "Decision layer — post-model gates", decisionGates.some((g) => !g.passed) ? "hold" : "pass", decisionGates.length ? decisionGates.map(gateRow).join("") : '<span class="muted">no post-model gates ran</span>')}
+    ${stage("7", "Verdict — deterministic decision authority", live?.verdict ? (live.verdict.verdict === "reject" ? "reject" : live.verdict.verdict === "keeper" ? "pass" : "hold") : row.verdict === "reject" ? "reject" : row.verdict === "keeper" ? "pass" : "hold", `
       ${live?.verdict ? `<div class="kv"><span>fresh verdict</span><strong>${escapeHtml(live.verdict.verdict)} · confidence ${escapeHtml(compact(live.verdict.confidence))}</strong></div>
       <p class="explain">${escapeHtml(live.verdict.explanation)}</p>` : ""}
       ${storedVerdictLine}`)}
@@ -1373,6 +1466,20 @@ try {
   const absoluteOut = join(root, outFile);
   await mkdir(dirname(absoluteOut), { recursive: true });
   await writeFile(absoluteOut, output, "utf8");
+  // Anatomy mode also dumps the live pipeline results as JSON — the HTML is
+  // for eyeballing, this is for mining (edge-case ledgers, flag census).
+  if (anatomyMode && liveMap) {
+    const jsonOut = absoluteOut.replace(/\.html$/, ".json");
+    await writeFile(jsonOut, JSON.stringify({
+      lane, generatedAt: new Date().toISOString(), promotedPolicyVersionId,
+      rows: selected.map((row) => ({
+        id: row.id, title: row.title, status: row.status,
+        sourceId: row.source_id, canonicalCategory: row.canonical_category,
+        storedVerdict: row.verdict,
+        live: liveMap.get(row.id) ?? null
+      }))
+    }, null, 2), "utf8");
+  }
   console.log(JSON.stringify({
     lane,
     out: absoluteOut,

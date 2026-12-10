@@ -1,0 +1,70 @@
+{
+  "name": "audience-dims",
+  "description": "New profile dimension test \u2014 who is the item FOR, as parallel nouls (audience isn't exclusive: a bike can be teen AND adult). Earns its keep only where item_kind doesn't resolve audience \u2014 toy-vs-collectible, kids'-vs-adult bike, hobby-vs-trade tools. Three audience nouls ride the image channel (audience is visible: crib vs display collectible reads off pixels); pitched_as_gift is text-side stated evidence, matching the stated-fact pattern that won in round 2.",
+  "set": {
+    "audience_infant_child": {
+      "type": "boolean",
+      "instructions": "The item is designed for babies or young children (roughly 0\u201310) \u2014 nursery gear, kids' furniture, children's toys, child-size items.",
+      "criteria": {
+        "true": "Built for a child \u2014 crib, pack-n-play, high chair, kids' bike, children's books/toys, toddler sizing.",
+        "false": "Adult or all-ages item \u2014 adult furniture, cookware, tools, decor. Size context matters: a small shelf is not automatically a kids' shelf."
+      }
+    },
+    "audience_collector": {
+      "type": "boolean",
+      "instructions": "The item is pitched or built as an adult collectible or hobby piece \u2014 memorabilia, display-grade objects, serious-enthusiast gear, vintage kept-as-collectible.",
+      "criteria": {
+        "true": "Collector/hobby framing \u2014 bobbleheads and memorabilia as display pieces, AFOL-grade sets, display cases, 'collector's item', 'vintage piece'.",
+        "false": "Everyday functional item or child's toy \u2014 mass cookware, worn furniture, generic toys. Do not call ordinary old things 'collectible'."
+      }
+    },
+    "audience_professional": {
+      "type": "boolean",
+      "instructions": "The item is trade- or professional-grade equipment \u2014 built for someone who uses it for work, not consumer DIY or home use.",
+      "criteria": {
+        "true": "Contractor/industrial grade \u2014 pro power tools, commercial kitchen equipment, trade-specific gear, salon/medical/office professional equipment.",
+        "false": "Consumer/home grade \u2014 household tools, home appliances, office supplies. Good quality is not professional use."
+      }
+    },
+    "audience_senior": {
+      "type": "boolean",
+      "instructions": "The item is designed for elderly users or accessibility needs \u2014 mobility aids, safety/adaptive equipment, senior-specific design.",
+      "criteria": {
+        "true": "Mobility or accessibility gear \u2014 walker, cane, shower chair, grab bars, raised toilet seat, hospital bed, easy-grip/large-button adaptive items.",
+        "false": "General adult item \u2014 ordinary furniture or equipment a senior could use but that wasn't designed for accessibility."
+      }
+    },
+    "audience_teen": {
+      "type": "boolean",
+      "instructions": "The item is visibly oriented to teens (roughly 11\u201318) \u2014 youth sizing, teen-culture design, gaming/band/anime gear, skate culture, dorm-room items.",
+      "criteria": {
+        "true": "Clearly teen/youth-oriented \u2014 skateboard, gaming chair, band or anime merch, youth sports gear, 'gamer' or teen-branded items.",
+        "false": "Adult-grade, child-grade, or ambiguous \u2014 when teen-vs-adult is genuinely unclear, answer false (precision over recall)."
+      }
+    },
+    "audience_pet": {
+      "type": "boolean",
+      "instructions": "The item is designed for an animal \u2014 pet furniture, crates, tanks, toys, feeding or habitat equipment.",
+      "criteria": {
+        "true": "Animal-purpose item \u2014 dog crate, cat tree, aquarium, bird cage, pet carrier, litter/feeding station.",
+        "false": "Human-purpose item \u2014 even if a pet could incidentally use it."
+      }
+    },
+    "pitched_as_gift": {
+      "type": "boolean",
+      "instructions": "The listing text pitches the item as a gift or occasion purchase \u2014 'great gift', 'unwanted present', 'perfect for a dorm/wedding/nursery', 'stocking stuffer'.",
+      "criteria": {
+        "true": "Stated gift/occasion framing \u2014 'would make a great gift', 'unwanted gift', 'never opened', 'perfect for Christmas'.",
+        "false": "No gift/occasion pitch in the text \u2014 the item merely COULD be a gift; that is not a stated pitch."
+      }
+    }
+  },
+  "toImage": [
+    "audience_infant_child",
+    "audience_collector",
+    "audience_professional",
+    "audience_senior",
+    "audience_teen",
+    "audience_pet"
+  ]
+}

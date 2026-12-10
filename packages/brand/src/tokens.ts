@@ -59,6 +59,8 @@ type SemanticColorTokens = {
   onBrandBlue: string;
   onBrandPaper: string;
   onBrandOrange: string;
+  onFreeGreen: string;
+  onScanCyan: string;
   keeperPink: string;
   freeGreen: string;
   scanCyan: string;
@@ -79,6 +81,10 @@ const fixedBrandAndStatusTokens = {
   onBrandBlue: "#FFFFFF",
   onBrandPaper: "#171510",
   onBrandOrange: primitiveColorTokens.black,
+  // Same rule on the bright status fills: near-black ink, never the scheme
+  // `background` (that inverts in light mode and would read paper-on-cyan).
+  onFreeGreen: primitiveColorTokens.black,
+  onScanCyan: primitiveColorTokens.black,
   keeperPink: primitiveColorTokens.pink400,
   freeGreen: primitiveColorTokens.green400,
   scanCyan: primitiveColorTokens.cyan400,
@@ -177,7 +183,33 @@ export const motionTokens = {
   slowMs: 250,
   marketingMinMs: 450,
   marketingMaxMs: 700,
-  shadowFloat: "0 8px 15px rgba(0,0,0,0.18)"
+  shadowFloat: "0 8px 15px rgba(0,0,0,0.18)",
+  // Pressed-state scale by role — feedback is a physical dip, not a fade.
+  // Bigger surfaces scale less: absolute displacement grows with element size,
+  // so a card at 0.98 already travels further than a chip at 0.94.
+  pressedScaleCard: 0.98,
+  pressedScaleControl: 0.96,
+  pressedScaleLink: 0.95,
+  pressedScaleChrome: 0.94,
+  // Not-actionable resting dim — busy, disabled, empty-input. Half-legible:
+  // clearly off, but the surface still reads at a glance.
+  disabledOpacity: 0.45,
+  // Small floating chrome casts a tighter, denser shadow than shadowFloat's
+  // large soft lift (the "N new keepers" pill over the feed).
+  shadowPill: "0 4px 12px rgba(0,0,0,0.25)"
+} as const;
+
+// Content rhythm — named gaps so spacing between sibling content is a role,
+// not a per-screen pick. Raw spacingTokens stay for layout padding/margins;
+// these name the recurring *gaps between things*.
+export const rhythmTokens = {
+  markerGap: spacingTokens[2],    // 8  — icon/marker → its label
+  itemGap: 14,                    //    — between rows/cards in feeds & lists
+  cardGap: spacingTokens[3],      // 12 — inside cards and panels
+  chipGap: 6,                     //    — wrap rows of chips/tags
+  rowGap: 10,                     //    — compact interior gap inside a row/line cluster
+  titleToBody: spacingTokens[1],  // 4  — heading → its body/description
+  sectionGap: 28                  //    — between stacked page sections
 } as const;
 
 // Bezier control points as tuples: spread into Reanimated's Easing.bezier()
@@ -224,6 +256,7 @@ export const brandTokens = {
   sizes: sizeTokens,
   shadowInk: shadowInkToken,
   motion: motionTokens,
+  rhythm: rhythmTokens,
   easing: easingTokens,
   texture: textureTokens,
   typeScale: typeScaleTokens,

@@ -1,8 +1,9 @@
+import { MODEL_ROLES, modelIdFor } from "../../ports/llm/models.js";
 import { generateObject } from "ai";
 import { z } from "zod";
 import { estimateCostMicros } from "../../ports/llm/judge-model-port.js";
 
-export const LISTING_COPY_MODEL = "google/gemini-2.5-flash";
+export const LISTING_COPY_MODEL = MODEL_ROLES.listingCopy.model;
 
 const listingCopySchema = z.object({
   title: z.string().min(2).max(80).describe("Concise marketplace title — the item, its key material or style trait when visible, nothing else."),
@@ -49,7 +50,7 @@ const SYSTEM = [
  * its templated title, so a gateway outage never blocks giving.
  */
 export async function generateListingCopy(input: ListingCopyInput, options: { model?: string | undefined } = {}): Promise<ListingCopyResult | undefined> {
-  const model = options.model ?? process.env.LISTING_COPY_MODEL ?? LISTING_COPY_MODEL;
+  const model = options.model ?? modelIdFor("listingCopy");
   const measuredLines = [
     `item type: ${input.itemType.replaceAll(".", " → ").replaceAll("_", " ")}`,
     `condition: ${input.conditionGrade.replaceAll("_", " ")}`,

@@ -1,0 +1,47 @@
+{
+  "name": "serendipity-jev-cleanability-disassembles",
+  "description": "Test tightening cleanability criteria for sealed non-porous electronics/tools/metal and converting disassembles to a stated-fact noul, alongside the 6-dim aesthetic trim + stated_deadline_urgent.",
+  "drop": [
+    "aesthetic_style",
+    "craft_tier",
+    "silhouette",
+    "photo_quality",
+    "color_palette",
+    "surface_finish",
+    "disassembles"
+  ],
+  "set": {
+    "cleanability": {
+      "type": "score",
+      "instructions": "How hard is this item's outer surface to clean or sanitize before use? Judge the surface the user actually handles. Sealed non-porous casings (electronics, tools, metal, plastic, glass, sealed wood, wipeable covers) are ALWAYS level 3 (wipe or dishwasher).",
+      "criteria": [
+        "hard to sanitize — porous absorbent material with no removable washable cover: bare foam, mattresses, pillows, upholstered fabric, cardboard/paper, unfinished raw wood, living soil/plants, or visibly heavily soiled",
+        "spot or steam clean — fixed upholstery, rugs, padded surfaces, leather/faux-leather seating you treat in place",
+        "machine washable — removable fabric covers, slipcovers, linens, clothing",
+        "wipe or dishwasher — non-porous exterior: metal, glass, ceramic, sealed wood, hard plastic, electronics casings, power tools, wipeable/waterproof covers (2-minute wipe)"
+      ]
+    },
+    "disassembles_stated": {
+      "type": "boolean",
+      "instructions": "Does the listing explicitly state that the item is already disassembled or easily comes apart for transport?",
+      "criteria": {
+        "true": "Text explicitly states disassembly or breakdown — 'already disassembled', 'legs come off', 'breaks down easily', 'in pieces for transport', 'folds flat'.",
+        "false": "No disassembly or folding statement in the listing text — silence is false."
+      }
+    },
+    "stated_deadline_urgent": {
+      "type": "boolean",
+      "instructions": "Does the listing state an explicit near-term deadline or urgent removal window — must go today, tonight, by a specific hour, tomorrow, or before trash/moving pickup?",
+      "criteria": {
+        "true": "An explicit tight deadline is stated — 'must go today', 'by 5pm', 'moving tomorrow', 'going to the dump tonight', 'pickup today only', 'this weekend only'.",
+        "false": "No stated deadline, or vague urgency without a time bound — 'first come first served', 'free', 'come get it', 'ASAP' without a concrete window."
+      }
+    }
+  },
+  "toImage": ["cleanability"],
+  "consumers": {
+    "cleanability": ["friction", "taste"],
+    "disassembles_stated": ["logistics"],
+    "stated_deadline_urgent": ["fulfillment", "feed_urgency"]
+  }
+}

@@ -18,11 +18,18 @@ import {
   buildJudgeWorldDriftAlarmCommand,
   emptyJudgeWorldDistribution,
   evaluateJudgeWorldDrift,
+  runDesireBatch,
+  assembleDesireProfile,
+  JevJudgeModelPort,
+  desireMirrorAttrs,
+  desireJevFacts,
+  DESIRE_BATCH_SIZE,
   type JudgeRegressionBackcheckResult,
   type JudgePolicyRegressionRow
 } from "@hoardr/core";
 import { SqlJudgeRepository } from "../realtime/sql-judge-repository.js";
 import { SqlSupplyRepository } from "../realtime/sql-supply-repository.js";
+import { desireMediaForListings } from "../realtime/desire-media.js";
 import type { PolicyVersion } from "@hoardr/contracts";
 
 type Variables = AuthVariables & TraceVariables;
@@ -30,7 +37,11 @@ type ApiContext = Context<{ Variables: Variables }>;
 
 const judgeListingSchema = z.object({
   listingId: z.string().min(1),
-  policyVersionId: z.string().min(1).optional()
+  policyVersionId: z.string().min(1).optional(),
+  /** Force a fresh battery over an existing verdict — the backfill path for
+   * new attrs (JEV audit §6): without it, judged listings replay and stale
+   * structuredAttributes keep their old vocabulary. */
+  recompute: z.boolean().optional()
 });
 
 function invalid(error: ZodError): Response {
@@ -904,6 +915,230 @@ async function liveReplayHandler(c: ApiContext): Promise<Response> {
   }, 200);
 }
 
+// ---------------------------------------------------------------------------
+// Tier-1.5 desire sweep (SERENDIPITY_DESIRE_PIPELINE_PLAN_V2 §4.C) — the
+// Taste Curator batch pass over unscored keepers. curbAlert=true mystery
+// piles are excluded (probe-proven noise); identifiable curb drops stay in.
+// ---------------------------------------------------------------------------
+
+type DesireSweepRow = {
+  id: string;
+  title: string;
+  description: string;
+  canonical_category: string | null;
+  attrs: Record<string, unknown> | string | null;
+  source_kind: string | null;
+  verdict: string | null;
+  condition_grade: string | null;
+};
+
+function desireJsonObject(value: Record<string, unknown> | string | null): Record<string, unknown> {
+  if (!value) return {};
+  if (typeof value !== "string") return value;
+  try {
+    const parsed = JSON.parse(value) as unknown;
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed as Record<string, unknown> : {};
+  } catch {
+    return {};
+  }
+}
+
+async function executeDesireBatchSweep(c: ApiContext): Promise<Record<string, unknown>> {
+  const services = getApiServices();
+  const url = new URL(c.req.url);
+  // Default limit = one batch per invocation: the hosted function caps at
+  // ~60s and one batch (media fetch + stitch + LLM) runs ~20–35s. Bulk drains
+  // should go through the backfill script against a local lane server.
+  const limit = boundedInteger(url.searchParams.get("limit"), DESIRE_BATCH_SIZE, 1, 120);
+  const policies = await services.judge.listPolicies("judge");
+  const promoted = policies.filter((policy) => policy.status === "PROMOTED");
+  if (promoted.length !== 1) {
+    return { status: "refused_invalid_promoted_state", promotedCount: promoted.length, selectedCount: 0, processedCount: 0 };
+  }
+  const policy = promoted[0]!;
+  const parsedConfig = parseJudgePolicyConfigJson(policy.configJson);
+  const capMicros = "error" in parsedConfig ? Number.POSITIVE_INFINITY : parsedConfig.config.maxModelCostMicrosPerDay;
+
+  // Pass 0 ($0): re-mirror rows whose desire_profile exists but whose mirror
+  // keys were dropped by a re-judge attr rewrite — desire_profile is the
+  // source of truth, attrs only a countable mirror.
+  const remirrorRows = await services.client.sql<Array<{ id: string; desire_profile: Record<string, unknown> | string }>>`
+    select id, desire_profile
+    from listings
+    where status = 'ACTIVE'
+      and desire_profile is not null
+      and attrs->>'dealShock' is null
+    limit 200
+  `;
+  let remirroredCount = 0;
+  for (const row of remirrorRows) {
+    const profile = desireJsonObject(row.desire_profile as Record<string, unknown> | string) as unknown as Parameters<typeof desireMirrorAttrs>[0];
+    const mirror = desireMirrorAttrs(profile);
+    if (Object.keys(mirror).length === 0) continue;
+    await services.client.sql`
+      update listings
+      set attrs = attrs || ${JSON.stringify(mirror)}::jsonb, updated_at = now()
+      where id = ${row.id}
+    `;
+    remirroredCount += 1;
+  }
+
+  // Candidate selection — unscored non-curb-alert keepers, freshest first.
+  const rows = await services.client.sql<DesireSweepRow[]>`
+    select l.id, l.title, l.description, l.canonical_category, l.attrs,
+      s.kind as source_kind,
+      v.verdict, v.condition_grade
+    from listings l
+    inner join sources s on s.id = l.source_id
+    inner join lateral (
+      select verdict, condition_grade from verdicts
+      where listing_id = l.id order by created_at desc limit 1
+    ) v on true
+    where l.status = 'ACTIVE'
+      and v.verdict = 'keeper'
+      and l.desire_scored_at is null
+      and coalesce(l.attrs->>'curbAlert', 'false') != 'true'
+    order by l.created_at desc
+    limit ${limit}
+  `;
+
+  const dayStart = new Date();
+  dayStart.setUTCHours(0, 0, 0, 0);
+  const costRepository = new SqlJudgeRepository(services.client);
+  const verdictSpentMicros = await costRepository.modelCostMicrosSince(dayStart.toISOString());
+  // Desire-sweep cost isn't verdict-metered (no verdict rows) — the within-
+  // run accumulation below is the real guard; the verdict-metered spend is
+  // the shared daily budget proxy.
+  let runSpentMicros = 0;
+
+  const repo = new SqlSupplyRepository(services.client);
+  const results: Array<Record<string, unknown>> = [];
+  const errors: Array<Record<string, unknown>> = [];
+  const batchReports: Array<Record<string, unknown>> = [];
+  let costYield: Record<string, unknown> | undefined;
+  const requirementVerifyTokens = { input: 0, output: 0 };
+
+  for (let offset = 0; offset < rows.length; offset += DESIRE_BATCH_SIZE) {
+    if (verdictSpentMicros + runSpentMicros >= capMicros) {
+      costYield = { reason: "daily_cost_breaker", spentMicros: verdictSpentMicros + runSpentMicros, dailyCapMicros: capMicros };
+      break;
+    }
+    const slice = rows.slice(offset, offset + DESIRE_BATCH_SIZE);
+    const media = await desireMediaForListings(repo, services.storage, slice.map((row) => row.id)).catch(() => new Map<string, { bytes: Uint8Array; tileCount: number }>());
+    const items = slice.map((row) => {
+      const attrs = desireJsonObject(row.attrs);
+      return {
+        listingId: row.id,
+        title: row.title,
+        description: row.description,
+        sourceKind: row.source_kind ?? undefined,
+        jevFacts: desireJevFacts({
+          canonicalCategory: row.canonical_category,
+          verdict: row.verdict,
+          conditionGrade: row.condition_grade,
+          attrs
+        }),
+        ...(media.has(row.id) ? { media: media.get(row.id)! } : {})
+      };
+    });
+
+    try {
+      const batch = await runDesireBatch(items);
+      runSpentMicros += batch.usage.costMicros;
+      for (const result of batch.items) {
+        const item = items.find((entry) => entry.listingId === result.listingId)!;
+        const profile = assembleDesireProfile(result.output, {
+          title: item.title,
+          description: item.description,
+          sourceKind: item.sourceKind,
+          tileCount: item.media?.tileCount ?? 1
+        });
+        const mirror = desireMirrorAttrs(profile);
+        // Requirement-tag verification (feed plan 21 §5 item 6): emitted
+        // requiresContext names are drafts — a per-tag Jev noul decides what
+        // persists as attrs.requires {tag: probability}. Refused/dropped
+        // names never reach matching.
+        const draftRequirements = result.output.requiresContext ?? [];
+        if (draftRequirements.length > 0) {
+          try {
+            const verification = await new JevJudgeModelPort().verifyRequirementTags({
+              title: item.title,
+              description: item.description,
+              listingState: item.jevFacts,
+              ...(item.media ? { modelImages: [{ bytes: item.media.bytes, mediaType: "image/jpeg" }] } : {}),
+              tags: draftRequirements
+            });
+            requirementVerifyTokens.input += verification.inputTokens;
+            requirementVerifyTokens.output += verification.outputTokens;
+            if (Object.keys(verification.requires).length > 0) (mirror as Record<string, unknown>)["requires"] = verification.requires;
+          } catch (error) {
+            errors.push({ listingId: result.listingId, error: `requirement verification: ${error instanceof Error ? error.message.slice(0, 200) : String(error).slice(0, 200)}` });
+          }
+        }
+        try {
+          await services.client.sql`
+            update listings
+            set desire_profile = ${JSON.stringify(profile)}::jsonb,
+              desire_scored_at = now(),
+              attrs = attrs || ${JSON.stringify(mirror)}::jsonb,
+              updated_at = now()
+            where id = ${result.listingId}
+          `;
+          results.push({
+            listingId: result.listingId,
+            dealShock: profile.dealShock,
+            scrollStopper: profile.scrollStopper,
+            craftTier: profile.craftTier,
+            brand: profile.brand,
+            brandSource: profile.brandSource,
+            escalationFlags: profile.escalationFlags,
+            qualityFlags: profile.qualityFlags
+          });
+        } catch (error) {
+          errors.push({ listingId: result.listingId, error: `writeback: ${error instanceof Error ? error.message.slice(0, 200) : String(error).slice(0, 200)}` });
+        }
+      }
+      for (const [listingId, error] of Object.entries(batch.errors)) {
+        errors.push({ listingId, error: error.slice(0, 200) });
+      }
+      batchReports.push({
+        size: slice.length,
+        scored: batch.items.length,
+        inputTokens: batch.usage.inputTokens,
+        outputTokens: batch.usage.outputTokens,
+        costMicros: batch.usage.costMicros,
+        latencyMs: batch.usage.latencyMs,
+        model: batch.usage.model
+      });
+    } catch (error) {
+      for (const row of slice) {
+        errors.push({ listingId: row.id, error: `batch: ${error instanceof Error ? error.message.slice(0, 200) : String(error).slice(0, 200)}` });
+      }
+    }
+  }
+
+  return {
+    status: costYield ? "yielded_under_cost_pressure" : errors.length > 0 && results.length === 0 ? "failed" : errors.length > 0 ? "completed_with_errors" : "completed",
+    promotedPolicyVersionId: policy.id,
+    selectedCount: rows.length,
+    processedCount: results.length,
+    remirroredCount,
+    batches: batchReports,
+    runCostMicros: runSpentMicros,
+    requirementVerifyTokens,
+    results,
+    errors,
+    ...(costYield ? { costYield } : {})
+  };
+}
+
+async function desireBatchSweepHandler(c: ApiContext): Promise<Response> {
+  const denied = internalWorkerOnly(c);
+  if (denied) return denied;
+  const result = await executeDesireBatchSweep(c);
+  return c.json({ ...result, verifiedAt: new Date().toISOString() }, 200);
+}
+
 export const judgeRoutes = new Hono<{ Variables: Variables }>()
   .get("/policies", async (c) => {
     if (!hasScope(c, "judge:read")) return forbidden(c, "judge:read");
@@ -928,6 +1163,8 @@ export const judgeRoutes = new Hono<{ Variables: Variables }>()
   .get("/internal/regression-backcheck", regressionBackcheckHandler)
   .post("/internal/live-replay", liveReplayHandler)
   .get("/internal/live-replay", liveReplayHandler)
+  .post("/internal/desire-batch-sweep", desireBatchSweepHandler)
+  .get("/internal/desire-batch-sweep", desireBatchSweepHandler)
   .post("/commands/judge-listing", async (c) => {
     if (!hasScope(c, "judge:write")) return forbidden(c, "judge:write");
     const input = await parseBody(c, judgeListingSchema);
@@ -950,7 +1187,10 @@ export const judgeRoutes = new Hono<{ Variables: Variables }>()
       execute: async (tx) => {
         const listing = await tx.supply.getListing(input.listingId);
         if (!listing) throw new Error("Listing not found.");
-        const judged = await tx.judge.judgeListing(listing, input.policyVersionId ? { policyVersionId: input.policyVersionId } : {});
+        const judged = await tx.judge.judgeListing(listing, {
+          ...(input.policyVersionId ? { policyVersionId: input.policyVersionId } : {}),
+          ...(input.recompute ? { recompute: true } : {})
+        });
         if (!input.policyVersionId) await tx.supply.writeCatalogProjection(listing.id, catalogProjectionFromVerdict({ verdict: judged.verdict, listing }));
         if (judged.verdict.verdict === "reject") {
           await tx.supply.setListingStatus(listing.id, "REJECTED", { verifiedAt: new Date().toISOString() });

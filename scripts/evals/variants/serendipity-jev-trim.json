@@ -1,0 +1,25 @@
+{
+  "name": "serendipity-jev-trim",
+  "description": "Serendipity Phase-0 JEV trim: offload the 6 noisy/collapsed aesthetic & photo-quality dims to the Batch Vision-LLM Taste Curator (verified photo_quality has zero verdict/gate consumers), and add stated_deadline_urgent (text-side noul). Preserves exact JEV battery order.",
+  "drop": [
+    "aesthetic_style",
+    "craft_tier",
+    "silhouette",
+    "photo_quality",
+    "color_palette",
+    "surface_finish"
+  ],
+  "set": {
+    "stated_deadline_urgent": {
+      "type": "boolean",
+      "instructions": "Does the listing state an explicit near-term deadline or urgent removal window — must go today, tonight, by a specific hour, tomorrow, or before trash/moving pickup?",
+      "criteria": {
+        "true": "An explicit tight deadline is stated — 'must go today', 'by 5pm', 'moving tomorrow', 'going to the dump tonight', 'pickup today only', 'this weekend only'.",
+        "false": "No stated deadline, or vague urgency without a time bound — 'first come first served', 'free', 'come get it', 'ASAP' without a concrete window."
+      }
+    }
+  },
+  "consumers": {
+    "stated_deadline_urgent": ["fulfillment", "feed_urgency"]
+  }
+}

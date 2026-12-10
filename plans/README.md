@@ -87,6 +87,21 @@ Forward:   11-mobile-native-app.md — ACTIVE forward plan: auth hardening colla
           bounded contract/DB/API slices for browse filters, photo-to-draft
           listing generation, taste-profile endpoints, and project-scoped
           agent chat + MCP parity.
+
+           21-serendipity-feed.md — DRAFT (2026-12-10): the Finds homepage
+          workstream — `domains/feed` personal ranking over `user_listing_state`,
+          P0 universal ordering, desire-rendered cards, interaction vocabulary,
+          shelves + metro edition. Derived from `docs/SERENDIPITY_FEED.md`
+          (canonical narrative; supersedes the three archived serendipity docs).
+          P2 projection / P3 model scoring explicitly deferred until Slice-2
+          instrumentation proves a deterministic plateau.
+
+           20-mobile-thonk-structure.md — LANDED (2026-12-09): apps/mobile-only
+          structural refactor to the thonk convention — src/app routes become
+          one-line pointers to components/pages/*Page.tsx, flat components/
+          rehomes into pages/ui/layout/<feature> layers with PascalCase names,
+          platform divergence via .ios/.android/.web extension variants only
+          (Platform.OS stays at zero). Zero behavior change; lib/ stays flat.
 ```
 
 Historical wave ordering (0→1→2) is preserved in `archive/`. Do not reopen archived Wave 2 master-saga/migration items unless a human explicitly starts a new wave.
