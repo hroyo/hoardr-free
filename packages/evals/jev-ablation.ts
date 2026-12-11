@@ -6,6 +6,7 @@
 import postgres from "postgres";
 import { experimental_decide as decide } from "ai";
 import { resolveAdminScriptLane } from "../../scripts/lane/script-lane.js";
+import { MODEL_ROLES } from "../core/src/models.js";
 import { r2StorageFromEnv } from "../core/src/ports/storage/r2.js";
 
 const { values, env } = resolveAdminScriptLane();
@@ -13,7 +14,7 @@ if (!env.AI_GATEWAY_API_KEY) throw new Error("AI_GATEWAY_API_KEY required in env
 process.env.AI_GATEWAY_API_KEY = env.AI_GATEWAY_API_KEY;
 const sql = postgres(values.DATABASE_URL!, { prepare: false, max: 1 });
 const r2 = r2StorageFromEnv({ ...values, ...process.env } as never);
-const MODEL = "typesafe-ai/jev-1.14.0";
+const MODEL = MODEL_ROLES.jevBattery.model;
 
 const SHORTENERS = new Set(["a.co", "amzn.to", "bit.ly", "t.co", "tinyurl.com", "goo.gl", "ow.ly", "is.gd", "rb.gy", "cutt.ly"]);
 const URL_RE = /(https?:\/\/[^\s<>"')\]]+|mailto:[^\s<>"')\]]+|tel:[^\s<>"')\]]+|www\.[^\s<>"')\]]+)/gi;

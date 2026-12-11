@@ -320,7 +320,9 @@ export default function FindsPage() {
 
   const refresh = () => {
     findsFeed$.refreshing.set(true);
-    void refreshFinds(query || undefined);
+    // A deliberate pull refreshes the whole feed machine — the sibling
+    // lenses warm silently behind the visible fetch.
+    void refreshFinds(query || undefined, { refreshSiblings: true });
   };
 
   // Returning to the app is a "new keepers may have landed" moment. Stage the

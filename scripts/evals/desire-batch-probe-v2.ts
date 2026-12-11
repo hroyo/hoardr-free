@@ -18,7 +18,7 @@ import { dirname } from "node:path";
 import postgres from "postgres";
 import sharp from "sharp";
 import { z } from "zod";
-import { estimateCostMicros } from "../../packages/core/src/ports/llm/models.js";
+import { estimateCostMicros, gatewayInlineCostMicros, MODEL_ROLES } from "../../packages/core/src/models.js";
 import { R2StoragePort } from "../../packages/core/src/ports/storage/r2.js";
 import { resolveAdminScriptLane } from "../lane/script-lane.js";
 
@@ -31,16 +31,8 @@ const { lane, values, env, args } = resolveAdminScriptLane();
 for (const [key, value] of Object.entries(env)) process.env[key] = value;
 
 const batchSize = Math.max(1, Math.min(15, Number(args.find((a) => a.startsWith("--batch-size="))?.slice(13) ?? 12)));
-const model = args.find((a) => a.startsWith("--model="))?.slice(8) ?? "google/gemini-2.5-flash";
+const model = args.find((a) => a.startsWith("--model="))?.slice(8) ?? MODEL_ROLES.desireBatcher.model;
 const outBase = (args.find((a) => a.startsWith("--out="))?.slice(6) ?? `artifacts/desire-v21-${lane}`).replace(/\.(md|json)$/, "");
-
-// Pricing fallback for gemini-2.5-flash-lite ($0.10/1M in, $0.40/1M out on AI Gateway)
-function costMicrosFor(modelId: string, inTok: number, outTok: number): number {
-  if (modelId === "google/gemini-2.5-flash-lite") {
-    return Math.ceil((inTok * 0.0000001 + outTok * 0.0000004) * 1_000_000);
-  }
-  return estimateCostMicros(modelId, inTok, outTok);
-}
 
 const DEFAULT_CORPUS: Array<{ id: string; tag: string }> = [
   { id: "lst_ac413ce9-cda4-4bc4-aafb-cc9ab5b54e8d", tag: "EDGE:formative_massage_chair_unstated" },
@@ -292,13 +284,16 @@ for (let offset = 0; offset < orderedRows.length; offset += batchSize) {
     model: model as never,
     system: SYSTEM_V21,
     messages: [{ role: "user", content }],
-    providerOptions: { google: { thinkingConfig: { thinkingBudget: 0 } } },
+    // Probe-proven critical config for gemini (SERENDIPITY v2 §4.A): thinking
+    // tokens burn 80% of output cost AND soften calibration — hard zero.
+    // Google-only key: never sent to other providers (meta/…).
+    ...(model.startsWith("google/") ? { providerOptions: { google: { thinkingConfig: { thinkingBudget: 0 } } } } : {}),
     maxRetries: 1
   });
   const latencyMs = Date.now() - started;
   const inTok = res.usage?.inputTokens ?? 0;
   const outTok = res.usage?.outputTokens ?? 0;
-  const costMicros = costMicrosFor(model, inTok, outTok);
+  const costMicros = gatewayInlineCostMicros(res.providerMetadata) ?? estimateCostMicros(model, inTok, outTok);
   totalIn += inTok;
   totalOut += outTok;
   totalCostMicros += costMicros;

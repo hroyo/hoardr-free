@@ -16,7 +16,9 @@ import Animated, {
 } from "react-native-reanimated";
 import { easingTokens, fontFamilyTokens, motionTokens, radiusTokens, rhythmTokens, typeScaleTokens } from "@hoardr/brand";
 import { useColorTokens } from "@hoardr/ui";
-import { sendFeedInteraction, undoFeedInteraction, type FeedPassReason, type ListingWithPhotos } from "@/lib/api";
+import { undoFeedInteraction, type FeedPassReason, type ListingWithPhotos } from "@/lib/api";
+import { removeFeedOutboxForListing, sendFeedInteractionOrQueue } from "@/lib/feed-outbox";
+import { useAuthSession } from "@/lib/auth-session";
 import { feedCardReactions$, popTossedHold, pushTossedHold, setFeedCardPhase } from "@/lib/feed-reactions";
 
 /* The card-flying motif — same toss arc the onboarding pile and the marketing
@@ -140,6 +142,7 @@ export function FeedReactionBar() {
  *  receipt live in the vacated slot — no modal, no scroll jump. */
 export function TossableFeedCard({ listing, children }: { listing: ListingWithPhotos; children: ReactNode }) {
   const colorTokens = useColorTokens();
+  const accountId = useAuthSession().user?.id;
   const { width: screenWidth } = useWindowDimensions();
   const reduced = useReducedMotion();
   const phase = useValue(feedCardReactions$[listing.id].phase) ?? "card";
@@ -201,7 +204,7 @@ export function TossableFeedCard({ listing, children }: { listing: ListingWithPh
       // 💩 already carries its reason — the row collapses to nothing and the
       // receipt + undo move to the trash hold instead of occupying the list.
       pushTossedHold(id, "it's junk");
-      void sendFeedInteraction({ kind: "pass", listingId: id, reason: "bad_condition" })
+      void sendFeedInteractionOrQueue({ kind: "pass", listingId: id, reason: "bad_condition" }, accountId)
         .then((folds) => {
           setFeedCardPhase(id, "gone", folds, true);
           const label = receiptText(folds);
@@ -220,7 +223,7 @@ export function TossableFeedCard({ listing, children }: { listing: ListingWithPh
         silentPassTimer.current = undefined;
         const state = feedCardReactions$[id];
         if (state.phase.peek() !== "strip" || state.written.peek() === true) return;
-        void sendFeedInteraction({ kind: "pass", listingId: id })
+        void sendFeedInteractionOrQueue({ kind: "pass", listingId: id }, accountId)
           .then(() => setFeedCardPhase(id, "strip", [], true))
           .catch(() => undefined);
       }, SILENT_PASS_GRACE_MS);
@@ -232,13 +235,13 @@ export function TossableFeedCard({ listing, children }: { listing: ListingWithPh
       collapseH.set(cardHeight);
       collapseH.set(withTiming(0, { duration: 240, easing: tossEase }));
     }
-  }, [cardHeight, collapseH, listing.id]);
+  }, [accountId, cardHeight, collapseH, listing.id]);
 
   const react = useCallback((kind: ReactionTap) => {
     if (kind === "save") {
       // 💎 keeper (+3 fold) — the pile's gem pop at card scale + a glyph
       // flight upward; the animation is the receipt, no strip for saves.
-      void sendFeedInteraction({ kind: "save", listingId: listing.id }).catch(() => undefined);
+      void sendFeedInteractionOrQueue({ kind: "save", listingId: listing.id }, accountId).catch(() => undefined);
       popScale.set(withSequence(
         withTiming(1.05, { duration: 130, easing: tossEase }),
         withSpring(1, easingTokens.springGentle)
@@ -249,7 +252,7 @@ export function TossableFeedCard({ listing, children }: { listing: ListingWithPh
     if (kind === "steer_more") {
       // 🦝 (+1 fold, every tap) — the hoardr takes note: a quick side-to-side
       // sniff of the card.
-      void sendFeedInteraction({ kind: "steer_more", listingId: listing.id }).catch(() => undefined);
+      void sendFeedInteractionOrQueue({ kind: "steer_more", listingId: listing.id }, accountId).catch(() => undefined);
       wiggleX.set(withSequence(
         withTiming(7, { duration: 70, easing: tossEase }),
         withTiming(-7, { duration: 95, easing: tossEase }),
@@ -312,7 +315,7 @@ export function TossableFeedCard({ listing, children }: { listing: ListingWithPh
       busy.set(false);
       land(tossKind);
     }, TOSS_MS - 140);
-  }, [busy, direction, flipX, flipY, land, opacity, popScale, reduced, rotate, screenWidth, translateX, translateY, wiggleX]);
+  }, [accountId, busy, direction, flipX, flipY, land, opacity, popScale, reduced, rotate, screenWidth, translateX, translateY, wiggleX]);
 
   const pickReason = useCallback((reason: FeedPassReason, contextTag?: string) => {
     const id = listing.id;
@@ -326,7 +329,7 @@ export function TossableFeedCard({ listing, children }: { listing: ListingWithPh
     // pass lands as the logged signal (milestone dedupe would swallow this).
     const rewrite = feedCardReactions$[id].written.peek() === true ? undoFeedInteraction(id).catch(() => undefined) : Promise.resolve([]);
     void rewrite
-      .then(() => sendFeedInteraction({ kind: "pass", listingId: id, reason, ...(contextTag ? { contextTag } : {}) }))
+      .then(() => sendFeedInteractionOrQueue({ kind: "pass", listingId: id, reason, ...(contextTag ? { contextTag } : {}) }, accountId))
       .then((folds) => {
         setFeedCardPhase(id, "gone", folds, true);
         const label = receiptText(folds);
@@ -334,7 +337,7 @@ export function TossableFeedCard({ listing, children }: { listing: ListingWithPh
       })
       .catch(() => setFeedCardPhase(id, "strip")); // write failed — chips stay live
     setFeedCardPhase(id, "gone");
-  }, [listing.id]);
+  }, [accountId, listing.id]);
 
   const restoreCard = useCallback(() => {
     // Card drifts back down into its slot.
@@ -371,13 +374,16 @@ export function TossableFeedCard({ listing, children }: { listing: ListingWithPh
     const id = listing.id;
     if (silentPassTimer.current !== undefined) { clearTimeout(silentPassTimer.current); silentPassTimer.current = undefined; }
     popTossedHold(id);
+    // Undo of a not-yet-flushed write: drop the queued rows — the gesture
+    // never reaches the server, so no reversal is owed.
+    if (accountId) void removeFeedOutboxForListing(accountId, id).catch(() => undefined);
     // Pre-write undo is free (the silent pass never committed); post-write
     // asks the server to unlearn — the card drifts back either way.
     if (feedCardReactions$[id].written.peek() === true) {
       void undoFeedInteraction(id).catch(() => undefined);
     }
     setFeedCardPhase(id, "card"); // the phase watcher runs the drift-back
-  }, [listing.id]);
+  }, [accountId, listing.id]);
 
   const cardStyle = useAnimatedStyle(() => ({
     opacity: opacity.get(),

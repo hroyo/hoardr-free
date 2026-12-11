@@ -90,10 +90,24 @@ export function filteredShelves(): FeedShelf[] {
     .filter((shelf) => shelf.items.length > 0);
 }
 
-function activeFilters(): BrowseFilters {
+type LensKey = "fresh" | "for_you" | "shelves";
+type LensSnapshot = { listings: ListingWithPhotos[]; shelves: FeedShelf[]; rankerVersion?: string };
+
+/** Per-lens last-result snapshots — the X-style instant tab switch. Each
+ * lens keeps its last fetched result in memory; switching tabs paints it
+ * immediately and refreshFinds revalidates in the background. Paint-only,
+ * never truth: for_you especially goes stale the moment any interaction
+ * lands (taste folds change the rank), so the snapshot is a first frame,
+ * not an answer. Session-scoped — the persisted findsFeed snapshot covers
+ * cold start. */
+const lensSnapshots = new Map<LensKey, LensSnapshot>();
+/** Which lens produced the listings currently painted. */
+let paintedLens: LensKey | undefined;
+
+function filtersForLens(lens: LensKey): BrowseFilters {
   // peek() — callers may sit inside tracking contexts (observe/Memo); filter
   // reads must never become reactive dependencies of whoever invoked us.
-  const { lens, categoryGroup, desireLens, fitsCar, maxDistanceKm, area } = findsFeed$.peek();
+  const { categoryGroup, desireLens, fitsCar, maxDistanceKm, area } = findsFeed$.peek();
   return {
     lens: lens === "shelves" ? "fresh" : lens,
     ...(lens === "shelves" ? { layout: "shelves" as const } : {}),
@@ -104,21 +118,85 @@ function activeFilters(): BrowseFilters {
   };
 }
 
-export async function refreshFinds(search?: string, options?: { stage?: boolean }): Promise<void> {
+function activeFilters(): BrowseFilters {
+  return filtersForLens(findsFeed$.lens.peek());
+}
+
+/** Silent re-fetch of the lenses the user isn't viewing — results land in
+ * lensSnapshots only, so a tab switch paints them instantly and the
+ * on-switch refresh revalidates. Never touches the visible list. */
+function warmSiblingLenses(): void {
+  const activeLens = findsFeed$.lens.peek();
+  for (const lens of ["shelves", "fresh", "for_you"] as LensKey[]) {
+    if (lens === activeLens) continue;
+    void browseListings(filtersForLens(lens))
+      .then(({ listings, rankerVersion, shelves }) => {
+        listings.forEach(primeListingForDetail);
+        (shelves ?? []).forEach((shelf) => shelf.items.forEach(primeListingForDetail));
+        lensSnapshots.set(lens, { listings, shelves: shelves ?? [], rankerVersion });
+      })
+      .catch(() => {
+        // A failed warm-fill just means that lens fetches cold on switch, as before.
+      });
+  }
+}
+
+let lensesPrefetched = false;
+/** Boot warm-fill — runs once per session after the first feed fetch
+ * settles, so even the *first* lens-tab switch paints instantly (X-style
+ * pre-populated tabs). */
+export function prefetchFindsLenses(): void {
+  if (lensesPrefetched) return;
+  lensesPrefetched = true;
+  warmSiblingLenses();
+}
+
+export async function refreshFinds(search?: string, options?: { stage?: boolean; refreshSiblings?: boolean }): Promise<void> {
   findsFeed$.error.set(undefined);
-  // Warm paint — the persisted snapshot of the last browse result renders
-  // instantly on cold start; the fetch below always overwrites it.
-  if (findsFeed$.listings.peek().length === 0) {
+  const lensAtFetch = findsFeed$.lens.peek();
+  // Instant lens-switch paint — a tab change swaps in the cached result for
+  // that lens instead of showing the previous lens's cards through the
+  // fetch. Pending from the outgoing lens clears with it (it's stale for
+  // the new view either way).
+  if (!search && paintedLens !== lensAtFetch) {
+    const snapshot = lensSnapshots.get(lensAtFetch);
+    if (snapshot) {
+      batch(() => {
+        findsFeed$.listings.set(snapshot.listings);
+        findsFeed$.shelves.set(snapshot.shelves);
+        findsFeed$.rankerVersion.set(snapshot.rankerVersion);
+        findsFeed$.pending.set([]);
+        findsFeed$.loading.set(false);
+      });
+      paintedLens = lensAtFetch;
+    }
+  }
+  // Cold-start warm paint — the persisted snapshot of the last shelves
+  // browse result renders instantly; the fetch below always overwrites it.
+  if (findsFeed$.listings.peek().length === 0 && lensAtFetch === "shelves") {
     const warm = readCache("findsFeed");
-    if (warm !== undefined && warm.length > 0) findsFeed$.listings.set(warm);
+    if (warm !== undefined && warm.length > 0) {
+      findsFeed$.listings.set(warm);
+      paintedLens = "shelves";
+    }
   }
   try {
-    const { lens } = findsFeed$.peek();
     // Free-text search stays on the raw endpoint; the faceted browse path is
     // the keeper-only read model. Chips + lens always win over the text box.
     const { listings: next, rankerVersion, shelves } = search
-      ? { listings: await browseListings({ lens: lens === "shelves" ? "fresh" : lens }).then((r) => r.listings), rankerVersion: undefined, shelves: undefined }
+      ? { listings: await browseListings({ lens: lensAtFetch === "shelves" ? "fresh" : lensAtFetch }).then((r) => r.listings), rankerVersion: undefined, shelves: undefined }
       : await browseListings(activeFilters());
+    // The result belongs to the lens it was fetched under — cache it even
+    // when the user has moved on, but never paint it under another tab.
+    if (!search) lensSnapshots.set(lensAtFetch, { listings: next, shelves: shelves ?? [], rankerVersion });
+    // With the visible lens served, warm the other two in the background.
+    // Boot does it once; a deliberate pull-refresh does it every time —
+    // "give me the latest" covers the whole feed machine, not one tab.
+    if (options?.refreshSiblings && !search) {
+      warmSiblingLenses();
+      lensesPrefetched = true;
+    } else prefetchFindsLenses();
+    if (findsFeed$.lens.peek() !== lensAtFetch) return;
     batch(() => {
       next.forEach(primeListingForDetail);
       (shelves ?? []).forEach((shelf) => shelf.items.forEach(primeListingForDetail));
@@ -136,13 +214,17 @@ export async function refreshFinds(search?: string, options?: { stage?: boolean 
         findsFeed$.listings.set(next);
         findsFeed$.pending.set([]);
       }
+      paintedLens = lensAtFetch;
       findsFeed$.loading.set(false);
       findsFeed$.refreshing.set(false);
-      // The warm-paint snapshot holds the last canonical browse result only —
-      // a text-search subset is a session view, not last-known feed state.
-      if (!search) writeCache("findsFeed", next);
+      // The warm-paint snapshot holds the last shelves browse result — the
+      // launch lens. Another lens's result persisted here would paint the
+      // wrong ordering on next cold start; a text-search subset is a
+      // session view, not last-known feed state.
+      if (!search && lensAtFetch === "shelves") writeCache("findsFeed", next);
     });
   } catch (cause) {
+    if (findsFeed$.lens.peek() !== lensAtFetch) return;
     batch(() => {
       findsFeed$.error.set(cause instanceof Error ? cause.message : "Could not load finds.");
       findsFeed$.loading.set(false);
@@ -157,5 +239,6 @@ export function applyPendingFinds(): void {
     const next = findsFeed$.pending.peek();
     if (next.length > 0) findsFeed$.listings.set(next);
     findsFeed$.pending.set([]);
+    paintedLens = findsFeed$.lens.peek();
   });
 }

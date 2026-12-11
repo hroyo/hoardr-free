@@ -15,7 +15,7 @@ import { createRequire } from "node:module";
 import { dirname } from "node:path";
 import postgres from "postgres";
 import { z } from "zod";
-import { estimateCostMicros } from "../../packages/core/src/ports/llm/models.js";
+import { estimateCostMicros, MODEL_ROLES } from "../../packages/core/src/models.js";
 import { R2StoragePort } from "../../packages/core/src/ports/storage/r2.js";
 import { resolveAdminScriptLane } from "../lane/script-lane.js";
 
@@ -26,8 +26,10 @@ const { lane, values, env, args } = resolveAdminScriptLane();
 for (const [key, value] of Object.entries(env)) process.env[key] = value;
 
 const batchSize = Math.max(1, Math.min(15, Number(args.find((a) => a.startsWith("--batch-size="))?.slice(13) ?? 12)));
+// brandModel has no MODEL_ROLES entry — the v1 Label Reader is a probe-only
+// utility superseded by the single-pass v2.1 sweep (no registry slot needed).
 const brandModel = args.find((a) => a.startsWith("--brand-model="))?.slice(14) ?? "openai/gpt-5-nano";
-const desireModel = args.find((a) => a.startsWith("--desire-model="))?.slice(15) ?? "google/gemini-2.5-flash";
+const desireModel = args.find((a) => a.startsWith("--desire-model="))?.slice(15) ?? MODEL_ROLES.desireBatcher.model;
 const thinkingBudgetArg = args.find((a) => a.startsWith("--thinking-budget="))?.slice(18);
 const thinkingBudget = thinkingBudgetArg !== undefined ? Number(thinkingBudgetArg) : undefined;
 const googleProviderOpts = thinkingBudget !== undefined ? { google: { thinkingConfig: { thinkingBudget } } } : undefined;

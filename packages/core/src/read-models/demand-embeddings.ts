@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { embed } from "ai";
+import { gatewayRoleTags } from "../models.js";
 import {
   DEFAULT_DEMAND_EMBEDDING_MODEL,
   DEMAND_EMBEDDING_DIMENSIONS,
@@ -33,6 +34,7 @@ export function createGatewayEmbeddingPort(env: EmbeddingEnv = process.env): Emb
           model,
           value: text.slice(0, 8_000),
           dimensions: DEMAND_EMBEDDING_DIMENSIONS,
+          providerOptions: gatewayRoleTags("demandEmbedding"),
           maxRetries: 1
         });
         if (result.embedding.length !== DEMAND_EMBEDDING_DIMENSIONS) {

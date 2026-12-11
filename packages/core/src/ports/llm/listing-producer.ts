@@ -1,6 +1,6 @@
 import { generateText } from "ai";
 import { estimateCostMicros } from "./judge-model-port.js";
-import { MODEL_ROLES, modelIdFor } from "./models.js";
+import { MODEL_ROLES, gatewayGenerationId, gatewayInlineCostMicros, gatewayRoleTags, modelIdFor } from "../../models.js";
 
 /** Rung-0 producer of the cascade — a cheap vision-capable chat model. */
 export const LISTING_PRODUCER_MODEL = MODEL_ROLES.listingProducer.model;
@@ -48,6 +48,7 @@ export type ListingProducerResult = {
   inputTokens: number;
   outputTokens: number;
   costMicros: number;
+  generationIds: string[];
 };
 
 /** Extract the JSON object from the producer's raw text — the cascade
@@ -112,6 +113,7 @@ export async function produceLayerBClaims(input: ListingProducerInput, options: 
           ]
         }
       ],
+      providerOptions: gatewayRoleTags("listingProducer"),
       maxRetries: 1
     });
     const parsed = parseProducerJson(result.text);
@@ -120,7 +122,8 @@ export async function produceLayerBClaims(input: ListingProducerInput, options: 
     if (claims.vibeTags.length === 0 && claims.claims.length === 0 && claims.visualSummary.length === 0) return undefined;
     const inputTokens = result.usage?.inputTokens ?? 0;
     const outputTokens = result.usage?.outputTokens ?? 0;
-    return { claims, model, inputTokens, outputTokens, costMicros: estimateCostMicros(model, inputTokens, outputTokens) };
+    const generationId = gatewayGenerationId(result);
+    return { claims, model, inputTokens, outputTokens, costMicros: gatewayInlineCostMicros(result) ?? estimateCostMicros(model, inputTokens, outputTokens), generationIds: generationId ? [generationId] : [] };
   } catch (error) {
     const detail = error instanceof Error ? `${error.constructor.name}: ${error.message}` : String(error);
     console.warn(`[listing-producer] generation failed model=${model}: ${detail.slice(0, 400)}`);
@@ -143,9 +146,9 @@ const REPRODUCE_SYSTEM = [
  * with the raw verdict as evidence. Returns revised claims grounded in what
  * the photos actually support; a claim with no defensible revision is dropped.
  */
-export async function reproduceLayerBClaims(input: ListingProducerInput, flagged: LayerBFlaggedClaim[], options: { model?: string | undefined } = {}): Promise<{ claims: string[]; costMicros: number } | undefined> {
+export async function reproduceLayerBClaims(input: ListingProducerInput, flagged: LayerBFlaggedClaim[], options: { model?: string | undefined } = {}): Promise<{ claims: string[]; costMicros: number; generationIds: string[] } | undefined> {
   if (flagged.length === 0) return undefined;
-  const model = options.model ?? modelIdFor("listingProducer");
+  const model = options.model ?? modelIdFor("listingReproducer");
   const flaggedText = flagged.map((flag) => `- "${flag.claim}" — verifier scored ${flag.judgeVerdict === "refused" ? "refused (could not judge)" : `${flag.judgeVerdict.toFixed(2)}/1.00`}`).join("\n");
   const prompt = [
     `title: ${input.title}\n\ndescription: ${input.description}\n\nflagged claims:\n${flaggedText}`
@@ -167,14 +170,16 @@ export async function reproduceLayerBClaims(input: ListingProducerInput, flagged
           ]
         }
       ],
+      providerOptions: gatewayRoleTags("listingReproducer"),
       maxRetries: 1
     });
     const parsed = parseProducerJson(result.text);
     const claims = normalizeLayerBClaims(parsed ?? {}).claims;
-    if (claims.length === 0) return { claims: [], costMicros: 0 };
+    if (claims.length === 0) return { claims: [], costMicros: 0, generationIds: [] };
     const inputTokens = result.usage?.inputTokens ?? 0;
     const outputTokens = result.usage?.outputTokens ?? 0;
-    return { claims, costMicros: estimateCostMicros(model, inputTokens, outputTokens) };
+    const generationId = gatewayGenerationId(result);
+    return { claims, costMicros: gatewayInlineCostMicros(result) ?? estimateCostMicros(model, inputTokens, outputTokens), generationIds: generationId ? [generationId] : [] };
   } catch (error) {
     const detail = error instanceof Error ? `${error.constructor.name}: ${error.message}` : String(error);
     console.warn(`[listing-producer] re-production failed model=${model}: ${detail.slice(0, 400)}`);

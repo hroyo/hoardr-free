@@ -1,4 +1,4 @@
-import { MODEL_ROLES, modelIdFor } from "../../ports/llm/models.js";
+import { MODEL_ROLES, gatewayGenerationId, gatewayInlineCostMicros, gatewayRoleTags, modelIdFor } from "../../models.js";
 import { generateObject } from "ai";
 import { z } from "zod";
 import { estimateCostMicros } from "../../ports/llm/judge-model-port.js";
@@ -31,6 +31,7 @@ export type ListingCopyResult = {
   pickupWindowHint?: string | undefined;
   model: string;
   costMicros: number;
+  generationIds: string[];
 };
 
 const SYSTEM = [
@@ -83,16 +84,19 @@ export async function generateListingCopy(input: ListingCopyInput, options: { mo
           ]
         }
       ],
+      providerOptions: gatewayRoleTags("listingCopy"),
       maxRetries: 1
     });
     const inputTokens = result.usage?.inputTokens ?? 0;
     const outputTokens = result.usage?.outputTokens ?? 0;
+    const generationId = gatewayGenerationId(result);
     return {
       title: result.object.title.trim(),
       description: result.object.description.trim(),
       ...(result.object.pickupWindowHint?.trim() ? { pickupWindowHint: result.object.pickupWindowHint.trim() } : {}),
       model,
-      costMicros: estimateCostMicros(model, inputTokens, outputTokens)
+      costMicros: gatewayInlineCostMicros(result) ?? estimateCostMicros(model, inputTokens, outputTokens),
+      generationIds: generationId ? [generationId] : []
     };
   } catch (error) {
     const detail = error instanceof Error ? `${error.constructor.name}: ${error.message}` : String(error);

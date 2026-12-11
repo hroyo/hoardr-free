@@ -1,5 +1,6 @@
 import type { JudgeVerdict, PolicyVersion } from "@hoardr/contracts";
 import type { HoardrDbClient } from "@hoardr/db/client";
+import { generationCostMicros } from "@hoardr/core/models";
 import type { JudgeReceiptRecord, JudgeRepository, JudgeVerdictRecord } from "@hoardr/core/domains/judge/service";
 
 type PolicyRow = {
@@ -293,5 +294,45 @@ export class SqlJudgeRepository implements JudgeRepository {
       where created_at >= ${isoStart}
     `;
     return Number(rows[0]?.total ?? 0);
+  }
+
+  /** Rewrite estimate-seeded model_cost_micros with the gateway's metered
+   * cost. Receipts carry typed_answers_json.generationIds (the AI Gateway
+   * generation ids for every model call behind the verdict); each is looked
+   * up via getGenerationInfo once usage ingests. Reconciled rows get
+   * costReconciled stamped so the pass is idempotent; generations that still
+   * 404 stay pending for the next sweep. */
+  async reconcileModelCosts(input: { lookbackHours?: number; maxRows?: number } = {}): Promise<{ attempted: number; reconciled: number; pending: number }> {
+    const lookbackHours = input.lookbackHours ?? 36;
+    const maxRows = input.maxRows ?? 100;
+    const cutoff = new Date(Date.now() - lookbackHours * 3_600_000).toISOString();
+    const rows = await this.sql<Array<{ verdict_id: string; receipt_id: string; generation_ids: string[] }>>`
+      select r.verdict_id, r.id as receipt_id, r.typed_answers_json -> 'generationIds' as generation_ids
+      from judge_receipts r
+      where r.created_at >= ${cutoff}
+        and jsonb_typeof(r.typed_answers_json -> 'generationIds') = 'array'
+        and jsonb_array_length(r.typed_answers_json -> 'generationIds') > 0
+        and coalesce(r.typed_answers_json ->> 'costReconciled', 'false') != 'true'
+      order by r.created_at desc
+      limit ${maxRows}
+    `;
+    let reconciled = 0;
+    let pending = 0;
+    for (const row of rows) {
+      const ids = Array.isArray(row.generation_ids) ? row.generation_ids.filter((id): id is string => typeof id === "string") : [];
+      const realMicros = ids.length > 0 ? await generationCostMicros(ids).catch(() => undefined) : undefined;
+      if (realMicros === undefined) {
+        pending += 1;
+        continue;
+      }
+      await this.sql`update verdicts set model_cost_micros = ${realMicros} where id = ${row.verdict_id}`;
+      await this.sql`
+        update judge_receipts
+        set typed_answers_json = jsonb_set(typed_answers_json, '{costReconciled}', 'true'::jsonb)
+        where id = ${row.receipt_id}
+      `;
+      reconciled += 1;
+    }
+    return { attempted: rows.length, reconciled, pending };
   }
 }

@@ -24,7 +24,7 @@ import {
   type Tier1BatteryUsage,
   type Tier1CatalogExtraction
 } from "./judge-model-port.js";
-import { MODEL_ROLES } from "./models.js";
+import { MODEL_ROLES, gatewayGenerationId, gatewayInlineCostMicros, gatewayRoleTags } from "../../models.js";
 
 export const JEV_JUDGE_MODEL = MODEL_ROLES.jevBattery.model;
 
@@ -459,7 +459,9 @@ export const TIER1_JEV_QUESTIONS = {
  * Image-axis battery (TASTE_MATCH_ENGINE §8 step 4.5) — asked only when
  * model.jpg file parts are attached (one part per listing photo, `photo_1`…).
  * photo_item_present is the presence gate and photo_item_count tells a pile
- * from a single item.
+ * from a single item. photo_retail_capture is the provenance check — a true
+ * vote suppresses the pixel condition override so a catalog screenshot
+ * can't read "like_new".
  */
 const MAX_IMAGES = 4;
 /**
@@ -511,7 +513,18 @@ export const TIER1_JEV_IMAGE_QUESTIONS = {
       "good — light wear, clean, ready to use",
       "like-new — near mint, boxed, or barely used"
     ]
-  } satisfies Experimental_DecisionQuestion
+  } satisfies Experimental_DecisionQuestion,
+  // Photo provenance (live eval 2026-12-15, 18-listing corpus): retail
+  // screenshots and catalog stock images are common on "brand new" posts —
+  // the giver never unboxed it, so the listing photo is the only one they
+  // have. Separation was decisive (positives ≥0.67, negatives ≤0.10). The
+  // probability lands on evidence.photoRetailCapture for consumers; a true
+  // vote also suppresses the pixel condition override in mapAnswers — a
+  // catalog image's 3.5/4 is not the item's condition.
+  photo_retail_capture: noul("The listing photos are a retail or marketplace screenshot / catalog stock image rather than a photo the poster took of the actual item in their possession.", {
+    true: "E-commerce capture markers: a product-listing title bar, price strip, or description text baked into the image; app UI chrome (hearts, cart or share icons, navigation bars); a seamless white or studio backdrop with professional staging; a watermark or retailer logo. Screenshot borders and text overlays count even when the product itself looks real.",
+    false: "A photo of the real item in a lived environment — home interior, garage, curb, yard, sidewalk — even if well-lit, staged, or high quality. An amateur photo of an unopened retail box is still false: the box is physically present."
+  })
 } satisfies Record<string, Experimental_DecisionQuestion>;
 
 // ---------------------------------------------------------------------------
@@ -942,7 +955,7 @@ export class JevJudgeModelPort implements JudgeModelPort {
     const first = await this.decideWithRefusalRecovery({ state, questions: textQuestions });
     const answers = first.answers;
     const refused = [...first.refusedQuestions];
-    const usage = { inputTokens: first.inputTokens, outputTokens: first.outputTokens };
+    const usage = { inputTokens: first.inputTokens, outputTokens: first.outputTokens, generationIds: [...first.generationIds], costMicros: first.costMicros };
 
     let imageAnswers: Record<string, JevAnswer> | undefined;
     let imageError: string | undefined;
@@ -954,6 +967,8 @@ export class JevJudgeModelPort implements JudgeModelPort {
         refused.push(...outcome.refusedQuestions);
         usage.inputTokens += outcome.inputTokens;
         usage.outputTokens += outcome.outputTokens;
+        usage.costMicros += outcome.costMicros;
+        usage.generationIds.push(...outcome.generationIds);
         // Delegated spine answers land in `answers` under their own keys —
         // mapAnswers reads a single answer space regardless of which channel
         // measured the field.
@@ -972,6 +987,8 @@ export class JevJudgeModelPort implements JudgeModelPort {
             refused.push(...fallback.refusedQuestions);
             usage.inputTokens += fallback.inputTokens;
             usage.outputTokens += fallback.outputTokens;
+            usage.costMicros += fallback.costMicros;
+            usage.generationIds.push(...fallback.generationIds);
           } catch {
             // The spine stays unmeasured — unknown fields + 0.5 priors, honest.
           }
@@ -1024,6 +1041,8 @@ export class JevJudgeModelPort implements JudgeModelPort {
         });
         usage.inputTokens += second.inputTokens;
         usage.outputTokens += second.outputTokens;
+        usage.costMicros += second.costMicros;
+        usage.generationIds.push(...second.generationIds);
         subcategoryAnswers = second.answers;
         refused.push(...second.refusedQuestions);
         let best: { itemType: CatalogItemType; pathScore: number } | undefined;
@@ -1069,13 +1088,15 @@ export class JevJudgeModelPort implements JudgeModelPort {
     state: unknown;
     questions: Record<string, Experimental_DecisionQuestion>;
     headers?: Record<string, string>;
-  }): Promise<{ answers: Record<string, JevAnswer>; refusedQuestions: string[]; inputTokens: number; outputTokens: number }> {
+  }): Promise<{ answers: Record<string, JevAnswer>; refusedQuestions: string[]; inputTokens: number; outputTokens: number; generationIds: string[]; costMicros: number }> {
     const pending = { ...params.questions };
     const asked = Object.keys(pending).length;
     const refusedQuestions: string[] = [];
     const answers: Record<string, JevAnswer> = {};
+    const generationIds: string[] = [];
     let inputTokens = 0;
     let outputTokens = 0;
+    let costMicros = 0;
     let lastRefusal: Experimental_DecisionRefusalError | undefined;
     for (let attempt = 0; attempt < MAX_REFUSAL_ROUNDS && Object.keys(pending).length > 0; attempt++) {
       try {
@@ -1083,10 +1104,15 @@ export class JevJudgeModelPort implements JudgeModelPort {
           model: this.model as never,
           state: params.state as never,
           questions: pending as never,
+          providerOptions: gatewayRoleTags("jevBattery"),
           ...(params.headers ? { headers: params.headers } : {})
         } as never);
         inputTokens += result.usage?.inputTokens ?? 0;
         outputTokens += result.usage?.outputTokens ?? 0;
+        // Gateway's metered cost is the truth; static estimate is the fallback.
+        costMicros += gatewayInlineCostMicros(result) ?? estimateCostMicros(this.model, result.usage?.inputTokens ?? 0, result.usage?.outputTokens ?? 0);
+        const generationId = gatewayGenerationId(result);
+        if (generationId) generationIds.push(generationId);
         Object.assign(answers, withConfidence(result.answers as Record<string, JevAnswer>, result.providerMetadata));
         break;
       } catch (error) {
@@ -1100,7 +1126,7 @@ export class JevJudgeModelPort implements JudgeModelPort {
     }
     if (Object.keys(answers).length === 0 && refusedQuestions.length >= asked && lastRefusal) throw lastRefusal;
     for (const id of refusedQuestions) answers[id] = { type: "refusal" };
-    return { answers, refusedQuestions, inputTokens, outputTokens };
+    return { answers, refusedQuestions, inputTokens, outputTokens, generationIds, costMicros };
   }
 
   async runTier1Battery(input: Tier1BatteryInput): Promise<Tier1BatteryResult> {
@@ -1122,7 +1148,7 @@ export class JevJudgeModelPort implements JudgeModelPort {
     listingState?: Record<string, unknown>;
     modelImages?: { bytes: Uint8Array; mediaType: string }[];
     claims: string[];
-  }): Promise<{ verifications: ClaimVerification[]; inputTokens: number; outputTokens: number }> {
+  }): Promise<{ verifications: ClaimVerification[]; inputTokens: number; outputTokens: number; generationIds: string[]; costMicros: number }> {
     const state = [
       ...(input.listingState ? [{ type: "json" as const, value: input.listingState }] : []),
       { type: "text" as const, text: wrapUntrusted(`title: ${input.title}\n\ndescription: ${input.description}`) },
@@ -1153,7 +1179,7 @@ export class JevJudgeModelPort implements JudgeModelPort {
         ...(answer?.type === "boolean" ? { probability: answer.probability, ...(answer.confidence !== undefined ? { confidence: answer.confidence } : {}) } : {})
       };
     });
-    return { verifications, inputTokens: outcome.inputTokens, outputTokens: outcome.outputTokens };
+    return { verifications, inputTokens: outcome.inputTokens, outputTokens: outcome.outputTokens, generationIds: outcome.generationIds, costMicros: outcome.costMicros };
   }
 
   /** Requirement-tag verification (feed plan 21 §5 item 6): the Curator's
@@ -1167,7 +1193,7 @@ export class JevJudgeModelPort implements JudgeModelPort {
     listingState?: Record<string, unknown>;
     modelImages?: { bytes: Uint8Array; mediaType: string }[];
     tags: string[];
-  }): Promise<{ requires: Record<string, number>; refused: string[]; inputTokens: number; outputTokens: number }> {
+  }): Promise<{ requires: Record<string, number>; refused: string[]; inputTokens: number; outputTokens: number; generationIds: string[]; costMicros: number }> {
     const state = [
       ...(input.listingState ? [{ type: "json" as const, value: input.listingState }] : []),
       { type: "text" as const, text: wrapUntrusted(`title: ${input.title}\n\ndescription: ${input.description}`) },
@@ -1197,7 +1223,7 @@ export class JevJudgeModelPort implements JudgeModelPort {
       if (answer?.type === "refusal") { refused.push(tag); return; }
       if (answer?.type === "boolean") requires[tag] = answer.probability;
     });
-    return { requires, refused, inputTokens: outcome.inputTokens, outputTokens: outcome.outputTokens };
+    return { requires, refused, inputTokens: outcome.inputTokens, outputTokens: outcome.outputTokens, generationIds: outcome.generationIds, costMicros: outcome.costMicros };
   }
 
   /** Raw answers → the mapped Tier1BatteryAnswers contract. Exposed for the
@@ -1240,9 +1266,15 @@ export class JevJudgeModelPort implements JudgeModelPort {
     // The override is gated, not blind: the presence noul must affirm an item
     // strongly (a marginal 0.51 read must not overwrite confident text), and
     // the photo condition answer itself must clear the confidence floor.
+    // A retail-capture vote suppresses the override entirely — a catalog or
+    // marketplace screenshot's condition read is measuring staged product
+    // photography, not the item, so text carries the grade instead.
+    const retailCaptureP = bool(raw.imageAnswers?.["photo_retail_capture"]);
+    const retailCapture = decided(raw.imageAnswers?.["photo_retail_capture"]) === true;
     const photoPresenceP = bool(raw.imageAnswers?.["photo_item_present"]);
     const photoCondition = photoPresenceP !== undefined && photoPresenceP >= 0.7
       && (raw.imageAnswers?.["photo_item_condition"]?.confidence ?? 1) >= LOW_CONFIDENCE
+      && !retailCapture
       ? scoreLevel(raw.imageAnswers?.["photo_item_condition"], CONDITION_LABELS)
       : undefined;
     // The text-side condition score carries the same honesty gate as the
@@ -1469,6 +1501,10 @@ export class JevJudgeModelPort implements JudgeModelPort {
       evidenceP < 0.5 ? "evidence_thin" : undefined
     ].filter((gap): gap is InfoGap => gap !== undefined);
     const evidence = {
+      // Photo provenance — the raw probability persists verbatim; consumers
+      // own the bands (desire sweep confirms ≥0.8 / vetoes <0.5 the Curator's
+      // stock_photo_only flag; the pixel condition gate uses decided()).
+      ...(retailCaptureP !== undefined ? { photoRetailCapture: retailCaptureP } : {}),
       ...(wearUndisclosed ? { wearUndisclosed: true } : {}),
       ...(secondaryKinds.length > 0 ? { secondaryKinds } : {}),
       ...(secondaryRoomContexts.length > 0 ? { secondaryRoomContexts } : {}),
@@ -1488,6 +1524,7 @@ export class JevJudgeModelPort implements JudgeModelPort {
       ...(dependencyClass !== undefined ? [`dep ${dependencyClass}`] : []),
       ...(refusedNote ? [refusedNote] : []),
       ...(imageTextMismatch ? [`image/text mismatch ${textCanonical}↔${photoCanonical}`] : []),
+      ...(retailCapture ? [`retail photo ${retailCaptureP!.toFixed(2)}`] : []),
       ...(wearUndisclosed ? [`wear undisclosed (text ${textCondition?.toFixed(1)} vs photo ${photoCondition?.toFixed(1)})`] : []),
       ...(secondaryKinds.length > 0 ? [`2nd kinds ${secondaryKinds.join("/")}`] : []),
       ...(infoGaps.length > 0 ? [`gaps ${infoGaps.join("/")}`] : [])
@@ -1531,15 +1568,18 @@ export class JevJudgeModelPort implements JudgeModelPort {
     };
   }
 
-  private usage(started: number, usage: { inputTokens?: number | undefined; outputTokens?: number | undefined }): Tier1BatteryUsage {
+  private usage(started: number, usage: { inputTokens?: number | undefined; outputTokens?: number | undefined; generationIds?: string[] | undefined; costMicros?: number | undefined }): Tier1BatteryUsage {
     const inputTokens = usage.inputTokens ?? 0;
     const outputTokens = usage.outputTokens ?? 0;
     return {
       inputTokens,
       outputTokens,
       latencyMs: Math.max(0, this.now() - started),
-      costMicros: estimateCostMicros(this.model, inputTokens, outputTokens),
-      model: this.model
+      // Summed per-call gateway cost when the response stamped it; estimate
+      // otherwise (a call missing the stamp contributes its estimate share).
+      costMicros: usage.costMicros ?? estimateCostMicros(this.model, inputTokens, outputTokens),
+      model: this.model,
+      generationIds: usage.generationIds ?? []
     };
   }
 }

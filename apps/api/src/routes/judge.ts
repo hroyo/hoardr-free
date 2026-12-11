@@ -352,6 +352,9 @@ async function executeShadowSweep(c: ApiContext): Promise<Record<string, unknown
     incumbentPolicyVersionId: incumbent.id,
     candidatePolicyVersionId: candidate.id
   });
+  // Cost truth pass: rewrite estimate-seeded model_cost_micros with the
+  // gateway's metered cost — by sweep end, early generations have ingested.
+  const costReconcile = await costRepository.reconcileModelCosts().catch(() => undefined);
   return {
     status: costYield ? "yielded_under_cost_pressure" : "completed",
     incumbentPolicyVersionId: incumbent.id,
@@ -364,6 +367,7 @@ async function executeShadowSweep(c: ApiContext): Promise<Record<string, unknown
     judged,
     errors,
     ...(costYield ? { costYield } : {}),
+    ...(costReconcile ? { costReconcile } : {}),
     userVisibleWrites: false
   };
 }
@@ -533,6 +537,7 @@ async function executeNeedsReviewRescueSweep(c: ApiContext): Promise<Record<stri
     }
   }
 
+  const costReconcile = await costRepository.reconcileModelCosts().catch(() => undefined);
   return {
     status: costYield ? "yielded_under_cost_pressure" : errors.length > 0 ? "completed_with_errors" : "completed",
     promotedPolicyVersionId: policy.id,
@@ -544,7 +549,8 @@ async function executeNeedsReviewRescueSweep(c: ApiContext): Promise<Record<stri
     rescuedCount: results.filter((entry) => entry.rescued === true).length,
     results,
     errors,
-    ...(costYield ? { costYield } : {})
+    ...(costYield ? { costYield } : {}),
+    ...(costReconcile ? { costReconcile } : {})
   };
 }
 
@@ -652,6 +658,7 @@ async function executeUnjudgedListingSweep(c: ApiContext): Promise<Record<string
     }
   }
 
+  const costReconcile = await costRepository.reconcileModelCosts().catch(() => undefined);
   return {
     status: costYield ? "yielded_under_cost_pressure" : errors.length > 0 ? "completed_with_errors" : "completed",
     promotedPolicyVersionId: policy.id,
@@ -660,7 +667,8 @@ async function executeUnjudgedListingSweep(c: ApiContext): Promise<Record<string
     processedCount: results.length,
     results,
     errors,
-    ...(costYield ? { costYield } : {})
+    ...(costYield ? { costYield } : {}),
+    ...(costReconcile ? { costReconcile } : {})
   };
 }
 
@@ -952,7 +960,25 @@ type DesireSweepRow = {
   source_kind: string | null;
   verdict: string | null;
   condition_grade: string | null;
+  structured_attributes_json: Record<string, unknown> | string | null;
 };
+
+/** Jev confirmation/veto bands on the Curator's stock_photo_only flag —
+ * the measured photo_retail_capture probability overrules the uncalibrated
+ * LLM flag at the edges; the middle band stays the Curator's call. Live
+ * eval (18 listings, 2026-12-15): real photos ≤0.10, retail captures ≥0.67. */
+const RETAIL_CAPTURE_CONFIRM_FLOOR = 0.8;
+const RETAIL_CAPTURE_VETO_FLOOR = 0.5;
+
+/** The verdict's Jev photo_retail_capture probability — undefined when the
+ * listing predates the noul or had no photos (stays the Curator's call). */
+function retailCaptureProbability(row: DesireSweepRow): number | undefined {
+  const evidence = desireJsonObject(row.structured_attributes_json)["evidence"];
+  const p = evidence !== null && typeof evidence === "object" && !Array.isArray(evidence)
+    ? (evidence as Record<string, unknown>)["photoRetailCapture"]
+    : undefined;
+  return typeof p === "number" ? p : undefined;
+}
 
 function desireJsonObject(value: Record<string, unknown> | string | null): Record<string, unknown> {
   if (!value) return {};
@@ -1013,7 +1039,7 @@ async function executeDesireBatchSweep(c: ApiContext): Promise<Record<string, un
     from listings l
     inner join sources s on s.id = l.source_id
     inner join lateral (
-      select verdict, condition_grade from verdicts
+      select verdict, condition_grade, structured_attributes_json from verdicts
       where listing_id = l.id order by created_at desc limit 1
     ) v on true
     where l.status = 'ACTIVE'
@@ -1038,7 +1064,7 @@ async function executeDesireBatchSweep(c: ApiContext): Promise<Record<string, un
   const errors: Array<Record<string, unknown>> = [];
   const batchReports: Array<Record<string, unknown>> = [];
   let costYield: Record<string, unknown> | undefined;
-  const requirementVerifyTokens = { input: 0, output: 0 };
+  const requirementVerifyTokens = { input: 0, output: 0, generationIds: [] as string[] };
 
   for (let offset = 0; offset < rows.length; offset += DESIRE_BATCH_SIZE) {
     if (verdictSpentMicros + runSpentMicros >= capMicros) {
@@ -1060,6 +1086,7 @@ async function executeDesireBatchSweep(c: ApiContext): Promise<Record<string, un
           conditionGrade: row.condition_grade,
           attrs
         }),
+        retailCaptureP: retailCaptureProbability(row),
         ...(media.has(row.id) ? { media: media.get(row.id)! } : {})
       };
     });
@@ -1075,6 +1102,19 @@ async function executeDesireBatchSweep(c: ApiContext): Promise<Record<string, un
           sourceKind: item.sourceKind,
           tileCount: item.media?.tileCount ?? 1
         });
+        // Stock-photo reconciliation: the Curator's flag is an uncalibrated
+        // draft — Jev's measured photo_retail_capture confirms what it missed
+        // (p ≥ confirm floor) or vetoes its false positives (p < veto floor,
+        // the "dusty but real photo" elliptical case). The middle band keeps
+        // the Curator's call — honest uncertainty, not a forced answer.
+        if (item.retailCaptureP !== undefined) {
+          const flagged = profile.qualityFlags.includes("stock_photo_only");
+          if (flagged && item.retailCaptureP < RETAIL_CAPTURE_VETO_FLOOR) {
+            profile.qualityFlags = profile.qualityFlags.filter((flag) => flag !== "stock_photo_only");
+          } else if (!flagged && item.retailCaptureP >= RETAIL_CAPTURE_CONFIRM_FLOOR && profile.qualityFlags.length < 2) {
+            profile.qualityFlags = [...profile.qualityFlags, "stock_photo_only"];
+          }
+        }
         const mirror = desireMirrorAttrs(profile);
         // Requirement-tag verification (feed plan 21 §5 item 6): emitted
         // requiresContext names are drafts — a per-tag Jev noul decides what
@@ -1092,6 +1132,7 @@ async function executeDesireBatchSweep(c: ApiContext): Promise<Record<string, un
             });
             requirementVerifyTokens.input += verification.inputTokens;
             requirementVerifyTokens.output += verification.outputTokens;
+            requirementVerifyTokens.generationIds.push(...verification.generationIds);
             if (Object.keys(verification.requires).length > 0) (mirror as Record<string, unknown>)["requires"] = verification.requires;
           } catch (error) {
             errors.push({ listingId: result.listingId, error: `requirement verification: ${error instanceof Error ? error.message.slice(0, 200) : String(error).slice(0, 200)}` });
@@ -1114,7 +1155,8 @@ async function executeDesireBatchSweep(c: ApiContext): Promise<Record<string, un
             brand: profile.brand,
             brandSource: profile.brandSource,
             escalationFlags: profile.escalationFlags,
-            qualityFlags: profile.qualityFlags
+            qualityFlags: profile.qualityFlags,
+            retailCaptureP: item.retailCaptureP
           });
         } catch (error) {
           errors.push({ listingId: result.listingId, error: `writeback: ${error instanceof Error ? error.message.slice(0, 200) : String(error).slice(0, 200)}` });
@@ -1130,7 +1172,8 @@ async function executeDesireBatchSweep(c: ApiContext): Promise<Record<string, un
         outputTokens: batch.usage.outputTokens,
         costMicros: batch.usage.costMicros,
         latencyMs: batch.usage.latencyMs,
-        model: batch.usage.model
+        model: batch.usage.model,
+        generationIds: batch.usage.generationIds
       });
     } catch (error) {
       for (const row of slice) {
@@ -1139,6 +1182,10 @@ async function executeDesireBatchSweep(c: ApiContext): Promise<Record<string, un
     }
   }
 
+  // Same sweep-end cost-truth pass as the verdict sweeps — the scan is
+  // global (receipts, not desire rows), so running it here also covers any
+  // verdicts still carrying un-reconciled estimates.
+  const costReconcile = await costRepository.reconcileModelCosts().catch(() => undefined);
   return {
     status: costYield ? "yielded_under_cost_pressure" : errors.length > 0 && results.length === 0 ? "failed" : errors.length > 0 ? "completed_with_errors" : "completed",
     promotedPolicyVersionId: policy.id,
@@ -1150,7 +1197,8 @@ async function executeDesireBatchSweep(c: ApiContext): Promise<Record<string, un
     requirementVerifyTokens,
     results,
     errors,
-    ...(costYield ? { costYield } : {})
+    ...(costYield ? { costYield } : {}),
+    ...(costReconcile ? { costReconcile } : {})
   };
 }
 

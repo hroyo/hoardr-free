@@ -60,7 +60,8 @@ export class FixtureJudgeModelPort implements JudgeModelPort {
       outputTokens,
       latencyMs: this.options.simulatedLatencyMs ?? 42,
       costMicros: estimateCostMicros(this.model, inputTokens, outputTokens),
-      model: this.model
+      model: this.model,
+      generationIds: []
     };
   }
 

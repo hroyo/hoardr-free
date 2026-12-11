@@ -8,12 +8,13 @@
 // (box answer vs. server rejection) is on the record.
 // Usage: pnpm exec tsx scripts/lane/box-probe.ts --dev [--photo=pho_...] [--model=typesafe-ai/jev-1.14.0]
 import postgres from "postgres";
+import { MODEL_ROLES } from "../../packages/core/src/models.js";
 import { R2StoragePort } from "../../packages/core/src/ports/storage/r2.js";
 import { resolveAdminScriptLane } from "./script-lane.js";
 
 const { lane, values, args } = resolveAdminScriptLane();
 const modelArg = args.find((arg) => arg.startsWith("--model="));
-const modelId = modelArg?.slice("--model=".length) ?? "typesafe-ai/jev-1.14.0";
+const modelId = modelArg?.slice("--model=".length) ?? MODEL_ROLES.jevBattery.model;
 const photoIdArg = args.find((arg) => arg.startsWith("--photo="));
 const photoId = photoIdArg?.slice("--photo=".length);
 

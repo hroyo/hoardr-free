@@ -8,7 +8,7 @@ import { formatEmbeddingAblationReport, runEmbeddingAblation } from "./match-eva
  *
  *   pnpm --dir packages/evals eval:match:embed
  *
- * Spend: ~90 embeddings on text-embedding-3-small ≈ a fraction of a cent.
+ * Spend: ~90 embeddings on the demandEmbedding role model (see models.ts) ≈ a fraction of a cent.
  */
 if (!process.env.AI_GATEWAY_API_KEY) {
   console.error("AI_GATEWAY_API_KEY is required — run via `pnpm --dir packages/evals eval:match:embed` (loads env/dev.env).");

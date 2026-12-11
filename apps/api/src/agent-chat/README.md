@@ -40,7 +40,7 @@ Tests, routes, store fixtures, and adapters are excluded from the workflow runti
 
 ## Runtime configuration
 
-- `AGENT_CHAT_MODEL` → `google/gemini-2.5-flash`. The model remains a plain AI Gateway `provider/model` string; never construct direct provider instances here.
+- `AGENT_CHAT_MODEL` → `google/gemini-2.5-flash` for the `mobile_chat` surface; `AGENT_PROJECT_INTAKE_MODEL` → `google/gemini-2.5-flash` for `mobile_project_intake`. Both resolve through `MODEL_ROLES` (`packages/core/src/models.ts`); the model remains a plain AI Gateway `provider/model` string — never construct direct provider instances here.
 - `AGENT_CHAT_HOOK_SECRET` is required and must be independent of `BETTER_AUTH_SECRET`. Missing configuration returns 503 before workflow admission. Rotating it deliberately strands in-flight runs while persisted application history remains in Postgres.
 - `AI_GATEWAY_API_KEY` or `VERCEL_OIDC_TOKEN` must be present and not a placeholder. Missing gateway configuration returns 503 before workflow admission.
 - `WORKFLOW_VM=quickjs` is required for the long-running hook-driven sessions in hosted lanes, as documented in `docs/WORKFLOWS.md`.

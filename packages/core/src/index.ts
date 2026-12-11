@@ -18,4 +18,4 @@ export type { FulfillmentPort, FulfillmentPlan, FulfillmentRequest, FulfillmentL
 export { sqlExecutorFromRepository } from "./read-models/sql-executor.js";
 export { generateListingCopy, LISTING_COPY_MODEL } from "./domains/supply/listing-copy.js";
 export type { ListingCopyInput, ListingCopyResult } from "./domains/supply/listing-copy.js";
-export { MODEL_ROLES, MODEL_PRICING, modelIdFor, type ModelRole, type ModelRoleEntry, type ModelPricing } from "./ports/llm/models.js";
+export { MODEL_ROLES, MODEL_PRICING, modelIdFor, type ModelRole, type ModelRoleEntry, type ModelPricing } from "./models.js";

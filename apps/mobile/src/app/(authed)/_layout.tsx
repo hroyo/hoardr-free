@@ -6,6 +6,7 @@ import { hasOnboarded, postOnboardingUserId$ } from "@/lib/onboarding";
 import { preloadGate } from "@/lib/preload";
 import { hydrateOfflineCache } from "@/lib/app-cache";
 import { replayExchangeOutbox } from "@/lib/exchange-outbox";
+import { replayFeedOutbox } from "@/lib/feed-outbox";
 import { useValue } from "@legendapp/state/react";
 import { useEffect, useState } from "react";
 
@@ -27,6 +28,7 @@ export default function AuthedLayout() {
       setHydratedUserId(user.id);
       void preloadGate();
       void replayExchangeOutbox(user.id);
+      void replayFeedOutbox(user.id);
     });
     return () => { cancelled = true; };
   }, [signedIn, user?.id]);

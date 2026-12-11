@@ -17,7 +17,7 @@ import {
   DesireSupplyModalitySchema,
   type SupplyDesireProfile
 } from "@hoardr/contracts";
-import { estimateCostMicros, modelIdFor } from "./models.js";
+import { estimateCostMicros, gatewayGenerationId, gatewayInlineCostMicros, gatewayRoleTags, modelIdFor } from "../../models.js";
 
 /**
  * Tier-1.5 "Taste Curator" — the single-pass batch vision extraction of the
@@ -108,6 +108,9 @@ export type DesireBatchUsage = {
   outputTokens: number;
   costMicros: number;
   latencyMs: number;
+  /** AI Gateway generation ids for the batch calls — the join key to the
+   * gateway's real cost record. */
+  generationIds: string[];
 };
 
 export type DesireBatchResult = {
@@ -258,24 +261,31 @@ function validateItem(raw: unknown): { output: DesireBatchItemOutput } | { error
   return { output: validated.data };
 }
 
-type GenerateTextImpl = (opts: Record<string, unknown>) => Promise<{ text: string; usage?: { inputTokens?: number; outputTokens?: number } }>;
+type GenerateTextImpl = (opts: Record<string, unknown>) => Promise<{ text: string; usage?: { inputTokens?: number; outputTokens?: number }; providerMetadata?: unknown }>;
 
-async function callBatch(generate: GenerateTextImpl, model: string, items: DesireBatchItem[]): Promise<{ text: string; inputTokens: number; outputTokens: number; latencyMs: number }> {
+async function callBatch(generate: GenerateTextImpl, model: string, items: DesireBatchItem[]): Promise<{ text: string; inputTokens: number; outputTokens: number; latencyMs: number; generationIds: string[]; costMicros: number }> {
   const started = Date.now();
   const result = await generate({
     model,
     system: SYSTEM,
     messages: [{ role: "user", content: buildDesireBatchContent(items) }],
-    // Probe-proven critical config (SERENDIPITY v2 §4.A): thinking tokens
-    // burn 80% of output cost AND soften calibration — hard zero.
-    providerOptions: { google: { thinkingConfig: { thinkingBudget: 0 } } },
+    providerOptions: {
+      ...gatewayRoleTags("desireBatcher"),
+      // Probe-proven critical config (SERENDIPITY v2 §4.A): thinking tokens
+      // burn 80% of output cost AND soften calibration — hard zero.
+      // Google-only key — the fallback role may resolve to another provider.
+      ...(model.startsWith("google/") ? { google: { thinkingConfig: { thinkingBudget: 0 } } } : {})
+    },
     maxRetries: 1
   });
+  const generationId = gatewayGenerationId(result);
   return {
     text: result.text,
     inputTokens: result.usage?.inputTokens ?? 0,
     outputTokens: result.usage?.outputTokens ?? 0,
-    latencyMs: Date.now() - started
+    latencyMs: Date.now() - started,
+    generationIds: generationId ? [generationId] : [],
+    costMicros: gatewayInlineCostMicros(result) ?? estimateCostMicros(model, result.usage?.inputTokens ?? 0, result.usage?.outputTokens ?? 0)
   };
 }
 
@@ -293,11 +303,15 @@ export async function runDesireBatch(items: DesireBatchItem[], options: { model?
   let inputTokens = 0;
   let outputTokens = 0;
   let latencyMs = 0;
+  let costMicros = 0;
+  const generationIds: string[] = [];
 
   const batch = await callBatch(generate, model, items);
   inputTokens += batch.inputTokens;
   outputTokens += batch.outputTokens;
   latencyMs += batch.latencyMs;
+  costMicros += batch.costMicros;
+  generationIds.push(...batch.generationIds);
   const parsedMap = parseJsonBlock(batch.text);
 
   const missing: DesireBatchItem[] = [];
@@ -324,6 +338,8 @@ export async function runDesireBatch(items: DesireBatchItem[], options: { model?
       inputTokens += retry.inputTokens;
       outputTokens += retry.outputTokens;
       latencyMs += retry.latencyMs;
+      costMicros += retry.costMicros;
+      generationIds.push(...retry.generationIds);
       const retryMap = parseJsonBlock(retry.text);
       for (const item of missing) {
         const raw = retryMap?.[item.listingId];
@@ -342,6 +358,6 @@ export async function runDesireBatch(items: DesireBatchItem[], options: { model?
   return {
     items: results,
     errors,
-    usage: { model, inputTokens, outputTokens, costMicros: estimateCostMicros(model, inputTokens, outputTokens), latencyMs }
+    usage: { model, inputTokens, outputTokens, costMicros, latencyMs, generationIds }
   };
 }

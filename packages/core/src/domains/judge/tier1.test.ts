@@ -129,6 +129,10 @@ class InMemoryJudgeRepository implements JudgeRepository {
   async modelCostMicrosSince(): Promise<number> {
     return this.spentMicros;
   }
+
+  async reconcileModelCosts(): Promise<{ attempted: number; reconciled: number; pending: number }> {
+    return { attempted: 0, reconciled: 0, pending: 0 };
+  }
 }
 
 function serviceWith(port: FixtureJudgeModelPort, spentMicros = 0, policies?: PolicyVersion[]) {
@@ -668,7 +672,8 @@ describe("M3 shadow evaluation primitives", () => {
         model: "stub/producer",
         inputTokens: 500,
         outputTokens: 60,
-        costMicros: 5
+        costMicros: 5,
+        generationIds: []
       })
     });
     const result = await service.judgeListing(listing({}), { lane: "client" });

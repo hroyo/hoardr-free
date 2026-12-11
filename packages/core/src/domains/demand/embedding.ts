@@ -1,4 +1,4 @@
-import { MODEL_ROLES } from "../../ports/llm/models.js";
+import { MODEL_ROLES } from "../../models.js";
 export type EmbeddingPort = {
   readonly model: string;
   readonly dimensions: number;

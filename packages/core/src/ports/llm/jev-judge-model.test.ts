@@ -264,6 +264,53 @@ describe("JevJudgeModelPort", () => {
     expect(result.raw?.["imageAnswers"]).toBeDefined();
   });
 
+  it("suppresses the pixel condition override on a retail capture, keeping the raw probability as evidence", async () => {
+    const imageInput = {
+      ...baseInput,
+      modelImages: [{ bytes: new Uint8Array([1, 2, 3]), mediaType: "image/jpeg" }]
+    };
+    const makePort = (retailP: number) => new JevJudgeModelPort({
+      decide: (async (args: { questions: Record<string, unknown> }) => {
+        const keys = Object.keys(args.questions);
+        if (keys.some((k) => k.startsWith("item_subtype"))) {
+          return { answers: { [keys[0]!]: { type: "choice", choice: "dresser" } }, usage: { inputTokens: 10, outputTokens: 0 } } as never;
+        }
+        if (keys.some((k) => k.startsWith("photo_"))) {
+          return {
+            answers: {
+              photo_item_present: { type: "boolean", probability: 0.97 },
+              photo_item_count: { type: "choice", choice: "one", probabilities: { one: 0.9 } },
+              photo_item_kind: { type: "choice", choice: "furniture.storage", probabilities: { "furniture.storage": 0.9 } },
+              // Catalog pixels read pristine — a staged image's 4 is not the item's condition.
+              photo_item_condition: { type: "score", score: 3.4, probabilities: { "like-new": 0.8 }, confidence: 0.9 },
+              photo_retail_capture: { type: "boolean", probability: retailP }
+            },
+            usage: { inputTokens: 10, outputTokens: 0 }
+          } as never;
+        }
+        return {
+          answers: {
+            ...strongKeeperAnswers,
+            // The text channel honestly says the item is merely usable.
+            item_condition: { type: "score", score: 1.6, probabilities: { rough: 0.6, usable: 0.4 }, confidence: 0.9 }
+          },
+          usage: { inputTokens: 10, outputTokens: 0 }
+        } as never;
+      }) as never
+    });
+
+    const real = await makePort(0.05).runTier1Battery(imageInput);
+    expect(real.answers.evidence?.photoRetailCapture).toBe(0.05);
+    expect(real.answers.conditionGrade).toBe("like_new"); // real photo — pixel override wins
+
+    const stock = await makePort(0.96).runTier1Battery(imageInput);
+    expect(stock.answers.evidence?.photoRetailCapture).toBe(0.96);
+    expect(stock.answers.conditionGrade).toBe("poor"); // override suppressed — text carries the grade
+    expect(stock.answers.notes).toContain("retail photo 0.96");
+    // The pixel kind vote is unaffected — a stock photo still names the item.
+    expect(stock.answers.catalog.itemType).toBe("furniture.storage.dresser");
+  });
+
   it("composes the dependency namespace — raw nouls persist, class only above the floor", async () => {
     const port = new JevJudgeModelPort({
       decide: stubDecide({

@@ -204,6 +204,12 @@ export type JudgeRepository = {
   latestVerdictForListing(listingId: string): Promise<(JudgeVerdictRecord & { receipt?: JudgeReceiptRecord }) | undefined>;
   listPolicies(domain?: string): Promise<PolicyVersion[]>;
   modelCostMicrosSince(isoStart: string, policyVersionId?: string): Promise<number>;
+  /** Post-write reconciliation: rewrite verdict model_cost_micros with the
+   * AI Gateway's metered cost for the receipt's recorded generationIds —
+   * estimates land at insert time, gateway truth lands here once usage
+   * ingests. Returns counts; rows whose generations still 404 stay pending
+   * for the next sweep. */
+  reconcileModelCosts(input?: { lookbackHours?: number; maxRows?: number }): Promise<{ attempted: number; reconciled: number; pending: number }>;
 };
 
 export type DeterministicCheck = { key: string; passed: boolean; detail: string };
@@ -759,7 +765,7 @@ export type JudgeServiceOptions = {
   layerBProducer?: (input: ListingProducerInput) => Promise<ListingProducerResult | undefined>;
   /** Cascade rung-2 seam — re-produces verifier-flagged claims. Defaults to
    * `reproduceLayerBClaims`; inject a stub in tests. */
-  layerBReproducer?: (input: ListingProducerInput, flagged: LayerBFlaggedClaim[]) => Promise<{ claims: string[]; costMicros: number } | undefined>;
+  layerBReproducer?: (input: ListingProducerInput, flagged: LayerBFlaggedClaim[]) => Promise<{ claims: string[]; costMicros: number; generationIds: string[] } | undefined>;
 };
 
 export class JudgeService {
@@ -771,7 +777,7 @@ export class JudgeService {
   private readonly logger: (level: "warn", message: string, context: Record<string, unknown>) => void;
   private readonly modelImagesProvider: ((listing: Listing) => Promise<{ bytes: Uint8Array; mediaType: string }[] | undefined>) | undefined;
   private readonly layerBProducer: (input: ListingProducerInput) => Promise<ListingProducerResult | undefined>;
-  private readonly layerBReproducer: (input: ListingProducerInput, flagged: LayerBFlaggedClaim[]) => Promise<{ claims: string[]; costMicros: number } | undefined>;
+  private readonly layerBReproducer: (input: ListingProducerInput, flagged: LayerBFlaggedClaim[]) => Promise<{ claims: string[]; costMicros: number; generationIds: string[] } | undefined>;
 
   constructor(private readonly repository: JudgeRepository, options: JudgeServiceOptions = {}) {
     this.modelPortOverride = options.modelPort;
@@ -832,8 +838,8 @@ export class JudgeService {
     let refused: string[] = [];
     let verifiedTags = produced.claims.vibeTags;
     let droppedTags: string[] = [];
-    let verifyInputTokens = 0;
-    let verifyOutputTokens = 0;
+    let verifyCostMicros = 0;
+    const generationIds = [...(produced.generationIds ?? [])];
     if (verify && (produced.claims.claims.length > 0 || tagClaims.length > 0)) {
       try {
         const outcome = await verify.call(this.modelPort(), {
@@ -843,8 +849,8 @@ export class JudgeService {
           listingState: listingStateForPrompt(buildListingState(listing, answers)),
           claims: [...produced.claims.claims, ...tagClaims]
         });
-        verifyInputTokens = outcome.inputTokens;
-        verifyOutputTokens = outcome.outputTokens;
+        verifyCostMicros = outcome.costMicros;
+        generationIds.push(...(outcome.generationIds ?? []));
         outcome.verifications.forEach((entry, index) => {
           const isTag = index >= produced.claims.claims.length;
           const tag = isTag ? produced.claims.vibeTags[index - produced.claims.claims.length]! : undefined;
@@ -896,10 +902,10 @@ export class JudgeService {
       if (re) {
         reproduced = re.claims;
         reproduceCostMicros = re.costMicros;
+        generationIds.push(...(re.generationIds ?? []));
       }
     }
 
-    const verifyCostMicros = estimateCostMicros(JEV_JUDGE_MODEL, verifyInputTokens, verifyOutputTokens);
     return {
       producerModel: produced.model,
       ...(produced.claims.visualSummary ? { visualSummary: produced.claims.visualSummary } : {}),
@@ -911,7 +917,8 @@ export class JudgeService {
       ...(reproduced.length > 0 ? { claimsReproduced: reproduced } : {}),
       claimsVerifiedCount: verified.length,
       claimsProducedCount: produced.claims.claims.length,
-      costMicros: produced.costMicros + verifyCostMicros + reproduceCostMicros
+      costMicros: produced.costMicros + verifyCostMicros + reproduceCostMicros,
+      generationIds
     };
   }
 
@@ -1173,7 +1180,7 @@ export class JudgeService {
       verdict,
       deterministicChecks: decision.checks,
       modelCalls: tier1?.status === "completed"
-        ? [{ model: tier1.usage.model, costCents: Math.ceil(tier1.usage.costMicros / 10_000), traceId: `llm_${randomUUID()}` }]
+        ? [{ model: tier1.usage.model, costCents: Math.ceil(tier1.usage.costMicros / 10_000), traceId: tier1.usage.generationIds[0] ?? `llm_${randomUUID()}` }]
         : [],
       typedAnswersJson: {
         ...(answers as unknown as Record<string, unknown>),
@@ -1186,6 +1193,16 @@ export class JudgeService {
         ...(resolution.escalate ? { escalation: { failedGates: resolution.escalate.failedGates } } : {}),
         ...(tier1?.status === "completed" && tier1.raw ? { [resolution.escalate ? "escalationRaw" : "jevRaw"]: tier1.raw } : {}),
         ...(tier1?.status === "completed" ? { modelUsage: tier1.usage as unknown as Record<string, unknown> } : {}),
+        // Flat list of every AI Gateway generation behind this verdict's cost
+        // (tier-1 battery + layer-B producer/verifier/reproducer) — the join
+        // key reconcileModelCosts uses to rewrite model_cost_micros with the
+        // gateway's metered totalCost.
+        ...(tier1?.status === "completed" || layerB ? {
+          generationIds: [
+            ...(tier1?.status === "completed" ? tier1.usage.generationIds : []),
+            ...((layerB?.["generationIds"] as string[] | undefined) ?? [])
+          ]
+        } : {}),
         ...(tier1?.status === "degraded" ? { degradationError: tier1.error } : {}),
         ...(tier1?.status === "skipped_cost_breaker" ? { spentMicrosAtSkip: tier1.spentMicros } : {})
       },
@@ -1253,6 +1270,10 @@ export class EvalJudgeRepository implements JudgeRepository {
 
   async modelCostMicrosSince(): Promise<number> {
     return 0;
+  }
+
+  async reconcileModelCosts(): Promise<{ attempted: number; reconciled: number; pending: number }> {
+    return { attempted: 0, reconciled: 0, pending: 0 };
   }
 }
 

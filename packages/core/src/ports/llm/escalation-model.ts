@@ -9,7 +9,7 @@ import {
   type Tier1BatteryInput,
   type Tier1BatteryResult
 } from "./judge-model-port.js";
-import { MODEL_ROLES, modelIdFor } from "./models.js";
+import { MODEL_ROLES, gatewayGenerationId, gatewayInlineCostMicros, gatewayRoleTags, modelIdFor } from "../../models.js";
 
 /**
  * System-Two escalation renderer (TASTE_MATCH_ENGINE §8 top item): when the
@@ -114,6 +114,7 @@ export class ReasonerJudgeModelPort implements JudgeModelPort {
           }))
         ]
       }],
+      providerOptions: gatewayRoleTags("judgeEscalation"),
       maxRetries: 1
     });
 
@@ -126,8 +127,9 @@ export class ReasonerJudgeModelPort implements JudgeModelPort {
         inputTokens,
         outputTokens,
         latencyMs: Math.max(0, this.now() - started),
-        costMicros: estimateCostMicros(this.model, inputTokens, outputTokens),
-        model: this.model
+        costMicros: gatewayInlineCostMicros(result) ?? estimateCostMicros(this.model, inputTokens, outputTokens),
+        model: this.model,
+        generationIds: gatewayGenerationId(result) ? [gatewayGenerationId(result)!] : []
       },
       raw: {
         renderer: "reasoner_escalation",

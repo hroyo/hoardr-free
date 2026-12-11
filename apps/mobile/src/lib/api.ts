@@ -704,11 +704,15 @@ export async function sendFeedInteraction(input: {
   reason?: FeedPassReason;
   contextTag?: string;
   wildcard?: boolean;
+  /** Outbox replays pass the key minted at user-action time so server receipt
+   * dedupe makes the retry exactly-once (steer_more folds every tap). */
+  idempotencyKey?: string;
 }): Promise<AppliedFold[]> {
+  const { idempotencyKey, ...body } = input;
   const result = await request<{ interact: { appliedFolds: AppliedFold[] } }>("/v1/feed/commands/interact", {
     method: "POST",
-    idempotencyKey: `feed-react-${Date.now()}-${Math.random().toString(36).slice(2)}`,
-    body: input
+    idempotencyKey: idempotencyKey ?? `feed-react-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+    body
   });
   return result.interact.appliedFolds;
 }

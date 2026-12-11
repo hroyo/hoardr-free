@@ -83,6 +83,8 @@ const tier1BatteryCoreShape = {
     photoQuality: z.enum(["poor", "legible", "clear"]).optional(),
     /** Photos read meaningfully worse than the text condition — the seller undersold the wear. Derived: textCondition − photoCondition ≥ floor. */
     wearUndisclosed: z.boolean().optional(),
+    /** P(listing photos are a retail/marketplace screenshot or catalog stock image, not the poster's own photo). Present only when photos existed. Consumers band on the raw probability — a true vote also suppresses the pixel condition override (a catalog image's pristine read is not the item's condition). */
+    photoRetailCapture: z.number().min(0).max(1).optional(),
     /** Runner-up canonical categories from the kind distribution (P ≥ floor, excluding the pick) — harvests mass the argmax would discard. */
     secondaryKinds: z.array(z.string()).optional(),
     /** Runner-up room contexts from the room_context distribution (P ≥ floor, excluding the pick) — same harvest pattern as secondaryKinds. */
@@ -187,8 +189,14 @@ export type Tier1BatteryUsage = {
   inputTokens: number;
   outputTokens: number;
   latencyMs: number;
+  /** Estimated cost at call time — MODEL_PRICING, pre-reconcile. The gateway's
+   * metered cost is the truth; reconcileModelCosts rewrites it via
+   * generationIds once usage ingests. */
   costMicros: number;
   model: string;
+  /** AI Gateway generation ids for every model call in the battery — the join
+   * key to the gateway's real cost record (reconcileModelCosts). */
+  generationIds: string[];
 };
 
 export type Tier1BatteryResult = {
@@ -225,7 +233,7 @@ export interface JudgeModelPort {
     listingState?: Record<string, unknown>;
     modelImages?: { bytes: Uint8Array; mediaType: string }[];
     claims: string[];
-  }): Promise<{ verifications: ClaimVerification[]; inputTokens: number; outputTokens: number }>;
+  }): Promise<{ verifications: ClaimVerification[]; inputTokens: number; outputTokens: number; generationIds: string[]; costMicros: number }>;
 }
 
 export const JUDGE_UNTRUSTED_OPEN = "<untrusted_listing_data>";
@@ -239,4 +247,4 @@ export function wrapUntrusted(text: string): string {
   return `${JUDGE_UNTRUSTED_OPEN}\n${sanitized}\n${JUDGE_UNTRUSTED_CLOSE}`;
 }
 
-export { estimateCostMicros } from "./models.js";
+export { estimateCostMicros } from "../../models.js";
