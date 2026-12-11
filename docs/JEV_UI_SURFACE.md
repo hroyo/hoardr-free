@@ -18,6 +18,7 @@ Signal keys below refer to `verdict.structuredAttributesJson` namespaces (`fulfi
 | Cleanability | `frictionSignals.cleanability` | "Machine washable" / "wipe down" — matters most for baby/kid items. |
 | Lot badge | `infoGaps:lot_contents_unstated` / `quantityShape:"lot"` | Pile listings get a gallery-first card + "mixed lot — see photos" instead of a fake single-item framing. |
 | Photo trust | `evidence.photoQuality` | `poor` → "low-quality photos, judge carefully" or a request-more-photos prompt. |
+| Retail photo marker | `evidence.photoRetailCapture` / `attrs.qualityFlags:stock_photo_only` | "Photo from retail listing — actual item unverified" — honest picker-facing reason when the giver never photographed the item (common for new-in-box). Soft marker, not a reject. |
 | Outdoors exposure | `fulfillment.itemOutdoors` | "On the curb now" — time-sensitive pickup urgency. |
 | Secondary kinds | `evidence.secondaryKinds` | "Also tagged: appliance" — cross-browse links, and corrects taxonomy-boundary items (rower, airsoft) the argmax misfiles. |
 

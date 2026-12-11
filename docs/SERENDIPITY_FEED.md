@@ -154,17 +154,17 @@ Key properties:
 
 ## 5. What the feed learns — and what it can't yet
 
-**Live today:** `applyPileSignal` (pile taps), `applyMatchOutcome` (reason-routed passes, want-matches only), `applyAgentEdit` (Scout/human corrections), `taste_profiles` storage, PostGIS distance, 4 desire lenses.
+**Live today:** `applyPileSignal` (pile taps), `applyMatchOutcome` (reason-routed passes, want-matches only), `applyAgentEdit` (Scout/human corrections), `taste_profiles` storage, PostGIS distance, 4 desire lenses — **plus the feed sensor (landed 2026-12-15):** `user_listing_state` milestones + serving context, `/v1/feed/commands/{seen,interact,undo}`, wired reaction buttons with deferred silent pass + reason chips + claim fold, the real `for_you` ranker (`for_you-2026-12-15.v1`), desire dims in `countableTags` (craftTier/aestheticStyles/vibeTags), verified `requires`/`requiresContext` with `lacks`/`owns` physics folds, and the 5-shelf browse layout live on hosted dev.
 
 **Known gaps (implementation, not decisions):**
 
-1. **The feed generates zero learning signal today** — no `user_listing_state` table, no pass/save/seen on browse cards. Building it is the pivotal step: it's the instrument that makes every remaining question measurable.
-2. `countableTags()` doesn't read desire dims (`aestheticStyles`, `craftTier`, `colorMood`, `vibeTags`, `dealShock`, `scrollStopper`, `fixPayoff`) — pure wiring gap.
-3. Claims fold `pos+6` but never set `sat` — category saturation only triggers via manual `already_have` pass.
-4. `for_you` lens is a placebo — identical to `fresh`.
-5. No tag decay (`lastSeenAt` recorded, unused).
-6. No browse-side pass-with-reason UI (exists only for want-matches).
-7. The ownership graph is half-built — the `dependency` gate lands in every verdict (`utilityDependent`/`consumableFor`/`dependencyClass`); `requiresContext` emission + per-tag verification + `lacks`/`owns` folds are pending.
+1. ~~The feed generates zero learning signal~~ — **landed:** `user_listing_state` + `/v1/feed` interaction writes.
+2. ~~`countableTags()` doesn't read desire dims~~ — **landed:** Tier-1.5 desire mirror in `taste-tags.ts`.
+3. ~~Claims never set `sat`~~ — **landed:** `feedFoldSpec` claim → `sat` on sat-eligible categories.
+4. ~~`for_you` lens is a placebo~~ — **landed:** real ranker over `user_listing_state`.
+5. No tag decay (`lastSeenAt` recorded, unused). **Still open.**
+6. ~~No browse-side pass-with-reason UI~~ — **landed:** reason chips in `FeedCardReactions`.
+7. The ownership graph is partially built — `dependency` gate + `requiresContext` emission + per-tag verification + `lacks`/`owns` folds landed; `attrs.requires` on existing inventory still backfills (predates the pipeline — new ingests populate it).
 
 **And how it forgets — the unlearning ladder.** Teaching implies unteaching; four depths, each a different cost:
 
@@ -224,12 +224,12 @@ Rules that keep it evolvable:
 
 Recorded position: **Path 3 — both, honestly sequenced** (editorial and flywheel, in dependency order). Every step is independently shippable and reversible:
 
-1. **Cards + universal order** — render the desire layer on cards (`pickerHook`, `heroPhotoIndex`, badges) + P0 smart ordering. Days of work; everything downstream reuses these components.
-2. **State layer** — `user_listing_state` as **milestones, not one enum** (see→open→save→pass→claim is cumulative, audit §3.1) + serving context (position/lens/rankerVersion = the exposure denominator, audit §3.3), pass-with-reason UI, desire-dim wiring into `countableTags`, claim→sat. **This is the pivotal build**: it turns the feed from a display into a sensor — every later question (plateau, suppression rates, wildcard response) needs its data.
-3. **Quiet personalization** — `domains/feed` + live `for_you`: P1 re-ordering + saturation suppression; no new surface, just increasingly right ordering. Compounds learning as early as possible once the sensor exists.
-4. **Shelves** — Deals / Brands / Fixer-uppers / Weird as a legible front page (personalization re-orders *within* shelves — never personal shelves).
-5. **Metro edition** — "Today's 3" authored voice; doubles as labeled curation data.
-6. **P2 projection / P3 model scoring** — only when the data says deterministic has plateaued. The trigger defines itself once the state layer exists; a shadow-eval lane starts collecting model evidence as soon as Slice 2's state does.
+1. ~~**Cards + universal order**~~ — **landed 2026-12-15:** desire layer on cards + P0 ordering.
+2. ~~**State layer**~~ — **landed 2026-12-15:** `user_listing_state` milestones (see→open→save→pass→claim cumulative) + serving context (position/lens/rankerVersion = exposure denominator), pass-with-reason chips, desire-dim wiring into `countableTags`, claim→sat. The feed is now a sensor.
+3. ~~**Quiet personalization**~~ — **landed 2026-12-15:** `domains/feed` + live `for_you` ranker with saturation suppression.
+4. ~~**Shelves**~~ — **landed 2026-12-15:** Just dropped / Deals / Name brands / Worth fixing / Weird finds, live on hosted dev (personalization re-orders *within* shelves — never personal shelves).
+5. **Metro edition** — "Today's 3" authored voice; doubles as labeled curation data. **Open — next slice.**
+6. **P2 projection / P3 model scoring** — only when the data says deterministic has plateaued. The trigger defines itself now that the state layer is collecting; a shadow-eval lane can start gathering model evidence anytime.
 
 ---
 

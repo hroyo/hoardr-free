@@ -39,7 +39,7 @@ Text battery and image battery are `await`ed **sequentially** despite the "paral
 | Both dims ≤ 1568px | `.resize({ width: 768, withoutEnlargement: true })` — width only (`image-processor.ts:136`) | Tall images 413 the whole batch | **FIXED** — `fit: "inside"` both dims, committed `94d6b3e` |
 | Baseline JPEG | `.jpeg({ quality: 82, mozjpeg: true })` (`:138`) | `mozjpeg` defaults to **progressive** in `sharp` — needs `progressive: false` | **FIXED** — `progressive: false` pinned, committed `94d6b3e` |
 
-> **Deploy note:** `94d6b3e` is committed but NOT deployed — `api.dev.hoardr.free` still runs `f133201`. Redeploy (`pnpm deploy:api:dev`) for the encoding fix to take effect live.
+> **Deploy note:** ~~`94d6b3e` is committed but NOT deployed~~ — **deployed since** (`api.dev.hoardr.free` runs `0a7fe4f` as of 2026-12-15).
 
 ### D. Ungated condition override + refusal blast radius — **FIXED**
 - ~~`photo_item_condition` unconditionally overwrites `item_condition`~~ — **FIXED 2026-12-09:** override now requires `photo_item_present` ≥ 0.7 AND the photo condition answer clearing `LOW_CONFIDENCE`. *(The `itemType` photo path was always properly presence-gated.)*
@@ -90,7 +90,7 @@ Listing (text + up to 4 prepared JPEGs)
 
 ## 6. Execution Order
 
-1. **Surgical fixes** — **all landed 2026-12-10.** 256px→280 floors reconciled (C row 1); per-question refusal recovery + integrity-refusal hold gate (D); physical spine moved into the image slice (A, per the routing decision); contrastive criteria + taxonomy subtrees (§3.3); raw distributions persisted to `typedAnswersJson.jevRaw` (§3.5); wanted regex widened (§3.7); picked-probability gating + text condition gate (§3.2). Committed alongside the already-landed parallel batteries, beam header, condition gate, evidenceP, and encoding constraints. **Deploy still pending** — `api.dev.hoardr.free` runs pre-surgical code.
+1. **Surgical fixes** — **all landed 2026-12-10.** 256px→280 floors reconciled (C row 1); per-question refusal recovery + integrity-refusal hold gate (D); physical spine moved into the image slice (A, per the routing decision); contrastive criteria + taxonomy subtrees (§3.3); raw distributions persisted to `typedAnswersJson.jevRaw` (§3.5); wanted regex widened (§3.7); picked-probability gating + text condition gate (§3.2). Committed alongside the already-landed parallel batteries, beam header, condition gate, evidenceP, and encoding constraints. ~~**Deploy still pending** — `api.dev.hoardr.free` runs pre-surgical code.~~ **Deployed** — hosted dev runs `0a7fe4f` (2026-12-15), well past the surgical commits.
 2. **Stage 1A + 1.5:** cheap vision perception pass + JEV claim-verifier nouls.
 3. **Countable taste spine:** `aestheticStyle`, `craftTier`, `colorPalette`, `surfaceFinish`, `silhouette`, `visualWeight`, `roomContext`, `handoffSetting`, `setupAndHiddenCost`, `environmentExposure`, `disassembles`, `take_all_required`, `photos_contradict_text`, `is_stock_photo` — with visual exemplar criteria where it matters (field spec: `LEGACY_AUDIT.md` §I1).
 4. **Stage 2:** 3-band noul routing; `needs_review` → real LLM escalation resolving only escalated fields; `unknownsToAskGiver[]` output.

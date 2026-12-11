@@ -27,6 +27,7 @@ The question-quality loop ran its course: 8 variants, 2 rounds, 12-listing pinne
 | R2 `item_outdoors` / `photo_quality` | **shipped** — 0 flags / honest distrust sensor |
 | R2 object instructions | **schema-legal** — applied to `requires_payment` only |
 | audience-dims | **shipped** — 6 nouls; semantics = for-use-by facet, not demographic match |
+| stock/catalog photos inflate pixel condition | **shipped 2026-12-15** — `photo_retail_capture` image noul; suppresses `photo_item_condition` override on a true vote, `evidence.photoRetailCapture` raw p, sweep confirm/veto vs Curator `stock_photo_only` (≥0.8 add, <0.5 veto). Variant eval: retail ≥0.67 vs real ≤0.10 over 18 listings |
 | Straws `infantChild` 0.83 | **verified correct by eyeball** — toys/toddler rail in the lot photos |
 
 ---
@@ -214,7 +215,7 @@ No automatic pipeline escalation. Rationale: the gaps escalation could address a
 **Model**: judge output surfaces blind spots as attrs; the client renders a dig-deeper affordance; the **user triggers** the reasoner, whose product is `unknownsToAskGiver` (the question, never a re-measurement).
 
 - Triggers (attrs already carry them): `functionalStatus=not_specified ∧ mechanicalOrPowered`, `photo_item_count=several`, `evidence.wearUndisclosed`, `imageTextMismatch`.
-- Endpoint sketch (unbuilt): `POST /listings/:id/dig-deeper` → `ReasonerJudgeModelPort` with the listing's priors (flagged fields only, per G9) → returns `unknownsToAskGiver` + note; user-initiated latency (~seconds) is fine.
+- Endpoint sketch (**built** — `supply.ts` `POST /listings/:id/dig-deeper`, mobile `digDeeperListing`): `ReasonerJudgeModelPort` with the listing's priors (flagged fields only, per G9) → returns `unknownsToAskGiver` + note; user-initiated latency (~seconds) is fine.
 - Do NOT escalate flagged condition/cosmetic ordinals — mid-ladder wobble is irreducible judgment, not missing information (chair `cosmetic_effort` 2.4@0.46 is the sensor working).
 
 ---
@@ -224,7 +225,7 @@ No automatic pipeline escalation. Rationale: the gaps escalation could address a
 | # | change | status |
 |---|---|---|
 | 1 | `evidence.infoGaps` — named gap list derived in `mapAnswers` (`function_unstated`, `lot_contents_unstated`, `condition_undersold`, `image_text_conflict`, `evidence_thin`) | **shipped** — verified on corpus: chair → `function_unstated`, straws lot → `lot_contents_unstated`+`evidence_thin` |
-| 2 | Pull-escalation endpoint `POST /listings/:id/dig-deeper` → `ReasonerJudgeModelPort` → `unknownsToAskGiver` + `notes` + `infoGaps` echo; honors the daily model-cost breaker | **coded** (supply.ts) — typecheck green; live smoke pending deploy |
+| 2 | Pull-escalation endpoint `POST /listings/:id/dig-deeper` → `ReasonerJudgeModelPort` → `unknownsToAskGiver` + `notes` + `infoGaps` echo; honors the daily model-cost breaker | **landed + deployed** (supply.ts; mobile `digDeeperListing` live on dev) |
 | 3 | G9 — priors restricted to flagged (conf < 0.5) raw fields; mapped context trimmed to itemType/conditionGrade/infoGaps | **shipped** inside the endpoint |
 | 4 | `secondaryKinds` → `attrs` contract field | **deferred** — retrieval doesn't consume it yet; evidence ns carries it meanwhile |
 | 5 | Backfill: `judge-listing` gained `recompute` pass-through (without it, judged listings replay with stale attrs); `rejudge-catalog-projections.ts` sends `recompute: true` | **done** — 19 corpus listings re-judged live (16 keeper / 3 needs_review, 0 errors, fresh projections+attrs) |

@@ -80,28 +80,31 @@ Forward:   11-mobile-native-app.md — ACTIVE forward plan: auth hardening colla
           ablation negative result. Remaining: M-e5 curation eval, M-e6
           north-star. Resolves TODO_TASTE_PROFILE_MATCHING.md.
 
-           19-mobile-tabs-projects-scout.md — DRAFT (2026-12-08): mobile 4-tab
+           19-mobile-tabs-projects-scout.md — LANDED: mobile 4-tab
           rethink (Finds + docked Scout/Give, Projects via want_bundles,
           unified Inbox Pickups|Alerts, native Settings for Taste/Physics +
-          Agent keys + Account). JS-only on mobile (zero new native modules);
-          bounded contract/DB/API slices for browse filters, photo-to-draft
-          listing generation, taste-profile endpoints, and project-scoped
-          agent chat + MCP parity.
+          Agent keys + Account) — the tab structure, Scout/OpenUI intake,
+          photo-to-draft (`draft-listing-from-photos`), and taste-profile
+          endpoints (GET/PATCH `/taste-profile`) are all live. JS-only on
+          mobile (zero new native modules) held as designed.
 
-           21-serendipity-feed.md — DRAFT (2026-12-10): the Finds homepage
-          workstream — `domains/feed` personal ranking over `user_listing_state`,
-          P0 universal ordering, desire-rendered cards, interaction vocabulary,
-          shelves + metro edition. Derived from `docs/SERENDIPITY_FEED.md`
-          (canonical narrative; supersedes the three archived serendipity docs).
-          P2 projection / P3 model scoring explicitly deferred until Slice-2
-          instrumentation proves a deterministic plateau.
+           21-serendipity-feed.md — LANDED (2026-12-15): the Finds homepage
+          workstream — `domains/feed` personal ranking over `user_listing_state`
+          (`for_you-2026-12-15.v1` ranker, real not placebo), P0 universal
+          ordering, desire-rendered cards, wired interaction vocabulary
+          (seen/interact/undo incl. deferred silent pass + reason chips +
+          claim fold), shelves layout (5 shelves live on hosted dev).
+          Slice 5 metro edition still open; P2 projection / P3 model
+          scoring deferred until instrumentation proves a deterministic
+          plateau. Derived from `docs/SERENDIPITY_FEED.md`.
 
-           22-listing-audit-flags.md — DISPATCH-READY (2026-12-15): dev/founder
+           22-listing-audit-flags.md — LANDED (2026-12-15): dev/founder
           listing_flags review queue — flag a wrong classification from the
-          dev inspector, frozen flag-time snapshot, trustTier≥4 endpoints in
-          existing route files (zero frozen-barrel edits), resolve re-judges
-          and diffs vs snapshot → labeled calibration evidence for the §8
-          floor. Owned by TASTE_MATCH_ENGINE §8; built for factory pickup.
+          dev inspector, frozen flag-time snapshot, trustTier≥4 endpoints,
+          resolve re-judges with `recompute:true` and diffs vs snapshot →
+          labeled calibration evidence for the §8 floor. Live-verified on
+          dev (flag→queue→resolve-diff); `scripts/lane/flag-queue.ts` is the
+          headless-consumer handle. Owned by TASTE_MATCH_ENGINE §8.
 
            20-mobile-thonk-structure.md — LANDED (2026-12-09): apps/mobile-only
           structural refactor to the thonk convention — src/app routes become

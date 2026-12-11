@@ -1,6 +1,6 @@
 # Plan 22 — Listing audit flags: the reportable, persistent "this classification looks wrong" loop
 
-**Status:** DISPATCH-READY — 2026-12-15 · owned by `docs/TASTE_MATCH_ENGINE.md` §8 queue item "Audit-and-flag review queue". Authored for factory pickup (`eng/build` → `factory/*` draft PR); a founder or interactive agent may equally execute it.
+**Status:** LANDED — 2026-12-15 · built interactively (not via factory dispatch), live-verified on dev end-to-end. Owned by `docs/TASTE_MATCH_ENGINE.md` §8 queue item "Audit-and-flag review queue" (closed).
 **Single source of truth:** this file + `docs/TASTE_MATCH_ENGINE.md` §8 (queue position, calibration context). Where silent: `ARCHITECTURE.md`, `BUILD_PLAN.md`, `AGENTS.md`.
 **Ownership:** `packages/db/src/schema/judge.ts` (additive — the `listing_flags` table only) · `apps/api/src/routes/supply.ts` (one route addition) · `apps/api/src/routes/judge.ts` (queue endpoints + resolve machinery) · `packages/core/src/domains/judge/**` (additive helpers only — re-judge/diff code; existing exports are read-only) · `apps/mobile/src/components/pages/listing/ListingInspector.tsx` + `ListingDetailPage.tsx` (flag affordance wiring) · `apps/mobile/src/lib/api.ts` (client call — `lib/api.ts` IS the API client; `listing-source.ts` is label helpers only) · `scripts/lane/flag-queue.ts` (new) · `scripts/lane/` conventions per `script-lane.js`.
 **Coordination:** `domains/judge` service functions (`judgeListing` / `judgeListingUnderPolicy` — reuse, do not fork a re-judge path) · auth middleware `apps/api/src/middleware/auth.ts` (read-only) · `packages/contracts/src/principal.ts` (`trustTier` 0–5, read-only) · `packages/db/src/schema/identity.ts` (`users.trust_tier`, `trust_tiers` event table — read-only).
@@ -63,7 +63,22 @@ No client-side trustTier check and no dev-lane flag plumbing: the inspector is d
 
 Admin script per `script-lane.js` conventions (dev-lane default, `--prod` explicit). `list` (default): open flags newest-first — id, listingId+title, reason, note, flagger, age; `--json` for machine consumption. `show <flagId>`: full snapshot vs current row state. This is the handle a headless agent uses to work the queue; keep stdout boring and parseable.
 
-## 6. Verification contract (paste real output in the PR)
+## 6. Queue recipe — the shorthand for "review flagged listings"
+
+A factory worker (or any agent) asked to **"review flagged listings"** / **"work the flag queue"** executes this recipe. It is deliberately self-contained: the Slack intake text only needs the phrase.
+
+**Setup:** copy `~/factory/hoardr-free/env/dev.env` → `env/dev.env` in your worktree (never print its values; `~/Documents` paths are TCC-blocked for headless workers — the `~/factory` copy is the credential handoff). Run `pnpm install --frozen-lockfile`.
+
+**Loop:**
+
+1. `pnpm exec tsx scripts/lane/flag-queue.ts --dev list --json` — open flags, newest first.
+2. Per flag: `pnpm exec tsx scripts/lane/flag-queue.ts --dev show <flagId>` — frozen snapshot vs current row state.
+3. Diagnose the root cause (ingest regex in `craigslist-poll.ts` / taxonomy gap / judge policy) and fix it on your `factory/*` branch.
+4. Resolve: `POST https://api.dev.hoardr.free/v1/judge/listing-flags/<flagId>/resolve` with `Authorization: Bearer $CRON_SECRET` (from `env/dev.env` — the internal worker token does NOT work as Bearer; use it only via the `x-hoardr-internal-token` header) and body `{"status":"resolved"}`. The response's `resolution_json.diffSummary` is the calibration receipt. Unfixable → `{"status":"dismissed","note":"why"}`.
+5. A regex/taxonomy fix does NOT backfill the stored row — if the diff needs the listing's `category`/`canonical_category` corrected, update it via the dev DB creds and say so explicitly in the summary.
+6. Flag **creation** is human-gated (`flagger_id` fk→`users.id`): you can read and resolve only. That asymmetry is correct — flags are human eyeballs, resolves are machinery.
+
+## 7. Verification contract (paste real output in the PR)
 
 - `pnpm check:types` (or scoped `tsc --noEmit` on api + mobile + db packages)
 - Unit tests beside the touched route/domain files at minimum for: snapshot construction, 409 dedupe, and the resolve-diff computation (`verdictChanged`/`projectionChanged`, `diffSummary` naming both policy versions) — **including the `replayed`-vs-`recompute` distinction**: a test must prove the resolve path calls `judgeListing` with `recompute: true`, not that it merely calls it

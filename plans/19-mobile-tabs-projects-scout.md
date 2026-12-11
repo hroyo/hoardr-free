@@ -1,6 +1,6 @@
 # Plan 19 — Mobile Tabs Rethink: Finds + Docked Scout/Give, Projects, Inbox, Settings
 
-**Status:** draft — 2026-12-08, designed interactively with the founder.
+**Status:** LANDED — 2026-12-08 spec; tab structure, Scout/OpenUI intake, photo-to-draft, and taste-profile endpoints all live. Designed interactively with the founder.
 **Prerequisite baseline:** Plan 11 (auth guards, `(guest)/(authed)` split, `NativeTabs`, offline SQLite + Legend State cache) and Plan 18 (persisted `taste_profiles`, `browseLocalInventory`, 11-tool `agentChatWorkflow` + MCP parity).
 **Native build impact:** **Zero new native modules.** Every required Expo package (`@expo/ui`, `expo-router`, `expo-image`, `expo-image-picker`, `expo-image-manipulator`, `expo-location`, `expo-haptics`, `expo-clipboard`, `expo-application`, `expo-sqlite`, `expo-symbols`, `expo-glass-effect`) is already installed in `apps/mobile/package.json`. Entire mobile surface ships as JS-only changes (OTA-compatible).
 **Canonical references:** `PRODUCT.md`, `ARCHITECTURE.md`, `UI_GUIDELINES.md`, `docs/TASTE_MATCH_ENGINE.md`, `docs/METERING.md`, `apps/api/src/agent-chat/README.md`, `plans/11-mobile-native-app.md`, `plans/15-hoardr-listing-document.md`.
