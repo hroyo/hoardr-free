@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import { doublePrecision, index, integer, jsonb, pgTable, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
+import { users } from "./identity.js";
 import { listings } from "./supply.js";
 
 export const policyVersions = pgTable("policy_versions", {
@@ -50,8 +51,28 @@ export const judgeReceipts = pgTable("judge_receipts", {
     uniqueIndex("judge_receipts_verdict_unique").on(table.verdictId)
 ]);
 
+/** Plan 22 — the flag → queue → resolve-and-diff audit loop. snapshot_json
+ * freezes raw category + catalog projection + verdict + policyVersionId AT
+ * FLAG TIME; resolution_json records the post-fix re-judgment diff. */
+export const listingFlags = pgTable("listing_flags", {
+    id: text("id").primaryKey(),
+    listingId: text("listing_id").notNull().references(() => listings.id, { onDelete: "cascade" }),
+    flaggerId: text("flagger_id").notNull().references(() => users.id, { onDelete: "restrict" }),
+    reason: text("reason", { enum: ["wrong_category", "missing_canonical", "needs_audit", "other"] }).notNull(),
+    note: text("note"),
+    snapshotJson: jsonb("snapshot_json").$type<Record<string, unknown>>().notNull(),
+    status: text("status", { enum: ["open", "resolved", "dismissed"] }).notNull().default("open"),
+    resolutionJson: jsonb("resolution_json").$type<Record<string, unknown>>(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    resolvedAt: timestamp("resolved_at", { withTimezone: true })
+}, (table) => [
+    index("listing_flags_status_created_idx").on(table.status, table.createdAt),
+    index("listing_flags_listing_idx").on(table.listingId)
+]);
+
 export const judgeTables = {
     policyVersions,
     verdicts,
-    judgeReceipts
+    judgeReceipts,
+    listingFlags
 };

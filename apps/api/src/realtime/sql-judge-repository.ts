@@ -37,6 +37,19 @@ type ReceiptRow = {
   created_at: Date;
 };
 
+export type ListingFlagRow = {
+  id: string;
+  listing_id: string;
+  flagger_id: string;
+  reason: string;
+  note: string | null;
+  snapshot_json: Record<string, unknown> | string;
+  status: string;
+  resolution_json: Record<string, unknown> | string | null;
+  created_at: Date;
+  resolved_at: Date | null;
+};
+
 function iso(value: Date | string): string {
   return value instanceof Date ? value.toISOString() : new Date(value).toISOString();
 }
@@ -201,6 +214,66 @@ export class SqlJudgeRepository implements JudgeRepository {
       created_at: row.receipt_created_at ?? new Date()
     }, verdict);
     return { ...verdict, receipt };
+  }
+
+  /* Plan 22 — listing_flags audit queue. Audit rows, not domain entities:
+   * the routes call these directly (same precedent as latestVerdictForListing
+   * at the detail endpoint), no domain-command envelope. Dedupe is the
+   * findOpen → update-note path, not a unique index. */
+  async insertListingFlag(flag: { id: string; listingId: string; flaggerId: string; reason: string; note?: string | undefined; snapshotJson: unknown }): Promise<void> {
+    await this.sql`
+      insert into listing_flags (id, listing_id, flagger_id, reason, note, snapshot_json, status, created_at)
+      values (${flag.id}, ${flag.listingId}, ${flag.flaggerId}, ${flag.reason}, ${flag.note ?? null}, ${JSON.stringify(flag.snapshotJson)}::jsonb, 'open', now())
+    `;
+  }
+
+  async findOpenListingFlag(flaggerId: string, listingId: string): Promise<ListingFlagRow | undefined> {
+    const rows = await this.sql<ListingFlagRow[]>`
+      select id, listing_id, flagger_id, reason, note, snapshot_json, status, resolution_json, created_at, resolved_at
+      from listing_flags
+      where flagger_id = ${flaggerId} and listing_id = ${listingId} and status = 'open'
+      order by created_at desc limit 1
+    `;
+    return rows[0];
+  }
+
+  async updateListingFlagNote(id: string, input: { note?: string | undefined; reason: string }): Promise<void> {
+    await this.sql`update listing_flags set note = ${input.note ?? null}, reason = ${input.reason} where id = ${id} and status = 'open'`;
+  }
+
+  async getListingFlag(id: string): Promise<ListingFlagRow | undefined> {
+    const rows = await this.sql<ListingFlagRow[]>`
+      select id, listing_id, flagger_id, reason, note, snapshot_json, status, resolution_json, created_at, resolved_at
+      from listing_flags where id = ${id} limit 1
+    `;
+    return rows[0];
+  }
+
+  async listListingFlags(input: { status?: string | undefined; limit?: number } = {}): Promise<Array<ListingFlagRow & { listing_title: string | null }>> {
+    const limit = Math.min(500, Math.max(1, input.limit ?? 100));
+    if (input.status) {
+      return this.sql<Array<ListingFlagRow & { listing_title: string | null }>>`
+        select f.id, f.listing_id, f.flagger_id, f.reason, f.note, f.snapshot_json, f.status, f.resolution_json, f.created_at, f.resolved_at,
+          l.title as listing_title
+        from listing_flags f left join listings l on l.id = f.listing_id
+        where f.status = ${input.status}
+        order by f.created_at desc limit ${limit}
+      `;
+    }
+    return this.sql<Array<ListingFlagRow & { listing_title: string | null }>>`
+      select f.id, f.listing_id, f.flagger_id, f.reason, f.note, f.snapshot_json, f.status, f.resolution_json, f.created_at, f.resolved_at,
+        l.title as listing_title
+      from listing_flags f left join listings l on l.id = f.listing_id
+      order by f.created_at desc limit ${limit}
+    `;
+  }
+
+  async resolveListingFlag(id: string, input: { status: "resolved" | "dismissed"; resolutionJson: unknown; resolvedAt: string }): Promise<void> {
+    await this.sql`
+      update listing_flags
+      set status = ${input.status}, resolution_json = ${JSON.stringify(input.resolutionJson)}::jsonb, resolved_at = ${input.resolvedAt}
+      where id = ${id} and status = 'open'
+    `;
   }
 
   async listPolicies(domain = "judge"): Promise<PolicyVersion[]> {

@@ -25,6 +25,8 @@ import {
   sqlExecutorFromRepository,
   JevJudgeModelPort,
   ReasonerJudgeModelPort,
+  buildFlagSnapshot,
+  LISTING_FLAG_REASONS,
   generateListingCopy,
   type IngestExternalListingsResult,
   rankFeed,
@@ -87,6 +89,11 @@ const ingestExternalListingsSchema = z.object({
   }),
   freshnessHours: z.number().positive().max(24 * 14).optional(),
   listings: z.array(ingestCandidateSchema).min(1).max(50)
+});
+
+const flagListingSchema = z.object({
+  reason: z.enum(LISTING_FLAG_REASONS as unknown as [string, ...string[]]),
+  note: z.string().max(2000).optional()
 });
 
 const takedownSchema = z.object({
@@ -1098,6 +1105,45 @@ export const supplyRoutes = new Hono<{ Variables: Variables }>()
     }
     return c.json(response, 200);
   })
+  // Plan 22 — audit flag: a trustTier≥4 caller (founder or their delegated
+  // agent) marks a listing's classification as suspect. The snapshot freezes
+  // what the pipeline believed AT FLAG TIME so resolve can diff against it.
+  // Dedupe: one open flag per flagger per listing — a repeat tap updates the
+  // note/reason instead of stacking a second row.
+  .post("/listings/:id/flag", async (c) => {
+    const principal = c.get("principal");
+    const flaggerId = principal.actorType === "human" ? principal.actorId : principal.onBehalfOfUserId;
+    if (!flaggerId || principal.trustTier < 4) {
+      return c.json({ type: "untrusted_sender", message: "Listing flags require trustTier ≥ 4." }, 403);
+    }
+    const input = await parseBody(c, flagListingSchema);
+    if (input instanceof Response) return input;
+    const services = getApiServices();
+    const listing = await services.supply.getListing(c.req.param("id"));
+    if (!listing) return c.json({ type: "domain", code: "LISTING_GONE", message: "Listing not found." }, 404);
+    const judge = new SqlJudgeRepository(services.client);
+    const existing = await judge.findOpenListingFlag(flaggerId, listing.id);
+    if (existing) {
+      await judge.updateListingFlagNote(existing.id, { note: input.note, reason: input.reason });
+      const updated = await judge.getListingFlag(existing.id);
+      return c.json({ flag: updated, deduped: true }, 200);
+    }
+    const latest = await judge.latestVerdictForListing(listing.id);
+    // category/canonical/projection are DB columns, not contract fields —
+    // same raw-join pattern the detail route uses for attrs.
+    const classRows = await services.client.sql<Array<{ category: string | null; canonical_category: string | null; catalog_projection: Record<string, unknown> | null }>>`
+      select category, canonical_category, catalog_projection from listings where id = ${listing.id} limit 1
+    `;
+    const classRow = classRows[0];
+    const snapshot = buildFlagSnapshot(
+      { category: classRow?.category, canonicalCategory: classRow?.canonical_category, catalogProjection: classRow?.catalog_projection },
+      latest
+    );
+    const flagId = `flag_${randomUUID()}`;
+    await judge.insertListingFlag({ id: flagId, listingId: listing.id, flaggerId, reason: input.reason, note: input.note, snapshotJson: snapshot });
+    const flag = await judge.getListingFlag(flagId);
+    return c.json({ flag }, 201);
+  })
   // Dig-deeper (JEV audit §6 — pull-escalation): a user-triggered reasoner
   // pass on an already-judged listing. The battery's blind spots
   // (evidence.infoGaps) are facts only the giver knows, so the reasoner's
@@ -1302,7 +1348,7 @@ export const supplyRoutes = new Hono<{ Variables: Variables }>()
     };
     await services.client.sql`
       insert into listing_drafts (id, user_id, photo_ids, extraction_json, draft_json)
-      values (${draftId}, ${ownerUserId}, ${services.client.sql.json(input.photoIds)}, ${services.client.sql.json(extractionJson)}, ${services.client.sql.json(draft)})
+      values (${draftId}, ${ownerUserId}, ${JSON.stringify(input.photoIds)}::jsonb, ${JSON.stringify(extractionJson)}::jsonb, ${JSON.stringify(draft)}::jsonb)
     `;
 
     return c.json({
@@ -1522,7 +1568,7 @@ export const supplyRoutes = new Hono<{ Variables: Variables }>()
           }
           await services.client.sql`
             update listing_drafts
-            set corrections_json = ${services.client.sql.json(corrections)}, listing_id = ${listing.id}, consumed_at = now()
+            set corrections_json = ${JSON.stringify(corrections)}::jsonb, listing_id = ${listing.id}, consumed_at = now()
             where id = ${row.id}
           `;
         }

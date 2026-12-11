@@ -17,7 +17,7 @@ import Animated, {
 import { easingTokens, fontFamilyTokens, motionTokens, radiusTokens, rhythmTokens, typeScaleTokens } from "@hoardr/brand";
 import { useColorTokens } from "@hoardr/ui";
 import { sendFeedInteraction, undoFeedInteraction, type FeedPassReason, type ListingWithPhotos } from "@/lib/api";
-import { feedCardReactions$, setFeedCardPhase } from "@/lib/feed-reactions";
+import { feedCardReactions$, popTossedHold, pushTossedHold, setFeedCardPhase } from "@/lib/feed-reactions";
 
 /* The card-flying motif — same toss arc the onboarding pile and the marketing
  * machine use: rise on tossEase, drop on the gravity bezier, rotate while it
@@ -160,6 +160,10 @@ export function TossableFeedCard({ listing, children }: { listing: ListingWithPh
    * (no height constraint); measured once via onLayout on the card wrapper. */
   const collapseH = useSharedValue(-1);
   const [cardHeight, setCardHeight] = useState(0);
+  /* LegendList measures each row's container via its own onLayout — no
+   * manual setItemSize pushes (thonk's path): the container observes the
+   * collapse drain natively, one measurement source, no stepped updates
+   * re-triggering MVCP anchor corrections per frame. */
 
   const [gemBursts, setGemBursts] = useState(0);
   // Deferred silent-pass timer — carries the listing id in its closure, so a
@@ -194,11 +198,19 @@ export function TossableFeedCard({ listing, children }: { listing: ListingWithPh
   const land = useCallback((kind: "pass" | "junk") => {
     const id = listing.id;
     if (kind === "junk") {
-      // 💩 already carries its reason (a bad-condition lesson) — write now.
-      // The receipt renders the server's fold labels; offline copy is honest.
+      // 💩 already carries its reason — the row collapses to nothing and the
+      // receipt + undo move to the trash hold instead of occupying the list.
+      pushTossedHold(id, "it's junk");
       void sendFeedInteraction({ kind: "pass", listingId: id, reason: "bad_condition" })
-        .then((folds) => setFeedCardPhase(id, "receipt", folds, true))
-        .catch(() => setFeedCardPhase(id, "receipt", [{ kind: "fact", key: "offline", label: "couldn't reach your hoardr" }], false));
+        .then((folds) => {
+          setFeedCardPhase(id, "gone", folds, true);
+          const label = receiptText(folds);
+          if (label) pushTossedHold(id, label);
+        })
+        .catch(() => {
+          setFeedCardPhase(id, "gone", [{ kind: "fact", key: "offline", label: "couldn't reach your hoardr" }], false);
+          pushTossedHold(id, "couldn't reach your hoardr");
+        });
     } else {
       setFeedCardPhase(id, "strip");
       // Deferred silent pass: the grace window keeps the reason chips and a
@@ -256,32 +268,41 @@ export function TossableFeedCard({ listing, children }: { listing: ListingWithPh
       return;
     }
     if (kind === "junk") {
-      /* 💩 — the frisbee eject: no wind-up, no jump — one continuous fling.
-       * Climbs toward the horizon up-and-left/right, spins up through the
-       * flight (ease-in), shrinks to nothing INSIDE the frame. Direction and
-       * every arc value jitter per tap — never the same clip. */
+      /* 💩 — the video-game yeet: the card recedes to the horizon, not off an
+       * edge. It climbs toward the upper frame (the vanishing point) while
+       * barely drifting sideways, spins 4–8 revolutions on a violent ease-in
+       * wind-up, and never stops shrinking — three-scale ramp so the
+       * "smaller and smaller" recede reads the whole flight. Dies as a speck
+       * INSIDE the frame. Jittered per tap — never the same clip. */
       const dir = Math.random() < 0.5 ? -1 : 1;
-      const total = 460 + Math.round(Math.random() * 120);
-      translateY.set(withTiming(-(140 + Math.random() * 100), { duration: total, easing: Easing.out(Easing.quad) }));
-      translateX.set(withTiming(dir * screenWidth * (0.5 + Math.random() * 0.5), { duration: total, easing: Easing.out(Easing.quad) }));
-      rotate.set(withTiming(dir * (280 + Math.random() * 240), { duration: total, easing: spinEase }));
-      flipX.set(withTiming(dir * (40 + Math.random() * 50), { duration: total, easing: Easing.linear }));
+      const total = 420 + Math.round(Math.random() * 120);
+      translateY.set(withTiming(-(150 + Math.random() * 100), { duration: total, easing: Easing.out(Easing.quad) }));
+      translateX.set(withTiming(dir * screenWidth * (0.05 + Math.random() * 0.15), { duration: total, easing: Easing.out(Easing.quad) }));
+      /* -dir: backspin — the card whips BACK over its leading edge like a
+       * flicked frisbee, not topspin-rolling forward. */
+      rotate.set(withTiming(-dir * (1440 + Math.random() * 1440), { duration: total, easing: spinEase }));
+      /* Pitch tumble joins mid-flight — an immediate rotateX reads as the
+       * card rotating in place before it ever leaves. */
+      flipX.set(withDelay(Math.round(total * 0.35), withTiming(dir * (40 + Math.random() * 50), { duration: Math.round(total * 0.65), easing: spinEase })));
       popScale.set(withSequence(
-        withTiming(0.3 + Math.random() * 0.1, { duration: Math.round(total * 0.5), easing: dropEase }),
-        withTiming(0, { duration: Math.round(total * 0.5), easing: dropEase })
+        withTiming(0.35, { duration: Math.round(total * 0.4), easing: dropEase }),
+        withTiming(0.05, { duration: Math.round(total * 0.35), easing: dropEase }),
+        withTiming(0, { duration: Math.round(total * 0.25), easing: dropEase })
       ));
+      // land early — the slot starts collapsing while the speck is dying, so
+      // the feed's slide-up overlaps the vanish instead of following it.
       setTimeout(() => {
         busy.set(false);
         land("junk");
-      }, total);
+      }, total - 140);
       return;
     }
     translateX.set(withTiming(direction * screenWidth * 1.7, { duration: TOSS_MS, easing: Easing.linear }));
     translateY.set(withSequence(
-      withTiming(-160, { duration: TOSS_RISE_MS, easing: tossEase }),
-      withTiming(-70, { duration: TOSS_MS - TOSS_RISE_MS, easing: dropEase })
+      withTiming(-60, { duration: TOSS_RISE_MS, easing: tossEase }),
+      withTiming(-25, { duration: TOSS_MS - TOSS_RISE_MS, easing: dropEase })
     ));
-    rotate.set(withTiming(direction * 110, { duration: TOSS_MS, easing: spinEase }));
+    rotate.set(withTiming(-direction * 110, { duration: TOSS_MS, easing: spinEase }));
     popScale.set(withSequence(
       withTiming(1.06, { duration: TOSS_RISE_MS, easing: tossEase }),
       withTiming(0.4, { duration: Math.round((TOSS_MS - TOSS_RISE_MS) * 0.5), easing: dropEase }),
@@ -290,30 +311,32 @@ export function TossableFeedCard({ listing, children }: { listing: ListingWithPh
     setTimeout(() => {
       busy.set(false);
       land(tossKind);
-    }, TOSS_MS);
+    }, TOSS_MS - 140);
   }, [busy, direction, flipX, flipY, land, opacity, popScale, reduced, rotate, screenWidth, translateX, translateY, wiggleX]);
 
   const pickReason = useCallback((reason: FeedPassReason, contextTag?: string) => {
     const id = listing.id;
     if (silentPassTimer.current !== undefined) { clearTimeout(silentPassTimer.current); silentPassTimer.current = undefined; }
+    // Reasoned pass leaves the list entirely — the receipt + undo live in the
+    // trash hold. Echo the chip label until the server's folds land.
+    pushTossedHold(id, contextTag
+      ? `no ${contextTag.replaceAll("_", " ")}`
+      : (PASS_CHIPS.find((chip) => chip.reason === reason)?.label ?? reason));
     // Race: a silent write already in flight — reverse it so the reasoned
     // pass lands as the logged signal (milestone dedupe would swallow this).
     const rewrite = feedCardReactions$[id].written.peek() === true ? undoFeedInteraction(id).catch(() => undefined) : Promise.resolve([]);
     void rewrite
       .then(() => sendFeedInteraction({ kind: "pass", listingId: id, reason, ...(contextTag ? { contextTag } : {}) }))
-      .then((folds) => setFeedCardPhase(id, "receipt", folds, true))
+      .then((folds) => {
+        setFeedCardPhase(id, "gone", folds, true);
+        const label = receiptText(folds);
+        if (label) pushTossedHold(id, label);
+      })
       .catch(() => setFeedCardPhase(id, "strip")); // write failed — chips stay live
+    setFeedCardPhase(id, "gone");
   }, [listing.id]);
 
-  const undo = useCallback(() => {
-    const id = listing.id;
-    if (silentPassTimer.current !== undefined) { clearTimeout(silentPassTimer.current); silentPassTimer.current = undefined; }
-    // Pre-write undo is free (the silent pass never committed); post-write
-    // asks the server to unlearn — the card drifts back either way.
-    if (feedCardReactions$[id].written.peek() === true) {
-      void undoFeedInteraction(id).catch(() => undefined);
-    }
-    setFeedCardPhase(id, "card");
+  const restoreCard = useCallback(() => {
     // Card drifts back down into its slot.
     translateX.set(0);
     rotate.set(0);
@@ -333,7 +356,28 @@ export function TossableFeedCard({ listing, children }: { listing: ListingWithPh
       collapseH.set(-1);
     }
     busy.set(false);
-  }, [busy, cardHeight, collapseH, flipX, flipY, listing.id, opacity, popScale, reduced, rotate, translateX, translateY, wiggleX]);
+  }, [busy, cardHeight, collapseH, flipX, flipY, opacity, popScale, reduced, rotate, translateX, translateY, wiggleX]);
+
+  /* Any transition back to "card" runs the drift-back — undo from the strip,
+   * from the trash-hold pill, wherever the restore originates. */
+  const prevPhase = useRef(phase);
+  useEffect(() => {
+    const prev = prevPhase.current;
+    prevPhase.current = phase;
+    if (phase === "card" && prev !== "card") restoreCard();
+  }, [phase, restoreCard]);
+
+  const undo = useCallback(() => {
+    const id = listing.id;
+    if (silentPassTimer.current !== undefined) { clearTimeout(silentPassTimer.current); silentPassTimer.current = undefined; }
+    popTossedHold(id);
+    // Pre-write undo is free (the silent pass never committed); post-write
+    // asks the server to unlearn — the card drifts back either way.
+    if (feedCardReactions$[id].written.peek() === true) {
+      void undoFeedInteraction(id).catch(() => undefined);
+    }
+    setFeedCardPhase(id, "card"); // the phase watcher runs the drift-back
+  }, [listing.id]);
 
   const cardStyle = useAnimatedStyle(() => ({
     opacity: opacity.get(),
@@ -358,12 +402,20 @@ export function TossableFeedCard({ listing, children }: { listing: ListingWithPh
 
   const stripSlide = reduced ? undefined : FadeInDown.duration(240).easing(tossEase);
 
+  if (phase === "gone") {
+    /* Terminal state: a deterministic zero-height row — the card's undo lives
+     * in the trash hold, nothing renders in the list. */
+    return <View style={{ height: 0 }} />;
+  }
+
   if (phase === "strip") {
     return (
       <View>
         <Animated.View style={collapseStyle} />
         <Animated.View entering={stripSlide}>
-          <View style={[styles.slotCard, { backgroundColor: colorTokens.surface, borderColor: colorTokens.borderSubtle }]}>
+          <View
+            style={[styles.slotCard, { backgroundColor: colorTokens.surface, borderColor: colorTokens.borderSubtle }]}
+          >
             {written ? (
               <Text style={[styles.stripPassed, { color: colorTokens.inkMuted }]}>passed</Text>
             ) : (
@@ -410,7 +462,9 @@ export function TossableFeedCard({ listing, children }: { listing: ListingWithPh
       <View>
         <Animated.View style={collapseStyle} />
         <Animated.View entering={stripSlide}>
-          <View style={[styles.slotCard, { backgroundColor: colorTokens.surface, borderColor: colorTokens.borderSubtle }]}>
+          <View
+            style={[styles.slotCard, { backgroundColor: colorTokens.surface, borderColor: colorTokens.borderSubtle }]}
+          >
             <Text style={[styles.receiptLine, { color: colorTokens.scanCyan }]} numberOfLines={1}>
               {receiptText(folds) || "…"}
             </Text>
@@ -425,15 +479,17 @@ export function TossableFeedCard({ listing, children }: { listing: ListingWithPh
 
   return (
     <ReactionContext.Provider value={{ react }}>
-      <Animated.View style={collapseStyle}>
-        <Animated.View
-          style={cardStyle}
-          onLayout={(event) => setCardHeight(event.nativeEvent.layout.height)}
-        >
-          {children}
+      <View>
+        <Animated.View style={collapseStyle}>
+          <Animated.View
+            style={cardStyle}
+            onLayout={(event) => setCardHeight(event.nativeEvent.layout.height)}
+          >
+            {children}
+          </Animated.View>
+          {gemBursts > 0 ? <GemParticle key={gemBursts} reduced={reduced} /> : null}
         </Animated.View>
-        {gemBursts > 0 ? <GemParticle key={gemBursts} reduced={reduced} /> : null}
-      </Animated.View>
+      </View>
     </ReactionContext.Provider>
   );
 }

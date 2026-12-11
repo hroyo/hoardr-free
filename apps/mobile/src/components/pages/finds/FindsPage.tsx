@@ -10,7 +10,8 @@ import type { LegendListRef } from "@legendapp/list/react-native";
 import { Link, Stack, useRouter } from "expo-router";
 import { fontFamilyTokens, motionTokens, radiusTokens, rhythmTokens, typeScaleTokens, shadowInkToken } from "@hoardr/brand";
 import { Chip, KeeperCard, useColorTokens } from "@hoardr/ui";
-import { claimListing, photoUrl, sendFeedInteraction, sendFeedSeen, type ListingWithPhotos } from "@/lib/api";
+import { claimListing, photoUrl, sendFeedInteraction, sendFeedSeen, undoFeedInteraction, type ListingWithPhotos } from "@/lib/api";
+import { feedCardReactions$, popTossedHold, setFeedCardPhase, tossedHold$ } from "@/lib/feed-reactions";
 import { readApproximateArea } from "@/lib/device-location";
 import { useAuthSession } from "@/lib/auth-session";
 import { externalListingMetadata, externalSourceLabel } from "@/lib/listing-source";
@@ -255,6 +256,10 @@ export default function FindsPage() {
   const shelves = useValue(filteredShelves);
   const unfilteredCount = useValue(findsFeed$.listings).length;
   const loading = useValue(findsFeed$.loading);
+  // Cards that left the feed (junked / reasoned pass) sit in the trash hold
+  // for a few seconds — the pill is their receipt + undo, kept out of the
+  // list so no in-list row fights the collapse for the slot.
+  const tossedHold = useValue(tossedHold$);
   // Shelf composition arrives pre-claimed server-side; the client only
   // interleaves header rows (shelf:<id>:<title>) between the sections and
   // the leftover chronicle. String rows were already the sentinel pattern
@@ -427,7 +432,7 @@ export default function FindsPage() {
           getItemType={(row) => (row === TABS ? "tabs" : row === CHROME ? "chrome" : typeof row === "string" ? "shelfHeader" : "listing")}
           stickyHeaderIndices={[1]}
           renderScrollComponent={(props) => <Animated.ScrollView {...props} />}
-          recycleItems
+          recycleItems={false}
           estimatedItemSize={420}
           // Strictness filtering removes rows possibly above the user's scroll
           // position — anchor the viewport so the card under their thumb stays.
@@ -579,6 +584,30 @@ export default function FindsPage() {
           }}
         />
 
+        {/* Trash hold — recently tossed cards linger here briefly with undo,
+          rather than holding a receipt row open in the list. */}
+        {tossedHold.length > 0 ? (
+          <View style={[styles.trashHold, { backgroundColor: colorTokens.surfaceRaised, borderColor: colorTokens.borderStrong }]}>
+            <Text style={[styles.trashLabel, { color: colorTokens.inkMuted }]} numberOfLines={1}>
+              🗑 {tossedHold[tossedHold.length - 1].label}{tossedHold.length > 1 ? `  +${tossedHold.length - 1}` : ""}
+            </Text>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Undo toss"
+              onPress={() => {
+                const top = tossedHold[tossedHold.length - 1];
+                popTossedHold(top.id);
+                if (feedCardReactions$[top.id].written.peek() === true) {
+                  void undoFeedInteraction(top.id).catch(() => undefined);
+                }
+                setFeedCardPhase(top.id, "card");
+              }}
+            >
+              <Text style={[styles.trashUndo, { color: colorTokens.scanCyan }]}>undo</Text>
+            </Pressable>
+          </View>
+        ) : null}
+
         {/* Docked Scout bar — agent search and snap-to-give live one tap away
           from browsing, without turning the feed into a chat window. */}
         <View style={[styles.scoutBar, { backgroundColor: colorTokens.surfaceRaised, borderColor: colorTokens.borderStrong }]}>
@@ -694,6 +723,34 @@ const styles = StyleSheet.create({
     lineHeight: typeScaleTokens.body.lineHeight
   },
   cardMeta: {
+    fontFamily: fontFamilyTokens.functionalMono,
+    fontSize: typeScaleTokens.caption.size,
+    lineHeight: typeScaleTokens.caption.lineHeight
+  },
+  trashHold: {
+    position: "absolute",
+    left: 16,
+    bottom: 92,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: rhythmTokens.rowGap,
+    borderWidth: 1,
+    borderRadius: radiusTokens.chip,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    maxWidth: "70%",
+    shadowColor: shadowInkToken,
+    shadowOpacity: 0.25,
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 2 }
+  },
+  trashLabel: {
+    fontFamily: fontFamilyTokens.functionalMono,
+    fontSize: typeScaleTokens.caption.size,
+    lineHeight: typeScaleTokens.caption.lineHeight,
+    flexShrink: 1
+  },
+  trashUndo: {
     fontFamily: fontFamilyTokens.functionalMono,
     fontSize: typeScaleTokens.caption.size,
     lineHeight: typeScaleTokens.caption.lineHeight

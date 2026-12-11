@@ -217,6 +217,29 @@ export async function fetchListing(id: string, options?: { debug?: boolean }): P
   return { ...data.listing, attrs: data.attrs, debug: data.debug };
 }
 
+export type ListingFlagReason = "wrong_category" | "missing_canonical" | "needs_audit" | "other";
+
+export interface ListingFlagView {
+  id: string;
+  listing_id: string;
+  flagger_id: string;
+  reason: ListingFlagReason;
+  note: string | null;
+  status: "open" | "resolved" | "dismissed";
+  created_at: string;
+}
+
+/** Plan 22 — flag a listing's classification for the audit queue.
+ * trustTier≥4 server gate; a repeat flag on the same listing dedupes into a
+ * note update (deduped: true) rather than a second row. */
+export async function flagListing(id: string, input: { reason: ListingFlagReason; note?: string }): Promise<{ flag: ListingFlagView; deduped?: boolean }> {
+  return request<{ flag: ListingFlagView; deduped?: boolean }>(`/v1/supply/listings/${encodeURIComponent(id)}/flag`, {
+    method: "POST",
+    idempotencyKey: `flag-${id}-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+    body: input
+  });
+}
+
 export type DigDeeperResult = {
   unknownsToAskGiver: string[];
   notes: string;

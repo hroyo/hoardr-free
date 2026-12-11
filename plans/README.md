@@ -96,6 +96,13 @@ Forward:   11-mobile-native-app.md — ACTIVE forward plan: auth hardening colla
           P2 projection / P3 model scoring explicitly deferred until Slice-2
           instrumentation proves a deterministic plateau.
 
+           22-listing-audit-flags.md — DISPATCH-READY (2026-12-15): dev/founder
+          listing_flags review queue — flag a wrong classification from the
+          dev inspector, frozen flag-time snapshot, trustTier≥4 endpoints in
+          existing route files (zero frozen-barrel edits), resolve re-judges
+          and diffs vs snapshot → labeled calibration evidence for the §8
+          floor. Owned by TASTE_MATCH_ENGINE §8; built for factory pickup.
+
            20-mobile-thonk-structure.md — LANDED (2026-12-09): apps/mobile-only
           structural refactor to the thonk convention — src/app routes become
           one-line pointers to components/pages/*Page.tsx, flat components/

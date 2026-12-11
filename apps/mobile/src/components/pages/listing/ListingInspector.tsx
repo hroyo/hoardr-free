@@ -1,7 +1,10 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { Pressable } from "@/components/ui/Pressable";
 import { ScaledText as Text } from "@/components/ui/ScaledText";
+import { ScaledTextInput as TextInput } from "@/components/ui/ScaledTextInput";
+import { copyTextToClipboard } from "@/lib/agent-keys-clipboard";
+import { flagListing, type ListingFlagReason } from "@/lib/api";
 import { fontFamilyTokens, radiusTokens, rhythmTokens, typeScaleTokens } from "@hoardr/brand";
 import { useColorTokens } from "@hoardr/ui";
 import type { ListingDebugView } from "@/lib/api";
@@ -53,12 +56,48 @@ function ObjectEntries({ record }: { record: Record<string, unknown> }) {
   return <>{Object.entries(record).map(([key, value]) => <KV key={key} label={key} value={value} />)}</>;
 }
 
-export function ListingInspector({ debug }: { debug?: ListingDebugView }) {
+const FLAG_REASONS: Array<{ reason: ListingFlagReason; label: string }> = [
+  { reason: "wrong_category", label: "wrong category" },
+  { reason: "missing_canonical", label: "missing canonical" },
+  { reason: "needs_audit", label: "needs audit" },
+  { reason: "other", label: "other" }
+];
+
+export function ListingInspector({ debug, listingId }: { debug?: ListingDebugView; listingId?: string }) {
   const colorTokens = useColorTokens();
   const [open, setOpen] = useState(true);
+  const [copied, setCopied] = useState(false);
+  const [flagReason, setFlagReason] = useState<ListingFlagReason | null>(null);
+  const [flagNote, setFlagNote] = useState("");
+  const [flagState, setFlagState] = useState<"idle" | "sending" | "flagged" | "error">("idle");
+  const [flagMessage, setFlagMessage] = useState<string | null>(null);
+  const copiedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const verdict = debug?.verdict;
   const receipt = verdict?.receipt;
   if (!debug || (!verdict && isEmpty(debug.desire) && isEmpty(debug.attributesJson))) return null;
+
+  const copyAll = async () => {
+    await copyTextToClipboard(JSON.stringify(debug, null, 2));
+    if (copiedTimer.current) clearTimeout(copiedTimer.current);
+    setCopied(true);
+    copiedTimer.current = setTimeout(() => setCopied(false), 1500);
+  };
+
+  const submitFlag = async () => {
+    if (!flagReason || !listingId || flagState === "sending") return;
+    setFlagState("sending");
+    setFlagMessage(null);
+    try {
+      const note = flagNote.trim();
+      const result = await flagListing(listingId, { reason: flagReason, ...(note ? { note } : {}) });
+      setFlagState("flagged");
+      setFlagMessage(result.deduped ? `flag updated — ${result.flag.reason}` : `flagged — ${result.flag.reason} · ${result.flag.status}`);
+    } catch (error) {
+      setFlagState("error");
+      // Server gate failures are honest feedback — render verbatim.
+      setFlagMessage(error instanceof Error ? error.message : String(error));
+    }
+  };
 
   return (
     <View style={[styles.card, { backgroundColor: colorTokens.surfaceRaised, borderColor: colorTokens.borderSubtle }]}>
@@ -70,7 +109,19 @@ export function ListingInspector({ debug }: { debug?: ListingDebugView }) {
         style={styles.header}
       >
         <Text style={[styles.headerText, { color: colorTokens.inkMuted }]}>inspector · judge + curator</Text>
-        <Text style={[styles.headerGlyph, { color: colorTokens.inkMuted }]}>{open ? "−" : "+"}</Text>
+        <View style={styles.headerRight}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Copy inspector data to clipboard"
+            onPress={copyAll}
+            hitSlop={8}
+          >
+            <Text style={[styles.copyText, { color: copied ? colorTokens.freeGreen : colorTokens.inkMuted }]}>
+              {copied ? "copied ✓" : "⧉ copy"}
+            </Text>
+          </Pressable>
+          <Text style={[styles.headerGlyph, { color: colorTokens.inkMuted }]}>{open ? "−" : "+"}</Text>
+        </View>
       </Pressable>
       {open ? (
         <View style={styles.body}>
@@ -88,6 +139,50 @@ export function ListingInspector({ debug }: { debug?: ListingDebugView }) {
           ) : (
             <Text style={[styles.none, { color: colorTokens.inkMuted }]}>no verdict on record (never judged / unjudged listing)</Text>
           )}
+
+          {listingId ? (
+            <View style={styles.flagBlock}>
+              <View style={styles.flagChips}>
+                {FLAG_REASONS.map(({ reason, label }) => (
+                  <Pressable
+                    key={reason}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Flag as ${label}`}
+                    onPress={() => setFlagReason(flagReason === reason ? null : reason)}
+                    style={[styles.flagChip, { borderColor: flagReason === reason ? colorTokens.brandOrange : colorTokens.borderSubtle }]}
+                  >
+                    <Text style={[styles.flagChipText, { color: flagReason === reason ? colorTokens.brandOrange : colorTokens.inkMuted }]}>
+                      🚩 {label}
+                    </Text>
+                  </Pressable>
+                ))}
+              </View>
+              {flagReason ? (
+                <View style={styles.flagForm}>
+                  <TextInput
+                    value={flagNote}
+                    onChangeText={setFlagNote}
+                    placeholder="note (optional) — what looks wrong?"
+                    placeholderTextColor={colorTokens.inkMuted}
+                    style={[styles.flagNote, { color: colorTokens.ink, borderColor: colorTokens.borderSubtle }]}
+                  />
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Send flag"
+                    onPress={submitFlag}
+                    style={[styles.flagSend, { borderColor: colorTokens.brandOrange }]}
+                  >
+                    <Text style={[styles.flagChipText, { color: colorTokens.brandOrange }]}>
+                      {flagState === "sending" ? "flagging…" : "flag it"}
+                    </Text>
+                  </Pressable>
+                </View>
+              ) : null}
+              {flagMessage ? (
+                <Text style={[styles.flagMsg, { color: flagState === "error" ? colorTokens.brandOrange : colorTokens.freeGreen }]}>{flagMessage}</Text>
+              ) : null}
+            </View>
+          ) : null}
 
           {receipt?.deterministicChecks?.length ? (
             <Section title="deterministic checks">
@@ -170,6 +265,12 @@ const styles = StyleSheet.create({
     letterSpacing: 0.5,
     textTransform: "uppercase"
   },
+  headerRight: { flexDirection: "row", alignItems: "center", gap: 12 },
+  copyText: {
+    fontFamily: fontFamilyTokens.functionalMono,
+    fontSize: typeScaleTokens.caption.size,
+    letterSpacing: 0.3
+  },
   headerGlyph: { fontSize: typeScaleTokens.headline.size, fontWeight: "700" },
   body: { gap: rhythmTokens.itemGap },
   section: { gap: rhythmTokens.titleToBody },
@@ -194,5 +295,37 @@ const styles = StyleSheet.create({
     fontFamily: fontFamilyTokens.brandSans,
     fontSize: typeScaleTokens.caption.size,
     fontStyle: "italic"
+  },
+  flagBlock: { gap: rhythmTokens.markerGap },
+  flagChips: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  flagChip: {
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: radiusTokens.control,
+    paddingHorizontal: 10,
+    paddingVertical: 5
+  },
+  flagChipText: {
+    fontFamily: fontFamilyTokens.functionalMono,
+    fontSize: typeScaleTokens.caption.size - 1
+  },
+  flagForm: { flexDirection: "row", gap: 8, alignItems: "center" },
+  flagNote: {
+    flex: 1,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: radiusTokens.control,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    fontFamily: fontFamilyTokens.functionalMono,
+    fontSize: typeScaleTokens.caption.size - 1
+  },
+  flagSend: {
+    borderWidth: 1,
+    borderRadius: radiusTokens.control,
+    paddingHorizontal: 12,
+    paddingVertical: 6
+  },
+  flagMsg: {
+    fontFamily: fontFamilyTokens.functionalMono,
+    fontSize: typeScaleTokens.caption.size - 1
   }
 });

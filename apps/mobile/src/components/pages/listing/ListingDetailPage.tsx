@@ -294,7 +294,7 @@ export default function ListingDetailPage() {
             </View>
           </KeeperCard>
         ) : null}
-        {listing?.debug ? <ListingInspector debug={listing.debug} /> : null}
+        {listing?.debug ? <ListingInspector debug={listing.debug} listingId={listing.id} /> : null}
         {!listing && publicView ? (
           <KeeperCard tone="surface" accent="free" padding={5}>
             <View style={styles.cardStack}>

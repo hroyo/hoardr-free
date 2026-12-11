@@ -6,6 +6,7 @@ import { getApiServices, modelImagesProviderFor } from "../realtime/composition.
 import {
   buildJudgeRegressionAlarmCommand,
   catalogProjectionFromVerdict,
+  diffFlagResolution,
   isJudgeShadowSampledListing,
   JudgeService,
   JudgeShadowCostYieldError,
@@ -44,6 +45,11 @@ const judgeListingSchema = z.object({
   recompute: z.boolean().optional()
 });
 
+const resolveFlagSchema = z.object({
+  status: z.enum(["resolved", "dismissed"]),
+  note: z.string().max(2000).optional()
+});
+
 function invalid(error: ZodError): Response {
   return Response.json({ type: "invalid_arguments", message: "Request body failed validation.", issues: error.issues }, { status: 400 });
 }
@@ -71,6 +77,22 @@ function internalWorkerOnly(c: ApiContext): Response | undefined {
     return c.json({ type: "untrusted_sender", message: "This operation requires the internal worker credential." }, 403);
   }
   return undefined;
+}
+
+/** Plan 22 audit gate: flag queue + resolve are founder-tier surfaces.
+ * `principal.trustTier` is already resolved by the auth middleware —
+ * users.trust_tier for sessions, 5 for the internal worker credential.
+ * Unlike the supply.ts flag gate (flagger_id fk→users.id needs a real
+ * user), resolvedBy is free-text inside resolution_json — a tier≥4
+ * system actor resolves headlessly under its own actorId. */
+function requireAuditTier(c: ApiContext): { flaggerId: string } | Response {
+  const principal = c.get("principal");
+  const flaggerId =
+    principal.actorType === "human" ? principal.actorId : (principal.onBehalfOfUserId ?? principal.actorId);
+  if (!flaggerId || principal.trustTier < 4) {
+    return c.json({ type: "untrusted_sender", message: "Listing flags require trustTier ≥ 4." }, 403);
+  }
+  return { flaggerId };
 }
 
 
@@ -1165,6 +1187,61 @@ export const judgeRoutes = new Hono<{ Variables: Variables }>()
   .get("/internal/live-replay", liveReplayHandler)
   .post("/internal/desire-batch-sweep", desireBatchSweepHandler)
   .get("/internal/desire-batch-sweep", desireBatchSweepHandler)
+  // Plan 22 — the audit queue. GET lists flags (default open, newest first);
+  // POST /:id/resolve marks resolved|dismissed. A `resolved` resolve RE-JUDGES
+  // with `recompute: true` — a plain judgeListing replays the cached verdict
+  // ({replayed: true}) and the diff would always read no-change — then records
+  // the diff vs the flag-time snapshot as calibration evidence.
+  .get("/listing-flags", async (c) => {
+    const audit = requireAuditTier(c);
+    if (audit instanceof Response) return audit;
+    const status = c.req.query("status") ?? "open";
+    if (!["open", "resolved", "dismissed"].includes(status)) {
+      return c.json({ type: "invalid_arguments", message: "status must be open | resolved | dismissed." }, 400);
+    }
+    const flags = await new SqlJudgeRepository(getApiServices().client).listListingFlags({ status });
+    return c.json({ flags }, 200);
+  })
+  .post("/listing-flags/:id/resolve", async (c) => {
+    const audit = requireAuditTier(c);
+    if (audit instanceof Response) return audit;
+    const input = await parseBody(c, resolveFlagSchema);
+    if (input instanceof Response) return input;
+    const services = getApiServices();
+    const judge = new SqlJudgeRepository(services.client);
+    const flag = await judge.getListingFlag(c.req.param("id"));
+    if (!flag) return c.json({ type: "domain", message: "Flag not found." }, 404);
+    if (flag.status !== "open") return c.json({ flag }, 200); // already resolved — idempotent
+    const resolvedAt = new Date().toISOString();
+    if (input.status === "dismissed") {
+      const resolutionJson = { resolvedBy: audit.flaggerId, resolvedAt, ...(input.note ? { note: input.note } : {}) };
+      await judge.resolveListingFlag(flag.id, { status: "dismissed", resolutionJson, resolvedAt });
+      return c.json({ flag: await judge.getListingFlag(flag.id) }, 200);
+    }
+    const listing = await services.supply.getListing(flag.listing_id);
+    if (!listing) return c.json({ type: "domain", message: "Flagged listing no longer exists." }, 404);
+    const judged = await services.judge.judgeListing(listing, { recompute: true });
+    // Mirror the judge-listing command: projection + reject-status write-back
+    // so the listing row reflects the fresh verdict, not just the verdicts table.
+    await services.supply.writeCatalogProjection(listing.id, catalogProjectionFromVerdict({ verdict: judged.verdict, listing }));
+    if (judged.verdict.verdict === "reject") {
+      await services.supply.setListingStatus(listing.id, "REJECTED", { verifiedAt: resolvedAt });
+    }
+    const projRows = await services.client.sql<Array<{ catalog_projection: Record<string, unknown> | null }>>`
+      select catalog_projection from listings where id = ${listing.id} limit 1
+    `;
+    const snapshot = typeof flag.snapshot_json === "string" ? JSON.parse(flag.snapshot_json) : flag.snapshot_json;
+    const resolutionJson = diffFlagResolution({
+      snapshot,
+      newVerdict: { verdict: judged.verdict.verdict, confidence: judged.verdict.confidence, policyVersionId: judged.verdict.policyVersionId },
+      newCatalogProjection: projRows[0]?.catalog_projection ?? null,
+      resolvedBy: audit.flaggerId,
+      ...(input.note ? { note: input.note } : {}),
+      resolvedAt
+    });
+    await judge.resolveListingFlag(flag.id, { status: "resolved", resolutionJson, resolvedAt });
+    return c.json({ flag: await judge.getListingFlag(flag.id), replayed: judged.replayed }, 200);
+  })
   .post("/commands/judge-listing", async (c) => {
     if (!hasScope(c, "judge:write")) return forbidden(c, "judge:write");
     const input = await parseBody(c, judgeListingSchema);
