@@ -17,12 +17,16 @@ type CacheShape = {
   matches: MatchWithContext[];
   notifications: NotificationView[];
   claims: ParticipantClaimView[];
+  /** Warm-paint snapshot of the last browse result — seeds findsFeed$ on cold
+   * start so the feed paints last-known keepers while the refresh is in
+   * flight. Display-only; the server response always overwrites it. */
+  findsFeed: ListingWithPhotos[];
 };
 type CacheKey = keyof CacheShape;
 type EntityMaps = Record<CacheKey, Record<string, unknown>>;
 
 function emptyMaps(): EntityMaps {
-  return { listings: {}, wants: {}, projects: {}, matches: {}, notifications: {}, claims: {} };
+  return { listings: {}, wants: {}, projects: {}, matches: {}, notifications: {}, claims: {}, findsFeed: {} };
 }
 
 export const offlineCache$ = observable<EntityMaps>(emptyMaps());
@@ -79,7 +83,7 @@ export async function hydrateOfflineCache(userId: string): Promise<void> {
     for (const key of Object.keys(offlineCache$.peek()) as CacheKey[]) offlineCache$[key].set({});
   });
 
-  const keys = ["listings", "wants", "projects", "matches", "notifications", "claims"] as const;
+  const keys = ["listings", "wants", "projects", "matches", "notifications", "claims", "findsFeed"] as const;
   const rows = await Promise.all(keys.map(async (key) => [key, await readPersistedDataset(key, userId)] as const));
   if (hydrateGeneration !== generation || activeUserId !== userId) return;
   batch(() => {

@@ -1,4 +1,5 @@
 import { batch, observable, observe } from "@legendapp/state";
+import { readCache, writeCache } from "./app-cache";
 import { browseListings, type BrowseFilters, type FeedShelf, type ListingWithPhotos } from "./api";
 import { primeListingForDetail } from "./listing-handoff";
 import { readFeedStrictness, writeFeedStrictness, type FeedStrictness } from "./strictness-store";
@@ -37,6 +38,7 @@ export const findsFeed$ = observable({
    * touches physics_jsonb — persisted silently to device KV instead. */
   strictness: readFeedStrictness() as FeedStrictness,
   loading: true,
+  refreshing: false,
   error: undefined as string | undefined
 });
 
@@ -104,6 +106,12 @@ function activeFilters(): BrowseFilters {
 
 export async function refreshFinds(search?: string, options?: { stage?: boolean }): Promise<void> {
   findsFeed$.error.set(undefined);
+  // Warm paint — the persisted snapshot of the last browse result renders
+  // instantly on cold start; the fetch below always overwrites it.
+  if (findsFeed$.listings.peek().length === 0) {
+    const warm = readCache("findsFeed");
+    if (warm !== undefined && warm.length > 0) findsFeed$.listings.set(warm);
+  }
   try {
     const { lens } = findsFeed$.peek();
     // Free-text search stays on the raw endpoint; the faceted browse path is
@@ -129,11 +137,16 @@ export async function refreshFinds(search?: string, options?: { stage?: boolean 
         findsFeed$.pending.set([]);
       }
       findsFeed$.loading.set(false);
+      findsFeed$.refreshing.set(false);
+      // The warm-paint snapshot holds the last canonical browse result only —
+      // a text-search subset is a session view, not last-known feed state.
+      if (!search) writeCache("findsFeed", next);
     });
   } catch (cause) {
     batch(() => {
       findsFeed$.error.set(cause instanceof Error ? cause.message : "Could not load finds.");
       findsFeed$.loading.set(false);
+      findsFeed$.refreshing.set(false);
     });
   }
 }

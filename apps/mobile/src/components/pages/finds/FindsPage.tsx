@@ -124,6 +124,9 @@ function FeedChrome({ onApplyPending }: { onApplyPending: () => void }) {
   const maxDistanceKm = useValue(findsFeed$.maxDistanceKm);
   const isLoading = useValue(findsFeed$.loading);
   const error = useValue(findsFeed$.error);
+  // Warm-painted rows mean a failed refresh is quiet staleness, not error
+  // theater — the banner and spinner only appear when nothing can render.
+  const hasListings = useValue(findsFeed$.listings).length > 0;
   const strictness = useValue(findsFeed$.strictness);
   // On the shelves layout the counter covers shelf items + chronicle, not
   // the chronicle alone — "N verified keepers" must mean the whole page.
@@ -182,8 +185,8 @@ function FeedChrome({ onApplyPending }: { onApplyPending: () => void }) {
             : `${count} verified keeper${count === 1 ? "" : "s"} at ${STRICTNESS_TIERS[strictness].name}`}
       </Text>
 
-      {error ? <ErrorText>{error}</ErrorText> : null}
-      {isLoading ? <ActivityIndicator color={colorTokens.freeGreen} /> : null}
+      {error && !hasListings ? <ErrorText>{error}</ErrorText> : null}
+      {isLoading && !hasListings ? <ActivityIndicator color={colorTokens.freeGreen} /> : null}
 
       {/* The pill anchors to the docked rail itself (sticky containers are
           elevated and unclipped), so it hangs just under the rail whether
@@ -256,6 +259,8 @@ export default function FindsPage() {
   const shelves = useValue(filteredShelves);
   const unfilteredCount = useValue(findsFeed$.listings).length;
   const loading = useValue(findsFeed$.loading);
+  const refreshing = useValue(findsFeed$.refreshing);
+  const fetchError = useValue(findsFeed$.error);
   // Cards that left the feed (junked / reasoned pass) sit in the trash hold
   // for a few seconds — the pill is their receipt + undo, kept out of the
   // list so no in-list row fights the collapse for the slot.
@@ -314,7 +319,7 @@ export default function FindsPage() {
   }), []);
 
   const refresh = () => {
-    findsFeed$.loading.set(true);
+    findsFeed$.refreshing.set(true);
     void refreshFinds(query || undefined);
   };
 
@@ -444,9 +449,9 @@ export default function FindsPage() {
           contentInsetAdjustmentBehavior="automatic"
           contentContainerStyle={styles.listContent}
           ItemSeparatorComponent={({ leadingItem }) => (typeof leadingItem === "string" ? null : <View style={styles.separator} />)}
-          refreshControl={<RefreshControl refreshing={loading} onRefresh={refresh} tintColor={colorTokens.freeGreen} />}
+          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={colorTokens.freeGreen} />}
           ListFooterComponent={
-            !loading && listings.length === 0 && shelves.length === 0 ? (
+            !loading && !fetchError && listings.length === 0 && shelves.length === 0 ? (
               unfilteredCount > 0 ? (
                 <NativeEmptyState
                   title="Nothing that strict right now."
