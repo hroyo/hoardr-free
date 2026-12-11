@@ -91,10 +91,10 @@ Listing (text + up to 4 prepared JPEGs)
 ## 6. Execution Order
 
 1. **Surgical fixes** — **all landed 2026-12-10.** 256px→280 floors reconciled (C row 1); per-question refusal recovery + integrity-refusal hold gate (D); physical spine moved into the image slice (A, per the routing decision); contrastive criteria + taxonomy subtrees (§3.3); raw distributions persisted to `typedAnswersJson.jevRaw` (§3.5); wanted regex widened (§3.7); picked-probability gating + text condition gate (§3.2). Committed alongside the already-landed parallel batteries, beam header, condition gate, evidenceP, and encoding constraints. ~~**Deploy still pending** — `api.dev.hoardr.free` runs pre-surgical code.~~ **Deployed** — hosted dev runs `0a7fe4f` (2026-12-15), well past the surgical commits.
-2. **Stage 1A + 1.5:** cheap vision perception pass + JEV claim-verifier nouls.
-3. **Countable taste spine:** `aestheticStyle`, `craftTier`, `colorPalette`, `surfaceFinish`, `silhouette`, `visualWeight`, `roomContext`, `handoffSetting`, `setupAndHiddenCost`, `environmentExposure`, `disassembles`, `take_all_required`, `photos_contradict_text`, `is_stock_photo` — with visual exemplar criteria where it matters (field spec: `LEGACY_AUDIT.md` §I1).
-4. **Stage 2:** 3-band noul routing; `needs_review` → real LLM escalation resolving only escalated fields; `unknownsToAskGiver[]` output.
-5. **Close the loop:** feed taste spine + probabilities into `taste-ledger.ts`, `worth.ts`, `FulfillmentPort`, mobile/chat UI.
+2. **Stage 1A + 1.5:** cheap vision perception pass + JEV claim-verifier nouls. **Landed 2026-12-10** (producer pass + cascade A rungs 0–2, `TASTE_MATCH_ENGINE` §8).
+3. **Countable taste spine:** `aestheticStyle`, `craftTier`, `colorPalette`, `surfaceFinish`, `silhouette`, `visualWeight`, `roomContext`, `handoffSetting`, `setupAndHiddenCost`, `environmentExposure`, `disassembles`, `take_all_required`, `photos_contradict_text`, `is_stock_photo` — with visual exemplar criteria where it matters (field spec: `docs/archive/LEGACY_AUDIT.md` §I1). **Landed 2026-12-10** as `TIER1_JEV_TASTE_QUESTIONS` (12 dims; `stock_photo_only`/`photo_retail_capture` added 2026-12-15 covering `is_stock_photo`). Contract PR to promote dims remains open.
+4. **Stage 2:** 3-band noul routing; `needs_review` → real LLM escalation resolving only escalated fields; `unknownsToAskGiver[]` output. **Pull-escalation half landed** — `POST /listings/:id/dig-deeper` with G9 priors; push-escalation (auto 3-band routing) still open.
+5. **Close the loop:** feed taste spine + probabilities into `taste-ledger.ts`, `worth.ts`, `FulfillmentPort`, mobile/chat UI. **Partially landed** — feed interactions fold into the ledger (2026-12-15); `worth.ts`/`FulfillmentPort` consumption remains.
 
 ---
 

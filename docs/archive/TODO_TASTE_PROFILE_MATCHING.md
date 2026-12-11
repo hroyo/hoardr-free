@@ -61,8 +61,8 @@
 - `docs/TASTE_MATCH_ENGINE.md` — 6-engine system map, first-principles taste ledger, Closed Spine + Open Descriptors, TypeSafe/Jev cookbook boundaries, and Agent Harness reranker design
 - `docs/FULFILLMENT_ENGINE.md` — separated fulfillment engine: `FulfillmentPort`, self-pickup, giver delivery, third-party services/at-home handyman, direction-aware PII disclosure, and fake-delivery anti-scam rules
 - `plans/18-taste-profile-match-engine.md` — MVP execution spec for taste profile, countable ledger, `FulfillmentPort` stub, and Agent Harness tools
-- `plans/13-judge-catalog-machinery.md` — judge machinery & catalog projection
-- `plans/14-deterministic-write-pass.md` — deterministic write-pass & `listingState`
+- `plans/archive/13-judge-catalog-machinery.md` — judge machinery & catalog projection
+- `plans/archive/14-deterministic-write-pass.md` — deterministic write-pass & `listingState`
 - `plans/15-hoardr-listing-document.md` — canonical listing document & two producers
 - `plans/16-judge-confidence-honesty.md` — live calibration & drift measurement
-- `plans/17-jev-renderer.md` — Jev Tier-1 renderer & cookbook-aligned boundaries
+- `plans/archive/17-jev-renderer.md` — Jev Tier-1 renderer & cookbook-aligned boundaries

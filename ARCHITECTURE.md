@@ -89,13 +89,17 @@ hoardr/
 │   ├── core/                    # Modular monolith (enforced folder isolation):
 │   │   ├── domains/             #   1 folder = 1 writer slice (NO cross-domain imports):
 │   │   │   ├── identity/        #     users, agents, delegations, OAuth clients, keys, scopes, trust tiers
-│   │   │   ├── supply/          #     sources, raw_captures, listing_clusters, listings (price/qty-ready)
-│   │   │   ├── judge/           #     policy_versions, verdicts (intrinsic value), judge_receipts
+│   │   │   ├── supply/          #     sources, raw_captures, listing_clusters, listings (price/qty-ready),
+│   │   │   │                    #     listing_drafts (photo→listing pipeline)
+│   │   │   ├── judge/           #     policy_versions, verdicts (intrinsic value), judge_receipts,
+│   │   │   │                    #     listing_flags (audit-flag review queue)
 │   │   │   ├── demand/          #     wants (resting mandates), taste_profiles, matches
+│   │   │   ├── feed/            #     user_listing_state (browse sensor: milestones + serving context)
 │   │   │   ├── transactions/    #     settlements, claims (leases), redemptions, typed exchange threads,
 │   │   │   │                    #     campaigns, budget_pools, metering charges
-│   │   │   ├── ledger/          #     outbox_events, command_receipts, trajectories, outcomes, why_memory
-│   │   │   └── gtm/             #     city_zones, waitlists, leads, outreach_runs
+│   │   │   └── ledger/          #     outbox_events, command_receipts, trajectories, outcomes, why_memory
+│   │                            #   (conversation tables are written by apps/api/src/agent-chat directly;
+│   │                            #    gtm/ is a planned slice — schema/gtm.ts is an empty placeholder)
 │   │   ├── read-models/         #   Read-only cross-domain queries (PostGIS + pgvector match,
 │   │   │                        #     SEO city heatmaps, user hoard view) — zero writes
 │   │   └── ports/               #   Thin swappable vendor adapters:
@@ -236,13 +240,14 @@ One domain owns writes to each table. Cross-domain reads live in `packages/core/
 | Domain | Owned write tables | Primary state machine |
 |---|---|---|
 | `identity` | `users`, `agents`, `delegations`, `oauth_clients`, `api_keys`, `trust_tiers` | `ACTIVE → REVOKED \| EXPIRED` |
-| `supply` | `sources`, `raw_captures`, `listing_clusters`, `listings` *(includes `pricing_mode`, `ask_price_cents`, `quantity_total`, `quantity_remaining`, `owner_user_id`, plus the judge-owned catalog write-back columns `canonical_category`, `subcategory`, `attrs`, and `catalog_projection`)* | `INGESTED → PREFILTERED_OUT \| JUDGING → ACTIVE \| REJECTED → STALE \| GONE \| CLAIMED \| EXPIRED` |
-| `judge` | `policy_versions` *(config plus immutable golden/shadow evidence in `metrics_json`)*, `verdicts` *(intrinsic `fair_value_low/high_cents`, `condition_grade`, `structured_attributes_json` including catalog extraction)*, `judge_receipts` | Policy: `DRAFT → EVALUATING → PROMOTED \| REJECTED \| ROLLED_BACK` |
+| `supply` | `sources`, `raw_captures`, `listing_clusters`, `listings` *(includes `pricing_mode`, `ask_price_cents`, `quantity_total`, `quantity_remaining`, `owner_user_id`, plus the judge-owned catalog write-back columns `canonical_category`, `subcategory`, `attrs`, and `catalog_projection`)*, `listing_drafts` | `INGESTED → PREFILTERED_OUT \| JUDGING → ACTIVE \| REJECTED → STALE \| GONE \| CLAIMED \| EXPIRED` |
+| `judge` | `policy_versions` *(config plus immutable golden/shadow evidence in `metrics_json`)*, `verdicts` *(intrinsic `fair_value_low/high_cents`, `condition_grade`, `structured_attributes_json` including catalog extraction)*, `judge_receipts`, `listing_flags` *(audit snapshot + resolution diff)* | Policy: `DRAFT → EVALUATING → PROMOTED \| REJECTED \| ROLLED_BACK` · Flag: `open → resolved \| dismissed` |
 | `demand` | `wants` *(includes `max_price_cents`, `mandate_json`, `bundle_id`)*, `taste_profiles`, `matches` | Want: `ACTIVE → PAUSED \| FILLED \| WITHDRAWN` · Match: `CANDIDATE → REVALIDATING → ALERTED \| DROPPED_STALE → CLAIM_PENDING \| PASSED \| EXPIRED` |
+| `feed` | `user_listing_state` *(see→open→save→pass→claim milestones + serving context)* | Cumulative milestone flags; `suppressed_at` reserved for junk suppression |
 | `conversation` | `agent_threads`, `agent_messages` | User-owned durable chat history; append-only messages with idempotent client-message identity and server attempt ids |
 | `transactions` | `settlements`, `claims` *(includes `settlement_id`, `lease_expires_at`)*, `redemptions`, `contact_threads`, `contact_messages` *(typed turns)*, `campaigns`, `budget_pools`, `charges` *(metering kept separate from future commerce escrow)* | Claim: `PROPOSED → AWAITING_APPROVAL → RESERVED → CONTACTING → FULFILLED \| RELEASED \| FAILED \| DISPUTED` |
 | `ledger` | `outbox_events`, `command_receipts`, `trajectories`, `outcome_events`, `why_memory` | Append-only (outbox: `PENDING → PUBLISHED → DEAD_LETTER`) |
-| `gtm` | `city_zones`, `waitlist_entries`, `leads`, `outreach_runs` | Zone: `SEEDING → THRESHOLD_MET → ACTIVE → PAUSED` |
+| `gtm` | *planned, not built* — `schema/gtm.ts` is an empty placeholder; `city_zones`/`waitlist_entries`/`leads`/`outreach_runs` are the spec'd tables | Zone: `SEEDING → THRESHOLD_MET → ACTIVE → PAUSED` (spec) |
 
 ```mermaid
 stateDiagram-v2

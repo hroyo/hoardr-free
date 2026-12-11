@@ -28,16 +28,11 @@ Forward:   11-mobile-native-app.md — ACTIVE forward plan: auth hardening colla
           journal written in-transaction at every pipeline stage, cursor feed
           endpoint, replay fixture instrument. Backend only, zero mobile overlap.
 
-           13-judge-catalog-machinery.md — COMPLETE, merged to main, and deployed
-          in dev at f11ae67: policy lifecycle machinery (data-driven resolution,
-          promotion CLI, async shadow evaluation, drift backcheck, corpus growth)
-          plus the catalog substrate (taxonomy, five-dimension extraction,
-          queryable projections) shipped as the machinery's first policy evolution.
-
-           14-deterministic-write-pass.md — LANDED: listing-state write-pass
-          shipped (buildListingState / listingStateForPrompt, plan-14 doc);
-          the three-sink fact routing is live and feeds the Jev renderer
-          as `state` verbatim — the producer→verifier hand-off exists.
+           13, 14, 17, 19, 20 — LANDED & ARCHIVED (2026-12-15): see
+          archive/README.md post-wave-3 disposition table. Fully consumed:
+          judge machinery + catalog substrate (13), deterministic write-pass
+          (14), Jev sole renderer (17), mobile tabs/scout (19), thonk tree
+          structure (20). Remaining work lives in docs/TASTE_MATCH_ENGINE.md §8.
 
            15-hoardr-listing-document.md — DRAFT: the canonical listing
           document — one contract produced by external parsers (scraped,
@@ -57,17 +52,6 @@ Forward:   11-mobile-native-app.md — ACTIVE forward plan: auth hardening colla
           chat battery's written confidence. Tracked in
           docs/TASTE_MATCH_ENGINE.md §8.
 
-           17-jev-renderer.md — LANDED, diverged by human decision:
-          JevJudgeModelPort is the ONLY Tier-1 renderer (the Gemini chat
-          battery was ripped out, not shadow-promoted through the plan-13
-          lifecycle). Hierarchical itemType, noul signal vocabulary, and
-          composite measured confidence shipped as designed. Superseded:
-          the `renderer` policy-field adoption path (renderer is now
-          unconditional) and the TypedJudgeAnswers-v2 distribution contract
-          (mapped-boolean bridge in place instead). Remaining work — image
-          slice, closed-spine taste questions, producer descriptors —
-          tracked in docs/TASTE_MATCH_ENGINE.md §8.
-
            18-taste-profile-match-engine.md — MVP SPINE LANDED (2026-12-08):
           persisted account-scoped taste_profiles (Physics + Countable Taste
           Ledger + Constitution), pile-signal flush + reasoned-pass routing,
@@ -78,15 +62,7 @@ Forward:   11-mobile-native-app.md — ACTIVE forward plan: auth hardening colla
           get/update_taste_profile, record_match_feedback) in /chat + MCP.
           Evidence: M-e3 facet ablation +3.1pt precision, M-e4 embedding-text
           ablation negative result. Remaining: M-e5 curation eval, M-e6
-          north-star. Resolves TODO_TASTE_PROFILE_MATCHING.md.
-
-           19-mobile-tabs-projects-scout.md — LANDED: mobile 4-tab
-          rethink (Finds + docked Scout/Give, Projects via want_bundles,
-          unified Inbox Pickups|Alerts, native Settings for Taste/Physics +
-          Agent keys + Account) — the tab structure, Scout/OpenUI intake,
-          photo-to-draft (`draft-listing-from-photos`), and taste-profile
-          endpoints (GET/PATCH `/taste-profile`) are all live. JS-only on
-          mobile (zero new native modules) held as designed.
+          north-star. Resolves docs/archive/TODO_TASTE_PROFILE_MATCHING.md.
 
            21-serendipity-feed.md — LANDED (2026-12-15): the Finds homepage
           workstream — `domains/feed` personal ranking over `user_listing_state`
@@ -105,13 +81,6 @@ Forward:   11-mobile-native-app.md — ACTIVE forward plan: auth hardening colla
           labeled calibration evidence for the §8 floor. Live-verified on
           dev (flag→queue→resolve-diff); `scripts/lane/flag-queue.ts` is the
           headless-consumer handle. Owned by TASTE_MATCH_ENGINE §8.
-
-           20-mobile-thonk-structure.md — LANDED (2026-12-09): apps/mobile-only
-          structural refactor to the thonk convention — src/app routes become
-          one-line pointers to components/pages/*Page.tsx, flat components/
-          rehomes into pages/ui/layout/<feature> layers with PascalCase names,
-          platform divergence via .ios/.android/.web extension variants only
-          (Platform.OS stays at zero). Zero behavior change; lib/ stays flat.
 ```
 
 Historical wave ordering (0→1→2) is preserved in `archive/`. Do not reopen archived Wave 2 master-saga/migration items unless a human explicitly starts a new wave.

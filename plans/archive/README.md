@@ -17,6 +17,16 @@ historical spec value — git history plus these files. Active forward plans liv
 | 07-web-gtm | Complete | Marketing surfaces live including /agents; marketing iteration is continuous maintainer work, not plan scope. |
 | 08-integration-e2e | CLOSED — never ran as written | Full absorption ledger at the top of `10-agent-harness-wave.md`: workflow orchestration absorbed reshaped, suite tasks 1–3 became MCP verification, 4–5 deferred with billing, unified-migration artifact obsolete, Sandbox harness dropped. |
 
+## Disposition table — post-wave-3 plans archived 2026-12-15
+
+| Plan | State at archive | Leftovers and their disposition |
+|---|---|---|
+| 13-judge-catalog-machinery | Complete, merged, dev-deployed | Judge governance/tooling continues in `docs/TASTE_MATCH_ENGINE.md` §8 live queue. |
+| 14-deterministic-write-pass | Landed | `buildListingState`/`listingStateForPrompt` live in `domains/judge/listing-state.ts`. |
+| 17-jev-renderer | Landed, diverged by human decision | Sole Tier-1 renderer shipped; superseded the `renderer` policy-field path + TypedJudgeAnswers v2. Remaining items live in §8. |
+| 19-mobile-tabs-projects-scout | Landed | 4-tab structure, Scout/OpenUI intake, photo-to-draft, taste-profile endpoints all live. |
+| 20-mobile-thonk-structure | Landed | Route-pointer + `components/pages/` convention is the live mobile structure — still the reference for how the tree is organized. |
+
 ## Reading these files
 
 They describe the system as PLANNED, not as built. For as-built truth: `DECISIONS.md`,

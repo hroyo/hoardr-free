@@ -215,7 +215,7 @@ Rules that keep it evolvable:
 | 2026-12-10 | **`eye`/`eye.slash` steering pair, never thumbs** | thumbs judge the item (quality is the judge's job); the pair steers the stream — glyph says what the gesture does |
 | 2026-12-10 | **Decay is default forgetting; wipe is voluntary prestige** | Rust analogue: base decay erodes stale taste continuously; a hard reset is a user-chosen new chapter, never scheduled |
 | 2026-12-10 | **Companion-object gate shipped as raw nouls** | `dependency` namespace persists probabilities; the 0.7/0.3 veto band is consumer-side policy, not a write-time threshold |
-| 2026-12-10 | **Algorithm audit adopted (12/14)** | `SERENDIPITY_FEED_ALGORITHM_AUDIT.md` reviewed and folded in: milestone state > enum, exposure denominators vs self-fulfilling taps, memory-class decay (declared never decays, read-time compute), silent pass ≠ taste signal, probabilistic `owns` tiers, no cliff edges, control-slice wildcards, human-legible `appliedFolds` |
+| 2026-12-10 | **Algorithm audit adopted (12/14)** | `archive/SERENDIPITY_FEED_ALGORITHM_AUDIT.md` reviewed and folded in: milestone state > enum, exposure denominators vs self-fulfilling taps, memory-class decay (declared never decays, read-time compute), silent pass ≠ taste signal, probabilistic `owns` tiers, no cliff edges, control-slice wildcards, human-legible `appliedFolds` |
 | 2026-12-10 | **Audit qualified (2/14)** | full conditional-chain scoring and pairwise comparative learning deferred — P(open) error propagation and co-visibility instrumentation aren't earned yet |
 
 ---

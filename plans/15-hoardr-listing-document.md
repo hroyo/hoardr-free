@@ -1,7 +1,7 @@
 # Plan 15 — The Hoardr listing document: one contract, two producers
 
 **Status:** DRAFT — the design contract for the curation substrate. Most consequential document in the system; think before implementing.
-**Single source of truth:** this file specifies the canonical listing document — the shape every listing takes before judgment, regardless of where it came from. Where silent, `ARCHITECTURE.md`, `DECISIONS.md`, and `plans/14-deterministic-write-pass.md` (extraction implementation) govern.
+**Single source of truth:** this file specifies the canonical listing document — the shape every listing takes before judgment, regardless of where it came from. Where silent, `ARCHITECTURE.md`, `DECISIONS.md`, and `plans/archive/14-deterministic-write-pass.md` (extraction implementation) govern.
 **Ownership:** `packages/core/src/domains/judge/listing-document.ts` (new — the contract), `service.ts`, `judge-model-port.ts`, `packages/core/src/domains/supply/` (external parsers), future `apps/*/listing-form` (first-party producer).
 **Read-only references:** TypeSafe docs — `concepts/state`, `concepts/how-to-build-with-system-one`, `patterns/*`; plan 14 §4 for the current `listingState` sketch.
 
