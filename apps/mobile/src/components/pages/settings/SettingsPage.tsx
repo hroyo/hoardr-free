@@ -167,7 +167,7 @@ export default function SettingsPage() {
               </View>
             </View>
             <Text style={[styles.monoHint, { color: colorTokens.inkMuted }]}>
-              Scout never surfaces finds your physics rule out. Tell it in chat and the same dials move.
+              Hoardr never surfaces finds your physics rule out. Tell it in chat and the same dials move.
             </Text>
           </View>
         </KeeperCard>

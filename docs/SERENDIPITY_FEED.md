@@ -93,7 +93,7 @@ cleanability:wipe_or_dishwasher    style:antique_ornate −5
 | pass `bad_condition` | `conditionBias` +0.05 |
 | pass `already_have` | `sat` counter on category — suppression without taste penalty |
 | want declared | +2 on `canonical_category` |
-| agent/Scout edit | writes `physicsJson` / `constitutionJson` with an auditable signal |
+| agent/Hoardr edit | writes `physicsJson` / `constitutionJson` with an auditable signal |
 
 Feed-browse additions (Slice 2, pending):
 
@@ -109,7 +109,7 @@ Feed-browse additions (Slice 2, pending):
 **Assumptions baked into this model (know them before trusting it):**
 
 1. A tap credits every facet — patterns are truth, single acts are ambiguous.
-2. Tags are independent — "mid-century *in walnut*" combinations are invisible to per-tag counters (Scout/constitution covers this).
+2. Tags are independent — "mid-century *in walnut*" combinations are invisible to per-tag counters (Hoardr/constitution covers this).
 3. Skips mean nothing — the profile is positive-biased; reasoned passes are the strongest signal.
 4. Pass reasons are honest — misrouted reasons poison the wrong bucket.
 5. The model's vocabulary ≈ the user's — bad Curator tagging corrupts the shared key.
@@ -154,7 +154,7 @@ Key properties:
 
 ## 5. What the feed learns — and what it can't yet
 
-**Live today:** `applyPileSignal` (pile taps), `applyMatchOutcome` (reason-routed passes, want-matches only), `applyAgentEdit` (Scout/human corrections), `taste_profiles` storage, PostGIS distance, 4 desire lenses — **plus the feed sensor (landed 2026-12-15):** `user_listing_state` milestones + serving context, `/v1/feed/commands/{seen,interact,undo}`, wired reaction buttons with deferred silent pass + reason chips + claim fold, the real `for_you` ranker (`for_you-2026-12-15.v1`), desire dims in `countableTags` (craftTier/aestheticStyles/vibeTags), verified `requires`/`requiresContext` with `lacks`/`owns` physics folds, and the 5-shelf browse layout live on hosted dev.
+**Live today:** `applyPileSignal` (pile taps), `applyMatchOutcome` (reason-routed passes, want-matches only), `applyAgentEdit` (Hoardr/human corrections), `taste_profiles` storage, PostGIS distance, 4 desire lenses — **plus the feed sensor (landed 2026-12-15):** `user_listing_state` milestones + serving context, `/v1/feed/commands/{seen,interact,undo}`, wired reaction buttons with deferred silent pass + reason chips + claim fold, the real `for_you` ranker (`for_you-2026-12-15.v1`), desire dims in `countableTags` (craftTier/aestheticStyles/vibeTags), verified `requires`/`requiresContext` with `lacks`/`owns` physics folds, and the 5-shelf browse layout live on hosted dev.
 
 **Known gaps (implementation, not decisions):**
 

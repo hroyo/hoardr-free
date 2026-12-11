@@ -28,7 +28,7 @@ const allowMarker = "tokens:allow";
 // not product UI tokens. Keep this exemption caged to the machine directory and
 // its full-page collage stylesheet; page chrome, forms, copy, and product screens
 // still use brand tokens.
-// The OpenUI chat kit (model-composed cards for Scout) carries a deliberately
+// The OpenUI chat kit (model-composed cards for Hoardr) carries a deliberately
 // denser micro type/radius band (10–15px, radii 5/10/12) that has no stops in
 // typeScaleTokens/radiusTokens — exempted pending a design-system pass on that
 // scale rather than fake-mapped to wrong-sized tokens.

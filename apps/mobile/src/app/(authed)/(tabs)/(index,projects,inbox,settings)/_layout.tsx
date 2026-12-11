@@ -78,7 +78,7 @@ export default function SharedTabStackLayout({ segment }: { segment: string }) {
           headerLargeTitleEnabled: false
         }}
       />
-      <Stack.Screen name="scout" options={{ title: "Scout", headerLargeTitleEnabled: false }} />
+      <Stack.Screen name="hoardr" options={{ title: "Hoardr", headerLargeTitleEnabled: false }} />
       <Stack.Screen name="exchange/[claimId]" options={{ title: "Pickup", headerLargeTitleEnabled: false }} />
       <Stack.Screen
         name="give"

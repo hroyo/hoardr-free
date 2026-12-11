@@ -14,6 +14,7 @@ import { authCredentialHeaders } from "@/lib/auth-credentials";
 import type { AgentChatMatchCard, AgentChatStreamEvent } from "@/lib/chat-contract";
 import { agentChatApiBaseUrl } from "@/lib/chat-config";
 import { streamAgentChat } from "@/lib/chat-stream";
+import { AgentChatRequestError } from "@/lib/chat-stream-core";
 import { hoardrChatLibrary } from "@/lib/openui/library";
 
 type ChatMessageView = {
@@ -117,7 +118,7 @@ function ChatMatchCardView({ card, onOpen }: { card: AgentChatMatchCard; onOpen:
   );
 }
 
-export default function ScoutPage() {
+export default function HoardrPage() {
   const router = useRouter();
   const navigation = useNavigation();
   const insets = useSafeAreaInsets();
@@ -139,7 +140,7 @@ export default function ScoutPage() {
 
   useEffect(() => {
     navigation.setOptions({
-      title: params.title ?? (intake ? "New project" : threadKind === "give" ? "Scout · Give" : "Scout")
+      title: params.title ?? (intake ? "New project" : threadKind === "give" ? "Hoardr · Give" : "Hoardr")
     });
   }, [intake, navigation, params.title, threadKind]);
 
@@ -247,20 +248,42 @@ export default function ScoutPage() {
       { id: assistantLocalId, role: "assistant", content: "", matches: [], pending: true, status: "Thinking…" }
     ]);
 
+    let sendThreadId = threadId;
+    let restartedOnDeadRun = false;
     try {
-      await streamAgentChat({
-        apiBaseUrl: agentChatApiBaseUrl(),
-        credentialHeaders: await authCredentialHeaders(),
-        signal: controller.signal,
-        request: {
-          ...(threadId ? { threadId } : {}),
-          clientMessageId,
-          message: text,
-          ...(threadId ? {} : { kind: threadKind, ...(bundleId ? { bundleId } : {}) }),
-          context: { surface: intake ? "mobile_project_intake" : "mobile_chat" }
-        },
-        onEvent: (event) => handleStreamEvent(assistantLocalId, event)
-      });
+      for (; ;) {
+        try {
+          await streamAgentChat({
+            apiBaseUrl: agentChatApiBaseUrl(),
+            credentialHeaders: await authCredentialHeaders(),
+            signal: controller.signal,
+            request: {
+              ...(sendThreadId ? { threadId: sendThreadId } : {}),
+              clientMessageId,
+              message: text,
+              ...(sendThreadId ? {} : { kind: threadKind, ...(bundleId ? { bundleId } : {}) }),
+              context: { surface: intake ? "mobile_project_intake" : "mobile_chat" }
+            },
+            onEvent: (event) => handleStreamEvent(assistantLocalId, event)
+          });
+          break;
+        } catch (cause) {
+          // A dead durable run (turn cap or idle expiry) must not dead-end the
+          // composer: re-admit the same text once as a fresh thread.
+          if (
+            sendThreadId && !restartedOnDeadRun
+            && cause instanceof AgentChatRequestError
+            && cause.code === "agent_chat_run_unavailable"
+          ) {
+            restartedOnDeadRun = true;
+            sendThreadId = undefined;
+            if (mountedRef.current) setThreadId(undefined);
+            patchAssistant(assistantLocalId, (m) => ({ ...m, status: "Starting a fresh thread…" }));
+            continue;
+          }
+          throw cause;
+        }
+      }
       patchAssistant(assistantLocalId, (message) => ({ ...message, pending: false, status: undefined }));
     } catch (cause) {
       const message = cause instanceof Error ? cause.message : "The agent reply could not be loaded. Try again.";
@@ -503,7 +526,7 @@ export default function ScoutPage() {
               {streaming ? (
                 <ActivityIndicator color={colorTokens.inkInverse} size="small" />
               ) : (
-                <Text style={[styles.sendGlyph, { color: canSend ? "#FFFFFF" : colorTokens.inkMuted }]}>↑</Text>
+                <Text style={[styles.sendGlyph, { color: canSend ? "#FFFFFF" /* tokens:allow — glyph on brandBlue; no on-brand token stop */ : colorTokens.inkMuted }]}>↑</Text>
               )}
             </Pressable>
           </View>
@@ -616,7 +639,7 @@ const styles = StyleSheet.create({
   userBubble: {
     alignSelf: "flex-end",
     maxWidth: "82%",
-    borderRadius: 20,
+    borderRadius: 20, // tokens:allow — bespoke chat-bubble corner; chip(999) would capsule it
     borderBottomRightRadius: 6,
     paddingHorizontal: 14,
     paddingVertical: 10,
@@ -633,7 +656,7 @@ const styles = StyleSheet.create({
   composerInput: {
     flex: 1,
     borderWidth: 1,
-    borderRadius: 22,
+    borderRadius: 22, // tokens:allow — variable-height input; chip(999) capsules a multiline field
     paddingHorizontal: 14,
     paddingVertical: 10,
     fontSize: typeScaleTokens.body.size,
@@ -645,11 +668,11 @@ const styles = StyleSheet.create({
   sendButton: {
     width: 44,
     height: 44,
-    borderRadius: 22,
+    borderRadius: radiusTokens.chip,
     alignItems: "center",
     justifyContent: "center"
   },
-  sendGlyph: { fontSize: 18, fontWeight: "800" },
+  sendGlyph: { fontSize: 18 /* tokens:allow — arrow glyph sizing, not type-scale text */, fontWeight: "800" },
   composerHint: {
     fontSize: typeScaleTokens.caption.size,
     lineHeight: typeScaleTokens.caption.lineHeight,

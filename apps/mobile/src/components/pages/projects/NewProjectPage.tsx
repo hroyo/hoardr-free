@@ -100,7 +100,7 @@ function TierPicker({ tier, onChange }: { tier: Tier; onChange: (next: Tier) => 
  * templates seed an editable blueprint: project name, a checklist of standing
  * wants, a shared pickup area, and a strictness tier. "Start hunting" creates
  * the bundle and every checked want in one shot, then drops the human into
- * the workspace where Scout keeps steering. */
+ * the workspace where Hoardr keeps steering. */
 export default function NewProjectPage() {
   const colorTokens = useColorTokens();
   const router = useRouter();
@@ -203,7 +203,7 @@ export default function NewProjectPage() {
       >
         <ScreenIntro
           title="What are you putting together?"
-          body="One brief becomes a checklist of standing wants that share your area, your carry physics, and your bar for quality. Scout keeps hunting until every line is found."
+          body="One brief becomes a checklist of standing wants that share your area, your carry physics, and your bar for quality. Hoardr keeps hunting until every line is found."
         />
 
         <View style={styles.templateRow}>
@@ -330,7 +330,7 @@ export default function NewProjectPage() {
         />
 
         <Pressable
-          onPress={() => router.push({ pathname: "/scout", params: { surface: "project_intake", ...(brief.trim() ? { prefill: brief.trim() } : {}) } })}
+          onPress={() => router.push({ pathname: "/hoardr", params: { surface: "project_intake", ...(brief.trim() ? { prefill: brief.trim() } : {}) } })}
           accessibilityRole="button"
           accessibilityLabel="Describe the project in chat instead"
           style={styles.chatLink}
@@ -389,12 +389,12 @@ const styles = StyleSheet.create({
   checkbox: {
     width: 26,
     height: 26,
-    borderRadius: 7,
+    borderRadius: 7, // tokens:allow — bespoke checkbox corner; no 7px stop in radiusTokens
     borderWidth: 1.5,
     alignItems: "center",
     justifyContent: "center"
   },
-  checkmark: { fontSize: 14, fontWeight: "800" },
+  checkmark: { fontSize: 14 /* tokens:allow — glyph sizing, not type-scale text */, fontWeight: "800" },
   itemInput: {
     flex: 1,
     borderWidth: 1,

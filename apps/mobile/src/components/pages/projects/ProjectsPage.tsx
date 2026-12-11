@@ -109,7 +109,7 @@ function StandaloneWantRow({ want, onStatus }: { want: Want; onStatus: (wantId: 
 /** Tab 2 — Projects. Free-stuff demand happens in life chapters, not isolated
  * searches: furnishing a studio, prepping for a baby, setting up a workshop.
  * Each project is a bundle of standing wants sharing one brief — area, carry
- * physics, strictness — with a durable Scout thread steering the whole hunt.
+ * physics, strictness — with a durable Hoardr thread steering the whole hunt.
  * Standalone wants declared in chat sit below as one-offs. Reads the
  * offlineCache$ branches hydrated before the authed shell renders — last-known
  * projects paint on the first frame and focus revalidates silently, so the
@@ -148,7 +148,7 @@ export default function ProjectsPage() {
 
   const startProject = (prompt?: string) => {
     router.push({
-      pathname: "/scout",
+      pathname: "/hoardr",
       params: { surface: "project_intake", ...(prompt ? { prefill: prompt } : {}) }
     });
   };
@@ -181,7 +181,7 @@ export default function ProjectsPage() {
           <>
             <NativeEmptyState
               title="Hunt by life chapter."
-              description="Tell Scout what changed — a move, a baby, a new workshop — and it builds a checklist of standing wants that share one brief: your area, your car, your bar for quality."
+              description="Tell Hoardr what changed — a move, a baby, a new workshop — and it builds a checklist of standing wants that share one brief: your area, your car, your bar for quality."
               systemImage="folder"
               actionLabel="Start a project"
               onAction={() => startProject()}

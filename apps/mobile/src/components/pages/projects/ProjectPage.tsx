@@ -81,7 +81,7 @@ function PickCard({ row, onOpen, onPass }: { row: MatchWithContext & { listing: 
 
 /** Project workspace — one life chapter's hunt. Picks are keeper cards grouped
  * by the checklist slot they fill; List is the editable checklist of standing
- * wants; Scout opens the durable project thread that steers the whole hunt. */
+ * wants; Hoardr opens the durable project thread that steers the whole hunt. */
 export default function ProjectPage() {
   const colorTokens = useColorTokens();
   const router = useRouter();
@@ -124,8 +124,8 @@ export default function ProjectPage() {
   const filled = wants.filter((want) => want.status === "FILLED").length;
   const loading = !settled && !project;
 
-  const openScout = () => {
-    router.push({ pathname: "/scout", params: { kind: "project", bundleId: projectId ?? "", title: project?.title ?? "" } });
+  const openHoardr = () => {
+    router.push({ pathname: "/hoardr", params: { kind: "project", bundleId: projectId ?? "", title: project?.title ?? "" } });
   };
 
   const pass = async (matchId: string) => {
@@ -187,13 +187,13 @@ export default function ProjectPage() {
             </View>
 
             <Pressable
-              onPress={openScout}
+              onPress={openHoardr}
               accessibilityRole="button"
-              accessibilityLabel="Open project Scout chat"
-              style={[styles.scoutLink, { backgroundColor: colorTokens.surfaceRaised, borderColor: colorTokens.brandOrange }]}
+              accessibilityLabel="Open project chat"
+              style={[styles.hoardrLink, { backgroundColor: colorTokens.surfaceRaised, borderColor: colorTokens.brandOrange }]}
             >
-              <Text style={[styles.scoutLinkText, { color: colorTokens.ink }]}>
-                Scout this project — add items, cross things off, resteer
+              <Text style={[styles.hoardrLinkText, { color: colorTokens.ink }]}>
+                Ask Hoardr — add items, cross things off, resteer
               </Text>
               <Text style={[styles.chevron, { color: colorTokens.brandOrange }]}>›</Text>
             </Pressable>
@@ -205,7 +205,7 @@ export default function ProjectPage() {
                 {liveMatches.length === 0 && settled ? (
                   <NativeEmptyState
                     title="Nothing worth the trip yet."
-                    description="Scout is watching every item on the list. When a keeper clears the judge and your physics, it lands here."
+                    description="Hoardr is watching every item on the list. When a keeper clears the judge and your physics, it lands here."
                     systemImage="binoculars"
                   />
                 ) : null}
@@ -339,7 +339,7 @@ const styles = StyleSheet.create({
     fontSize: typeScaleTokens.caption.size,
     lineHeight: typeScaleTokens.caption.lineHeight
   },
-  scoutLink: {
+  hoardrLink: {
     borderWidth: 1,
     borderRadius: radiusTokens.control,
     paddingHorizontal: 14,
@@ -348,7 +348,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "space-between"
   },
-  scoutLinkText: {
+  hoardrLinkText: {
     fontFamily: fontFamilyTokens.brandSans,
     fontWeight: "700",
     fontSize: typeScaleTokens.body.size,

@@ -4,6 +4,7 @@ export default defineConfig({
   resolve: {
     alias: {
       "@hoardr/contracts": new URL("./packages/contracts/src/index.ts", import.meta.url).pathname,
+      "@hoardr/core/models": new URL("./packages/core/src/models.ts", import.meta.url).pathname,
       "@hoardr/core/domains/identity/service": new URL("./packages/core/src/domains/identity/service.ts", import.meta.url).pathname,
       "@hoardr/core/domains/ledger/service": new URL("./packages/core/src/domains/ledger/service.ts", import.meta.url).pathname,
       "@hoardr/core/domains/ledger/delivery": new URL("./packages/core/src/domains/ledger/delivery.ts", import.meta.url).pathname,

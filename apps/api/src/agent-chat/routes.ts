@@ -98,6 +98,11 @@ async function startWorkflowDefault(input: AgentChatWorkflowInput): Promise<{ ru
       experimental_hook: {
         token: input.hookToken,
         metadata: { userId: input.userId, threadId: input.threadId, surface: input.surface, agentChat: true }
+      },
+      attributes: {
+        userId: input.userId,
+        threadId: input.threadId,
+        surface: input.surface
       }
     });
     return { runId: run.runId };
@@ -277,10 +282,13 @@ export function createAgentChatRoutes(runtime: AgentChatRuntime = {}) {
   const resumeWorkflowHook = runtime.resumeWorkflowHook ?? resumeWorkflowHookDefault;
   const getWorkflowRun = runtime.getWorkflowRun ?? getWorkflowRunDefault;
   const gatewayConfigured = runtime.gatewayConfigured ?? defaultGatewayConfigured;
-  const model = runtime.model ?? modelIdFor("agentChat");
+  // Model resolves per request surface — the two conversational surfaces run
+  // different instruction sets and may want different renderers (models.ts).
+  const modelFor = (surface: AgentChatSurface) =>
+    runtime.model ?? modelIdFor(surface === "mobile_project_intake" ? "agentProjectIntake" : "agentChat");
   const hookSecret = runtime.hookSecret ?? process.env.AGENT_CHAT_HOOK_SECRET;
 
-  // Plan 19 — thread resume: the Scout/Give/project surfaces re-enter the
+  // Plan 19 — thread resume: the chat/give/project surfaces re-enter the
   // latest durable thread instead of starting cold each session.
   routes.get("/threads/latest", async (c) => {
     const session = requireHumanSession(c);
@@ -355,7 +363,7 @@ export function createAgentChatRoutes(runtime: AgentChatRuntime = {}) {
       threadId,
       hookToken,
       userId: session.userId,
-      model,
+      model: modelFor(body.context.surface),
       surface: body.context.surface
     } as const;
 

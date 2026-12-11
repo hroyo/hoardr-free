@@ -14,7 +14,7 @@ import {
 import { radiusTokens, rhythmTokens, typeScaleTokens } from "@hoardr/brand";
 import { useColorTokens } from "@hoardr/ui";
 
-// Hoardr Scout chat catalog — keep component names + props in sync with
+// Hoardr chat catalog — keep component names + props in sync with
 // apps/api/src/agent-chat/openui-catalog.ts (the API mirrors this spec to
 // generate the intake system prompt).
 

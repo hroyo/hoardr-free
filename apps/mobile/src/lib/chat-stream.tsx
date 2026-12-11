@@ -1,5 +1,5 @@
 import { agentChatStreamPath, type StreamAgentChatInput, type StreamAgentChatResult } from "./chat-contract";
-import { createAgentSseParser, errorMessageFromPayload } from "./chat-stream-core";
+import { AgentChatRequestError, createAgentSseParser, errorDetailsFromPayload } from "./chat-stream-core";
 
 /**
  * Native transport seam. React Native's fetch streaming support is not relied on
@@ -61,7 +61,8 @@ export async function streamAgentChat(input: StreamAgentChatInput): Promise<Stre
     xhr.onload = () => {
       if (settled) return;
       if (xhr.status < 200 || xhr.status >= 300) {
-        fail(new Error(errorMessageFromPayload(typeof xhr.responseText === "string" ? xhr.responseText : "", xhr.status)));
+        const details = errorDetailsFromPayload(typeof xhr.responseText === "string" ? xhr.responseText : "", xhr.status);
+        fail(new AgentChatRequestError(details.message, details.code));
         return;
       }
       consumeAvailableText();

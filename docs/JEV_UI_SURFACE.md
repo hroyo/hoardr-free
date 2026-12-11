@@ -54,13 +54,13 @@ Signal keys below refer to `verdict.structuredAttributesJson` namespaces (`fulfi
 | Draft prefill | existing snap-to-give battery | Already fills condition/category; `cosmeticEffort`/`functionalStatus` now also draftable for confirmation. |
 | Photo-quality feedback | `photoQuality` | At upload: "photos are too dark/blurry — retake?" directly lifts extraction quality. |
 
-## 5. Match & scout surface
+## 5. Match & chat surface
 
 | feature | signal | use |
 |---|---|---|
 | Match explanations | `infoGaps`, `functionalStatus` | "Worth a look — but the ad doesn't say if it works" — honest caveats attached to alerts. |
 | Project exclusions | `renovationEffort`, `functionalStatus` | "No projects" / "no powered items" as match constraints. |
-| Scout facet queries | all of the above | Natural-language scout intents resolve to real facets ("a working dishwasher", "something I can wipe down"). |
+| Agent facet queries | all of the above | Natural-language agent intents resolve to real facets ("a working dishwasher", "something I can wipe down"). |
 
 ## 6. Trust & transparency
 

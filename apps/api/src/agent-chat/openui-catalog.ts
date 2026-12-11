@@ -1,7 +1,7 @@
 import { createLibrary, defineComponent, generateSystemPrompt } from "@openuidev/lang-core";
 import { z } from "zod";
 
-// Server-side spec mirror of the Hoardr Scout chat catalog rendered by
+// Server-side spec mirror of the Hoardr chat catalog rendered by
 // apps/mobile/src/lib/openui/library.tsx. Component names, props and
 // descriptions must stay in sync — the prompt is generated from this spec.
 

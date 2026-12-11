@@ -1,5 +1,5 @@
 import { agentChatStreamPath, type StreamAgentChatInput, type StreamAgentChatResult } from "./chat-contract";
-import { createAgentSseParser, errorMessageFromResponse } from "./chat-stream-core";
+import { AgentChatRequestError, createAgentSseParser, errorDetailsFromPayload } from "./chat-stream-core";
 
 /** Web transport seam: native ReadableStream gives the lowest-latency path. */
 export async function streamAgentChat(input: StreamAgentChatInput): Promise<StreamAgentChatResult> {
@@ -16,7 +16,8 @@ export async function streamAgentChat(input: StreamAgentChatInput): Promise<Stre
   });
 
   if (!response.ok) {
-    throw new Error(await errorMessageFromResponse(response));
+    const details = errorDetailsFromPayload(await response.text().catch(() => ""), response.status);
+    throw new AgentChatRequestError(details.message, details.code);
   }
   if (!response.body) {
     throw new Error("Agent chat endpoint did not expose a readable stream in this browser.");
@@ -26,7 +27,7 @@ export async function streamAgentChat(input: StreamAgentChatInput): Promise<Stre
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
   try {
-    for (;;) {
+    for (; ;) {
       const { done, value } = await reader.read();
       if (done) break;
       parser.push(decoder.decode(value, { stream: true }));

@@ -245,7 +245,7 @@ function PendingKeepersPill({ onApply }: { onApply: () => void }) {
 
 /** Tab 1 — Finds. Human-led browsing over judge-verified keepers: lens toggle,
  * catalog-spine filter chips, distance filters against the device area, and
- * the docked Scout bar for agent search + snap-to-give. The feed only ever
+ * the docked agent bar for agent search + snap-to-give. The feed only ever
  * shows keepers — the sift happens server-side in browseLocalInventory. */
 export default function FindsPage() {
   const colorTokens = useColorTokens();
@@ -338,7 +338,7 @@ export default function FindsPage() {
     void listRef.current?.scrollToOffset({ offset: -1, animated: true });
   };
 
-  const openScout = () => router.push({ pathname: "/scout", params: { kind: "general" } });
+  const openHoardr = () => router.push({ pathname: "/hoardr", params: { kind: "general" } });
   const openGive = () => router.push("/give");
 
   /* Opportunity denominators (plan 21 §3): a card that reached the viewport
@@ -461,10 +461,10 @@ export default function FindsPage() {
               ) : (
                 <NativeEmptyState
                   title="No keepers under these filters."
-                  description="Loosen a chip, widen the distance, or ask Scout to watch for it instead."
+                  description="Loosen a chip, widen the distance, or ask Hoardr to watch for it instead."
                   systemImage="magnifyingglass"
-                  actionLabel="Ask Scout"
-                  onAction={openScout}
+                  actionLabel="Ask Hoardr"
+                  onAction={openHoardr}
                 />
               )
             ) : null
@@ -613,9 +613,9 @@ export default function FindsPage() {
           </View>
         ) : null}
 
-        {/* Docked Scout bar — agent search and snap-to-give live one tap away
+        {/* Docked agent bar — agent search and snap-to-give live one tap away
           from browsing, without turning the feed into a chat window. */}
-        <View style={[styles.scoutBar, { backgroundColor: colorTokens.surfaceRaised, borderColor: colorTokens.borderStrong }]}>
+        <View style={[styles.hoardrBar, { backgroundColor: colorTokens.surfaceRaised, borderColor: colorTokens.borderStrong }]}>
           <Pressable
             onPress={openGive}
             accessibilityRole="button"
@@ -624,13 +624,13 @@ export default function FindsPage() {
           >
             <Text style={styles.snapGlyph}>📷</Text>
           </Pressable>
-          <Pressable onPress={openScout} accessibilityRole="button" accessibilityLabel="Ask Scout" style={styles.scoutPrompt}>
-            <Text style={[styles.scoutPromptText, { color: colorTokens.inkMuted }]}>
+          <Pressable onPress={openHoardr} accessibilityRole="button" accessibilityLabel="Ask Hoardr" style={styles.hoardrPrompt}>
+            <Text style={[styles.hoardrPromptText, { color: colorTokens.inkMuted }]}>
               Ask Hoardr or snap to give…
             </Text>
           </Pressable>
-          <Pressable onPress={openScout} accessibilityRole="button" accessibilityLabel="Open Scout">
-            <Text style={[styles.scoutArrow, { color: colorTokens.scanCyan }]}>↑</Text>
+          <Pressable onPress={openHoardr} accessibilityRole="button" accessibilityLabel="Open Hoardr">
+            <Text style={[styles.hoardrArrow, { color: colorTokens.scanCyan }]}>↑</Text>
           </Pressable>
         </View>
       </View>
@@ -657,7 +657,7 @@ const styles = StyleSheet.create({
     fontFamily: fontFamilyTokens.brandSans,
     fontSize: typeScaleTokens.label.size
   },
-  lensBar: { marginTop: rhythmTokens.titleToBody, height: 3, width: 48, borderRadius: 2 },
+  lensBar: { marginTop: rhythmTokens.titleToBody, height: 3, width: 48, borderRadius: radiusTokens.control },
   chrome: {
     marginHorizontal: -20,
     paddingHorizontal: 20,
@@ -687,11 +687,11 @@ const styles = StyleSheet.create({
   },
   pillArrow: { fontSize: typeScaleTokens.body.size, fontWeight: "800" },
   pillThumbs: { flexDirection: "row", alignItems: "center" },
-  pillThumb: { width: 22, height: 22, borderRadius: 11, borderWidth: 1.5 },
+  pillThumb: { width: 22, height: 22, borderRadius: radiusTokens.chip, borderWidth: 1.5 },
   avatar: {
     width: 32,
     height: 32,
-    borderRadius: 16,
+    borderRadius: radiusTokens.chip,
     alignItems: "center",
     justifyContent: "center",
     borderWidth: 1
@@ -760,7 +760,7 @@ const styles = StyleSheet.create({
     fontSize: typeScaleTokens.caption.size,
     lineHeight: typeScaleTokens.caption.lineHeight
   },
-  scoutBar: {
+  hoardrBar: {
     position: "absolute",
     left: 16,
     right: 16,
@@ -786,10 +786,10 @@ const styles = StyleSheet.create({
     justifyContent: "center"
   },
   snapGlyph: { fontSize: typeScaleTokens.headline.size },
-  scoutPrompt: { flex: 1, minHeight: 44, justifyContent: "center" },
-  scoutPromptText: {
+  hoardrPrompt: { flex: 1, minHeight: 44, justifyContent: "center" },
+  hoardrPromptText: {
     fontFamily: fontFamilyTokens.brandSans,
     fontSize: typeScaleTokens.body.size
   },
-  scoutArrow: { fontSize: typeScaleTokens.headline.size, fontWeight: "800" }
+  hoardrArrow: { fontSize: typeScaleTokens.headline.size, fontWeight: "800" }
 });

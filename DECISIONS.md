@@ -227,12 +227,12 @@ Running log of judgment calls made without a human available. Canonical docs win
 
 ## 2026-12-10 — Recipient physics is learned lazily, never quizzed; friction gets help offers, not gates
 
-**Decision (founder):** no onboarding/profile capture for recipient physics (vehicle, crew, stairs tolerance). Users self-select out of what they can't handle — someone without a truck simply doesn't engage truck-required items, and that's already a signal. Physics stays an *inferred* profile dimension: `logisticsBias` from `too_far_or_heavy` passes, Scout-written facts from chat, behavior-derived — never a user-facing questionnaire. Heavy-friction items get **help offers** ("needs a truck — options"), not gates: the fulfillment engine's job later is to offer ways to say yes to things they can't carry alone, not to hide them.
+**Decision (founder):** no onboarding/profile capture for recipient physics (vehicle, crew, stairs tolerance). Users self-select out of what they can't handle — someone without a truck simply doesn't engage truck-required items, and that's already a signal. Physics stays an *inferred* profile dimension: `logisticsBias` from `too_far_or_heavy` passes, agent-written facts from chat, behavior-derived — never a user-facing questionnaire. Heavy-friction items get **help offers** ("needs a truck — options"), not gates: the fulfillment engine's job later is to offer ways to say yes to things they can't carry alone, not to hide them.
 
 **Why:** a physics quiz is friction cost upfront for precision the product doesn't need — users are the world's best feasibility model of their own logistics. And a quiz answer is static anyway: the same user walks today and borrows a van Saturday. Consistent with the demote-don't-hide decision: impossible-looking logistics demote at most, because help offers can convert "can't" into "can for $40."
 
 **Consequences:**
-- `physicsJson` remains an internal learned structure — populated by pass reasons, Scout `update_taste_profile`, and behavior — not a profile settings page.
+- `physicsJson` remains an internal learned structure — populated by pass reasons, agent `update_taste_profile`, and behavior — not a profile settings page.
 - No "what can you haul?" onboarding step; recipient physics enters the score only through learned biases and explicit user statements.
 - Fulfillment/help offers (delivery, hauling, assembly) attach at card/detail level as *opportunities* — the fulfillment engine's surface — never as pre-filters on feed visibility.
 

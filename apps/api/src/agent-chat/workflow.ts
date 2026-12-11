@@ -1,5 +1,5 @@
 import { WorkflowAgent, type ModelCallStreamPart } from "@ai-sdk/workflow";
-import { createHook, getWritable } from "workflow";
+import { createHook, getWritable, sleep } from "workflow";
 import type { AgentChatControlChunk, AgentChatSurface, AgentChatTurn } from "./contract.js";
 import { userSafeAgentError } from "./contract.js";
 import { projectIntakeInstructions } from "./openui-catalog.js";
@@ -238,7 +238,11 @@ export async function agentChatWorkflow(input: AgentChatWorkflowInput): Promise<
     }
 
     if (turnIndex === maxConversationTurns - 1) break;
-    const candidate = await followUpHook;
+    // Idle expiry: a run parked on the hook for 30 quiet days ends instead of
+    // suspending forever. The next message then 409s (run_unavailable) and the
+    // client re-admits the same text as a fresh thread.
+    const candidate = await Promise.race([followUpHook, sleep("30d").then(() => null)]);
+    if (candidate === null) break;
     if (!isAgentChatTurn(candidate)) continue;
     if (completedTurns[candidate.clientMessageId]) continue;
     if (!turnsInModelContext[candidate.clientMessageId]) {

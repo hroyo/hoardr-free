@@ -87,18 +87,36 @@ export function createAgentSseParser(onEvent: (event: AgentChatStreamEvent) => v
   };
 }
 
-export function errorMessageFromPayload(text: string, status: number): string {
+export class AgentChatRequestError extends Error {
+  readonly code?: string;
+
+  constructor(message: string, code?: string) {
+    super(message);
+    this.name = "AgentChatRequestError";
+    this.code = code;
+  }
+}
+
+export function errorDetailsFromPayload(text: string, status: number): { message: string; code?: string } {
   if (text) {
     try {
-      const data = JSON.parse(text) as { message?: unknown; error?: unknown };
-      if (typeof data.message === "string" && data.message) return data.message;
-      if (typeof data.error === "string" && data.error) return data.error;
+      const data = JSON.parse(text) as { message?: unknown; error?: unknown; type?: unknown };
+      const message = typeof data.message === "string" && data.message
+        ? data.message
+        : typeof data.error === "string" && data.error
+          ? data.error
+          : text.slice(0, 240);
+      return { message, code: typeof data.type === "string" ? data.type : undefined };
     } catch {
       // Non-JSON errors still carry useful operationally specific text below.
     }
-    return text.slice(0, 240);
+    return { message: text.slice(0, 240) };
   }
-  return `Agent chat request failed with status ${status}.`;
+  return { message: `Agent chat request failed with status ${status}.` };
+}
+
+export function errorMessageFromPayload(text: string, status: number): string {
+  return errorDetailsFromPayload(text, status).message;
 }
 
 export async function errorMessageFromResponse(response: Response): Promise<string> {

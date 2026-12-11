@@ -1,10 +1,10 @@
-# project_GUI.md — Generative UI for Scout (OpenUI Lang)
+# project_GUI.md — Generative UI for Hoardr (OpenUI Lang)
 
-**Status: landed on dev lane** (`api.dev.hoardr.free`, revisions `e0c0a96` + `d1ec362`). Working spec for the OpenUI-powered chat surface — read this before touching Scout's reply rendering, the chat contract's `surface` field, or the component catalog.
+**Status: landed on dev lane** (`api.dev.hoardr.free`, revisions `e0c0a96` + `d1ec362`). Working spec for the OpenUI-powered chat surface — read this before touching the agent's reply rendering, the chat contract's `surface` field, or the component catalog.
 
 ## What this is
 
-Scout's replies are **openui-lang programs**, not markdown. The model composes a small declarative UI (`root = Answer([Prose("…"), ProjectBlueprint(…)])`); the phone parses the stream incrementally and mounts real React Native components from a Hoardr-owned catalog. The first surface using this is **project intake** — the human and the agent co-design a project (name, ground rules, checklist of standing wants), the agent proposes it as an interactive `ProjectBlueprint` card, and the human's tap on "Start hunting" is the only write.
+The agent's replies are **openui-lang programs**, not markdown. The model composes a small declarative UI (`root = Answer([Prose("…"), ProjectBlueprint(…)])`); the phone parses the stream incrementally and mounts real React Native components from a Hoardr-owned catalog. The first surface using this is **project intake** — the human and the agent co-design a project (name, ground rules, checklist of standing wants), the agent proposes it as an interactive `ProjectBlueprint` card, and the human's tap on "Start hunting" is the only write.
 
 Design lineage:
 
@@ -24,7 +24,7 @@ user text ──► POST /v1/agent/chat/stream { context.surface: "mobile_projec
               ▼
         model emits openui-lang program text ──► SSE text_delta chunks
               │
-              ▼  apps/mobile scout.tsx
+              ▼  apps/mobile hoardr.tsx
         looksLikeProgram(content) ? <Renderer response={program} library={hoardrChatLibrary}
                                             isStreaming onAction={handleAction}/> : <Text/>
               │
@@ -41,10 +41,10 @@ user text ──► POST /v1/agent/chat/stream { context.surface: "mobile_projec
 
 ### Surface plumbing
 
-- `context.surface` in `apps/api/src/agent-chat/contract.ts` is `z.enum(agentChatSurfaces)` = `["mobile_chat", "mobile_project_intake"]`. `mobile_chat` keeps `agentChatInstructions` (plain-text Scout); `mobile_project_intake` selects `projectIntakeInstructions`.
+- `context.surface` in `apps/api/src/agent-chat/contract.ts` is `z.enum(agentChatSurfaces)` = `["mobile_chat", "mobile_project_intake"]`. `mobile_chat` keeps `agentChatInstructions` (plain-text Hoardr); `mobile_project_intake` selects `projectIntakeInstructions`.
 - `apps/api/src/agent-chat/workflow.ts` picks instructions per `input.surface`; `routes.ts` hook-ownership check accepts both surfaces.
 - Thread kind stays `"project"` — intake threads resume like any other project thread.
-- Mobile sends the surface in `scout.tsx` from `?surface=project_intake`. Entry points: `projects.tsx` "New project" + template chips (chips pass `?prefill=`), `/project/new`'s "describe it in chat" link. `/project/new` remains the manual form fallback — same artifact, no chat.
+- Mobile sends the surface in `hoardr.tsx` from `?surface=project_intake`. Entry points: `projects.tsx` "New project" + template chips (chips pass `?prefill=`), `/project/new`'s "describe it in chat" link. `/project/new` remains the manual form fallback — same artifact, no chat.
 
 ## The catalog — two files, kept in sync by hand
 
@@ -65,7 +65,7 @@ Current components:
 | `Checklist` | `eyebrow?`, `items[{label, detail?}]` | Non-interactive labeled rows |
 | `ProjectBlueprint` | `title`, `brief?`, `items[{query, note?, selected}]`, `areaLabel?`, `radiusKm?`, `strictnessTier?` (`chill`/`picky`/`full_raccoon`), `exclusions?` | Interactive proposal card; owns local edit state; fires `CreateProject` with edited `CreateProjectInput` |
 
-`CreateProject` is fired via `useTriggerAction` → `onAction({ type: "CreateProject", params })` → `handleAction` in scout.tsx → `createProject()` (params map onto `CreateProjectInputSchema`: `constraintsJson.exclusions` carries removed/declared exclusions). Built-in `continue_conversation` events post `humanFriendlyMessage` back as the user's next turn.
+`CreateProject` is fired via `useTriggerAction` → `onAction({ type: "CreateProject", params })` → `handleAction` in hoardr.tsx → `createProject()` (params map onto `CreateProjectInputSchema`: `constraintsJson.exclusions` carries removed/declared exclusions). Built-in `continue_conversation` events post `humanFriendlyMessage` back as the user's next turn.
 
 ## Hard-won gotchas
 
