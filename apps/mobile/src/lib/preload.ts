@@ -1,4 +1,4 @@
-import { fetchClaims, fetchListings, fetchMatches, fetchNotifications, fetchWants } from "./api";
+import { fetchClaims, fetchListings, fetchMatches, fetchNotifications, fetchProjects, fetchWants } from "./api";
 import { clearAppCache, writeCache } from "./app-cache";
 
 /** Authenticated preload pipeline (plan 11 §4b). Fired once per app boot in
@@ -15,6 +15,7 @@ async function runPreload(): Promise<void> {
   const results = await Promise.allSettled([
     fetchListings().then((listings) => writeCache("listings", listings)),
     fetchWants().then((wants) => writeCache("wants", wants)),
+    fetchProjects().then((projects) => writeCache("projects", projects)),
     fetchMatches().then((matches) => writeCache("matches", matches)),
     fetchNotifications().then((notifications) => writeCache("notifications", notifications)),
     fetchClaims().then((claims) => writeCache("claims", claims))

@@ -6,6 +6,7 @@ import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { fontFamilyTokens, motionTokens, radiusTokens, rhythmTokens, typeScaleTokens } from "@hoardr/brand";
 import { Chip, KeeperCard, useColorTokens } from "@hoardr/ui";
 import { fetchProject, passMatch, photoUrl, updateProject, updateWantStatus, type ListingPhotoView, type MatchWithContext, type ProjectDetailView } from "@/lib/api";
+import { useCacheValues } from "@/lib/app-cache";
 import { ErrorText } from "@/components/ui/Controls";
 import { NativeEmptyState } from "@/components/ui/NativeEmptyState";
 
@@ -86,20 +87,25 @@ export default function ProjectPage() {
   const router = useRouter();
   const params = useLocalSearchParams<{ id: string }>();
   const projectId = params.id;
+  const cachedSummary = useCacheValues("projects")?.find((summary) => summary.project.id === projectId);
+  const cachedWants = useCacheValues("wants");
+  const cachedMatches = useCacheValues("matches");
   const [detail, setDetail] = useState<ProjectDetailView>();
   const [segment, setSegment] = useState<Segment>("picks");
-  const [loading, setLoading] = useState(true);
+  const [settled, setSettled] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string>();
 
   const load = useCallback(async () => {
     if (!projectId) return;
-    setError(undefined);
     try {
       setDetail(await fetchProject(projectId));
+      setError(undefined);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not load this project.");
     } finally {
-      setLoading(false);
+      setSettled(true);
+      setRefreshing(false);
     }
   }, [projectId]);
 
@@ -109,11 +115,14 @@ export default function ProjectPage() {
     }, [load])
   );
 
-  const project = detail?.project;
-  const wants = detail?.wants ?? [];
-  const matches = (detail?.matches ?? []) as Array<MatchWithContext & { listing: MatchWithContext["listing"] & { photos?: ListingPhotoView[] } }>;
+  // Cache seed: last-known summary + this project's wants/matches paint on the
+  // first frame; the fetch swaps in the authoritative detail when it lands.
+  const project = detail?.project ?? cachedSummary?.project;
+  const wants = detail?.wants ?? (cachedWants ?? []).filter((want) => want.bundleId === projectId);
+  const matches = (detail?.matches ?? (cachedMatches ?? []).filter((row) => row.want.bundleId === projectId)) as Array<MatchWithContext & { listing: MatchWithContext["listing"] & { photos?: ListingPhotoView[] } }>;
   const liveMatches = matches.filter((row) => row.match.status === "ALERTED" || row.match.status === "CANDIDATE");
   const filled = wants.filter((want) => want.status === "FILLED").length;
+  const loading = !settled && !project;
 
   const openScout = () => {
     router.push({ pathname: "/scout", params: { kind: "project", bundleId: projectId ?? "", title: project?.title ?? "" } });
@@ -152,10 +161,10 @@ export default function ProjectPage() {
       <ScrollView
         contentInsetAdjustmentBehavior="automatic"
         contentContainerStyle={styles.listContent}
-        refreshControl={<RefreshControl refreshing={loading} onRefresh={() => { setLoading(true); void load(); }} tintColor={colorTokens.freeGreen} />}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); void load(); }} tintColor={colorTokens.freeGreen} />}
       >
-        {error ? <ErrorText>{error}</ErrorText> : null}
-        {loading && !detail ? <ActivityIndicator color={colorTokens.freeGreen} /> : null}
+        {error && !project ? <ErrorText>{error}</ErrorText> : null}
+        {loading ? <ActivityIndicator color={colorTokens.freeGreen} /> : null}
 
         {project ? (
           <>
@@ -193,7 +202,7 @@ export default function ProjectPage() {
 
             {segment === "picks" ? (
               <>
-                {liveMatches.length === 0 && !loading ? (
+                {liveMatches.length === 0 && settled ? (
                   <NativeEmptyState
                     title="Nothing worth the trip yet."
                     description="Scout is watching every item on the list. When a keeper clears the judge and your physics, it lands here."

@@ -7,8 +7,11 @@ import { fontFamilyTokens, motionTokens, radiusTokens, rhythmTokens, typeScaleTo
 import { Chip, KeeperCard, useColorTokens } from "@hoardr/ui";
 import type { Want } from "@hoardr/contracts";
 import { fetchProjects, fetchWants, updateWantStatus, type ProjectSummaryView } from "@/lib/api";
+import { useCacheValues, writeCache } from "@/lib/app-cache";
 import { ErrorText } from "@/components/ui/Controls";
 import { NativeEmptyState } from "@/components/ui/NativeEmptyState";
+
+const EMPTY_PROJECTS: ProjectSummaryView[] = [];
 
 const starterTemplates = [
   { key: "furnish", label: "Furnish a place", prompt: "I'm moving in and need to furnish an empty place" },
@@ -107,26 +110,33 @@ function StandaloneWantRow({ want, onStatus }: { want: Want; onStatus: (wantId: 
  * searches: furnishing a studio, prepping for a baby, setting up a workshop.
  * Each project is a bundle of standing wants sharing one brief — area, carry
  * physics, strictness — with a durable Scout thread steering the whole hunt.
- * Standalone wants declared in chat sit below as one-offs. */
+ * Standalone wants declared in chat sit below as one-offs. Reads the
+ * offlineCache$ branches hydrated before the authed shell renders — last-known
+ * projects paint on the first frame and focus revalidates silently, so the
+ * spinner only appears when there is genuinely nothing to show yet. */
 export default function ProjectsPage() {
   const colorTokens = useColorTokens();
   const router = useRouter();
-  const [projects, setProjects] = useState<ProjectSummaryView[]>([]);
-  const [standaloneWants, setStandaloneWants] = useState<Want[]>([]);
+  const projects = useCacheValues("projects") ?? EMPTY_PROJECTS;
+  const wants = useCacheValues("wants");
   const [wantsExpanded, setWantsExpanded] = useState(false);
-  const [loading, setLoading] = useState(true);
+  const [settled, setSettled] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string>();
 
+  const standaloneWants = (wants ?? []).filter((want) => !want.bundleId && want.status !== "WITHDRAWN");
+
   const load = useCallback(async () => {
-    setError(undefined);
     try {
       const [nextProjects, nextWants] = await Promise.all([fetchProjects(), fetchWants()]);
-      setProjects(nextProjects);
-      setStandaloneWants(nextWants.filter((want) => !want.bundleId && want.status !== "WITHDRAWN"));
+      writeCache("projects", nextProjects);
+      writeCache("wants", nextWants);
+      setError(undefined);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not load projects.");
     } finally {
-      setLoading(false);
+      setSettled(true);
+      setRefreshing(false);
     }
   }, []);
 
@@ -152,6 +162,8 @@ export default function ProjectsPage() {
     }
   };
 
+  const loading = !settled && projects.length === 0;
+
   return (
     <View style={styles.flex}>
       <Stack.Toolbar placement="right">
@@ -160,12 +172,12 @@ export default function ProjectsPage() {
       <ScrollView
         contentInsetAdjustmentBehavior="automatic"
         contentContainerStyle={styles.listContent}
-        refreshControl={<RefreshControl refreshing={loading} onRefresh={() => { setLoading(true); void load(); }} tintColor={colorTokens.freeGreen} />}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); void load(); }} tintColor={colorTokens.freeGreen} />}
       >
-        {error ? <ErrorText>{error}</ErrorText> : null}
+        {error && projects.length === 0 ? <ErrorText>{error}</ErrorText> : null}
         {loading ? <ActivityIndicator color={colorTokens.freeGreen} /> : null}
 
-        {!loading && projects.length === 0 ? (
+        {!loading && !error && projects.length === 0 ? (
           <>
             <NativeEmptyState
               title="Hunt by life chapter."

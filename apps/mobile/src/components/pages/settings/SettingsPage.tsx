@@ -68,6 +68,7 @@ export default function SettingsPage() {
   const { user } = useAuthSession();
   const [profile, setProfile] = useState<TasteProfileView>();
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string>();
 
@@ -79,6 +80,7 @@ export default function SettingsPage() {
       setError(cause instanceof Error ? cause.message : "Could not load your taste profile.");
     } finally {
       setLoading(false);
+      setRefreshing(false);
     }
   }, []);
 
@@ -119,7 +121,7 @@ export default function SettingsPage() {
       <ScrollView
         contentInsetAdjustmentBehavior="automatic"
         contentContainerStyle={styles.listContent}
-        refreshControl={<RefreshControl refreshing={loading} onRefresh={() => { setLoading(true); void load(); }} tintColor={colorTokens.freeGreen} />}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); void load(); }} tintColor={colorTokens.freeGreen} />}
       >
         {error ? <ErrorText>{error}</ErrorText> : null}
         {loading && !profile ? <ActivityIndicator color={colorTokens.freeGreen} /> : null}

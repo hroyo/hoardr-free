@@ -4,7 +4,7 @@ import * as SQLite from "expo-sqlite";
  * Legend KV persist plugin. Entity datasets are rows keyed by account+id;
  * writes are snapshot upserts because these datasets are server-wins list
  * reads, not conflict-resolved user documents. */
-const DATASETS = ["listings", "wants", "matches", "notifications", "claims"] as const;
+const DATASETS = ["listings", "wants", "projects", "matches", "notifications", "claims"] as const;
 export type Dataset = (typeof DATASETS)[number];
 
 let dbPromise: Promise<SQLite.SQLiteDatabase> | undefined;
@@ -27,7 +27,7 @@ function db(): Promise<SQLite.SQLiteDatabase> {
 
 function rowId(item: unknown, index: number): string {
   const record = item as Record<string, unknown>;
-  const nested = (record.match ?? record.claim ?? record) as Record<string, unknown>;
+  const nested = (record.match ?? record.claim ?? record.project ?? record) as Record<string, unknown>;
   const id = nested?.id ?? record.id;
   return typeof id === "string" ? id : `row-${index}`;
 }

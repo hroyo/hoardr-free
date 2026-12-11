@@ -119,7 +119,8 @@ export default function InboxPage() {
   const [segment, setSegment] = useState<"pickups" | "alerts">(params.segment === "alerts" ? "alerts" : "pickups");
   const claims = useCacheValues("claims") ?? [];
   const notifications = useCacheValues("notifications") ?? [];
-  const [loading, setLoading] = useState(false);
+  const [settled, setSettled] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string>();
   const unreadCount = notifications.filter((notification) => notification.status === "unread").length;
 
@@ -135,7 +136,8 @@ export default function InboxPage() {
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not load inbox.");
     } finally {
-      setLoading(false);
+      setSettled(true);
+      setRefreshing(false);
     }
   }, []);
 
@@ -146,7 +148,7 @@ export default function InboxPage() {
   );
 
   const refresh = () => {
-    setLoading(true);
+    setRefreshing(true);
     void load();
   };
 
@@ -162,15 +164,16 @@ export default function InboxPage() {
   };
 
   const activeClaims = claims.filter(({ claim }) => claim.status !== "RELEASED" && claim.status !== "FULFILLED" && claim.status !== "FAILED");
-  const emptyPickups = !loading && activeClaims.length === 0;
-  const emptyAlerts = !loading && notifications.length === 0;
+  const loading = !settled && claims.length === 0 && notifications.length === 0;
+  const emptyPickups = settled && activeClaims.length === 0;
+  const emptyAlerts = settled && notifications.length === 0;
 
   return (
     <View style={styles.flex}>
       <ScrollView
         contentInsetAdjustmentBehavior="automatic"
         contentContainerStyle={styles.listContent}
-        refreshControl={<RefreshControl refreshing={loading} onRefresh={refresh} tintColor={colorTokens.freeGreen} />}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={colorTokens.freeGreen} />}
       >
         <SegmentControl segment={segment} onChange={setSegment} unreadCount={unreadCount} />
         {error ? <ErrorText>{error}</ErrorText> : null}
@@ -188,7 +191,7 @@ export default function InboxPage() {
             {activeClaims.map((item) => (
               <ClaimCard key={item.claim.id} item={item} onPress={() => router.push({ pathname: "/exchange/[claimId]", params: { claimId: item.claim.id } })} />
             ))}
-            {!loading && claims.length > activeClaims.length ? (
+            {claims.length > activeClaims.length ? (
               <Text style={[styles.archiveNote, { color: colorTokens.inkMuted }]}>
                 {claims.length - activeClaims.length} completed handoff{claims.length - activeClaims.length === 1 ? "" : "s"} archived
               </Text>

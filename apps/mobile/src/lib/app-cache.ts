@@ -2,7 +2,7 @@ import type { Want } from "@hoardr/contracts";
 import { batch, observable } from "@legendapp/state";
 import { useValue } from "@legendapp/state/react";
 import { persistDataset, readPersistedDataset, wipePersistedDatasets } from "./persist";
-import type { ListingWithPhotos, MatchWithContext, NotificationView, ParticipantClaimView } from "./api";
+import type { ListingWithPhotos, MatchWithContext, NotificationView, ParticipantClaimView, ProjectSummaryView } from "./api";
 
 /** Session-scoped warm cache behind the preload pipeline (plan 11 §4b/§4c).
  * Legend State is the client authority: every server dataset is an observable
@@ -13,6 +13,7 @@ import type { ListingWithPhotos, MatchWithContext, NotificationView, Participant
 type CacheShape = {
   listings: ListingWithPhotos[];
   wants: Want[];
+  projects: ProjectSummaryView[];
   matches: MatchWithContext[];
   notifications: NotificationView[];
   claims: ParticipantClaimView[];
@@ -21,7 +22,7 @@ type CacheKey = keyof CacheShape;
 type EntityMaps = Record<CacheKey, Record<string, unknown>>;
 
 function emptyMaps(): EntityMaps {
-  return { listings: {}, wants: {}, matches: {}, notifications: {}, claims: {} };
+  return { listings: {}, wants: {}, projects: {}, matches: {}, notifications: {}, claims: {} };
 }
 
 export const offlineCache$ = observable<EntityMaps>(emptyMaps());
@@ -32,7 +33,7 @@ const hydratedBranches = new Set<CacheKey>();
 
 function entityId(item: unknown, index: number): string {
   const record = item as Record<string, unknown>;
-  const nested = (record.match ?? record.claim ?? record) as Record<string, unknown>;
+  const nested = (record.match ?? record.claim ?? record.project ?? record) as Record<string, unknown>;
   const id = nested?.id ?? record.id;
   return typeof id === "string" ? id : `row-${index}`;
 }
@@ -78,7 +79,7 @@ export async function hydrateOfflineCache(userId: string): Promise<void> {
     for (const key of Object.keys(offlineCache$.peek()) as CacheKey[]) offlineCache$[key].set({});
   });
 
-  const keys = ["listings", "wants", "matches", "notifications", "claims"] as const;
+  const keys = ["listings", "wants", "projects", "matches", "notifications", "claims"] as const;
   const rows = await Promise.all(keys.map(async (key) => [key, await readPersistedDataset(key, userId)] as const));
   if (hydrateGeneration !== generation || activeUserId !== userId) return;
   batch(() => {
